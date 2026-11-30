@@ -71,9 +71,9 @@ def test_the_customer_interactions_rule_does_not_apply_before_4_9_2():
 
 
 def test_the_report_names_each_finding_with_its_action():
-    findings = release_rules.evaluate(profile(direct_grant_otp="required", operator_client="absent"), (4, 11, 0))
-    text = release_rules.report(profile(), findings, "4.11.0")
-    assert "podiumd chart 4.10.1, target 4.11.0." in text
+    findings = release_rules.evaluate(profile(direct_grant_otp="required", operator_client="absent"), (4, 10, 1))
+    text = release_rules.report(profile(), findings, "4.10.1")
+    assert "podiumd chart 4.10.1, target 4.10.1." in text
     assert "| podiumd-chart-55 | action needed | before upgrading: create the keycloak-operator" in text
 
 
@@ -82,3 +82,8 @@ def test_a_rule_outside_its_versions_is_ok():
     assert [finding.status for finding in release_rules.evaluate({}, (4, 12, 0), [rule])] == ["ok"]
     assert rule.is_applicable((4, 11, 3))
     assert not rule.is_applicable((4, 8))
+
+
+def test_operator_client_rule_does_not_apply_from_the_fixed_version():
+    rule = next(r for r in release_rules.RULES if r.known_issue == "podiumd-chart-55")
+    assert (rule.is_applicable((4, 10, 1)), rule.is_applicable((4, 10, 2))) == (True, False)

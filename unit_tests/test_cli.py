@@ -492,7 +492,7 @@ def test_estate_profile_check_exits_1_when_an_action_is_needed(tmp_path, capsys,
         f"estate: e\nsource: manual\nkeycloak_master: {master}\nopenformulieren: {{service_defined: present}}\n",
         encoding="utf-8",
     )
-    assert cli.main(["estate-profile", "check", "--profile", str(path), "--target", "v4.11.0"]) == code
+    assert cli.main(["estate-profile", "check", "--profile", str(path), "--target", "v4.10.1"]) == code
     assert "| keycloak-operator-client-under-master-otp | podiumd-chart-55 |" in capsys.readouterr().out
 
 
@@ -522,7 +522,7 @@ def test_estate_profile_report_writes_each_env_and_a_row_for_a_failing_one(envs,
     monkeypatch.setattr(estate_profile, "export", export)
     out = tmp_path / "out"
     code = cli.main(
-        [*argv, "estate-profile", "report", "--estate", "externals", "--out", str(out), "--target", "4.11.0"]
+        [*argv, "estate-profile", "report", "--estate", "externals", "--out", str(out), "--target", "4.10.1"]
     )
     assert code == cli.EXIT_CONFIG
     readme = (out / "README.md").read_text(encoding="utf-8")

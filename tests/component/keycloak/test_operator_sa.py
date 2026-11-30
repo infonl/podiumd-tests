@@ -8,8 +8,6 @@ import pytest
 
 from podiumd_tests.auth import master_otp
 from podiumd_tests.auth.keycloak import client_credentials_grant
-from podiumd_tests.defects import DefectSymptomError
-from podiumd_tests.defects import symptom
 from podiumd_tests.kube import KubeError
 from podiumd_tests.workloads import release_object
 from podiumd_tests.workloads import rerun_job
@@ -47,13 +45,6 @@ def remove_operator_client(admin: Callable[[], KeycloakAdmin], registry: Resourc
     "podiumd-tests",
     "Jira IN-3617: an upgrade hung on the Keycloak jobs where master requires OTP and the operator client was missing.",
 )
-@pytest.mark.xfail(
-    strict=True,
-    raises=DefectSymptomError,
-    reason="[podiumd-chart-55] podiumd 4.9.6 to 4.11.0: without the keycloak-operator client the Job falls back to a"
-    " password login as podiumd-admin, which a master realm that requires OTP answers with 500; the Job retries"
-    " until it times out; not reported upstream",
-)
 @pytest.mark.scenario("""
     Given Keycloak's master realm asks every password login for a one-time code
     And the Keycloak operator's service account is missing
@@ -72,12 +63,11 @@ def test_operator_service_account_is_set_up_when_master_requires_otp(
     remove_operator_client(admin, registry)
     master_otp.require_otp(admin, registry)
     job = registry.tagged("ensure-operator-sa")
-    with symptom():
-        try:
-            rerun_job(podiumd_env.kube, source, job, JOB_SECONDS)
-        except KubeError as error:
-            msg = f"{OPERATOR_JOB} did not complete within {JOB_SECONDS} s: {error}"
-            raise AssertionError(msg) from error
+    try:
+        rerun_job(podiumd_env.kube, source, job, JOB_SECONDS)
+    except KubeError as error:
+        msg = f"{OPERATOR_JOB} did not complete within {JOB_SECONDS} s: {error}"
+        raise AssertionError(msg) from error
     client = admin().client(OPERATOR)
     assert client is not None, f"{OPERATOR_JOB} completed without creating master's {OPERATOR} client"
     secret = admin().client_secret(str(client["id"]))

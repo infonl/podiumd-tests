@@ -12,14 +12,14 @@ component and integration, without and with the destructive tests; the test suit
 | Tier | Tests | Scenarios | Expected failures |
 | --- | --- | --- | --- |
 | smoke | 245 | 44 | 12 |
-| component | 1011 | 593 | 72 |
+| component | 1011 | 593 | 71 |
 | integration | 253 | 152 | 31 |
 | perf | 80 | 9 | 0 |
 | **full tier** | **1403** | **730** | **86** |
-| **chaos tier** | **106** | **59** | **29** |
-| **test suite** | **1589** | **798** | **115** |
+| **chaos tier** | **106** | **59** | **28** |
+| **test suite** | **1589** | **798** | **114** |
 
-Unit tests (`unit_tests/`, functions): 1063. Perf endpoints (`perf/runs.py`): 32.
+Unit tests (`unit_tests/`, functions): 1064. Perf endpoints (`perf/runs.py`): 32.
 
 ## Per area
 
@@ -185,7 +185,6 @@ Ids of infonl/podiumd-known-issues.
 | podiumd-chart-44 | 1 |
 | podiumd-chart-48 | 1 |
 | podiumd-chart-49 | 1 |
-| podiumd-chart-55 | 1 |
 | podiumd-chart-56 | 11 |
 | zaakbrug-5 | 2 |
 | zac-3 | 1 |

@@ -88,9 +88,9 @@ RULES = (
     Rule(
         id="keycloak-operator-client-under-master-otp",
         known_issue="podiumd-chart-55",
-        # Not fixed in any chart version yet.
+        # Fixed in podiumd 4.10.2 (helm-charts #760).
         lowest=None,
-        below=None,
+        below=(4, 10, 2),
         condition=_operator_client_under_otp,
         action=(
             "before upgrading: create the keycloak-operator service-account client in master, or make the direct"
