@@ -62,6 +62,8 @@ if TYPE_CHECKING:
 ZAAK_WITHOUT_STARTDATUM_STARTS_TODAY = (5, 11, 0)
 # ZAC refuses a second opschorting by the zaak's eerdere opschorting from this release on (zac-19, #7564).
 SUSPENDED_ONCE_BY_EERDERE_OPSCHORTING = (5, 11, 0)
+# ZAC refuses a verlenging longer than the zaaktype's verlengingstermijn from this release on (zac-51, #7515).
+EXTENSION_UP_TO_VERLENGINGSTERMIJN = (5, 11, 0)
 
 # ZAC asks its converter for native PDF/A and PDF/UA (Gotenberg 9) from this release on; zac-44 shows with it.
 NATIVE_PDFA = (5, 12, 0)
@@ -428,6 +430,46 @@ def test_extension_moves_the_planned_and_final_dates(
     verlenging = section(openzaak_productaanvraag.get(_zaak_url(urls, zaak)), "verlenging")
     assert (verlenging.get("reden"), verlenging.get("duur")) == ("podiumd-tests", "P10D")
     expect_status(verlengen(zac, urls["zac"], zaak, 5), HTTPStatus.FORBIDDEN, HTTPStatus.BAD_REQUEST)
+
+
+@pytest.mark.source(
+    "PZW Sprint 71 regressietest", "Verlengen by more days than the zaaktype's verlengingstermijn gives a warning."
+)
+@pytest.mark.scenario("""
+    Given a zaak in ZAC of a zaaktype that allows verlenging by a verlengingstermijn
+    When the behandelaar extends the zaak by one day more than the verlengingstermijn
+    Then ZAC refuses it
+    And the zaak keeps its streefdatum and fatale datum
+""")
+def test_extension_beyond_the_verlengingstermijn_is_refused(
+    request: pytest.FixtureRequest,
+    podiumd_env: Environment,
+    zac: requests.Session,
+    urls: dict[str, str],
+    openzaak: ApiClient,
+    openzaak_productaanvraag: ApiClient,
+    zac_parameters: JsonObject,
+    zac_zaak: Callable[..., JsonObject],
+) -> None:
+    """Verlengen by verlengingstermijn + 1 days is refused and moves no date."""
+    expect_defect(
+        request,
+        podiumd_env,
+        "zac",
+        lambda version: version < EXTENSION_UP_TO_VERLENGINGSTERMIJN,
+        reason="[zac-51] ZAC before 5.11.0 accepts a verlenging of more days than the zaaktype's verlengingstermijn"
+        " and moves the streefdatum and fatale datum; fixed in ZAC 5.11.0 (#7515)",
+    )
+    zaaktype = openzaak.get(f"{CATALOGI}/zaaktypen/{section(zac_parameters, 'zaaktype')['uuid']}")
+    termijn = _days(zaaktype.get("verlengingstermijn"))
+    if not zaaktype.get("verlengingMogelijk") or termijn is None:
+        pytest.skip(f"zaaktype {zaaktype['identificatie']} allows no verlenging by a verlengingstermijn in days")
+    zaak = zac_zaak()
+    before = _dates(openzaak_productaanvraag, urls, zaak)
+    response = verlengen(zac, urls["zac"], zaak, termijn + 1)
+    with symptom():
+        expect_status(response, HTTPStatus.FORBIDDEN, HTTPStatus.BAD_REQUEST)
+    assert _dates(openzaak_productaanvraag, urls, zaak) == before
 
 
 @pytest.mark.source(
