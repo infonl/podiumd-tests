@@ -171,10 +171,7 @@ def kiss_klant(
         nummers = {"kvk_nummer": random_kvk_nummer(), "vestigingsnummer": random_vestigingsnummer()}
         kvk_body = partij_identificator_body(None, "kvk_nummer", nummers["kvk_nummer"])
         kvk = _kiss_created(kiss, kiss_url, openklant, registry, "partij-identificatoren", kvk_body)
-        identificator = {
-            **partij_identificator_body(partij, "vestigingsnummer", nummers["vestigingsnummer"]),
-            "subIdentificatorVan": {"uuid": kvk["uuid"]},
-        }
+        identificator = partij_identificator_body(partij, "vestigingsnummer", nummers["vestigingsnummer"], kvk)
     _kiss_created(kiss, kiss_url, openklant, registry, "partij-identificatoren", identificator)
     return partij, nummers
 

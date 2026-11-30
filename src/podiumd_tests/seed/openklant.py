@@ -107,10 +107,15 @@ IDENTIFICATOR_TYPES = {
 }
 
 
-def partij_identificator_body(partij: JsonObject | None, kind: str, number: str) -> dict[str, object]:
-    """Return a partij-identificator of kind (a key of IDENTIFICATOR_TYPES) for the partij, or for none."""
+def partij_identificator_body(
+    partij: JsonObject | None, kind: str, number: str, van: JsonObject | None = None
+) -> dict[str, object]:
+    """Return a partij-identificator of kind (a key of IDENTIFICATOR_TYPES) for the partij, or for none.
+
+    van: the KvK-nummer's identificator a vestigingsnummer is a subIdentificator of.
+    """
     objecttype, register = IDENTIFICATOR_TYPES[kind]
-    return {
+    body: dict[str, object] = {
         "identificeerdePartij": ref(partij) if partij else None,
         "anderePartijIdentificator": "",
         "partijIdentificator": {
@@ -120,13 +125,23 @@ def partij_identificator_body(partij: JsonObject | None, kind: str, number: str)
             "codeRegister": register,
         },
     }
+    if van is not None:
+        body["subIdentificatorVan"] = ref(van)
+    return body
 
 
-def make_partij_identificator(
-    openklant: ApiClient, registry: ResourceRegistry, partij: JsonObject, kind: str, number: str
+def make_partij_identificator(  # noqa: PLR0913  # the identificator and its owner
+    openklant: ApiClient,
+    registry: ResourceRegistry,
+    partij: JsonObject,
+    kind: str,
+    number: str,
+    *,
+    van: JsonObject | None = None,
 ) -> JsonObject:
-    """Create a BSN ("bsn"), KvK ("kvk_nummer") or RSIN ("rsin") identificator of a partij."""
-    return _create(openklant, registry, "partij-identificatoren", partij_identificator_body(partij, kind, number))
+    """Create an identificator (partij_identificator_body) of a partij."""
+    body = partij_identificator_body(partij, kind, number, van)
+    return _create(openklant, registry, "partij-identificatoren", body)
 
 
 def make_digitaal_adres(  # noqa: PLR0913  # the address and its owner

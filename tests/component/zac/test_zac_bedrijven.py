@@ -1,4 +1,6 @@
-"""ZAC's companies from the KvK: search, profiles, KvK's error numbers, and a vestiging that is not of the KvK-nummer."""
+"""ZAC's companies from the KvK: search, profiles, KvK's error numbers, contactgegevens from Open Klant, and a vestiging
+that is not of the KvK-nummer.
+"""
 
 from __future__ import annotations
 
@@ -9,6 +11,8 @@ import pytest
 
 from podiumd_tests.basisregistraties import KVK_ANDERE_VESTIGING
 from podiumd_tests.basisregistraties import KVK_FOUTMELDINGEN
+from podiumd_tests.basisregistraties import KVK_NV_HOOFDVESTIGING
+from podiumd_tests.basisregistraties import KVK_RECHTSVORMEN
 from podiumd_tests.basisregistraties import KVK_TEST_ADRES
 from podiumd_tests.basisregistraties import KVK_TEST_HOOFDVESTIGING
 from podiumd_tests.basisregistraties import KVK_TEST_NUMMER
@@ -16,8 +20,18 @@ from podiumd_tests.basisregistraties import KVK_TEST_RSIN
 from podiumd_tests.basisregistraties import KVK_TEST_VESTIGING
 from podiumd_tests.json_data import entries
 from podiumd_tests.json_data import section
+from podiumd_tests.mailpit import own_address
 from podiumd_tests.responses import expect_status
+from podiumd_tests.seed.openklant import make_digitaal_adres
+from podiumd_tests.seed.openklant import make_organisatie
+from podiumd_tests.seed.openklant import make_partij_identificator
+from podiumd_tests.seed.openklant import partijen_of
+from podiumd_tests.seed.openklant import random_phone_number
 from podiumd_tests.zac import read_zaak
+from podiumd_tests.zac_betrokkenen import add_betrokkene
+from podiumd_tests.zac_betrokkenen import betrokkene_roltype
+from podiumd_tests.zac_betrokkenen import betrokkenen
+from podiumd_tests.zac_betrokkenen import read_bedrijf
 from podiumd_tests.zac_betrokkenen import wijzig_initiator
 
 if TYPE_CHECKING:
@@ -25,7 +39,9 @@ if TYPE_CHECKING:
 
     import requests
 
+    from podiumd_tests.clients.api import ApiClient
     from podiumd_tests.json_data import JsonObject
+    from podiumd_tests.seed.registry import ResourceRegistry
 
 pytestmark = [
     pytest.mark.component,
@@ -92,6 +108,63 @@ def test_bedrijf_profiles_show_the_rsin_and_addresses(zac: requests.Session, url
     adressen = {adres.get("type"): adres.get("postcode") for adres in entries(profiel.get("adressen"))}
     assert adressen.keys() == {"bezoekadres", "correspondentieadres"}
     assert adressen["bezoekadres"] == KVK_TEST_ADRES["postcode"]
+
+
+@pytest.mark.requires("openzaak", "openklant")
+@pytest.mark.source(
+    "PZW Sprint 71 PZ-8436",
+    "A bedrijf at vestiging level as initiator or betrokkene shows the e-mail address and telefoonnummer of the Open "
+    "Klant partij with its vestigingsnummer and KvK-nummer.",
+)
+@pytest.mark.source(
+    "upstream infonl/dimpact-zaakafhandelcomponent #5971",
+    "A rechtspersoon shows the contactgegevens of the Open Klant partij with its KvK-nummer.",
+)
+@pytest.mark.scenario("""
+    Given a bedrijf and its vestiging, each with its own e-mail address and telefoonnummer in Open Klant
+    When the behandelaar makes the vestiging the initiator and a belanghebbende of a zaak
+    Then ZAC shows the vestiging's e-mail address and telefoonnummer for both
+    When the behandelaar makes the bedrijf by its KvK-nummer only the initiator
+    Then ZAC shows the bedrijf's own e-mail address and telefoonnummer
+""")
+def test_bedrijf_contactgegevens_are_those_of_its_vestiging(
+    zac: requests.Session,
+    urls: dict[str, str],
+    zac_zaak: Callable[..., JsonObject],
+    openklant: ApiClient,
+    registry: ResourceRegistry,
+) -> None:
+    """ZAC reads a vestiging's contactgegevens from its partij under the KvK-nummer, a rechtspersoon's from its own."""
+    kvk_nummer = KVK_RECHTSVORMEN["nv"].kvk_nummer
+    rechtspersoon, vestiging = make_organisatie(openklant, registry), make_organisatie(openklant, registry)
+    kvk = make_partij_identificator(openklant, registry, rechtspersoon, "kvk_nummer", kvk_nummer)
+    make_partij_identificator(openklant, registry, vestiging, "vestigingsnummer", KVK_NV_HOOFDVESTIGING, van=kvk)
+    expected = {partij["url"]: (own_address(registry), random_phone_number()) for partij in (rechtspersoon, vestiging)}
+    for partij, nummer in ((rechtspersoon, kvk_nummer), (vestiging, KVK_NV_HOOFDVESTIGING)):
+        assert partijen_of(openklant, nummer) == [partij["url"]], f"other Open Klant partijen have {nummer}"
+        for adres in expected[partij["url"]]:
+            make_digitaal_adres(openklant, registry, partij, adres)
+    zaak = zac_zaak()
+    zac_url = urls["zac"]
+
+    def contactgegevens(kvk_nummer: object, vestigingsnummer: object) -> tuple[object, object]:
+        shown = read_bedrijf(zac, zac_url, str(kvk_nummer), str(vestigingsnummer) if vestigingsnummer else None)
+        return shown.get("emailadres"), shown.get("telefoonnummer")
+
+    def initiator_contactgegevens() -> tuple[object, object]:
+        initiator = section(read_zaak(zac, zac_url, str(zaak["uuid"])), "initiatorIdentificatie")
+        return contactgegevens(initiator["kvkNummer"], initiator.get("vestigingsnummer"))
+
+    identificatie = {"type": "VN", "kvkNummer": kvk_nummer, "vestigingsnummer": KVK_NV_HOOFDVESTIGING}
+    expect_status(wijzig_initiator(zac, zac_url, zaak, identificatie, None), HTTPStatus.OK)
+    assert initiator_contactgegevens() == expected[vestiging["url"]]
+    roltype = betrokkene_roltype(zac, zac_url, zaak, "belanghebbende")
+    expect_status(add_betrokkene(zac, zac_url, zaak, roltype, identificatie), HTTPStatus.OK)
+    betrokkene = betrokkenen(zac, zac_url, zaak)[0]
+    assert contactgegevens(betrokkene["kvkNummer"], betrokkene["vestigingsnummer"]) == expected[vestiging["url"]]
+    alleen_kvk = {"type": "RSIN", "kvkNummer": kvk_nummer}
+    expect_status(wijzig_initiator(zac, zac_url, zaak, alleen_kvk, "podiumd-tests rechtspersoon"), HTTPStatus.OK)
+    assert initiator_contactgegevens() == expected[rechtspersoon["url"]]
 
 
 @pytest.mark.parametrize("nummer", KVK_FOUTMELDINGEN)

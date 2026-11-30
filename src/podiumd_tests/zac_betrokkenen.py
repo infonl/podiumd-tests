@@ -79,3 +79,9 @@ def make_person_initiator(
 def ontkoppel_initiator(http: requests.Session, zac_url: str, zaak: JsonObject, reden: str | None) -> requests.Response:
     """Remove the zaak's initiator with the reden; ZAC's answer."""
     return http.delete(f"{zac_url}/rest/zaken/{zaak['uuid']}/initiator", json=_reden_body(reden))
+
+
+def read_bedrijf(http: requests.Session, zac_url: str, kvk_nummer: str, vestigingsnummer: str | None) -> JsonObject:
+    """Return the vestiging, or without vestigingsnummer the rechtspersoon, as ZAC shows a bedrijf betrokkene."""
+    path = f"vestiging/{vestigingsnummer}/{kvk_nummer}" if vestigingsnummer else f"rechtspersoon/kvknummer/{kvk_nummer}"
+    return expect_status(http.get(f"{zac_url}/rest/klanten/{path}"), HTTPStatus.OK).json()

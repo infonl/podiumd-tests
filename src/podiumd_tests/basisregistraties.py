@@ -76,6 +76,9 @@ KVK_RECHTSVORMEN = {
     "owm": KvkBedrijf("90002490", "Onderlinge Waarborgmaatschappij Local Dongplus", "Onderlinge Waarborg Maatschappij"),
     "kerspel": KvkBedrijf("55505201", "Free Stathex", "Kerspel"),
 }
+# The hoofdvestiging of Test NV Katrien (KVK_RECHTSVORMEN["nv"]); unlike KVK_TEST_NUMMER, no test identity's
+# Open Klant partij has it, so the tests of a vestiging's contactgegevens give it their own.
+KVK_NV_HOOFDVESTIGING = "000037143557"
 # The KvK-nummers of KvK's test set that answer an error: 404 with IPD0005 (basisprofiel) or IPD5200 (zoeken).
 KVK_FOUTMELDINGEN = ("90004973", "90002903")
 KVK_GEEN_PRODUCT = "IPD0005"
