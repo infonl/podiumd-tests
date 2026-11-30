@@ -11,6 +11,7 @@ from podiumd_tests.config import ProfileError
 from podiumd_tests.config import default_envs_dir
 from podiumd_tests.config import list_profiles
 from podiumd_tests.config import load_profile
+from podiumd_tests.config import main_checkout
 
 
 def test_parses_a_valid_profile(profile_factory):
@@ -99,3 +100,11 @@ def test_ca_bundle_is_written_whole(env_factory, fake_runner, profile_factory):
     path = env_factory(profile).ca_file
     assert path is not None
     assert Path(path).read_text(encoding="utf-8") == "PEM DATA"
+
+
+def test_main_checkout_of_a_worktree_is_the_repository_holding_its_git_dir(tmp_path):
+    main, worktree = tmp_path / "podiumd-tests", tmp_path / "podiumd-tests/.claude/worktrees/agent-x"
+    worktree.mkdir(parents=True)
+    (main / ".git").mkdir()
+    (worktree / ".git").write_text(f"gitdir: {main}/.git/worktrees/agent-x\n", encoding="utf-8")
+    assert (main_checkout(worktree), main_checkout(main)) == (main, main)

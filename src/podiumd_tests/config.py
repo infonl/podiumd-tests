@@ -26,6 +26,20 @@ WIRING_BY_ESTATE = {"minikube": True, "podiumd-infra": True, "externals": False}
 MAIL_STAYS_INTERNAL_BY_ESTATE = {"minikube": True, "podiumd-infra": True, "externals": False}
 # The repository: src/podiumd_tests/ is two levels below it.
 REPO_ROOT = Path(__file__).resolve().parents[2]
+
+
+def main_checkout(root: Path) -> Path:
+    """Return the main checkout of the repository at root: for a git worktree, the one that holds its .git."""
+    marker = root / ".git"
+    if marker.is_file():
+        gitdir = marker.read_text(encoding="utf-8").removeprefix("gitdir:").strip()
+        # <main>/.git/worktrees/<name>
+        return Path(gitdir).parents[2]
+    return root
+
+
+# The directory that holds podiumd-tests; a worktree's runs share their lock file and ledger with the main checkout.
+SHARED_ROOT = main_checkout(REPO_ROOT).parent
 # Secret sources that read the cluster; without kube access they cannot resolve.
 CLUSTER_SECRET_SOURCES = ("k8s_secret", "pod_env", "zgw_jwt_secret")
 # keyvault: an Azure Key Vault secret ({vault, name}), read with the console's az login.
@@ -138,7 +152,7 @@ class Profile:  # pylint: disable=too-many-instance-attributes  # mirrors the YA
     def setting_path(self, name: str) -> Path | None:
         """Return a path setting, relative to the directory that holds podiumd-tests; None when unset."""
         value = self.settings.get(name)
-        return REPO_ROOT.parent / value if value else None
+        return SHARED_ROOT / value if value else None
 
     def is_allowed(self, setting: str) -> bool:
         """Whether an opt-in setting that changes the owner's configuration is "true"."""
