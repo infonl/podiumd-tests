@@ -13,7 +13,6 @@ from podiumd_tests.bootstrap.steps import ADMIN
 from podiumd_tests.json_data import section
 from podiumd_tests.mailpit import own_address
 from podiumd_tests.mailpit import received_message
-from podiumd_tests.responses import get_entries
 from podiumd_tests.zac import zaak_status
 from podiumd_tests.zac_documents import OPENBAAR_MAIL
 from podiumd_tests.zac_documents import kept_mail
@@ -22,6 +21,7 @@ from podiumd_tests.zac_taken import AANVULLENDE_INFORMATIE
 from podiumd_tests.zac_taken import ADVIES_EXTERN
 from podiumd_tests.zac_taken import complete_task
 from podiumd_tests.zac_taken import started_taak
+from podiumd_tests.zac_taken import zaak_taken
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -160,5 +160,5 @@ def test_aanvullende_informatie_mails_and_returns_the_zaak_to_intake(
 
     _, message = mailed()
     assert pdfs(message) == 2
-    taken = get_entries(zac, f"{zac_url}/rest/taken/zaak/{zaak['uuid']}")
+    taken = zaak_taken(zac, zac_url, str(zaak["uuid"]))
     assert sorted(str(item.get("status")) for item in taken) == sorted(["AFGEROND", str(taak.get("status"))]), taken

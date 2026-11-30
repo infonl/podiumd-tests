@@ -50,11 +50,16 @@ def vrijgeven_taken(http: requests.Session, zac_url: str, taken: list[JsonObject
     return http.put(f"{zac_url}/rest/taken/lijst/vrijgeven", json=body)
 
 
+def zaak_taken(http: requests.Session, zac_url: str, zaak_uuid: str) -> list[JsonObject]:
+    """Return ZAC's taken of the zaak, open and afgerond."""
+    return get_entries(http, f"{zac_url}/rest/taken/zaak/{zaak_uuid}")
+
+
 def open_task(http: requests.Session, zac_url: str, zaak_uuid: str, name: str) -> JsonObject:
     """Wait until the zaak has an open task of this name, as ZAC lists it (with its formioFormulier)."""
 
     def found() -> JsonObject | None:
-        tasks = get_entries(http, f"{zac_url}/rest/taken/zaak/{zaak_uuid}")
+        tasks = zaak_taken(http, zac_url, zaak_uuid)
         open_tasks = (task for task in tasks if task.get("status") != AFGEROND)
         return next((task for task in open_tasks if task.get("naam") == name), None)
 

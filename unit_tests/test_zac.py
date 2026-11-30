@@ -662,6 +662,7 @@ def test_assignment_is_group_and_behandelaar():
 def test_listed_assignment_is_group_and_behandelaar_of_a_search_result():
     assert zac.listed_assignment({"groepId": "g1", "behandelaarGebruikersnaam": "u1"}) == ("g1", "u1")
     assert zac.listed_assignment({"groepId": "g1"}) == ("g1", None)
+    assert zac.listed_assignment({"groepID": "g1", "behandelaarGebruikersnaam": "u1"}) == ("g1", "u1")
 
 
 def test_configure_zaaktype_saves_the_cmmn_model_groep_resultaattype_and_user_events(fake_http):

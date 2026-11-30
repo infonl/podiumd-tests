@@ -596,8 +596,8 @@ def assignment(item: JsonObject) -> tuple[object, object]:
 
 
 def listed_assignment(item: JsonObject) -> tuple[object, object]:
-    """(group id, behandelaar id) of a zaak as ZAC's search lists it."""
-    return item.get("groepId"), item.get("behandelaarGebruikersnaam")
+    """(group id, behandelaar id) of a zaak or taak as ZAC's search lists it; a taak has groepID."""
+    return item.get("groepId", item.get("groepID")), item.get("behandelaarGebruikersnaam")
 
 
 def verdelen(

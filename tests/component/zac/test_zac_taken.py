@@ -22,7 +22,6 @@ from podiumd_tests.json_data import section
 from podiumd_tests.json_data import strings
 from podiumd_tests.responses import describe
 from podiumd_tests.responses import expect_status
-from podiumd_tests.responses import get_entries
 from podiumd_tests.wait import wait_until
 from podiumd_tests.zac import GERELATEERD
 from podiumd_tests.zac import LIST_TIMEOUT
@@ -54,6 +53,7 @@ from podiumd_tests.zac_taken import read_taak
 from podiumd_tests.zac_taken import start_human_task
 from podiumd_tests.zac_taken import started_taak
 from podiumd_tests.zac_taken import wijzig_taak
+from podiumd_tests.zac_taken import zaak_taken
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -270,7 +270,7 @@ def test_taak_needs_a_group(
     zaak = zac_taken_zaak()
     refused = start_human_task(zac, urls["zac"], zaak, AANVULLENDE_INFORMATIE, None)
     expect_status(refused, HTTPStatus.BAD_REQUEST)
-    assert get_entries(zac, f"{urls['zac']}/rest/taken/zaak/{zaak['uuid']}") == []
+    assert zaak_taken(zac, urls["zac"], str(zaak["uuid"])) == []
 
 
 def _acties(zac: requests.Session, zac_url: str, zaak: JsonObject) -> set[str]:

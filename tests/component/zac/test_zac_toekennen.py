@@ -37,13 +37,18 @@ from podiumd_tests.zac import toekennen_mij
 from podiumd_tests.zac import verdelen
 from podiumd_tests.zac import vrijgeven
 from podiumd_tests.zac_search import search_all
+from podiumd_tests.zac_search import zaak_taken_query
 from podiumd_tests.zac_search import zaaktype_filter
 from podiumd_tests.zac_signaleringen import signalering_mail
+from podiumd_tests.zac_taken import ADVIES_INTERN
 from podiumd_tests.zac_taken import complete_task
 from podiumd_tests.zac_taken import open_task
 from podiumd_tests.zac_taken import read_taak
+from podiumd_tests.zac_taken import start_human_task
 from podiumd_tests.zac_taken import toekennen_taak
 from podiumd_tests.zac_taken import verdelen_taken
+from podiumd_tests.zac_taken import vrijgeven_taken
+from podiumd_tests.zac_taken import zaak_taken
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -63,7 +68,7 @@ RELEASES_IN_ZAAK_BEWERKEN = (5, 11, 0)
 # More zaken than one page of ZAC's werklijsten (WERKLIJST_ROWS), at the lower end of the ZAC team's 40-100.
 BULK = 40
 WERKLIJST_ROWS = 25
-# ZAC indexes, assigns and releases BULK zaken one by one: its job assigned 63 in 120 s on minikube.
+# ZAC indexes, assigns and releases BULK zaken or taken one by one: its job assigned 63 in 120 s on minikube.
 BULK_TIMEOUT = 600
 ZAC_TEAM = pytest.mark.source(
     "podiumd-tests",
@@ -170,6 +175,37 @@ def test_zaak_verdeeld_to_a_group_alone_loses_its_behandelaar(
     )
 
 
+def _verdeeld_and_vrijgegeven(  # the werklijst, its items and the two bulk actions
+    zac: requests.Session,
+    zac_url: str,
+    query: JsonObject,
+    ids: list[str],
+    verdeel: Callable[[], requests.Response],
+    vrijgeef: Callable[[], requests.Response],
+    zac_group: str,
+) -> None:
+    """Verdeel the sorted ids to the group and the test admin, then vrijgeef them; each once the werklijst lists all.
+
+    The werklijst is ZAC's search with the query, read page by page as its list shows it.
+    """
+    soort = f"{len(ids)} {str(query['type']).lower()}"
+
+    def are_all(wanted: tuple[object, object] | None) -> bool:
+        """None: any assignment. On a mismatch, wait_until reports the listed assignments' counts."""
+        found = search_all(zac, zac_url, WERKLIJST_ROWS, **query)
+        # ZAC's index keeps zaken of this zaaktype that other tests deleted with a 500 (open-zaak-1).
+        listed = {str(item["id"]): listed_assignment(item) for item in found if str(item["id"]) in ids}
+        assert sorted(listed) == ids, f"listed {len(listed)} of {soort}"
+        assert wanted is None or set(listed.values()) == {wanted}, f"listed {Counter(listed.values())}"
+        return True
+
+    wait_until(lambda: are_all(None), timeout=BULK_TIMEOUT, description=f"{soort} in the werklijst")
+    expect_status(verdeel(), HTTPStatus.OK, HTTPStatus.NO_CONTENT)
+    wait_until(lambda: are_all((zac_group, ADMIN.username)), timeout=BULK_TIMEOUT, description=f"{soort} verdeeld")
+    expect_status(vrijgeef(), HTTPStatus.OK, HTTPStatus.NO_CONTENT)
+    wait_until(lambda: are_all((zac_group, None)), timeout=BULK_TIMEOUT, description=f"{soort} vrijgegeven")
+
+
 @pytest.mark.slow
 @pytest.mark.xdist_group("zac-eigen-zaaktype")
 @pytest.mark.source("podiumd-tests", "Verdelen and vrijgeven of more zaken than one werklijst page.")
@@ -189,25 +225,53 @@ def test_two_pages_of_zaken_are_assigned_and_released(
     zac_group: str,
 ) -> None:
     """Verdelen and vrijgeven of BULK zaken reach each of them, as the werkvoorraad lists them page by page."""
+    zac_url = urls["zac"]
     zaaktype = section(zac_eigen_zaaktype, "zaaktype")
     zaaktype_url = openzaak.url(f"{CATALOGI}/zaaktypen/{zaaktype['uuid']}")
     uuids = sorted(str(make_zaak(openzaak, registry, zaaktype_url)["uuid"]) for _ in range(BULK))
     query = {"type": "ZAAK", "alleenOpenstaandeZaken": True, "filters": zaaktype_filter(str(zaaktype["omschrijving"]))}
+    _verdeeld_and_vrijgegeven(
+        zac,
+        zac_url,
+        query,
+        uuids,
+        lambda: verdelen(zac, zac_url, uuids, zac_group, ADMIN.username),
+        lambda: vrijgeven(zac, zac_url, uuids),
+        zac_group,
+    )
 
-    def are_all(wanted: tuple[object, object] | None) -> bool:
-        """None: any assignment. On a mismatch, wait_until reports the listed assignments' counts."""
-        found = search_all(zac, urls["zac"], WERKLIJST_ROWS, **query)
-        # ZAC's index keeps zaken of this zaaktype that other tests deleted with a 500 (open-zaak-1).
-        listed = {str(item["id"]): listed_assignment(item) for item in found if str(item["id"]) in uuids}
-        assert sorted(listed) == uuids, f"listed {len(listed)} of {BULK} zaken"
-        assert wanted is None or set(listed.values()) == {wanted}, f"listed {Counter(listed.values())}"
-        return True
 
-    wait_until(lambda: are_all(None), timeout=BULK_TIMEOUT, description=f"{BULK} zaken in the werkvoorraad")
-    expect_status(verdelen(zac, urls["zac"], uuids, zac_group, ADMIN.username), HTTPStatus.NO_CONTENT)
-    wait_until(lambda: are_all((zac_group, ADMIN.username)), timeout=BULK_TIMEOUT, description=f"{BULK} zaken verdeeld")
-    expect_status(vrijgeven(zac, urls["zac"], uuids), HTTPStatus.NO_CONTENT)
-    wait_until(lambda: are_all((zac_group, None)), timeout=BULK_TIMEOUT, description=f"{BULK} zaken vrijgegeven")
+@pytest.mark.slow
+@pytest.mark.requires("pabc", "cluster")  # fixture behandeling's throwaway zaaktype
+@pytest.mark.xdist_group("zac-taken-zaaktype")
+@pytest.mark.source("PZW Sprint 71 regressietest", "Verdelen and vrijgeven of taken in bulk.")
+@pytest.mark.scenario("""
+    Given 40 taken Advies intern of a zaak in a group, without behandelaar, more than one page of the takenlijst
+    When the behandelaar assigns all of them to the group and a behandelaar
+    Then the takenlijst lists all 40 with that group and behandelaar
+    When the behandelaar releases all of them
+    Then the takenlijst lists all 40 with that group and no behandelaar
+""")
+def test_two_pages_of_taken_are_assigned_and_released(
+    zac: requests.Session, urls: dict[str, str], behandeling: JsonObject, zac_group: str
+) -> None:
+    """Verdelen and vrijgeven of BULK taken reach each of them, as the takenlijst lists them page by page."""
+    zac_url = urls["zac"]
+    for _ in range(BULK):
+        started = start_human_task(zac, zac_url, behandeling, ADVIES_INTERN, zac_group, taakdata={"vraag": "bulk"})
+        expect_status(started, HTTPStatus.OK, HTTPStatus.NO_CONTENT)
+    taken = zaak_taken(zac, zac_url, str(behandeling["uuid"]))
+    ids = sorted(str(taak["id"]) for taak in taken)
+    assert len(ids) == BULK, f"zaak {behandeling['identificatie']} has {len(ids)} of {BULK} taken"
+    _verdeeld_and_vrijgegeven(
+        zac,
+        zac_url,
+        zaak_taken_query(str(behandeling["identificatie"])),
+        ids,
+        lambda: verdelen_taken(zac, zac_url, taken, zac_group, ADMIN.username),
+        lambda: vrijgeven_taken(zac, zac_url, taken),
+        zac_group,
+    )
 
 
 @ZAC_TEAM

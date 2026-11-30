@@ -125,12 +125,17 @@ def is_zaak_listed(http: requests.Session, zac_url: str, zaak: JsonObject, **fla
     return zaak_zoekresultaat(http, zac_url, zaak, **flags) is not None
 
 
+def zaak_taken_query(zaak_identificatie: str) -> JsonObject:
+    """ZAC's search for the taken of the zaak."""
+    return {"type": "TAAK", "zoeken": {"TAAK_ZAAK_ID": zaak_identificatie}}
+
+
 def taak_zoekresultaat(http: requests.Session, zac_url: str, taak: JsonObject, **flags: bool) -> JsonObject | None:
     """Return the taak as ZAC's search for taken lists it, or None; flags are its alleen* filters.
 
     Matched by id: ZAC's index can hold taken of deleted zaken whose identificatie Open Zaak gave out again.
     """
-    query = {"type": "TAAK", "zoeken": {"TAAK_ZAAK_ID": taak["zaakIdentificatie"]}}
+    query = zaak_taken_query(str(taak["zaakIdentificatie"]))
     return _zoekresultaat(http, zac_url, str(taak["id"]), query, **flags)
 
 
