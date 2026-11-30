@@ -24,6 +24,9 @@ pytestmark = [
         "PI test_cni.py",
         "Cilium is the node's CNI dataplane and service proxy, configured as ExternalsPodiumD's clusters.",
     ),
+    pytest.mark.check_env(
+        "platform", "set the named cilium-config keys (kube-system), or make every Cilium agent ready"
+    ),
 ]
 
 KUBE_SYSTEM = "kube-system"

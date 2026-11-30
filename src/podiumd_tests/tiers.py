@@ -1,4 +1,4 @@
-"""Tier presets: what `podiumd-tests run --tier X` selects."""
+"""Tier presets: what `podiumd-tests run --tier X` and `podiumd-tests check-env` select."""
 
 from __future__ import annotations
 
@@ -14,10 +14,12 @@ class Tier:
     description: str
     # Run on pytest-xdist workers (profile setting pytest_workers).
     parallel: bool = False
+    # Only reads: takes no lock and needs no bootstrapped infra.
+    read_only: bool = False
 
 
 TIERS: dict[str, Tier] = {
-    "smoke": Tier(("tests/smoke",), "not destructive", "read-only: is it up and wired"),
+    "smoke": Tier(("tests/smoke",), "not destructive", "read-only: is it up and wired", read_only=True),
     "core": Tier(
         ("tests/smoke", "tests/component", "tests/integration"),
         "(smoke or core) and not destructive",
@@ -36,5 +38,16 @@ TIERS: dict[str, Tier] = {
         "destructive",
         "destructive and chaos tests; opt-in",
         parallel=True,
+    ),
+}
+CHECK_ENV = "check-env"
+# The run tiers and check-env, which is no tier: every profile may run it.
+SELECTIONS: dict[str, Tier] = {
+    **TIERS,
+    CHECK_ENV: Tier(
+        ("tests/smoke", "tests/component"),
+        "check_env and not destructive",
+        "read-only: is the environment healthy and set up right",
+        read_only=True,
     ),
 }

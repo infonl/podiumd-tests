@@ -22,7 +22,11 @@ if TYPE_CHECKING:
     from podiumd_tests.credentials import SecretResolver
     from podiumd_tests.environment import Environment
 
-pytestmark = [pytest.mark.smoke, pytest.mark.requires("openzaak")]
+pytestmark = [
+    pytest.mark.smoke,
+    pytest.mark.requires("openzaak"),
+    pytest.mark.check_env("wiring", "make Open Zaak's Autorisaties API know the profile's ZGW client and secret"),
+]
 
 
 @pytest.fixture(name="client_id")

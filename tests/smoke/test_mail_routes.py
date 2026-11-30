@@ -25,6 +25,7 @@ pytestmark = [
         "podiumd-tests",
         "Minikube and QA send mail only inside the cluster: every SMTP host is a cluster Service or no server.",
     ),
+    pytest.mark.check_env("wiring", "point the SMTP host to a Service in the cluster (Mailpit or the mail relay)"),
 ]
 
 

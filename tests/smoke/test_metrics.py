@@ -43,7 +43,13 @@ if TYPE_CHECKING:
     from podiumd_tests.credentials import SecretResolver
     from podiumd_tests.environment import Environment
 
-pytestmark = [pytest.mark.smoke, pytest.mark.requires("grafana")]
+pytestmark = [
+    pytest.mark.smoke,
+    pytest.mark.requires("grafana"),
+    pytest.mark.check_env(
+        "platform", "make the named targets, monitors or pods reach Prometheus and Loki (ServiceMonitor, Alloy)"
+    ),
+]
 
 # Known monitors without targets, by name suffix: they xfail instead of fail.
 EMPTY_MONITORS = {

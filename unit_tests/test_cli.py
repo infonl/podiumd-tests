@@ -28,6 +28,8 @@ from podiumd_tests.process import ProcessError
 from podiumd_tests.responses import UnexpectedStatusError
 from podiumd_tests.seed import volume
 from podiumd_tests.sweep import Swept
+from podiumd_tests.tiers import CHECK_ENV
+from podiumd_tests.tiers import TIERS
 
 
 def test_draft_profile_keeps_the_first_host_per_component_and_smoke_only():
@@ -117,6 +119,14 @@ def test_parallel_tiers_run_on_xdist_workers(tmp_path, profile_factory, monkeypa
     )
     found = selection[selection.index("-n") + 1] if "-n" in selection else None
     assert found == workers
+
+
+def test_check_env_selects_the_marked_tests_serially_on_any_profile(tmp_path, profile_factory):
+    args = argparse.Namespace(keep_data=False, envs_dir="envs", pytest_args=[])
+    selection = cli.pytest_selection(profile_factory(), CHECK_ENV, "2610071230a3f1", tmp_path / "j.xml", args)
+    assert selection[selection.index("-m") + 1] == "check_env and not destructive"
+    assert "-n" not in selection
+    assert CHECK_ENV not in TIERS  # no profile's allowed_tiers names it
 
 
 @pytest.mark.parametrize(("cpus", "workers"), [(24, 8), (16, 8), (12, 6), (8, 4), (4, 2), (2, 1), (1, 1), (None, 1)])

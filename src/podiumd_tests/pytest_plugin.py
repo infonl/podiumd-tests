@@ -16,9 +16,11 @@ from typing import cast
 
 import pytest
 
+from podiumd_tests import check_env
 from podiumd_tests import replicas
 from podiumd_tests import results
 from podiumd_tests import scenarios
+from podiumd_tests import sources
 from podiumd_tests.bootstrap import names
 from podiumd_tests.bootstrap import runner
 from podiumd_tests.bootstrap import steps
@@ -36,8 +38,6 @@ from podiumd_tests.seed import openzaak as openzaak_seed
 from podiumd_tests.seed.objecten import versioned_objecttype_url
 from podiumd_tests.seed.registry import ResourceRegistry
 from podiumd_tests.seed.zac_zaaktype import zac_as_admin
-from podiumd_tests.sources import source_problems
-from podiumd_tests.sources import sources
 from podiumd_tests.workloads import skip_older_than
 from podiumd_tests.zac import clean_up_zaak
 from podiumd_tests.zac import create_zaak
@@ -559,11 +559,14 @@ def fixture_bpmn_zaak(
 
 
 def _check_markers(config: pytest.Config, items: list[pytest.Item]) -> None:
-    """Stop the run on a malformed source or scenario marker.
+    """Stop the run on a malformed source, scenario or check_env marker.
 
     A UsageError ends a pytest-xdist worker without its message: there the test errors at setup instead.
     """
-    found = {item: [*source_problems(item), *scenarios.scenario_problems(item)] for item in items}
+    found = {
+        item: [*sources.source_problems(item), *scenarios.scenario_problems(item), *check_env.marker_problems(item)]
+        for item in items
+    }
     problems = {item: lines for item, lines in found.items() if lines}
     if problems and not hasattr(config, "workerinput"):
         raise pytest.UsageError("\n".join(line for lines in problems.values() for line in lines))
@@ -573,11 +576,11 @@ def _check_markers(config: pytest.Config, items: list[pytest.Item]) -> None:
 
 @pytest.hookimpl(tryfirst=True)  # before xdist reads the groups
 def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item]) -> None:
-    """Put the destructive tests in one xdist group; record each test's sources and scenario as junit properties.
+    """Put the destructive tests in one xdist group; record each test's sources, scenario and check_env in junit.
 
     Tests using several_replicas are destructive where the fixture switches pods (tier chaos), so the
     switch runs once, apart from parallel tests. A test without a valid source marker, or with a malformed
-    scenario, stops the run (_check_markers).
+    scenario or check_env marker, stops the run (_check_markers).
     """
     _check_markers(config, items)
     switching = any(
@@ -588,7 +591,8 @@ def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item
             item.add_marker(pytest.mark.destructive)
         if item.get_closest_marker("destructive"):
             item.add_marker(pytest.mark.xdist_group("destructive"))
-        item.user_properties += [("source", source) for source in sources(item)]
+        item.user_properties += [("source", source) for source in sources.sources(item)]
+        item.user_properties += check_env.properties(item)
         text = scenarios.scenario(item)
         if text:
             item.user_properties.append(("scenario", text))

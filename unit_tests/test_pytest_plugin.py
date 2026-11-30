@@ -517,3 +517,50 @@ def test_progress_file_counts_the_tests_of_all_xdist_workers(pytester):
     assert fields[0] == ["collected", "2", "tests"]
     assert [f[:2] for f in fields[1:]] == [["1/2", "passed"], ["2/2", "passed"]]
     assert sorted(f[2] for f in fields[1:]) == ["test_two.py::test_one", "test_two.py::test_two"]
+
+
+def test_check_env_becomes_junit_properties_and_a_malformed_one_stops_the_run(pytester):
+    pytester.makeconftest(INNER_CONFTEST)
+    pytester.makepyfile(
+        """
+import pytest
+
+pytestmark = pytest.mark.check_env("platform", "redeploy")
+
+
+@pytest.mark.check_env("wiring", "fix the Service")
+def test_checked(request):
+    assert [p for p in request.node.user_properties if p[0] in {"check_env", "fix"}] == [
+        ("check_env", "wiring"),
+        ("fix", "fix the Service"),
+    ]
+
+
+def test_unchecked():
+    pass
+"""
+    )
+    pytester.runpytest_inprocess(*INNER_ARGS, "-m", "check_env").assert_outcomes(passed=2)
+    pytester.makepyfile(
+        """
+import pytest
+
+
+@pytest.mark.check_env("elsewhere", "fix")
+def test_unknown_group():
+    pass
+
+
+@pytest.mark.check_env("platform", "fix")
+def test_seeded(need_bootstrap):
+    pass
+"""
+    )
+    result = pytester.runpytest_inprocess(*INNER_ARGS)
+    assert result.ret == pytest.ExitCode.USAGE_ERROR
+    result.stderr.fnmatch_lines(
+        [
+            "*test_unknown_group: check_env needs a group of platform, *",
+            "*test_seeded: check_env test needs bootstrap (fixture need_bootstrap)",
+        ]
+    )

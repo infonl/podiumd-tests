@@ -29,6 +29,9 @@ pytestmark = [
         "podiumd-tests",
         "helm upgrade never applies CRDs; a forgotten apply or an old schema stays invisible until an operator or CR write fails.",
     ),
+    pytest.mark.check_env(
+        "platform", "apply the CRDs of the running operator version with its helm-charts install script"
+    ),
 ]
 
 # Operator Deployment name -> the API group whose CRDs it owns.

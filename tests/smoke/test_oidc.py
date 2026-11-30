@@ -33,7 +33,10 @@ if TYPE_CHECKING:
 
     from podiumd_tests.environment import Environment
 
-pytestmark = pytest.mark.smoke
+pytestmark = [
+    pytest.mark.smoke,
+    pytest.mark.check_env("wiring", "fix the app's OIDC settings or its client in Keycloak"),
+]
 
 
 @pytest.mark.source(

@@ -32,6 +32,7 @@ from podiumd_tests import hygiene
 from podiumd_tests import lock
 from podiumd_tests import release_rules
 from podiumd_tests import results
+from podiumd_tests import tiers
 from podiumd_tests import workloads
 from podiumd_tests.bootstrap.runner import bootstrap
 from podiumd_tests.bootstrap.runner import has_failure
@@ -54,7 +55,6 @@ from podiumd_tests.process import ProcessError
 from podiumd_tests.seed import volume
 from podiumd_tests.sweep import sweep
 from podiumd_tests.sweep import sweep_report
-from podiumd_tests.tiers import TIERS
 from podiumd_tests.wait import parse_duration
 
 if TYPE_CHECKING:
@@ -386,7 +386,7 @@ def pytest_selection(
     profile: config.Profile, tier_name: str, run_id: str, junit: Path, args: argparse.Namespace
 ) -> list[str]:
     """Return the pytest arguments of a run: the tier's paths and markers, the run tag and the results files."""
-    tier = TIERS[tier_name]
+    tier = tiers.SELECTIONS[tier_name]
     paths = [str(config.REPO_ROOT / path) for path in tier.paths if (config.REPO_ROOT / path).is_dir()]
     positional = [arg for arg in args.pytest_args if not arg.startswith("-")]
     given = [arg for arg in positional if (config.REPO_ROOT / arg.split("::")[0]).exists()]
@@ -567,8 +567,9 @@ def _run_tier(args: argparse.Namespace) -> int:
         print(f"tier {args.tier!r} is not allowed for {profile.name} (allowed: {allowed})", file=sys.stderr)
         return EXIT_NOT_ALLOWED
     env = Environment(profile)
+    tier = tiers.TIERS[args.tier]
     with group("doctor"):
-        preflight = _is_preflight_ok(env, args, infra=args.tier != "smoke")
+        preflight = _is_preflight_ok(env, args, infra=not tier.read_only)
     if not preflight:
         return EXIT_CONFIG
     info = results.RunInfo(
@@ -590,13 +591,12 @@ def _run_tier(args: argparse.Namespace) -> int:
     junit = Path(sink.location(f"{directory}/junit.xml"))
     junit.parent.mkdir(parents=True, exist_ok=True)
     info.selection = pytest_selection(profile, args.tier, info.run_id, junit, args)
-    # Smoke only reads; every other tier writes to the environment and takes its lock. Policy drops are
-    # recorded by the tests that expect them (tests/component/platform/test_network_policy.py), not the run.
+    # Policy drops are recorded by the tests that expect them (tests/component/platform/test_network_policy.py).
     before = _cluster_state(env)
     lower_priority()
     with (
         group(f"pytest {args.tier}"),
-        nullcontext() if args.tier == "smoke" else lock.held(env, f"run {args.tier} {profile.name}"),
+        nullcontext() if tier.read_only else lock.held(env, f"run {args.tier} {profile.name}"),
     ):
         info.exit_code = int(pytest.main(info.selection))
     info.finished = results.now_iso()
@@ -730,7 +730,7 @@ def _add_run_command(add_parser: _AddParser) -> None:
     """Add the run subcommand."""
     run = _env_command(add_parser, "run", "run a tier against an environment")
     run.add_argument(
-        "--tier", choices=sorted(TIERS), default=_from_env("tier", "smoke"), help="tier to run (default: smoke)"
+        "--tier", choices=sorted(tiers.TIERS), default=_from_env("tier", "smoke"), help="tier to run (default: smoke)"
     )
     run.add_argument(
         "--results-dir",

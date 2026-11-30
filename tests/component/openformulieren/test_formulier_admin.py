@@ -58,6 +58,7 @@ def test_admin_page_renders_its_javascript_bundle(
     When Open Formulieren's own checks for broken forms run
     Then no check finds a broken form definition or form logic
 """)
+@pytest.mark.check_env("configuration", "repair the named form definitions or logic in the Open Formulieren admin")
 def test_open_formulieren_finds_no_broken_forms(podiumd_env: Environment) -> None:
     """Open Formulieren's bin/report_*.py checks find no broken form definitions or logic (as after an upgrade)."""
     results = run_snippet(

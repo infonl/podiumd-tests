@@ -81,6 +81,7 @@ def test_database(podiumd_env: Environment, component: str) -> None:
     When the app calls each service its configuration references with that service's credentials
     Then every service lists its API without a problem
 """)
+@pytest.mark.check_env("wiring", "fix the Service's api_root or credentials in the app's admin (Services)")
 def test_zgw_services_authenticate(request: pytest.FixtureRequest, podiumd_env: Environment, component: str) -> None:
     """Every zgw_consumers Service the app's config references lists its API with the Service's own credentials (PI)."""
     problems = service_problems(podiumd_env, component)
@@ -115,6 +116,7 @@ def test_zgw_services_authenticate(request: pytest.FixtureRequest, podiumd_env: 
     And every certificate stays valid for at least the minimum number of days ahead
     And each server certificate alone verifies its service's host
 """)
+@pytest.mark.check_env("certificates", "fix the Service's client or server certificate in the app's admin (Services)")
 def test_zgw_service_certificates(podiumd_env: Environment, component: str) -> None:
     """The mTLS certificates of the app's referenced Services are set up right; none set passes."""
     assert certificate_problems(podiumd_env, component) == []
@@ -132,6 +134,7 @@ def test_zgw_service_certificates(podiumd_env: Environment, component: str) -> N
     When its configuration is read
     Then every configuration field PodiumD sets references an existing service
 """)
+@pytest.mark.check_env("wiring", "select a Service for the named configuration field in the app's admin")
 def test_config_references_services(podiumd_env: Environment, component: str) -> None:
     """The app's config fields that PodiumD sets reference a Service in every row."""
     assert reference_problems(podiumd_env, component) == []

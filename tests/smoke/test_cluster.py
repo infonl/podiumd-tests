@@ -54,6 +54,7 @@ pytestmark = [pytest.mark.smoke, pytest.mark.cluster, pytest.mark.requires("clus
     When the environment's Deployments and StatefulSets are read
     Then each has all its wanted replicas ready
 """)
+@pytest.mark.check_env("platform", "read the events of the workload's pods (kubectl describe) and fix the cause")
 def test_workloads_ready(podiumd_env: Environment) -> None:
     """Every Deployment and StatefulSet has all wanted replicas ready."""
     not_ready = unready_workloads(podiumd_env.workloads())
@@ -68,6 +69,7 @@ def test_workloads_ready(podiumd_env: Environment) -> None:
     When the Deployments and StatefulSets of the Helm releases are read
     Then each runs the number of replicas its release sets
 """)
+@pytest.mark.check_env("platform", "scale the workload back to its release's replicas, or redeploy the release")
 def test_workloads_have_their_helm_replicas(podiumd_env: Environment) -> None:
     """Every Deployment and StatefulSet of a Helm release runs the replicas its release sets."""
     drift = replica_drift(podiumd_env)
@@ -86,6 +88,7 @@ def test_workloads_have_their_helm_replicas(podiumd_env: Environment) -> None:
     When the environment's long-running pods are read
     Then each pod is Running with all its containers ready
 """)
+@pytest.mark.check_env("platform", "read the pod's events and logs (kubectl describe, kubectl logs) and fix the cause")
 def test_pods_healthy(podiumd_env: Environment) -> None:
     """Every long-running pod is Running with all containers ready (catches a stuck 1/2 sidecar)."""
     unhealthy = unhealthy_pods(podiumd_env.items("pods"))
@@ -105,6 +108,7 @@ def test_pods_healthy(podiumd_env: Environment) -> None:
     Then no setup Job failed
     And the latest run of each CronJob did not fail
 """)
+@pytest.mark.check_env("platform", "read the Job's logs, fix the cause and rerun the Job with helm upgrade")
 def test_jobs_succeeded(podiumd_env: Environment) -> None:
     """No setup Job failed, and the latest run of each CronJob did not fail."""
     keycloaks = podiumd_env.items(KEYCLOAKS) if "keycloak-operator" in podiumd_env.deployment_names else []
@@ -149,6 +153,7 @@ def test_images_are_pinned(podiumd_env: Environment) -> None:
     When the containers of the environment's workloads are read
     Then each requests CPU and memory
 """)
+@pytest.mark.check_env("platform", "set resources.requests of the container in the release's values")
 def test_containers_request_cpu_and_memory(podiumd_env: Environment) -> None:
     """Every container requests CPU and memory, so the scheduler places it by size."""
     found = [m for w in podiumd_env.workloads() for m in missing_requests(w)]
