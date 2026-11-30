@@ -256,11 +256,15 @@ def test_kiss_keeps_the_contactmoment_details(
     "upstream KISS-frontend Kiss.Bff.EndToEndTest VraagScenarios",
     "The VACs and kennisartikelen looked at during a vraag are saved as its gerelateerde bronnen.",
 )
+@pytest.mark.source(
+    "PC Koppelingen gemeentelijk landschap, intake en activatie van Contact",
+    "A page of a crawled website can be linked to a contactmoment like a VAC or kennisartikel.",
+)
 @pytest.mark.scenario("""
     Given a contactmoment the KCC medewerker saved in KISS
-    And the medewerker looked at a VAC and a kennisartikel for the vraag
+    And the medewerker looked at a VAC, a kennisartikel and a website page for the vraag
     When KISS stores the contactmoment's details
-    Then KISS's managementinformatie reports the VAC and the kennisartikel as its bronnen
+    Then KISS's managementinformatie reports all three as its bronnen
 """)
 def test_kiss_reports_the_bronnen_of_a_contactmoment(
     kiss: requests.Session,
@@ -281,6 +285,7 @@ def test_kiss_reports_the_bronnen_of_a_contactmoment(
     bronnen = [
         {"soort": "VAC", "titel": registry.tagged("vac"), "url": f"{KENNIS_URL}vac"},
         {"soort": "Kennisbank", "titel": registry.tagged("kennisartikel"), "url": f"{KENNIS_URL}kennis"},
+        {"soort": "Website", "titel": registry.tagged("website"), "url": f"{KENNIS_URL}website"},
     ]
     kiss_contactmomentdetails(kiss, urls["kiss"], saved, vraag="podiumd-tests", bronnen=bronnen)
     report = kiss_rapportage(http, urls["kiss"], key, start, datetime.now(UTC) + timedelta(minutes=1))
