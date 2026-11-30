@@ -130,6 +130,21 @@ def save_zaakafhandelparameters(http: requests.Session, zac_url: str, parameters
     )
 
 
+def change_zaakafhandelparameters(
+    http: requests.Session, zac_url: str, zaaktype_uuid: str, registry: ResourceRegistry, **fields: object
+) -> JsonObject:
+    """Save these fields in the zaaktype's zaakafhandelparameters; cleanup restores their values; the saved ones."""
+    parameters = read_zaakafhandelparameters(http, zac_url, zaaktype_uuid)
+    before = {name: parameters.get(name) for name in fields}
+
+    def restore() -> None:
+        current = read_zaakafhandelparameters(http, zac_url, zaaktype_uuid)
+        save_zaakafhandelparameters(http, zac_url, {**current, **before})
+
+    registry.add(f"{', '.join(fields)} of zaaktype {zaaktype_uuid}", restore)
+    return save_zaakafhandelparameters(http, zac_url, {**parameters, **fields})
+
+
 def put_zaakafhandelparameters(http: requests.Session, zac_url: str, parameters: JsonObject) -> requests.Response:
     """Send zaakafhandelparameters to save; ZAC's answer."""
     if has_process_definitions(http, zac_url):

@@ -11,8 +11,7 @@ from typing import cast
 from podiumd_tests.json_data import entries
 from podiumd_tests.responses import expect_status
 from podiumd_tests.responses import get_entries
-from podiumd_tests.zac import read_zaakafhandelparameters
-from podiumd_tests.zac import save_zaakafhandelparameters
+from podiumd_tests.zac import change_zaakafhandelparameters
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -130,14 +129,8 @@ def link_mailtemplate(
     http: requests.Session, zac_url: str, zaaktype_uuid: str, template: JsonObject, registry: ResourceRegistry
 ) -> None:
     """Link the mailtemplate in the zaaktype's zaakafhandelparameters, replacing their links; cleanup restores them."""
-    parameters = read_zaakafhandelparameters(http, zac_url, zaaktype_uuid)
-
-    def restore() -> None:
-        current = read_zaakafhandelparameters(http, zac_url, zaaktype_uuid)
-        save_zaakafhandelparameters(http, zac_url, {**current, KOPPELINGEN: parameters[KOPPELINGEN]})
-
-    registry.add(f"mailtemplates of zaaktype {zaaktype_uuid}", restore)
-    save_zaakafhandelparameters(http, zac_url, {**parameters, KOPPELINGEN: [{"mailtemplate": template}]})
+    links = {KOPPELINGEN: [{"mailtemplate": template}]}
+    change_zaakafhandelparameters(http, zac_url, zaaktype_uuid, registry, **links)
 
 
 def mailtemplate_named(http: requests.Session, zac_url: str, naam: str) -> JsonObject:
