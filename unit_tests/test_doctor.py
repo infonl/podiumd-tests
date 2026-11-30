@@ -9,10 +9,13 @@ import pytest
 import requests
 
 from podiumd_tests import doctor
+from podiumd_tests.auth.keycloak import TokenError
 from podiumd_tests.bootstrap import runner
 from podiumd_tests.bootstrap.runner import Outcome
+from podiumd_tests.bootstrap.steps import ADMIN
 from podiumd_tests.credentials import env_var_name
 from podiumd_tests.kube import KubeError
+from podiumd_tests.zac import NO_ROLE
 
 
 def which_all(tool):
@@ -362,3 +365,53 @@ def test_the_infra_check_skips_a_smoke_only_environment_and_runs_only_when_asked
     checks = doctor.run_checks(env_factory(), which=which_all, infra=True)
     assert statuses(checks)["bootstrap infra-mock-server"] == "skip"
     assert "bootstrap infra-mock-server" not in statuses(doctor.run_checks(env_factory(), which=which_all))
+
+
+def _zac_env(profile_factory, fake_runner, env_factory, **profile):
+    _healthy(fake_runner)
+    fake_runner.answers["get deployments"] = (0, json.dumps({"items": [workload("Deployment", "zac", 1, 1)]}))
+    profile = profile_factory(urls={"zac": "https://zac.example.test"}, allowed_tiers=["smoke", "core"], **profile)
+    return env_factory(profile, environ={env_var_name(ADMIN.store_key): "pw"})
+
+
+@pytest.mark.parametrize(
+    ("bootstrap", "hint"),
+    [
+        ({"wiring": True}, "run `podiumd-tests bootstrap --env test-env`"),
+        ({"wiring": False}, "PABC maps none of its realm roles to a ZAC role"),
+    ],
+)
+def test_zac_users_warns_with_the_fix_for_a_user_zac_refuses(
+    bootstrap, hint, profile_factory, fake_runner, env_factory, fake_http, monkeypatch
+):
+    monkeypatch.setattr(runner, "check", lambda _env, steps: [Outcome(step.name, "present") for step in steps])
+    monkeypatch.setattr(doctor, "zac_session", lambda *_args: requests.Session())
+    fake_http({"/rest/identity/loggedInUser": (403, {})})
+    env = _zac_env(profile_factory, fake_runner, env_factory, bootstrap=bootstrap)
+    check = next(c for c in doctor.run_checks(env, which=which_all, infra=True) if c.name == "zac users")
+    assert (check.status, check.detail) == ("warn", f"{NO_ROLE}: ptest-bootstrap-admin")
+    assert check.hint.startswith(hint)
+
+
+def test_zac_users_reports_a_failed_login_and_passes_users_with_a_role(
+    profile_factory, fake_runner, env_factory, fake_http, monkeypatch
+):
+    fake_http({"/rest/identity/loggedInUser": (200, {"id": "ptest-bootstrap-admin"})})
+    env = _zac_env(profile_factory, fake_runner, env_factory)
+    monkeypatch.setattr(doctor, "zac_session", lambda *_args: requests.Session())
+    assert doctor.zac_users(env) == doctor.Check("zac users", "ok", "1 with a ZAC role")
+
+    def refused_login(*_args):
+        msg = "no login form"
+        raise TokenError(msg)
+
+    monkeypatch.setattr(doctor, "zac_session", refused_login)
+    assert doctor.zac_users(env) == doctor.Check("zac users", "warn", "ptest-bootstrap-admin: no login form")
+
+
+def test_zac_users_skips_without_zac_or_bootstrapped_users(profile_factory, fake_runner, env_factory):
+    _healthy(fake_runner)
+    assert doctor.zac_users(env_factory(profile_factory(urls={}))).status == "skip"
+    fake_runner.answers["get deployments"] = (0, json.dumps({"items": [workload("Deployment", "zac", 1, 1)]}))
+    check = doctor.zac_users(env_factory(profile_factory(urls={"zac": "https://zac.example.test"})))
+    assert (check.status, check.detail) == ("skip", "none bootstrapped; run `podiumd-tests bootstrap --env test-env`")

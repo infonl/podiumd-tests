@@ -22,7 +22,11 @@ from typing import Literal
 
 import requests
 
+from podiumd_tests.auth.keycloak import TokenError
 from podiumd_tests.bootstrap import runner
+from podiumd_tests.bootstrap.names import ZAC_BASE_ROLES
+from podiumd_tests.bootstrap.steps import ADMIN
+from podiumd_tests.bootstrap.steps import ZAC_ROLE_USERS
 from podiumd_tests.cilium import CILIUM
 from podiumd_tests.cilium import HUBBLE
 from podiumd_tests.cilium import agent_pods
@@ -41,11 +45,16 @@ from podiumd_tests.responses import url_host
 from podiumd_tests.workloads import replica_drift
 from podiumd_tests.workloads import unhealthy_pods
 from podiumd_tests.workloads import unready_workloads
+from podiumd_tests.zac import NO_ROLE
+from podiumd_tests.zac import has_role
+from podiumd_tests.zac import role_fix
+from podiumd_tests.zac import zac_session
 
 if TYPE_CHECKING:
     from collections.abc import Callable
     from collections.abc import Iterable
 
+    from podiumd_tests.bootstrap.keycloak import KeycloakUser
     from podiumd_tests.environment import Environment
 
     Resolver = Callable[[str], object]
@@ -328,6 +337,37 @@ def _infra(env: Environment) -> Check:
     return Check(name, "skip" if outcome.action == "skipped" else "warn", outcome.detail)
 
 
+def zac_users(env: Environment) -> Check:
+    """Check that ZAC gives each bootstrapped test user of the ZAC tests a role; without one, those tests skip."""
+    name = "zac users"
+    if "zac" not in env.capabilities.present:
+        return Check(name, "skip", env.capabilities.reasons.get("zac", ""))
+    # A plus role alone (brp_zoeken) gives no access.
+    wanted = (ADMIN, *(ZAC_ROLE_USERS[role] for role in ZAC_BASE_ROLES))
+    users = [user for user in wanted if env.credentials.is_configured(user.store_key)]
+    if not users:
+        return Check(name, "skip", f"none bootstrapped; run `podiumd-tests bootstrap --env {env.profile.name}`")
+    zac_url = env.profile.urls["zac"]
+
+    def login_error(user: KeycloakUser) -> str | None:
+        """Return the login's error; None when ZAC refuses the user, "" when it gives a role."""
+        try:
+            http = zac_session(env, user.username, env.credentials.get(user.store_key))
+        except (requests.RequestException, TokenError) as exc:
+            return f"{user.username}: {exc}"
+        return "" if has_role(http, zac_url) else None
+
+    with ThreadPoolExecutor(max_workers=len(users)) as pool:
+        errors = list(pool.map(login_error, users))
+    no_role = [user.username for user, error in zip(users, errors, strict=True) if error is None]
+    problems = [error for error in errors if error]
+    if no_role:
+        problems.insert(0, f"{NO_ROLE}: {', '.join(no_role)}")
+    if problems:
+        return Check(name, "warn", "; ".join(problems), role_fix(env.profile) if no_role else "")
+    return Check(name, "ok", f"{len(users)} with a ZAC role")
+
+
 def run_checks(
     env: Environment,
     which: Callable[[str], str | None] = shutil.which,
@@ -337,7 +377,7 @@ def run_checks(
 ) -> list[Check]:
     """Run all preflight checks; dependent checks are skipped after a failure.
 
-    infra: also check podiumd-tests' own infra (the mock server), which tiers beyond smoke need; bootstrap creates it.
+    infra: also check what bootstrap creates and tiers beyond smoke need: the mock server, the ZAC test users' roles.
     """
     checks = [Check("profile", "ok", str(env.profile.path or env.profile.name))]
     checks.append(_kubectl(which))
@@ -358,7 +398,7 @@ def run_checks(
     if cluster_ok:
         checks.append(_cilium(env))
         if infra:
-            checks.append(_infra(env))
+            checks.extend((_infra(env), zac_users(env)))
     return [Check(check.name, check.status, env.redactor.redact(check.detail), check.hint) for check in checks]
 
 

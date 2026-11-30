@@ -35,7 +35,7 @@ def test_publish_zac_zaaktype_gives_zacs_types_and_itself_as_deelzaaktype(fake_h
 
     monkeypatch.setattr(zac_zaaktype, "make_publishable_zaaktype", make)
     monkeypatch.setattr(zac_zaaktype, "publish", lambda _openzaak, concept: {**concept, "concept": False})
-    monkeypatch.setattr(zac_zaaktype, "zac_session", lambda *_args: "zac")
+    monkeypatch.setattr(zac_zaaktype, "user_session", lambda *_args: "zac")
     cleared = []
     monkeypatch.setattr(zac_zaaktype, "clear_ztc_cache", lambda _http, url: cleared.append(url))
     sent = fake_http({f"PATCH {ZAAKTYPEN}/v1": (200, {})})
@@ -210,7 +210,7 @@ def test_make_zac_zaaktype_configures_the_granted_zaaktype_in_the_admins_group(m
     zaaktype = {"url": f"{API}{ZAAKTYPEN}/zt1", "omschrijving": "o"}
     monkeypatch.setattr(zac_zaaktype, "publish_zac_zaaktype", lambda *_args, **_fields: zaaktype)
     monkeypatch.setattr(zac_zaaktype, "grant_zaaktype", lambda _env, _reg, name: calls.append(("grant", name)))
-    monkeypatch.setattr(zac_zaaktype, "zac_session", lambda *_args: "zac")
+    monkeypatch.setattr(zac_zaaktype, "user_session", lambda *_args: "zac")
     monkeypatch.setattr(zac_zaaktype, "user_groups", lambda _http, _url: ["g1", "g2"])
 
     def configure(_http, _url, uuid, groep):

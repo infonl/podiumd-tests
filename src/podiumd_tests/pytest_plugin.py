@@ -44,6 +44,7 @@ from podiumd_tests.zac import create_zaak
 from podiumd_tests.zac import is_confirmation_on
 from podiumd_tests.zac import productaanvraag_parameters
 from podiumd_tests.zac import user_groups
+from podiumd_tests.zac import user_session
 from podiumd_tests.zac import zac_session
 
 if TYPE_CHECKING:
@@ -488,6 +489,8 @@ def fixture_zac_as(podiumd_env: Environment, need_bootstrap: Callable[..., None]
     def login(role: str) -> requests.Session:
         user = steps.ZAC_ROLE_USERS[role]
         need_bootstrap(user.name)
+        if role in names.ZAC_BASE_ROLES:  # a plus role alone gives no access
+            return user_session(podiumd_env, user)
         return zac_session(podiumd_env, user.username, podiumd_env.credentials.get(user.store_key))
 
     return login

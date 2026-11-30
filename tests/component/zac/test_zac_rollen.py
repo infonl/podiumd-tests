@@ -23,6 +23,7 @@ from podiumd_tests.bootstrap.names import ZAC_FUNCTIONAL_ROLES
 from podiumd_tests.bootstrap.steps import ZAC_ROLE_USERS
 from podiumd_tests.json_data import entries
 from podiumd_tests.json_data import section
+from podiumd_tests.json_data import strings
 from podiumd_tests.pabc import decide
 from podiumd_tests.pabc import mapped_application_roles
 from podiumd_tests.responses import describe
@@ -32,12 +33,14 @@ from podiumd_tests.seed.zac_zaaktype import make_group_member
 from podiumd_tests.seed.zac_zaaktype import make_other_domain_group
 from podiumd_tests.seed.zac_zaaktype import make_role_group
 from podiumd_tests.zac import GERELATEERD
+from podiumd_tests.zac import LOGGED_IN_USER
 from podiumd_tests.zac import POLICIES
 from podiumd_tests.zac import besluittypen
 from podiumd_tests.zac import can_open_zaak
 from podiumd_tests.zac import clean_up_zaak
 from podiumd_tests.zac import create_zaak
 from podiumd_tests.zac import koppel_zoekresultaat
+from podiumd_tests.zac import logged_in_user
 from podiumd_tests.zac import recorded_besluit
 from podiumd_tests.zac import rights_of
 from podiumd_tests.zac import vastleggen_besluit
@@ -177,9 +180,9 @@ def test_logged_in_user_shows_the_role_per_zaaktype(
     zac_as: Callable[[str], requests.Session], urls: dict[str, str], role: str
 ) -> None:
     """/rest/identity/loggedInUser gives applicationRoles per zaaktype and the functional (realm) roles."""
-    shown = expect_status(zac_as(role).get(f"{urls['zac']}/rest/identity/loggedInUser"), HTTPStatus.OK).json()
+    shown = logged_in_user(zac_as(role), urls["zac"])
     assert section(shown, "applicationRoles").get(BPMN_ZAAKTYPE) == [role]
-    assert ZAC_ROLE_USERS[role].realm_roles[0] in shown.get("functionalRoles", [])
+    assert ZAC_ROLE_USERS[role].realm_roles[0] in strings(shown.get("functionalRoles"))
 
 
 @pytest.mark.source(POLICIES, "Each base role has the rights of the roles below it and the rights of its own.")
@@ -451,5 +454,5 @@ def test_plus_role_alone_gives_no_access(
     """The user with only brp_zoeken gets 403 from ZAC's REST API after logging in."""
     user = ZAC_ROLE_USERS["brp_zoeken"]
     skip_without_brp_zoeken(pabc_decision(http, urls, pabc_api_key, user.realm_roles[0]))
-    refused = zac_as("brp_zoeken").get(f"{urls['zac']}/rest/identity/loggedInUser")
+    refused = zac_as("brp_zoeken").get(urls["zac"] + LOGGED_IN_USER)
     assert refused.status_code == HTTPStatus.FORBIDDEN, describe(refused)

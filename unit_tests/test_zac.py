@@ -12,7 +12,9 @@ from podiumd_tests import zac
 from podiumd_tests import zac_productaanvraag
 from podiumd_tests import zac_search
 from podiumd_tests import zac_taken
+from podiumd_tests.bootstrap.steps import ADMIN
 from podiumd_tests.clients.api import ApiClient
+from podiumd_tests.credentials import env_var_name
 from podiumd_tests.oidc import LOGIN_PATHS
 from podiumd_tests.responses import UnexpectedStatusError
 from podiumd_tests.seed.registry import ResourceRegistry
@@ -987,3 +989,16 @@ def test_search_failure_names_the_status_or_none(fake_http):
     fake_http({"PUT /rest/zoeken/list": (500, {"message": "Solr"})})
     failure = str(zac_search.search_failure(requests.Session(), ZAC))
     assert failure.startswith(f"UnexpectedStatusError: PUT {ZAC}/rest/zoeken/list: HTTP 500")
+
+
+def test_user_session_skips_the_test_when_zac_gives_the_user_no_role(
+    env_factory, profile_factory, fake_http, monkeypatch
+):
+    monkeypatch.setattr(zac, "zac_session", lambda *_args: requests.Session())
+    profile = profile_factory(urls={"zac": ZAC}, estate="externals")
+    env = env_factory(profile, environ={env_var_name(ADMIN.store_key): "pw"})
+    fake_http({"/rest/identity/loggedInUser": (200, {"id": ADMIN.username})})
+    assert isinstance(zac.user_session(env, ADMIN), requests.Session)
+    fake_http({"/rest/identity/loggedInUser": (403, {})})
+    with pytest.raises(pytest.skip.Exception, match=r"ZAC refuses ptest-bootstrap-admin on test-env .*wiring is off"):
+        zac.user_session(env, ADMIN)

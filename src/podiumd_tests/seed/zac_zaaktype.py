@@ -39,7 +39,7 @@ from podiumd_tests.zac import configure_zaaktype
 from podiumd_tests.zac import read_zaakafhandelparameters
 from podiumd_tests.zac import save_zaakafhandelparameters
 from podiumd_tests.zac import user_groups
-from podiumd_tests.zac import zac_session
+from podiumd_tests.zac import user_session
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -71,8 +71,8 @@ def zac_catalogus(env: Environment, openzaak: ApiClient) -> JsonObject:
 
 
 def zac_as_admin(env: Environment) -> requests.Session:
-    """Return a session on ZAC's REST API as the test admin, ZAC's beheerder."""
-    return zac_session(env, ADMIN.username, env.credentials.get(ADMIN.store_key))
+    """Return a session on ZAC's REST API as the test admin, ZAC's beheerder; skips the test when ZAC refuses it."""
+    return user_session(env, ADMIN)
 
 
 def pabc_as_admin(env: Environment) -> tuple[requests.Session, str]:

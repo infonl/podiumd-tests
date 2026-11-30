@@ -14,6 +14,8 @@ from http import HTTPStatus
 from typing import TYPE_CHECKING
 from typing import cast
 
+import pytest
+
 from podiumd_tests.auth.keycloak import form_login
 from podiumd_tests.bootstrap.names import ZAC_BASE_ROLES
 from podiumd_tests.json_data import entries
@@ -41,12 +43,15 @@ if TYPE_CHECKING:
 
     import requests
 
+    from podiumd_tests.bootstrap.keycloak import KeycloakUser
     from podiumd_tests.clients.api import ApiClient
     from podiumd_tests.config import Profile
     from podiumd_tests.environment import Environment
     from podiumd_tests.json_data import JsonObject
     from podiumd_tests.seed.registry import ResourceRegistry
 
+LOGGED_IN_USER = "/rest/identity/loggedInUser"
+NO_ROLE = f"{LOGGED_IN_USER} HTTP 403, no ZAC role"
 # The status ZAC gives a completed or ended task.
 AFGEROND = "AFGEROND"
 # ZAC's own address inside its pod.
@@ -80,9 +85,31 @@ def zac_session(env: Environment, username: str, password: str) -> requests.Sess
     return http
 
 
+def user_session(env: Environment, user: KeycloakUser) -> requests.Session:
+    """Return a test user's session on ZAC's REST API; skips the running test when ZAC gives the user no role."""
+    http = zac_session(env, user.username, env.credentials.get(user.store_key))
+    if not has_role(http, env.profile.urls["zac"]):
+        fix = role_fix(env.profile)
+        pytest.skip(f"ZAC refuses {user.username} on {env.profile.name} ({NO_ROLE}): {fix}")
+    return http
+
+
+def has_role(http: requests.Session, zac_url: str) -> bool:
+    """Return False when ZAC refuses the logged-in user (403); ZAC 5.9+ refuses every call of a user without a role."""
+    return http.get(f"{zac_url}{LOGGED_IN_USER}").status_code != HTTPStatus.FORBIDDEN
+
+
+def role_fix(profile: Profile) -> str:
+    """How a test user gets a ZAC role on this environment."""
+    # Its ZAC roles are PABC mappings of its realm roles: the estate's dataset's, or bootstrap step zac-bpmn-process's.
+    if profile.wiring:
+        return f"run `podiumd-tests bootstrap --env {profile.name}`"
+    return "PABC maps none of its realm roles to a ZAC role and wiring is off (profile bootstrap.wiring): ask the owner"
+
+
 def logged_in_user(http: requests.Session, zac_url: str) -> JsonObject:
     """ZAC's view of the session's user: id, naam (as the historie names it), groupIds and roles."""
-    return cast("JsonObject", expect_status(http.get(f"{zac_url}/rest/identity/loggedInUser"), HTTPStatus.OK).json())
+    return cast("JsonObject", expect_status(http.get(f"{zac_url}{LOGGED_IN_USER}"), HTTPStatus.OK).json())
 
 
 def user_groups(http: requests.Session, zac_url: str) -> list[str]:

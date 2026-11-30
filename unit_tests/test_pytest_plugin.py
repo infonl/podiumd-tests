@@ -338,7 +338,9 @@ def _fake_zac_and_open_zaak(monkeypatch):
         # The plugin calls Open Zaak's seed helpers through their module.
         owner = openzaak_seed if name in {"zaaktype_parts", "published_zaaktype"} else pytest_plugin
         monkeypatch.setattr(owner, name, fake)
-    monkeypatch.setattr(zac_zaaktype, "zac_session", fakes["zac_session"])
+    monkeypatch.setattr(
+        zac_zaaktype, "user_session", lambda env, user: f"{user.username}:{env.credentials.get(user.store_key)}"
+    )
     monkeypatch.setattr(
         "podiumd_tests.zac.zaakafhandelparameters", lambda _zac, _url, zaaktype: [{"zaaktype": zaaktype}]
     )
@@ -382,7 +384,7 @@ def test_kiss(kiss_session):
 
 def test_zac_parameters_skip_without_parameters_in_zac(pytester, monkeypatch):
     monkeypatch.setattr(runner, "check", lambda _env, steps: [Outcome(s.name, "present") for s in steps])
-    monkeypatch.setattr(zac_zaaktype, "zac_session", lambda _env, _user, _password: None)
+    monkeypatch.setattr(zac_zaaktype, "user_session", lambda _env, _user: None)
     monkeypatch.setattr("podiumd_tests.zac.zaakafhandelparameters", lambda _zac, _url, _zaaktype: [])
     pytester.makeconftest(WRITABLE_CONFTEST)
     pytester.makepyfile("def test_parameters(zac_parameters):\n    pass\n")

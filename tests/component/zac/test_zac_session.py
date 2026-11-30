@@ -18,6 +18,7 @@ import pytest
 from podiumd_tests.auth.keycloak_admin import for_environment
 from podiumd_tests.bootstrap.steps import ADMIN
 from podiumd_tests.responses import describe
+from podiumd_tests.zac import LOGGED_IN_USER
 
 if TYPE_CHECKING:
     import requests
@@ -33,7 +34,6 @@ pytestmark = [
     ),
 ]
 
-LOGGED_IN_USER = "/rest/identity/loggedInUser"
 # Longer than this per wait (seconds) and the test skips; podiumd-infra's realms use 60.
 MAX_WAIT = 300
 # Past the token's expiry, so the next request needs a refresh.
