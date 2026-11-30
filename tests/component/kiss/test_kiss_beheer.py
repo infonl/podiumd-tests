@@ -71,13 +71,16 @@ BEHEER = {
         ),
     ],
 )
+@pytest.mark.source(
+    "POO Scenario's autorisatie KISS",
+    "Only the beheerder manages KISS's lists; a klantcontactmedewerker may use them, not change them.",
+)
 @pytest.mark.scenario("""
-    Given the KISS beheerder is logged in to KISS
-    When the beheerder adds a kanaal, gespreksresultaat or skill
-    And renames it
+    Given the KISS beheerder and a klantcontactmedewerker are logged in to KISS
+    When the klantcontactmedewerker adds a kanaal, gespreksresultaat or skill, KISS refuses it
+    When the beheerder adds one and renames it
     Then the overview shows it under its new name
-    When the beheerder deletes it
-    Then it is gone from the overview
+    When the beheerder deletes it, it is gone from the overview
 """)
 def test_beheerder_adds_changes_and_deletes(
     kiss_session: Callable[[KeycloakUser], requests.Session],
@@ -85,10 +88,11 @@ def test_beheerder_adds_changes_and_deletes(
     registry: ResourceRegistry,
     kind: str,
 ) -> None:
-    """The KISS beheerder adds an item, renames it, and deletes it; the overview follows each step."""
+    """The KCC may not add an item; the beheerder adds, renames and deletes one, and the overview follows each step."""
     beheer, api = BEHEER[kind], f"{urls['kiss']}/api"
     kiss = kiss_session(ADMIN)
     name = registry.tagged(kind)
+    expect_status(kiss_session(KCC).post(f"{api}/{beheer.add}", json={beheer.field: name}), HTTPStatus.FORBIDDEN)
 
     def listed() -> dict[str, str]:
         found = entries(expect_status(kiss.get(f"{api}/{beheer.overview}"), HTTPStatus.OK).json())
