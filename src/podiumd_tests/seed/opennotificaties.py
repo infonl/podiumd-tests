@@ -73,3 +73,14 @@ def delete_abonnement(opennotificaties: ApiClient, url: str) -> None:
         return True
 
     wait_until(is_deleted, timeout=DELETE_TIMEOUT, description=f"DELETE {url}")
+
+
+def scheduled_deliveries(env: Environment, resource_suffix: str) -> int:
+    """Return how many deliveries about the resource (URL ending in resource_suffix) Open Notificaties has scheduled."""
+    found = run_snippet(
+        env.kube,
+        env.deployment_for("opennotificaties"),
+        "opennotificaties_scheduled",
+        {"resource_suffix": resource_suffix},
+    )
+    return int(str(found))

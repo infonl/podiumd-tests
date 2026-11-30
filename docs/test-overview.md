@@ -13,11 +13,11 @@ component and integration, without and with the destructive tests; the test suit
 | --- | --- | --- | --- |
 | smoke | 245 | 44 | 12 |
 | component | 1011 | 593 | 71 |
-| integration | 253 | 152 | 31 |
+| integration | 254 | 153 | 32 |
 | perf | 80 | 9 | 0 |
 | **full tier** | **1403** | **730** | **86** |
-| **chaos tier** | **106** | **59** | **28** |
-| **test suite** | **1589** | **798** | **114** |
+| **chaos tier** | **107** | **60** | **29** |
+| **test suite** | **1590** | **799** | **115** |
 
 Unit tests (`unit_tests/`, functions): 1064. Perf endpoints (`perf/runs.py`): 32.
 
@@ -92,7 +92,7 @@ Unit tests (`unit_tests/`, functions): 1064. Perf endpoints (`perf/runs.py`): 32
 | integration | portaal_zaken | 18 | 13 |
 | integration | productaanvraag | 8 | 8 |
 | integration | productaanvraag_bevestiging | 5 | 5 |
-| integration | productaanvraag_fouten | 5 | 4 |
+| integration | productaanvraag_fouten | 6 | 5 |
 | integration | productaanvraag_inbox | 4 | 4 |
 | integration | sso | 17 | 3 |
 | perf | api_perf | 65 | 3 |
@@ -112,7 +112,7 @@ The origin of each test's first source marker (`sources.ORIGINS`).
 | MK | 45 |
 | PCP | 1 |
 | PI | 54 |
-| POO | 5 |
+| POO | 6 |
 | PZW | 36 |
 | TA | 295 |
 | ZAC | 13 |
@@ -217,6 +217,7 @@ Ids of infonl/podiumd-known-issues.
 | zac-38 | 1 |
 | zac-39 | 1 |
 | zac-48 | 1 |
+| zac-50 | 1 |
 | zgw-office-addin-1 | 2 |
 | zgw-office-addin-2 | 1 |
 
