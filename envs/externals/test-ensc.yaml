@@ -5,6 +5,7 @@ estate: externals
 allowed_tiers: [smoke]
 kube:
   context: aks-blue-test-ensc
+  aks: {subscription: 3e48c32e-e4e3-451e-9fe1-23552f33a4f9, resource_group: rg-test-ensc, name: aks-blue-test-ensc}
   namespace: podiumd
   monitoring_namespace: monitoring
 urls:

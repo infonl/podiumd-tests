@@ -328,8 +328,8 @@ def metadata_namespace(item: Mapping[str, object]) -> str:
 REFRESH_LOCK = Path.home() / ".kube" / "podiumd-tests-refresh.lock"
 
 
-def refresh_context(command: Sequence[str], runner: Runner = run_process) -> None:
-    """Run a command that rewrites a context in the kubeconfig; the current context stays."""
+def refresh_context(commands: Sequence[Sequence[str]], runner: Runner = run_process) -> None:
+    """Run the commands that rewrite a context in the kubeconfig; the current context stays."""
     REFRESH_LOCK.parent.mkdir(parents=True, exist_ok=True)
     with REFRESH_LOCK.open("w", encoding="utf-8") as guard:
         fcntl.flock(guard, fcntl.LOCK_EX)
@@ -337,7 +337,8 @@ def refresh_context(command: Sequence[str], runner: Runner = run_process) -> Non
             current = run_checked(runner, ["kubectl", "config", "current-context"], DEFAULT_TIMEOUT, KubeError).strip()
         except KubeError:  # a kubeconfig without current context
             current = ""
-        run_checked(runner, list(command), 120, KubeError)
+        for command in commands:
+            run_checked(runner, list(command), 120, KubeError)
         if current:
             run_checked(runner, ["kubectl", "config", "use-context", current], DEFAULT_TIMEOUT, KubeError)
 

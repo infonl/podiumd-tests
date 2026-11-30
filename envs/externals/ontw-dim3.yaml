@@ -5,6 +5,7 @@ estate: externals
 allowed_tiers: [smoke]
 kube:
   context: aks-blue-ontw-dim3
+  aks: {subscription: bc3b501e-7692-4e1f-bf02-673f4e7249ea, resource_group: rg-ontw-dim3, name: aks-blue-ontw-dim3}
   namespace: podiumd
   monitoring_namespace: monitoring
 urls:

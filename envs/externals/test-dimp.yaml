@@ -5,6 +5,7 @@ estate: externals
 allowed_tiers: [smoke, core, full]
 kube:
   context: aks-blue-test-dimp
+  aks: {subscription: dc7dab2f-a620-4c0a-93a6-fc19d23bcf85, resource_group: rg-test-dimp, name: aks-blue-test-dimp}
   namespace: podiumd
   monitoring_namespace: monitoring
 urls:

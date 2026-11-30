@@ -155,6 +155,7 @@ def test_moved_aks_api_is_found_by_rewriting_the_context(profile_factory, fake_r
             "config get-contexts": (0, "ctx\n"),
             "config current-context": (0, "other\n"),
             "az aks get-credentials": (0, ""),
+            "kubelogin convert-kubeconfig": (0, ""),
             "config use-context other": (0, ""),
         }
     )

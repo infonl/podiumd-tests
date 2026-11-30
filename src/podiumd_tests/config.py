@@ -139,15 +139,17 @@ class Profile:  # pylint: disable=too-many-instance-attributes  # mirrors the YA
         return set(self.allowed_tiers) <= {"smoke"}
 
     @property
-    def context_refresh(self) -> list[str] | None:
-        """The command that writes kube.context into the kubeconfig from the cluster, if known."""
+    def context_refresh(self) -> list[list[str]] | None:
+        """The commands that write kube.context into the kubeconfig from the cluster, if known."""
         context = self.kube.context
         aks = self.kube.aks
         if aks:
             cluster = ["--subscription", aks.subscription, "--resource-group", aks.resource_group, "--name", aks.name]
-            return ["az", "aks", "get-credentials", *cluster, "--context", context, "--overwrite-existing"]
+            credentials = ["az", "aks", "get-credentials", *cluster, "--context", context, "--overwrite-existing"]
+            # get-credentials writes an Entra login by device code; azurecli uses the console's az login instead.
+            return [credentials, ["kubelogin", "convert-kubeconfig", "--login", "azurecli", "--context", context]]
         if self.estate == "minikube":
-            return ["minikube", "update-context", "--profile", context]
+            return [["minikube", "update-context", "--profile", context]]
         return None
 
     def setting_path(self, name: str) -> Path | None:

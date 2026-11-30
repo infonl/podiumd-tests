@@ -126,14 +126,14 @@ def _namespace(env: Environment, namespace: str) -> list[Check]:
 
 def _refresh(env: Environment) -> str:
     """Rewrite the profile's context from its cluster; the command run, or "" when there is none or it failed."""
-    command = env.profile.context_refresh
-    if command is None:
+    commands = env.profile.context_refresh
+    if commands is None:
         return ""
     try:
-        refresh_context(command, env.kube.runner)
+        refresh_context(commands, env.kube.runner)
     except KubeError:
         return ""
-    return " ".join(command[:3])
+    return " ".join(commands[0][:3])
 
 
 def _api_error(env: Environment) -> str:

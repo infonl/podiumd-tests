@@ -5,6 +5,7 @@ estate: externals
 allowed_tiers: [smoke]
 kube:
   context: aks-blue-test-gene
+  aks: {subscription: 80f9b7ab-3f03-4de3-8381-55b9d02d9e8e, resource_group: rg-test-gene, name: aks-blue-test-gene}
   namespace: podiumd
   monitoring_namespace: monitoring
 urls:
