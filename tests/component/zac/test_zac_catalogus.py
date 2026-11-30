@@ -9,7 +9,6 @@ from __future__ import annotations
 import dataclasses
 import functools
 
-from http import HTTPStatus
 from typing import TYPE_CHECKING
 
 import pytest
@@ -20,17 +19,16 @@ from podiumd_tests.bootstrap.steps import ADMIN
 from podiumd_tests.json_data import entries
 from podiumd_tests.json_data import section
 from podiumd_tests.json_data import strings
-from podiumd_tests.responses import expect_status
-from podiumd_tests.responses import get_entries
 from podiumd_tests.seed.openzaak import today
 from podiumd_tests.seed.zac_zaaktype import ZAC_TYPES
 from podiumd_tests.seed.zac_zaaktype import publish_zac_zaaktype
 from podiumd_tests.wait import wait_until
 from podiumd_tests.workloads import is_older_than
 from podiumd_tests.workloads import skip_older_than
-from podiumd_tests.zac import clear_ztc_cache
 from podiumd_tests.zac import configure_zaaktype
 from podiumd_tests.zac import inrichtingscheck_problems
+from podiumd_tests.zac import inrichtingschecks
+from podiumd_tests.zac import is_eformulier_kanaal_present
 from podiumd_tests.zac import read_zaakafhandelparameters
 from podiumd_tests.zac import user_groups
 from podiumd_tests.zac import zaakafhandelparameters_page
@@ -180,24 +178,22 @@ def test_inrichtingscheck_rejects_a_zaaktype_without_behandelaar_initiator_or_aa
     eigen_catalogus: JsonObject,
     registry: ResourceRegistry,
 ) -> None:
-    """/rest/health-check/zaaktypes finds a missing Behandelaar, Initiator or Wacht op aanvullende informatie."""
+    """ZAC's inrichtingscheck finds a missing Behandelaar, Initiator or Wacht op aanvullende informatie."""
     zaaktypen = {
         lacks: publish_zac_zaaktype(
             podiumd_env, openzaak, registry, test_zaaktype, types=types, catalogus=eigen_catalogus["url"]
         )["omschrijving"]
         for lacks, types in {"": ZAC_TYPES, **BROKEN}.items()
     }
-    clear_ztc_cache(zac, urls["zac"])
     checks = {
         section(check, "zaaktype").get("omschrijving"): set(inrichtingscheck_problems(check))
-        for check in get_entries(zac, f"{urls['zac']}/rest/health-check/zaaktypes")
+        for check in inrichtingschecks(zac, urls["zac"])
     }
     complete = checks[zaaktypen[""]]
     assert {lacks: checks[omschrijving] - complete for lacks, omschrijving in zaaktypen.items()} == {
         lacks: {lacks} - {""} for lacks in zaaktypen
     }
-    eformulier = zac.get(f"{urls['zac']}/rest/health-check/bestaat-communicatiekanaal-eformulier")
-    assert expect_status(eformulier, HTTPStatus.OK).json() is True
+    assert is_eformulier_kanaal_present(zac, urls["zac"])
 
 
 # ZAC reports a resultaattype whose brondatum it cannot derive from this release on (PZ-13306).
@@ -230,8 +226,7 @@ def test_inrichtingscheck_names_resultaattypen_with_an_unsupported_brondatum(  #
     zaaktype = publish_zac_zaaktype(
         podiumd_env, openzaak, registry, test_zaaktype, types=types, catalogus=eigen_catalogus["url"]
     )
-    clear_ztc_cache(zac, urls["zac"])
-    checks = get_entries(zac, f"{urls['zac']}/rest/health-check/zaaktypes")
+    checks = inrichtingschecks(zac, urls["zac"])
     mine = [c for c in checks if section(c, "zaaktype").get("omschrijving") == zaaktype["omschrijving"]]
     assert [sorted(strings(c.get("resultaattypesMetNietOndersteundeBrondatum"))) for c in mine] == [
         ["ander_datumkenmerk", "zaakobject"]
@@ -265,7 +260,6 @@ def test_inrichtingscheck_leaves_out_bpmn_zaaktypen(  # the catalogus and the BP
     need_bootstrap("zac-bpmn-process")
     zaaktype = publish_zac_zaaktype(podiumd_env, openzaak, registry, test_zaaktype, catalogus=eigen_catalogus["url"])
     ZacBpmnProcess(ADMIN).link_zaaktype(zac, urls["zac"], zaaktype)
-    clear_ztc_cache(zac, urls["zac"])
-    checks = get_entries(zac, f"{urls['zac']}/rest/health-check/zaaktypes")
+    checks = inrichtingschecks(zac, urls["zac"])
     listed = {section(c, "zaaktype").get("uuid") for c in checks}
     assert (uuid_of(zaaktype["url"]) in listed) is is_older_than(podiumd_env, "zac", SKIPS_BPMN_ZAAKTYPEN)

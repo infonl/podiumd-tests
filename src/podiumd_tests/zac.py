@@ -119,7 +119,7 @@ def user_groups(http: requests.Session, zac_url: str) -> list[str]:
 
 
 ZAAKAFHANDELPARAMETERS = "/rest/zaakafhandelparameters"
-# Rows per page read of ZAC's list of zaakafhandelparameters.
+# Rows per page read of a ZAC list; ZAC allows at most 100.
 LIST_ROWS = 100
 
 
@@ -135,16 +135,21 @@ def all_results(read_page: Callable[[int], JsonObject]) -> list[JsonObject]:
     return results
 
 
-def zaakafhandelparameters_page(http: requests.Session, zac_url: str, **query: str | int) -> JsonObject:
-    """Return a page of ZAC's list of zaakafhandelparameters with these query parameters.
+def get_page(http: requests.Session, url: str, **query: str | int) -> JsonObject:
+    """Return a page of a ZAC list that GET url answers with these query parameters: resultaten and totaal.
 
-    ZAC before 5.13 (#7972) ignores the query and answers every row as a list, returned here as one page.
+    ZAC before 5.13 (#7972, #7976) ignores the query and answers every row as a list, returned here as one page.
     """
-    body: object = expect_status(http.get(zac_url + ZAAKAFHANDELPARAMETERS, params=query), HTTPStatus.OK).json()
+    body: object = expect_status(http.get(url, params=query), HTTPStatus.OK).json()
     if isinstance(body, dict):
         return cast("JsonObject", body)
     rows = entries(body)
     return {"resultaten": rows, "totaal": len(rows)}
+
+
+def zaakafhandelparameters_page(http: requests.Session, zac_url: str, **query: str | int) -> JsonObject:
+    """Return a page of ZAC's list of zaakafhandelparameters with these query parameters."""
+    return get_page(http, zac_url + ZAAKAFHANDELPARAMETERS, **query)
 
 
 def zaakafhandelparameters_rows(
@@ -316,6 +321,25 @@ NOT_REQUIRED_FOR_VALIDE = {
     "isZaakspecifiekeAutorisatieEigenschapAanwezig",
     "isZaakspecifiekeAutorisatieRoltypeAanwezig",
 }
+
+
+def inrichtingschecks(http: requests.Session, zac_url: str) -> list[JsonObject]:
+    """Return ZAC's inrichtingscheck of every zaaktype of its default catalogus, as ZAC's beheerder.
+
+    Clears ZAC's cache of Open Zaak's catalogus types first, so the check sees Open Zaak's current zaaktypen.
+    """
+    clear_ztc_cache(http, zac_url)
+    url = f"{zac_url}/rest/health-check/zaaktypes"
+    return all_results(lambda page: get_page(http, url, page=page, rows=LIST_ROWS))
+
+
+def is_eformulier_kanaal_present(http: requests.Session, zac_url: str) -> bool:
+    """Whether ZAC's inrichtingscheck finds the communicatiekanaal E-formulier, as ZAC's beheerder."""
+    response = http.get(f"{zac_url}/rest/health-check/referentietabellen")
+    if response.status_code == HTTPStatus.NOT_FOUND:  # ZAC before 5.13
+        response = http.get(f"{zac_url}/rest/health-check/bestaat-communicatiekanaal-eformulier")
+        return expect_status(response, HTTPStatus.OK).json() is True
+    return expect_status(response, HTTPStatus.OK).json().get("isCommunicatiekanaalEformulierAanwezig") is True
 
 
 def inrichtingscheck_problems(check: JsonObject) -> list[str]:

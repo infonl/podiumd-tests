@@ -37,12 +37,12 @@ from podiumd_tests.workloads import expect_defect
 from podiumd_tests.zac import assignment
 from podiumd_tests.zac import behandelaar_groups
 from podiumd_tests.zac import clean_up_zaak
-from podiumd_tests.zac import clear_ztc_cache
 from podiumd_tests.zac import comparable
 from podiumd_tests.zac import configure_zaaktype
 from podiumd_tests.zac import copied_zaakafhandelparameters
 from podiumd_tests.zac import create_zaak
 from podiumd_tests.zac import inrichtingscheck_problems
+from podiumd_tests.zac import inrichtingschecks
 from podiumd_tests.zac import put_zaakafhandelparameters
 from podiumd_tests.zac import read_zaak
 from podiumd_tests.zac import read_zaakafhandelparameters
@@ -163,18 +163,17 @@ def test_handled_zaaktypen_pass_zacs_inrichtingscheck(zac: requests.Session, url
     The check covers what ZAC needs of a zaaktype in Open Zaak, e.g. an informatieobjecttype "e-mail",
     without which ZAC fails after sending a mail when it stores the mail with the zaak.
     """
-    # ZAC caches catalogus data; clear it (Admin, as after changing a zaaktype) so the check sees Open Zaak's state.
-    clear_ztc_cache(zac, urls["zac"])
     handled = {
-        section(row, "zaaktype").get("identificatie")
+        section(row, "zaaktype").get("uuid")
         for row in zaakafhandelparameters_rows(zac, urls["zac"])
         if row.get("creatiedatum") is not None
     }
-    checks = get_entries(zac, f"{urls['zac']}/rest/health-check/zaaktypes")
+    checks = [c for c in inrichtingschecks(zac, urls["zac"]) if section(c, "zaaktype").get("uuid") in handled]
+    assert checks, "ZAC's inrichtingscheck has none of the zaaktypen it has zaakafhandelparameters for"
     failing = {
-        str(section(c, "zaaktype").get("identificatie")): problems
+        str(section(c, "zaaktype").get("omschrijving")): problems
         for c in checks
-        if section(c, "zaaktype").get("identificatie") in handled and (problems := inrichtingscheck_problems(c))
+        if (problems := inrichtingscheck_problems(c))
     }
     assert not failing, f"ZAC's inrichtingscheck fails: {failing}"
 

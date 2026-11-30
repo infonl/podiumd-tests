@@ -77,6 +77,38 @@ def test_inrichtingscheck_falls_back_to_zacs_verdict():
     assert inrichtingscheck_problems(_check(valide=False)) == ["valide"]
 
 
+@pytest.mark.parametrize(
+    ("answer", "pages"),
+    [({"resultaten": [_check(), _check()], "totaal": 4}, 2), ([_check(), _check()], 1)],
+    ids=["zac-5.13", "zac-5.9"],
+)
+def test_inrichtingschecks_clears_the_cache_and_reads_every_page(fake_http, answer, pages):
+    sent = fake_http(
+        {"GET /rest/admin/util/cache/ztc/clear": (200, {}), "GET /rest/health-check/zaaktypes": (200, answer)}
+    )
+    assert len(zac.inrichtingschecks(requests.Session(), ZAC)) == 2 * pages
+    assert [request.url.removeprefix(ZAC) for request in sent] == [
+        "/rest/admin/util/cache/ztc/clear",
+        *(f"/rest/health-check/zaaktypes?page={page}&rows=100" for page in range(pages)),
+    ]
+
+
+@pytest.mark.parametrize(
+    "answers",
+    [
+        {"GET /rest/health-check/referentietabellen": (200, {"isCommunicatiekanaalEformulierAanwezig": True})},
+        {
+            "GET /rest/health-check/referentietabellen": (404, {}),
+            "GET /rest/health-check/bestaat-communicatiekanaal-eformulier": (200, True),
+        },
+    ],
+    ids=["zac-5.13", "zac-5.9"],
+)
+def test_eformulier_kanaal_present(fake_http, answers):
+    fake_http(answers)
+    assert zac.is_eformulier_kanaal_present(requests.Session(), ZAC)
+
+
 def test_create_zaak_returns_the_answer_when_it_has_a_uuid(fake_http):
     sent = fake_http({"POST /rest/zaken/zaak": (200, {"uuid": "u-1"})})
     parameters = {"zaaktype": {"uuid": "zt"}, "defaultGroepId": "g"}
