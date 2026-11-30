@@ -19,12 +19,16 @@ from podiumd_tests.defects import symptom
 from podiumd_tests.json_data import entries
 from podiumd_tests.json_data import section
 from podiumd_tests.json_data import strings
+from podiumd_tests.mailpit import delete_mails
+from podiumd_tests.mailpit import quoted
 from podiumd_tests.mailpit import received_message
+from podiumd_tests.mailpit import search
 from podiumd_tests.pdf import pdfa_problems
 from podiumd_tests.pdf import verapdf_report
 from podiumd_tests.responses import REFUSED
 from podiumd_tests.responses import expect_status
 from podiumd_tests.seed.openzaak import CATALOGI
+from podiumd_tests.wait import is_never
 from podiumd_tests.workloads import expect_defect
 from podiumd_tests.zac import BEVESTIGING_NIET_VERSTUURD
 from podiumd_tests.zac import afhandelen
@@ -66,7 +70,8 @@ REPLY_TO = "antwoord@example.invalid"
 # ZAC names an initiator that has only a KVK-nummer in mail templates from this release on (zac-47).
 NAMES_KVK_ONLY_INITIATOR = (5, 11, 0)
 # The options of the zaakafhandelparameters' afrondenMail.
-AFRONDEN_MAIL = ("BESCHIKBAAR_UIT", "BESCHIKBAAR_AAN", "NIET_BESCHIKBAAR")
+AFHANDELMAIL_BESCHIKBAAR = ("BESCHIKBAAR_UIT", "BESCHIKBAAR_AAN")
+NIET_BESCHIKBAAR = "NIET_BESCHIKBAAR"
 # Fixture zac_taken_zaaktype: a throwaway zaaktype with the informatieobjecttype e-mail, one per run.
 TAKEN_ZAAKTYPE = (pytest.mark.requires("pabc", "cluster"), pytest.mark.xdist_group("zac-taken-zaaktype"))
 
@@ -229,16 +234,30 @@ def fixture_afronden_mail(request: pytest.FixtureRequest) -> str | None:
     "afronden_mail",
     [
         pytest.param(None, id="estate-zaaktype"),
-        *(pytest.param(option, id=option.lower(), marks=TAKEN_ZAAKTYPE) for option in AFRONDEN_MAIL),
+        *(pytest.param(option, id=option.lower(), marks=TAKEN_ZAAKTYPE) for option in AFHANDELMAIL_BESCHIKBAAR),
+        pytest.param(
+            NIET_BESCHIKBAAR,
+            id=NIET_BESCHIKBAAR.lower(),
+            marks=(
+                *TAKEN_ZAAKTYPE,
+                pytest.mark.xfail(
+                    strict=True,
+                    raises=DefectSymptomError,
+                    reason="[zac-52] ZAC 5.9.1 sends the afhandelmail of ZAAK_AFHANDELEN with mail data although the"
+                    " zaaktype's afrondenMail is NIET_BESCHIKBAAR; not yet reported upstream",
+                ),
+            ),
+        ),
     ],
     indirect=True,
 )
 @pytest.mark.scenario("""
     Given a zaak in behandeling of a zaaktype whose afhandelmail is beschikbaar (uit or aan), niet beschikbaar, or as set
     When the behandelaar opens afhandelen, ZAC gives the dialog that setting of the zaaktype
-    When the behandelaar afhandelt the zaak with a resultaat, and with the afhandelmail unless niet beschikbaar
+    When the behandelaar afhandelt the zaak with a resultaat and the afhandelmail
     Then the zaak is closed
     And the afhandelmail arrives with the zaak's variables filled in, kept on the zaak as an openbaar PDF/A
+    And when niet beschikbaar, ZAC refuses the afhandelmail or sends none
 """)
 def test_afhandelmail_arrives_as_the_zaakafhandelparameters_offer_it(  # fixtures
     request: pytest.FixtureRequest,
@@ -252,7 +271,7 @@ def test_afhandelmail_arrives_as_the_zaakafhandelparameters_offer_it(  # fixture
 ) -> None:
     """ZAAK_AFHANDELEN with restMailGegevens of mailtemplate ZAAK_AFGEHANDELD, as ZAC's afhandelen dialog sends it.
 
-    The dialog reads afrondenMail from the zaak's zaaktype and offers no mail for NIET_BESCHIKBAAR; ZAC does not check it.
+    The dialog reads afrondenMail from the zaak's zaaktype and offers no mail for NIET_BESCHIKBAAR.
     """
     zac_url = urls["zac"]
     if afronden_mail is None:
@@ -267,16 +286,29 @@ def test_afhandelmail_arrives_as_the_zaakafhandelparameters_offer_it(  # fixture
     if template is None:
         pytest.skip("ZAC has no mailtemplate ZAAK_AFGEHANDELD: add one in ZAC's beheer of mailtemplates")
     afronden_intake(zac, zac_url, zaak)
-    if afronden_mail == "NIET_BESCHIKBAAR":
-        expect_status(afhandelen(zac, zac_url, zaak), HTTPStatus.OK, HTTPStatus.NO_CONTENT)
-        assert read_zaak(zac, zac_url, str(zaak["uuid"]))["isOpen"] is False
-        return
     body = zac_mail(zaak, onderwerp=template["onderwerp"], body=template["body"], createDocumentFromMail=True)
-    expect_status(afhandelen(zac, zac_url, zaak, restMailGegevens=body), HTTPStatus.OK, HTTPStatus.NO_CONTENT)
+    response = afhandelen(zac, zac_url, zaak, restMailGegevens=body)
+    if afronden_mail == NIET_BESCHIKBAAR:
+        _refuses_or_sends_no_mail(response, mailpit, registry, str(body["ontvanger"]))
+        return
+    expect_status(response, HTTPStatus.OK, HTTPStatus.NO_CONTENT)
     assert read_zaak(zac, zac_url, str(zaak["uuid"]))["isOpen"] is False
     message = received_message(mailpit, registry, timeout=MAIL_TIMEOUT, to=str(body["ontvanger"]))
     assert "{" not in f"{message.get('Subject')}{message.get('HTML')}"
     assert _stored_mail(zac, zac_url, zaak, message)["vertrouwelijkheidaanduiding"] == "OPENBAAR"
+
+
+def _refuses_or_sends_no_mail(
+    response: requests.Response, mailpit: ApiClient, registry: ResourceRegistry, address: str
+) -> None:
+    """Check that ZAC refused the mail data or sent no mail to the address."""
+    statuses = (HTTPStatus.OK, HTTPStatus.NO_CONTENT, HTTPStatus.BAD_REQUEST, HTTPStatus.FORBIDDEN, HTTPStatus.CONFLICT)
+    if expect_status(response, *statuses).status_code >= HTTPStatus.BAD_REQUEST:
+        return
+    query = f"to:{quoted(address)}"
+    registry.add(f"mails {query}", lambda: delete_mails(mailpit, query))
+    with symptom():
+        assert is_never(lambda: search(mailpit, query), timeout=MAIL_TIMEOUT, description=f"a mail to {address}")
 
 
 def _intake_mail(  # the zaak, its mail and Mailpit
