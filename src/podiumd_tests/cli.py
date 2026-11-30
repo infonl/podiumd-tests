@@ -382,6 +382,14 @@ def _is_defined(node_id: str) -> bool:
     return re.search(rf"^\s*(?:async\s+)?def {re.escape(name)}\(", source, re.MULTILINE) is not None
 
 
+def _is_repo_path(arg: str) -> bool:
+    """Whether a pytest argument names a path in the repository; an option's value (a -k expression) is none."""
+    try:
+        return (config.REPO_ROOT / arg.split("::", 1)[0]).exists()
+    except OSError:  # longer than a file name may be
+        return False
+
+
 def pytest_selection(
     profile: config.Profile, tier_name: str, run_id: str, junit: Path, args: argparse.Namespace
 ) -> list[str]:
@@ -389,7 +397,7 @@ def pytest_selection(
     tier = tiers.SELECTIONS[tier_name]
     paths = [str(config.REPO_ROOT / path) for path in tier.paths if (config.REPO_ROOT / path).is_dir()]
     positional = [arg for arg in args.pytest_args if not arg.startswith("-")]
-    given = [arg for arg in positional if (config.REPO_ROOT / arg.split("::")[0]).exists()]
+    given = [arg for arg in positional if _is_repo_path(arg)]
     outside = [
         arg for arg in given if not any((config.REPO_ROOT / arg).resolve().is_relative_to(path) for path in paths)
     ]

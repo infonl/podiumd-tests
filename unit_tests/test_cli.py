@@ -92,6 +92,13 @@ def test_unknown_bootstrap_step_is_a_profile_error():
     assert [s.name for s in cli.selected_steps(["openklant-token"])] == ["openklant-token"]
 
 
+def test_long_k_expression_is_no_path(tmp_path, profile_factory):
+    expression = " or ".join(f"test_number_{n}" for n in range(40))
+    args = argparse.Namespace(keep_data=False, envs_dir="envs", pytest_args=["-k", expression])
+    selection = cli.pytest_selection(profile_factory(), "smoke", "2610071230a3f1", tmp_path / "junit.xml", args)
+    assert expression in selection
+
+
 def test_run_keeps_screenshots_of_failed_browser_tests_but_no_traces(tmp_path, profile_factory):
     args = argparse.Namespace(keep_data=False, envs_dir="envs", pytest_args=[])
     selection = cli.pytest_selection(profile_factory(), "smoke", "2610071230a3f1", tmp_path / "junit.xml", args)
