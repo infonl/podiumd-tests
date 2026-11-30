@@ -94,6 +94,13 @@ def test_redis_ha_master_service_points_at_the_master(podiumd_env: Environment) 
     assert [p for p in labelled if roles[p] != "master"] == [], roles
 
 
+def current_master(env: Environment) -> JsonObject:
+    """Wait for the master; after a drain the old master's pod starts only once its node is uncordoned."""
+    return wait_until(
+        lambda: master_pod(env), timeout=RECOVERY_SECONDS, description=f"a master behind {MASTER_SERVICE}"
+    )
+
+
 def fail_over(
     env: Environment,
     registry: ResourceRegistry,
@@ -113,17 +120,18 @@ def fail_over(
     assert master is not None, f"{MASTER_SERVICE} does not point at one master before the failover"
     key = registry.tagged("redis-failover")
     assert redis_cli(env, master, "SET", key, "kept").strip() == "OK"
-    registry.add(f"redis key {key}", lambda: redis_cli(env, master_pod(env) or master, "DEL", key))
+    registry.add(f"redis key {key}", lambda: redis_cli(env, current_master(env), "DEL", key))
     prefix = registry.tagged("redis-write-")
     # The writer runs in a replica, preferably on another node than the master, so a drain does not evict it.
     node = section(master, "spec").get("nodeName")
     replicas = [pod for pod in pods if metadata_name(pod) != metadata_name(master)]
     replicas.sort(key=lambda pod: section(pod, "spec").get("nodeName") == node)
     writer = start_writer(env, replicas[0], prefix)
-    registry.add(f"redis keys {prefix}*", lambda: delete_writes(env, master_pod(env) or master, prefix))
+    registry.add(f"redis keys {prefix}*", lambda: delete_writes(env, current_master(env), prefix))
     before = replication_state(env)
     stop(master)
-    takeover = wait_for_takeover(env, str(section(master, "metadata").get("uid")), RECOVERY_SECONDS)
+    with symptom():
+        takeover = wait_for_takeover(env, str(section(master, "metadata").get("uid")), RECOVERY_SECONDS)
     assert redis_cli(env, takeover.master, "GET", key).strip() == "kept"
     assert takeover.problems == []
     if settle:
