@@ -114,6 +114,13 @@ def test_keyvault_secret_is_read_with_az(profile_factory, fake_runner, env_facto
     assert env_factory(profile).credentials.get("s") == "value"
 
 
+def test_keyvault_secret_of_another_subscription_names_it(profile_factory, fake_runner, env_factory):
+    command = "az keyvault secret show --vault-name kv --name s1 --subscription sub --query value -o tsv"
+    fake_runner.answers[command] = (0, "value\n")
+    profile = profile_factory(secrets={"s": {"keyvault": {"vault": "kv", "name": "s1", "subscription": "sub"}}})
+    assert env_factory(profile).credentials.get("s") == "value"
+
+
 def test_keyvault_failure_names_the_secret(profile_factory, fake_runner, env_factory):
     fake_runner.answers["az keyvault"] = (1, "Forbidden")
     profile = profile_factory(secrets={"s": {"keyvault": {"vault": "kv", "name": "s1"}}})

@@ -151,6 +151,9 @@ class SecretResolver:
                 return self._kube.exec(opts["deployment"], "printenv", opts["var"])
             case "keyvault":
                 command = ["az", "keyvault", "secret", "show", "--vault-name", opts["vault"], "--name", opts["name"]]
+                # The vault's subscription selects its tenant, whatever az's default subscription is.
+                if "subscription" in opts:
+                    command += ["--subscription", opts["subscription"]]
                 return run_checked(self._kube.runner, [*command, "--query", "value", "-o", "tsv"], AZ_TIMEOUT)
             case "zgw_jwt_secret":
                 return str(run_snippet(self._kube, opts["deployment"], "jwt_secret", {"client_id": opts["client_id"]}))

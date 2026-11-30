@@ -42,7 +42,8 @@ def main_checkout(root: Path) -> Path:
 SHARED_ROOT = main_checkout(REPO_ROOT).parent
 # Secret sources that read the cluster; without kube access they cannot resolve.
 CLUSTER_SECRET_SOURCES = ("k8s_secret", "pod_env", "zgw_jwt_secret")
-# keyvault: an Azure Key Vault secret ({vault, name}), read with the console's az login.
+# keyvault: an Azure Key Vault secret ({vault, name, subscription}), read with the console's az login;
+# the optional subscription selects the vault's tenant.
 SECRET_SOURCES = (*CLUSTER_SECRET_SOURCES, "keyvault")
 
 AccessMode = Literal["direct", "host-header"]
