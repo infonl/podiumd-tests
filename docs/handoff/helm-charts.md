@@ -105,24 +105,3 @@ Verification by podiumd-tests: `test_no_other_container_restarts_when_redis_rest
 the Redis restart) no longer lists these four workers.
 
 Tell podiumd-tests the PR; it runs the test on minikube.
-
-## Open Zaak hangs after a Redis master change: interim fix (Kees, 2026-11-30)
-
-open-zaak-21: after Redis restarts or its master changes, Open Zaak's uWSGI workers hang on a redis-py 6.2.0 PubSub
-deadlock (fixed in redis-py 6.4.0, not yet in Open Zaak 1.29.3 or main). On kees00 (4.10.2 c2b5aed9, 2026-11-30) a
-node drain of the Redis master took both Open Zaak pods out for 4 minutes and ZAC with them. Kees agrees to the
-interim fix in the podiumd chart:
-
-1. `CELERY_RESULT_BACKEND=disabled` for Open Zaak (web, worker, beat), after checking that the worker, beat and the
-   health checks read no task results (Open Zaak's code reads none).
-2. A uWSGI harakiri for Open Zaak web (`UWSGI_HARAKIRI`, e.g. 120 s), so a hung worker is replaced within minutes.
-
-Remove both once Open Zaak ships redis-py 6.4.0 or later. podiumd-tests reruns
-`test_continuiteit_opslag.py::test_no_notificatie_is_lost_when_redis_restarts` and the Redis drain test on the PR.
-
-## Open Inwoner Elasticsearch sizing example (Kees, 2026-11-30)
-
-podiumd-chart-46: the commented `openinwoner.eck-elasticsearch` podTemplate example in `charts/podiumd/values.yaml`
-(main 2525-2531, feature/podiumd-4.11.0 2666-2672) sets a memory limit of 1536Mi with a heap of 1g; Open Inwoner's
-Elasticsearch is OOMKilled under load with it (ExternalsPodiumD info ontw, 2026-11-18). Fix: 2Gi, and the comment
-"heap at most half of the memory limit". Kees asks helm-charts to make the fix.
