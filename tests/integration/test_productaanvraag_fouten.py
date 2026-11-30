@@ -128,7 +128,8 @@ def test_objecten_refuses_an_invalid_vestigingsnummer(
 ) -> None:
     """The Productaanvraag-Dimpact objecttype refuses a vestigingsnummer of 5 digits, so ZAC never gets one."""
     betrokkene = {"vestigingsNummer": "12345", "rolOmschrijvingGeneriek": "initiator"}
-    with pytest.raises(UnexpectedStatusError, match="'12345' does not"):
+    # Objecten names one failed check of the property, its pattern or its minLength, which differs per build.
+    with pytest.raises(UnexpectedStatusError, match=r"'12345' (does not match|is too short)"):
         make_productaanvraag(
             objecten,
             registry,
