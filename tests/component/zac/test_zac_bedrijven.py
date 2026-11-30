@@ -66,20 +66,29 @@ def test_bedrijf_is_found_by_each_kvk_field(
     assert (KVK_TEST_NUMMER, vestigingsnummer) in listed
 
 
+@pytest.mark.source(
+    "PZW Sprint 71 PZ-10378",
+    "Volledig profiel ophalen of a rechtspersoon shows its RSIN, rechtsvorm, statutaire naam and werkzame personen.",
+)
 @pytest.mark.scenario("""
     Given the KvK test company
     When the behandelaar opens its basisprofiel and the volledig profiel of its hoofdvestiging
-    Then both show its RSIN
+    Then both show its RSIN and number of werkzame personen
+    And the basisprofiel shows its rechtsvorm and statutaire naam
     And the hoofdvestiging shows its bezoekadres and correspondentieadres
 """)
 def test_bedrijf_profiles_show_the_rsin_and_addresses(zac: requests.Session, urls: dict[str, str]) -> None:
-    """The basisprofiel and the vestigingsprofiel carry the RSIN; the vestigingsprofiel lists both address types."""
+    """Both profiles carry the RSIN and werkzame personen; the basisprofiel the rechtsvorm, the vestiging its addresses."""
     klanten = f"{urls['zac']}/rest/klanten"
     basisprofiel = expect_status(zac.get(f"{klanten}/basisprofiel/{KVK_TEST_NUMMER}"), HTTPStatus.OK).json()
     assert basisprofiel["rsin"] == KVK_TEST_RSIN
+    assert basisprofiel.get("rechtsvorm"), basisprofiel
+    assert basisprofiel.get("statutaireNaam"), basisprofiel
+    assert isinstance(basisprofiel.get("totaalWerkzamePersonen"), int), basisprofiel
     url = f"{klanten}/vestigingsprofiel/{KVK_TEST_HOOFDVESTIGING}"
     profiel = expect_status(zac.get(url), HTTPStatus.OK).json()
     assert (profiel["kvkNummer"], profiel["rsin"]) == (KVK_TEST_NUMMER, KVK_TEST_RSIN)
+    assert isinstance(profiel.get("totaalWerkzamePersonen"), int), profiel
     adressen = {adres.get("type"): adres.get("postcode") for adres in entries(profiel.get("adressen"))}
     assert adressen.keys() == {"bezoekadres", "correspondentieadres"}
     assert adressen["bezoekadres"] == KVK_TEST_ADRES["postcode"]

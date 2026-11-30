@@ -110,17 +110,18 @@ The origin of each test's first source marker (`sources.ORIGINS`).
 | EX | 19 |
 | Jira | 7 |
 | MK | 45 |
+| PC | 1 |
 | PCP | 1 |
 | PI | 54 |
-| POO | 6 |
-| PZW | 36 |
+| POO | 10 |
+| PZW | 37 |
 | TA | 295 |
 | ZAC | 13 |
 | draaiboek | 87 |
 | external | 216 |
 | hosting | 40 |
-| podiumd-tests | 529 |
-| upstream | 242 |
+| podiumd-tests | 528 |
+| upstream | 237 |
 
 ## Expected failures per known issue
 
