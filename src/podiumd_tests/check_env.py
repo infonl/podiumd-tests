@@ -1,12 +1,17 @@
-"""Marker check_env(group, fix): a check of `podiumd-tests check-env`, who owns its finding, and the fix."""
+"""`podiumd-tests check-env`: marker check_env(group, fix) of its checks, and their findings per owner."""
 
 from __future__ import annotations
 
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
+from podiumd_tests.results import by_message
+
 if TYPE_CHECKING:
     import pytest
+
+    from podiumd_tests.doctor import Check
+    from podiumd_tests.results import Details
 
 
 @dataclass(frozen=True)
@@ -24,6 +29,10 @@ GROUPS = {
     "configuration": Group("Configuration data", "functioneel beheer"),
     "prerequisites": Group("Test prerequisites", "podiumd-tests setup"),
 }
+PREREQUISITES = "prerequisites"
+# Doctor checks that are no test prerequisite: a check_env test reports them (workloads, cilium), or check-env
+# takes no lock.
+NOT_PREREQUISITES = ("workloads ", "cilium", "lock")
 # @pytest.mark.check_env(group, fix): the names of its junit properties.
 PROPERTIES = ("check_env", "fix")
 
@@ -50,3 +59,59 @@ def properties(item: pytest.Item) -> list[tuple[str, str]]:
     if marker is None:
         return []
     return [(name, str(value)) for name, value in zip(PROPERTIES, marker.args, strict=False)]
+
+
+@dataclass(frozen=True)
+class Finding:
+    """A check that is not ok."""
+
+    group: str
+    check: str
+    fact: str
+    fix: str
+
+
+def _check_name(test_id: str) -> str:
+    """Return module::test of a junit test id (tests.smoke.test_cluster::test_pods_healthy)."""
+    module, _, test = test_id.partition("::")
+    return f"{module.rpartition('.')[2]}::{test}"
+
+
+def findings(checks: list[Check], details: Details) -> list[Finding]:
+    """Return the doctor checks that warn or fail as test prerequisites, then the failed and errored tests.
+
+    A test without the marker (an error at collection) counts as a test prerequisite.
+    """
+    found = [
+        Finding(PREREQUISITES, check.name, check.detail, check.hint)
+        for check in checks
+        if check.status in {"warn", "fail"} and not check.name.startswith(NOT_PREREQUISITES)
+    ]
+    found += [
+        Finding(
+            entry.group or PREREQUISITES,
+            _check_name(entry.test_id),
+            entry.message.removeprefix("AssertionError: "),
+            entry.fix,
+        )
+        for entry in details.failures
+    ]
+    return found
+
+
+def report(env: str, found: list[Finding], details: Details) -> str:
+    """Markdown of the findings per owner, then the known defects and the reasons of skipped checks."""
+    lines = [f"# check-env {env}", "", f"Findings: {len(found)}."]
+    for owner in dict.fromkeys(group.owner for group in GROUPS.values()):
+        owned = [finding for finding in found if GROUPS[finding.group].owner == owner]
+        lines += ["", f"## {owner}", ""]
+        lines += [_line(finding) for finding in owned] or ["No findings."]
+    for title, entries in (("Known defects (no finding)", details.xfailed), ("Skipped", details.skipped)):
+        if entries:
+            lines += ["", f"## {title}", "", *by_message(entries, named=False)]
+    return "\n".join([*lines, ""])
+
+
+def _line(finding: Finding) -> str:
+    fix = f"; fix: {finding.fix}" if finding.fix else ""
+    return f"- {GROUPS[finding.group].title}, `{finding.check}`: {finding.fact}{fix}"

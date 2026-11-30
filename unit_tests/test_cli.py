@@ -389,6 +389,18 @@ JUNIT = (
 )
 
 
+def fake_pytest(monkeypatch, junit_text, exit_code):
+    """pytest.main writes junit_text to the run's junit.xml and returns exit_code; no CI summary."""
+
+    def main(args):
+        junit = Path(next(a for a in args if a.startswith("--junitxml=")).removeprefix("--junitxml="))
+        junit.write_text(junit_text, encoding="utf-8")
+        return exit_code
+
+    monkeypatch.setattr(pytest, "main", main)
+    monkeypatch.setattr(cli, "publish_summary", lambda _summary: None)
+
+
 @pytest.mark.parametrize(
     ("exit_code", "expected"),
     [
@@ -400,14 +412,7 @@ JUNIT = (
 def test_run_records_redacted_results_under_the_lock(envs, offline, tmp_path, monkeypatch, exit_code, expected):
     results = tmp_path / "r"
     offline.present = frozenset((CLUSTER,))
-
-    def fake_pytest(args):
-        junit = Path(next(a for a in args if a.startswith("--junitxml=")).removeprefix("--junitxml="))
-        junit.write_text(JUNIT, encoding="utf-8")
-        return exit_code
-
-    monkeypatch.setattr(pytest, "main", fake_pytest)
-    monkeypatch.setattr(cli, "publish_summary", lambda _summary: None)
+    fake_pytest(monkeypatch, JUNIT, exit_code)
     assert cli.main([*envs(), "run", "--env", "e", "--tier", "full", "--results-dir", str(results), "--", "-x"]) == (
         expected
     )
@@ -421,6 +426,47 @@ def test_run_records_redacted_results_under_the_lock(envs, offline, tmp_path, mo
     assert info["chart_version"] is None
     junit = (run.parent / "junit.xml").read_text(encoding="utf-8")
     assert "s3cr3t" not in junit
+
+
+CHECK_ENV_JUNIT = (
+    '<testsuites><testsuite name="pytest">'
+    '<testcase classname="tests.smoke.test_cluster" name="test_jobs_succeeded"><properties>'
+    '<property name="check_env" value="platform"/><property name="fix" value="rerun the Job"/></properties>'
+    '<failure message="AssertionError: failed jobs: s3cr3t-job"/></testcase>'
+    '<testcase classname="tests.smoke.test_cilium" name="test_cilium_config">'
+    '<skipped type="pytest.skip" message="requires: cilium"/></testcase>'
+    "</testsuite></testsuites>"
+)
+
+
+def test_check_env_runs_on_a_smoke_only_profile_without_lock_and_reports_per_owner(
+    envs, offline, tmp_path, monkeypatch, capsys
+):
+    results = tmp_path / "r"
+    offline.checks = [Check("url zac", "fail", "HTTP 503", "environment down?")]
+    fake_pytest(monkeypatch, CHECK_ENV_JUNIT, pytest.ExitCode.TESTS_FAILED)
+    assert cli.main([*envs("smoke"), "check-env", "--env", "e", "--results-dir", str(results)]) == cli.EXIT_TESTS_FAILED
+    assert offline.locks == []
+    assert offline.infra == [True]
+    text = next(results.glob("*/*_e_check-env_*/findings.md")).read_text(encoding="utf-8")
+    assert text in capsys.readouterr().out
+    assert "- Platform, `test_cluster::test_jobs_succeeded`: failed jobs: ***-job; fix: rerun the Job" in text
+    assert "- Test prerequisites, `url zac`: HTTP 503; fix: environment down?" in text
+    assert "- requires: cilium (1)" in text
+
+
+@pytest.mark.parametrize(
+    ("checks", "exit_code", "expected"),
+    [
+        ([], pytest.ExitCode.NO_TESTS_COLLECTED, cli.EXIT_OK),
+        ([Check("zac users", "warn", "no ZAC role")], pytest.ExitCode.OK, cli.EXIT_TESTS_FAILED),
+        ([], pytest.ExitCode.USAGE_ERROR, cli.EXIT_CONFIG),
+    ],
+)
+def test_check_env_exits_1_on_any_finding(envs, offline, tmp_path, monkeypatch, checks, exit_code, expected):
+    offline.checks = checks
+    fake_pytest(monkeypatch, "<testsuites/>", exit_code)
+    assert cli.main([*envs(), "check-env", "--env", "e", "--results-dir", str(tmp_path)]) == expected
 
 
 @pytest.mark.parametrize(

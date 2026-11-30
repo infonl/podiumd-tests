@@ -24,7 +24,9 @@ JUNIT = """<?xml version="1.0" encoding="utf-8"?>
 <testsuites><testsuite name="pytest">
   <testcase classname="tests.smoke.test_up" name="test_ok">
     <properties><property name="report" value="| a |&#10;| 1 |"/></properties></testcase>
-  <testcase classname="tests.smoke.test_up" name="test_bad"><failure message="assert 500 == 200&#10;more"/></testcase>
+  <testcase classname="tests.smoke.test_up" name="test_bad">
+    <properties><property name="check_env" value="wiring"/><property name="fix" value="fix it"/></properties>
+    <failure message="assert 500 == 200&#10;more"/></testcase>
   <testcase classname="tests.smoke.test_up" name="test_err"><error message="fixture failed"/></testcase>
   <testcase classname="tests.smoke.test_up" name="test_skip"><skipped type="pytest.skip" message="requires: oab"/></testcase>
   <testcase classname="tests.smoke.test_up" name="test_known">
@@ -47,6 +49,7 @@ def test_parse_junit_counts_every_outcome():
     assert (*found, counts.total) == (1, 1, 1, 1, 1, 1, 6)
     assert [f.message for f in details.failures] == ["assert 500 == 200", "fixture failed"]
     assert details.failures[0].test_id == "tests.smoke.test_up::test_bad"
+    assert [(f.group, f.fix) for f in details.failures] == [("wiring", "fix it"), ("", "")]
     assert [(e.test_id, e.message) for e in details.xpassed] == [("tests.smoke.test_up::test_fixed", "TICKET-2")]
     assert [e.message for e in details.xfailed + details.skipped] == ["TICKET-1", "requires: oab"]
     assert details.xfailed[0].sources == ["TA regression/1-x.spec.ts: why"]

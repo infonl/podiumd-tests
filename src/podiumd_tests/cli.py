@@ -2,6 +2,7 @@
 
 Exit codes: 0 pass, 1 test failures, 2 configuration or preflight error,
 3 tier not allowed for the environment, 4 another agent holds the environment's lock.
+check-env: 1 a finding.
 estate-profile check and report: 1 action needed. estate-profile apply and restore: 2 invalid profile, refused
 environment or lock held, 3 Keycloak admin access failed, 4 state file missing or unreadable.
 """
@@ -24,11 +25,13 @@ from typing import TYPE_CHECKING
 import pytest
 import yaml
 
+from podiumd_tests import check_env
 from podiumd_tests import config
 from podiumd_tests import doctor
 from podiumd_tests import estate_profile
 from podiumd_tests import estate_settings
 from podiumd_tests import hygiene
+from podiumd_tests import json_data
 from podiumd_tests import lock
 from podiumd_tests import release_rules
 from podiumd_tests import results
@@ -46,9 +49,6 @@ from podiumd_tests.ci import publish_summary
 from podiumd_tests.components import COMPONENTS
 from podiumd_tests.components import component_for_host
 from podiumd_tests.environment import Environment
-from podiumd_tests.json_data import entries
-from podiumd_tests.json_data import section
-from podiumd_tests.json_data import strings
 from podiumd_tests.kube import Kube
 from podiumd_tests.kube import KubeError
 from podiumd_tests.process import ProcessError
@@ -132,10 +132,10 @@ def ingress_hosts(kube: Kube) -> list[str]:
             print(f"skipping {kind}: {exc}", file=sys.stderr)
             continue
         for item in items:
-            spec = section(item, "spec")
+            spec = json_data.section(item, "spec")
             # Ingress rules are objects with a host; HTTPRoute hostnames are plain strings.
-            rule_hosts = strings([rule.get("host") for rule in entries(spec.get("rules"))])
-            hosts += rule_hosts + strings(spec.get("hostnames"))
+            rule_hosts = json_data.strings([rule.get("host") for rule in json_data.entries(spec.get("rules"))])
+            hosts += rule_hosts + json_data.strings(spec.get("hostnames"))
     return sorted(set(hosts))
 
 
@@ -300,7 +300,7 @@ def _estate_row(name: str, args: argparse.Namespace, out: Path) -> tuple[str, in
     (out / name).mkdir(parents=True, exist_ok=True)
     (out / name / "profile.yaml").write_text(estate_profile.dump(profile), encoding="utf-8")
     (out / name / "actions.md").write_text(release_rules.report(profile, findings, args.target), encoding="utf-8")
-    chart = section(profile, "chart").get("podiumd", "unknown")
+    chart = json_data.section(profile, "chart").get("podiumd", "unknown")
     code = EXIT_ACTION_NEEDED if release_rules.is_action_needed(findings) else EXIT_OK
     return f"| {name} | {chart} | {release_rules.open_issues(findings)} |", code
 
@@ -567,15 +567,31 @@ def _run_tier(args: argparse.Namespace) -> int:
         print(f"tier {args.tier!r} is not allowed for {profile.name} (allowed: {allowed})", file=sys.stderr)
         return EXIT_NOT_ALLOWED
     env = Environment(profile)
-    tier = tiers.TIERS[args.tier]
     with group("doctor"):
-        preflight = _is_preflight_ok(env, args, infra=not tier.read_only)
+        preflight = _is_preflight_ok(env, args, infra=not tiers.TIERS[args.tier].read_only)
     if not preflight:
         return EXIT_CONFIG
+    info, _, _ = _pytest_run(env, args, args.tier)
+    return _exit_code(info.exit_code)
+
+
+def _exit_code(pytest_code: int) -> int:
+    """Return the exit code of a run whose pytest exited with pytest_code."""
+    if pytest_code in {pytest.ExitCode.OK, pytest.ExitCode.NO_TESTS_COLLECTED}:
+        return EXIT_OK
+    return EXIT_TESTS_FAILED if pytest_code == pytest.ExitCode.TESTS_FAILED else EXIT_CONFIG
+
+
+def _pytest_run(
+    env: Environment, args: argparse.Namespace, tier_name: str
+) -> tuple[results.RunInfo, results.Details, str]:
+    """Run pytest on the selection and write its results; return them and the run's directory in the sink."""
+    profile = env.profile
+    tier = tiers.SELECTIONS[tier_name]
     info = results.RunInfo(
         run_id=results.new_run_id(),
         env=profile.name,
-        tier=args.tier,
+        tier=tier_name,
         started=results.now_iso(),
         finished="",
         exit_code=0,
@@ -587,16 +603,16 @@ def _run_tier(args: argparse.Namespace) -> int:
         versions=_versions(env),
     )
     sink = results.LocalDirSink(Path(args.results_dir))
-    directory = results.run_dir(datetime.fromisoformat(info.started), profile.name, args.tier, info.run_id)
+    directory = results.run_dir(datetime.fromisoformat(info.started), profile.name, tier_name, info.run_id)
     junit = Path(sink.location(f"{directory}/junit.xml"))
     junit.parent.mkdir(parents=True, exist_ok=True)
-    info.selection = pytest_selection(profile, args.tier, info.run_id, junit, args)
+    info.selection = pytest_selection(profile, tier_name, info.run_id, junit, args)
     # Policy drops are recorded by the tests that expect them (tests/component/platform/test_network_policy.py).
     before = _cluster_state(env)
     lower_priority()
     with (
-        group(f"pytest {args.tier}"),
-        nullcontext() if tier.read_only else lock.held(env, f"run {args.tier} {profile.name}"),
+        group(f"pytest {tier_name}"),
+        nullcontext() if tier.read_only else lock.held(env, f"run {tier_name} {profile.name}"),
     ):
         info.exit_code = int(pytest.main(info.selection))
     info.finished = results.now_iso()
@@ -615,9 +631,23 @@ def _run_tier(args: argparse.Namespace) -> int:
     results.write_run(sink, directory, info, details, env.redactor)
     publish_summary(Path(sink.location(f"{directory}/summary.md")))
     print(f"results: {sink.location(directory)}")
-    if info.exit_code in {pytest.ExitCode.OK, pytest.ExitCode.NO_TESTS_COLLECTED}:
-        return EXIT_OK
-    return EXIT_TESTS_FAILED if info.exit_code == pytest.ExitCode.TESTS_FAILED else EXIT_CONFIG
+    return info, details, directory
+
+
+def cmd_check_env(args: argparse.Namespace) -> int:
+    """Run the check-env checks and print their findings per owner; 1 when any."""
+    env = Environment(_load(args))
+    with group("doctor"):
+        checks = doctor.run_checks(env, infra=True)
+    info, details, directory = _pytest_run(env, args, tiers.CHECK_ENV)
+    code = _exit_code(info.exit_code)
+    if code == EXIT_CONFIG:
+        return code
+    found = check_env.findings(checks, details)
+    text = env.redactor.redact(check_env.report(env.profile.name, found, details))
+    results.LocalDirSink(Path(args.results_dir)).write_text(f"{directory}/findings.md", text)
+    print(text, end="")
+    return EXIT_TESTS_FAILED if found else EXIT_OK
 
 
 def _cluster_state(env: Environment) -> workloads.ClusterState | None:
@@ -732,15 +762,26 @@ def _add_run_command(add_parser: _AddParser) -> None:
     run.add_argument(
         "--tier", choices=sorted(tiers.TIERS), default=_from_env("tier", "smoke"), help="tier to run (default: smoke)"
     )
-    run.add_argument(
-        "--results-dir",
-        default=_from_env("results-dir", str(config.REPO_ROOT / "results")),
-        help="results directory (default: results/)",
-    )
+    _add_results_dir(run)
     run.add_argument("--keep-data", action="store_true", help="skip cleanup of created resources")
     run.add_argument("--skip-doctor", action="store_true")
     run.add_argument("pytest_args", nargs=argparse.REMAINDER, help="extra pytest arguments after --")
     run.set_defaults(func=cmd_run)
+
+
+def _add_results_dir(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument(
+        "--results-dir",
+        default=_from_env("results-dir", str(config.REPO_ROOT / "results")),
+        help="results directory (default: results/)",
+    )
+
+
+def _add_check_env_command(add_parser: _AddParser) -> None:
+    """Add the check-env subcommand."""
+    check = _env_command(add_parser, "check-env", "read-only: is the environment healthy and set up right")
+    _add_results_dir(check)
+    check.set_defaults(func=cmd_check_env, keep_data=False, pytest_args=[])
 
 
 def _add_estate_profile_commands(add_parser: _AddParser) -> None:
@@ -813,6 +854,7 @@ def build_parser() -> argparse.ArgumentParser:
         _add_volume_commands,
         _add_sweep_command,
         _add_run_command,
+        _add_check_env_command,
         _add_estate_profile_commands,
     ):
         add_commands(add_parser)

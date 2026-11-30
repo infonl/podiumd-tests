@@ -117,6 +117,9 @@ class Entry:
     sources: list[str] = field(default_factory=list[str])
     # The test as a Gherkin scenario (marker scenario); "" without one.
     scenario: str = ""
+    # The check-env group and the fix of the finding (marker check_env); "" without one.
+    group: str = ""
+    fix: str = ""
 
 
 @dataclass
@@ -189,6 +192,8 @@ def _count(case: ET.Element, counts: Counts, details: Details) -> None:
     properties = [(prop.get("name"), prop.get("value") or "") for prop in elements]
     found = [value for name, value in properties if name == "source"]
     details.reports += [(test_id, value) for name, value in properties if name == "report"]
+    single = dict(properties)
+    group, fix = single.get("check_env") or "", single.get("fix") or ""
     failure = case.find("failure")
     problem = case.find("error") if failure is None else failure
     if problem is not None:
@@ -196,19 +201,20 @@ def _count(case: ET.Element, counts: Counts, details: Details) -> None:
             counts.failed += 1
         else:
             counts.errors += 1
-        story = next((value for name, value in properties if name == "scenario"), "")
-        details.failures.append(Entry(test_id, _first_line(problem.get("message")), found, story))
+        story = single.get("scenario") or ""
+        details.failures.append(Entry(test_id, _first_line(problem.get("message")), found, story, group, fix))
         return
     skipped = case.find("skipped")
     if skipped is not None:
+        reason = _first_line(skipped.get("message"))
         if skipped.get("type") == "pytest.xfail":
             counts.xfailed += 1
-            details.xfailed.append(Entry(test_id, _first_line(skipped.get("message")), found))
+            details.xfailed.append(Entry(test_id, reason, found, group=group, fix=fix))
         else:
             counts.skipped += 1
-            details.skipped.append(Entry(test_id, _first_line(skipped.get("message"))))
+            details.skipped.append(Entry(test_id, reason, group=group, fix=fix))
         return
-    xpass = next((value for name, value in properties if name == "xpass"), None)
+    xpass = single.get("xpass")
     if xpass is None:
         counts.passed += 1
         return
@@ -216,8 +222,8 @@ def _count(case: ET.Element, counts: Counts, details: Details) -> None:
     details.xpassed.append(Entry(test_id, _first_line(xpass), found))
 
 
-def _by_message(entries: list[Entry]) -> list[str]:
-    """One line per distinct message, with its tests, most tests first."""
+def by_message(entries: list[Entry], *, named: bool = True) -> list[str]:
+    """One line per distinct message with its count, and its tests when named, most tests first."""
     groups: dict[str, list[str]] = {}
     for entry in entries:
         groups.setdefault(entry.message or "no reason given", []).append(entry.test_id)
@@ -225,7 +231,8 @@ def _by_message(entries: list[Entry]) -> list[str]:
     lines: list[str] = []
     for message, ids in ordered:
         tests = ", ".join(f"`{test_id}`" for test_id in ids)
-        lines.append(f"- {message} ({len(ids)}): {tests}")
+        line = f"- {message} ({len(ids)})"
+        lines.append(f"{line}: {tests}" if named else line)
     return lines
 
 
@@ -317,7 +324,7 @@ def _detail_lines(details: Details) -> list[str]:
     ]
     for title, entries in sections:
         if entries:
-            lines += ["", f"## {title}", "", *_by_message(entries)]
+            lines += ["", f"## {title}", "", *by_message(entries)]
     sourced = [entry for entry in (*details.xpassed, *details.xfailed, *details.failures) if entry.sources]
     if sourced:
         lines += ["", "## Sources of the failed and known-defect tests", ""]
