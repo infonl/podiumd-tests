@@ -33,12 +33,13 @@ LEFT_OUT = frozenset(("mailpit", "inway"))
 FQDN = ".svc.cluster.local:"
 
 
+# Depends on the estate's values: minikube (1d6aeba) and kees00 (podiumd-infra 5dc1005) add .svc.cluster.local,
+# ExternalsPodiumD not yet; helm-charts #790 warns in NOTES.
 @pytest.mark.xfail(
-    strict=True,
+    strict=False,
     raises=DefectSymptomError,
-    reason="[podiumd-chart-49] the estates' allowedHosts (minikube as ExternalsPodiumD, kees00) replace the podiumd"
-    " default .svc.cluster.local: Django apps refuse <service>.podiumd.svc.cluster.local with 400 (Open Inwoner does not"
-    " answer, open-inwoner-4); not reported upstream",
+    reason="[podiumd-chart-49] an estate's allowedHosts replace the podiumd default .svc.cluster.local: Django apps refuse"
+    " <service>.podiumd.svc.cluster.local with 400 (Open Inwoner does not answer, open-inwoner-4); not reported upstream",
 )
 @pytest.mark.scenario("""
     Given the PodiumD components in the cluster
