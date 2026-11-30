@@ -10,6 +10,8 @@ from typing import TYPE_CHECKING
 
 import pytest
 
+from podiumd_tests.defects import DefectSymptomError
+from podiumd_tests.defects import symptom
 from podiumd_tests.json_data import section
 from podiumd_tests.responses import describe
 from podiumd_tests.zac import change_zaakafhandelparameters
@@ -44,8 +46,14 @@ SMARTDOCUMENTS_UIT = "msg.error.smartdocuments.disabled"
     Given a zaaktype configured in ZAC with the SmartDocuments koppeling off, and a zaak of it with an open taak
     When the behandelaar opens the zaak or the taak, ZAC tells the screen that the koppeling is off
     And the behandelaar still asks ZAC to make a document for the zaak, and for the taak
-    Then ZAC refuses both because SmartDocuments is off
+    Then ZAC refuses both as a client error because SmartDocuments is off
 """)
+@pytest.mark.xfail(
+    strict=True,
+    raises=DefectSymptomError,
+    reason="[zac-53] ZAC 5.9.1 and 5.12.0 answer 500 msg.error.smartdocuments.disabled to document maken with the"
+    " SmartDocuments koppeling off; not yet reported upstream",
+)
 def test_smartdocuments_koppeling_off_makes_no_document(
     zac: requests.Session, urls: dict[str, str], taak: JsonObject, registry: ResourceRegistry
 ) -> None:
@@ -63,7 +71,11 @@ def test_smartdocuments_koppeling_off_makes_no_document(
         soort: document_maken(zac, zac_url, zaak, taak_id)
         for soort, taak_id in (("zaak", None), ("taak", str(taak["id"])))
     }
-    # ZAC answers its SmartDocumentsDisabledException with 500.
-    assert {soort: (answer.status_code, SMARTDOCUMENTS_UIT in answer.text) for soort, answer in answers.items()} == (
-        dict.fromkeys(answers, (HTTPStatus.INTERNAL_SERVER_ERROR, True))
-    ), {soort: describe(answer) for soort, answer in answers.items()}
+    described = {soort: describe(answer) for soort, answer in answers.items()}
+    assert all(SMARTDOCUMENTS_UIT in answer.text for answer in answers.values()), described
+    with symptom():
+        assert all(_is_client_error(answer) for answer in answers.values()), described
+
+
+def _is_client_error(response: requests.Response) -> bool:
+    return HTTPStatus.BAD_REQUEST <= response.status_code < HTTPStatus.INTERNAL_SERVER_ERROR
