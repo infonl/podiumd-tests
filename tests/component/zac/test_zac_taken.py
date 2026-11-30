@@ -16,6 +16,7 @@ from typing import cast
 
 import pytest
 
+from podiumd_tests import workloads
 from podiumd_tests import zac_beheer
 from podiumd_tests import zac_documents
 from podiumd_tests.bootstrap.steps import ADMIN
@@ -26,7 +27,6 @@ from podiumd_tests.json_data import strings
 from podiumd_tests.responses import describe
 from podiumd_tests.responses import expect_status
 from podiumd_tests.wait import wait_until
-from podiumd_tests.workloads import expect_defect
 from podiumd_tests.zac import GERELATEERD
 from podiumd_tests.zac import LIST_TIMEOUT
 from podiumd_tests.zac import POLICIES
@@ -359,8 +359,8 @@ def test_raadpleger_cannot_start_a_taak(
     assert refused.status_code == HTTPStatus.FORBIDDEN, describe(refused)
 
 
-# ZAC offers the Advies values on a zaaktype configured in one save from this release on (zac-12).
-ADVIES_AFTER_FIRST_SAVE = (5, 13, 0)
+# From this release ZAC offers the Advies values after one save in most runs (zac-12, #8006).
+ADVIES_MOSTLY_AFTER_FIRST_SAVE = (5, 13, 0)
 
 
 @ZAC_TEAM
@@ -380,13 +380,16 @@ def test_advies_intern_offers_the_advies_referentietabel(  # fixtures
     zac_group: str,
 ) -> None:
     """The taak's tabellen hold the values of the referentietabel the human task parameters name for field ADVIES."""
-    expect_defect(
+    workloads.expect_defect(
         request,
         podiumd_env,
         "zac",
-        lambda version: version < ADVIES_AFTER_FIRST_SAVE,
-        reason="[zac-12] ZAC before 5.13.0 does not store the referentietabel of human task parameters on their first "
-        "save, so Advies intern offers no Advies values; fixed in ZAC 5.13.0 (#8006, PZ-13546)",
+        lambda _version: True,
+        # Not strict from ZAC 5.13.0: 1 failure in 3 runs there (kees00, 2026-11-30); before, every run.
+        strict=workloads.is_older_than(podiumd_env, "zac", ADVIES_MOSTLY_AFTER_FIRST_SAVE),
+        reason="[zac-12] ZAC does not always store the referentietabel of human task parameters on their first save, "
+        "so Advies intern offers no Advies values: every time before 5.13.0, sometimes on 5.13.0; not yet reported "
+        "upstream",
     )
     zac_url = urls["zac"]
     taak = started_taak(
