@@ -17,6 +17,8 @@ from podiumd_tests.chaos_load import failures
 from podiumd_tests.chaos_load import loaded
 from podiumd_tests.chaos_load import recovery_seconds
 from podiumd_tests.chaos_load import root_call
+from podiumd_tests.defects import DefectSymptomError
+from podiumd_tests.defects import symptom
 from podiumd_tests.json_data import section
 from podiumd_tests.kube import metadata_name
 from podiumd_tests.pytest_plugin import requiring
@@ -37,8 +39,8 @@ if TYPE_CHECKING:
 
 pytestmark = [pytest.mark.integration, pytest.mark.destructive, pytest.mark.requires("cluster")]
 
-# The components whose main Deployment serves a public root.
-RESTARTED = (
+# The components of Maykin sub-charts, whose pods stop without a preStop.
+MAYKIN = (
     "objecten",
     "objecttypen",
     "openarchiefbeheer",
@@ -50,12 +52,15 @@ RESTARTED = (
     "openvtb",
     "openzaak",
     "referentielijsten",
-    "kiss",
-    "ita",
-    "pabc",
-    "omc",
-    "zaakbrug",
-    "zac",
+)
+# The components whose main Deployment serves a public root.
+RESTARTED = (*MAYKIN, "kiss", "ita", "pabc", "omc", "zaakbrug", "zac")
+# Intermittent: 13 of 60 rolling restarts on kees00 and minikube, 2026-11-26 and 2026-11-30.
+NO_PRESTOP = pytest.mark.xfail(
+    strict=False,
+    raises=DefectSymptomError,
+    reason="[podiumd-chart-56] the Maykin sub-charts of podiumd 4.10.2 have no preStop: a stopping pod resets a request"
+    " the gateway still sends it, which answers 502; not yet reported upstream",
 )
 # Seconds a component gets to run a ready replacement pod (ZAC starts in about 3 minutes).
 RECOVERY = 420
@@ -114,7 +119,7 @@ def test_component_survives_the_loss_of_a_pod(
         assert failed == []
 
 
-@pytest.mark.parametrize("component", [requiring(c, c) for c in RESTARTED])
+@pytest.mark.parametrize("component", [requiring(c, c, marks=[NO_PRESTOP] if c in MAYKIN else []) for c in RESTARTED])
 @pytest.mark.source(
     "hosting COMP006.2-upgrade-time-limit",
     "Any upgrade of a component SHOULD be able to be performed in a rolling manner, with zero downtime.",
@@ -140,4 +145,5 @@ def test_rolling_restart_has_no_downtime(
         podiumd_env, http, component, lambda: podiumd_env.kube.roll_out(deployment, RECOVERY, restart=True)
     )
     record_property("measured", {"recovery_seconds": recovered, "replicas": replicas})
-    assert failed == []
+    with symptom():
+        assert failed == []
