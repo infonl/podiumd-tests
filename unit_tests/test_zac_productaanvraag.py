@@ -2,6 +2,8 @@
 
 import json
 
+from urllib.parse import unquote
+
 import pytest
 import requests
 
@@ -91,3 +93,26 @@ def test_digid_aanvraag_without_its_object_fails(monkeypatch, env_factory, profi
     fake_http({"GET /objects": (200, {"results": [], "next": None})})
     with pytest.raises(AssertionError, match="0 productaanvraag objects"):
         digid_aanvraag(env_factory(profile_factory(urls={"objecten": API})))
+
+
+def test_productaanvraag_rollen_names_only_the_rollen_taken_from_the_aanvraag(fake_http):
+    def rol(toelichting, betrokkene_type, identificatie):
+        return {
+            "roltoelichting": toelichting,
+            "omschrijvingGeneriek": "initiator",
+            "betrokkeneType": betrokkene_type,
+            "betrokkeneIdentificatie": identificatie,
+        }
+
+    rollen = [
+        rol(zac_productaanvraag.OVERGENOMEN, "natuurlijk_persoon", {"inpBsn": "999993653"}),
+        rol(zac_productaanvraag.OVERGENOMEN, "niet_natuurlijk_persoon", {"kvkNummer": "68750110"}),
+        rol("added by hand", "natuurlijk_persoon", {"inpBsn": "999990755"}),
+    ]
+    sent = fake_http({"GET /zaken/api/v1/rollen": (200, {"results": rollen, "next": None})})
+    found = zac_productaanvraag.productaanvraag_rollen(ApiClient(requests.Session(), API, {}), {"url": f"{API}/z1"})
+    assert found == {
+        ("initiator", "natuurlijk_persoon", "999993653"),
+        ("initiator", "niet_natuurlijk_persoon", "68750110"),
+    }
+    assert f"zaak={API}" in unquote(sent[0].url)
