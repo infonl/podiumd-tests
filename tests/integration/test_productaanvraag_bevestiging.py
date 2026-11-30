@@ -1,8 +1,8 @@
 """Chain: ZAC mails an ontvangstbevestiging for a productaanvraag.
 
 The anonymous submitter's mail uses the environment's own wiring (profile settings productaanvraag_type and
-productaanvraag_zaaktype); the initiator's uses a throwaway zaaktype with a BRP koppeling, which an estate's zaaktype
-can have off.
+productaanvraag_zaaktype); an initiator's uses a throwaway zaaktype with BRP and KvK koppeling, which an estate's
+zaaktype can have off.
 """
 
 from __future__ import annotations
@@ -14,9 +14,11 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from podiumd_tests.basisregistraties import KIERKEGAARD
+from podiumd_tests import basisregistraties
+from podiumd_tests import zac_productaanvraag as aanvraag
 from podiumd_tests.bootstrap.bpmn import uuid_of
 from podiumd_tests.bootstrap.zac import EMAIL_CONFIRMATION
+from podiumd_tests.defects import symptom
 from podiumd_tests.json_data import entries
 from podiumd_tests.json_data import section
 from podiumd_tests.json_data import strings
@@ -24,6 +26,7 @@ from podiumd_tests.mailpit import own_address
 from podiumd_tests.mailpit import quoted
 from podiumd_tests.mailpit import received_message
 from podiumd_tests.mailpit import search
+from podiumd_tests.seed.objecten import expect_kvk_vestiging_refused
 from podiumd_tests.seed.objecten import make_productaanvraag
 from podiumd_tests.seed.openklant import expanded
 from podiumd_tests.seed.openklant import make_digitaal_adres
@@ -46,12 +49,9 @@ from podiumd_tests.zac import save_zaakafhandelparameters
 from podiumd_tests.zac import start_zaak
 from podiumd_tests.zac import zaak_body
 from podiumd_tests.zac_beheer import mailtemplate_named
+from podiumd_tests.zac_betrokkenen import read_bedrijf
 from podiumd_tests.zac_documents import OPENBAAR_MAIL
 from podiumd_tests.zac_documents import kept_mail
-from podiumd_tests.zac_productaanvraag import clean_up_inbox_entries
-from podiumd_tests.zac_productaanvraag import inbox_productaanvraag
-from podiumd_tests.zac_productaanvraag import productaanvraag_zaak
-from podiumd_tests.zac_productaanvraag import zaak_with_contactgegevens
 
 if TYPE_CHECKING:
     import requests
@@ -68,6 +68,14 @@ pytestmark = [
 ]
 
 
+# A productaanvraag's initiator at vestiging level, as Open Formulieren sends it after an eHerkenning login.
+VESTIGING_INITIATOR = {
+    "kvkNummer": basisregistraties.KVK_TEST_NUMMER,
+    "vestigingsNummer": basisregistraties.KVK_TEST_VESTIGING,
+    "rolOmschrijvingGeneriek": "initiator",
+}
+
+
 @pytest.mark.tc("OF-002")
 @pytest.mark.requires("openklant", "mailpit", "keycloak")
 @pytest.mark.usefixtures("ontvangstbevestiging")
@@ -75,37 +83,67 @@ pytestmark = [
     "draaiboek OF-002",
     "A form leads to a zaak in ZAC, which automatically sends a receipt confirmation with the zaaknummer.",
 )
+@pytest.mark.parametrize(
+    ("aanvraagtype", "zaken", "betrokkenen"),
+    [
+        pytest.param("productaanvraagtype", "openzaak_productaanvraag", [], id="anoniem"),
+        pytest.param(
+            "initiator_productaanvraagtype",
+            "openzaak",
+            [VESTIGING_INITIATOR],
+            id="vestiging",
+            marks=pytest.mark.source(
+                "PZW Sprint 71 PZ-11235",
+                "A vestiging's productaanvraag with an aanvraagspecifiek e-mail address: ZAC shows it as zaakspecifiek "
+                "contactgegeven and sends the ontvangstbevestiging there.",
+            ),
+        ),
+    ],
+)
 @pytest.mark.scenario("""
-    Given an anonymous form's submitter left an e-mail address in Open Klant
+    Given a form's submitter, anonymous or a vestiging of a bedrijf, left an e-mail address in Open Klant
     When the form's productaanvraag makes ZAC start a zaak
-    Then the submitter receives a mail with the zaaknummer, from and with reply-to the zaaktype's afzenders
-    And its salutation names no one
+    Then the zaak shows that address as zaakspecifiek contactgegeven, and the vestiging as its initiator
+    And the submitter receives a mail with the zaaknummer from the zaaktype's afzenders, naming the initiator
     And the zaak keeps the mail as a definitief, openbaar PDF/A
     And the zaak no longer has the indicatie that no bevestiging was sent
 """)
-def test_zac_mails_the_initiator_an_ontvangstbevestiging(
+def test_zac_mails_the_initiator_an_ontvangstbevestiging(  # fixtures and parameters
+    request: pytest.FixtureRequest,
     podiumd_env: Environment,
     zac: requests.Session,
     objecten: ApiClient,
-    openzaak_productaanvraag: ApiClient,
+    objecttypen: ApiClient,
     openklant: ApiClient,
     mailpit: ApiClient,
     registry: ResourceRegistry,
-    productaanvraagtype: str,
     productaanvraag_objecttype: str,
+    aanvraagtype: str,
+    zaken: str,
+    betrokkenen: list[JsonObject],
 ) -> None:
     """ZAC mails the zaaknummer to the address the submitter left, per the ZAPs' automaticEmailConfirmation.
 
-    The productaanvraag has no betrokkenen, as Open Formulieren sends it for a form without login.
+    The anonymous productaanvraag has no betrokkenen, as Open Formulieren sends it for a form without login.
     """
     kenmerk = registry.tagged("bevestigd")
     adres = f"{kenmerk}@example.invalid"
     make_submission_contact(openklant, registry, kenmerk, adres)
-    make_productaanvraag(objecten, registry, productaanvraag_objecttype, productaanvraagtype, kenmerk)
-    zaak = productaanvraag_zaak(openzaak_productaanvraag, registry, kenmerk)
+    expect_kvk_vestiging_refused(request, objecttypen, productaanvraag_objecttype, betrokkenen)
+    fields = {"betrokkenen": betrokkenen} if betrokkenen else {}
+    with symptom():
+        make_productaanvraag(
+            objecten, registry, productaanvraag_objecttype, request.getfixturevalue(aanvraagtype), kenmerk, **fields
+        )
+    zaak = aanvraag.productaanvraag_zaak(request.getfixturevalue(zaken), registry, kenmerk)
+    zac_url = podiumd_env.profile.urls["zac"]
+    shown = aanvraag.zaak_with_contactgegevens(zac, zac_url, str(zaak["uuid"]))
+    assert section(shown, "zaakSpecificContactDetails").get("emailAddress") == adres
+    vestigingen = [(str(found["kvkNummer"]), str(found["vestigingsNummer"])) for found in betrokkenen]
+    initiator = section(shown, "initiatorIdentificatie")
+    assert {(initiator.get("kvkNummer"), initiator.get("vestigingsnummer"))} - {(None, None)} == set(vestigingen)
     message = received_message(mailpit, registry, timeout=PRODUCTAANVRAAG_TIMEOUT, to=adres)
     assert str(zaak["identificatie"]) in str(message.get("HTML"))
-    zac_url = podiumd_env.profile.urls["zac"]
     parameters = read_zaakafhandelparameters(zac, zac_url, uuid_of(zaak["zaaktype"]))
     bevestiging = section(parameters, "automaticEmailConfirmation")
     afzender = mail_address(podiumd_env, str(bevestiging["emailSender"]))
@@ -114,10 +152,11 @@ def test_zac_mails_the_initiator_an_ontvangstbevestiging(
     # ZAC leaves out a reply-to that equals the afzender.
     antwoord = mail_address(podiumd_env, str(bevestiging["emailReply"]))
     assert reply_to == [adres for adres in (antwoord,) if adres != afzender]
-    # ZAC leaves {ZAAK_INITIATOR} empty for a zaak without initiator.
+    # {ZAAK_INITIATOR} is the bedrijf's naam, empty for a zaak without initiator.
+    naam = "".join(str(read_bedrijf(zac, zac_url, *vestiging).get("naam")) for vestiging in vestigingen)
     template = mailtemplate_named(zac, zac_url, str(bevestiging["templateName"]))
     aanhef = next(regel for regel in re.findall(r"<p>.*?</p>", str(template["body"])) if "{ZAAK_INITIATOR}" in regel)
-    assert aanhef.replace("{ZAAK_INITIATOR}", "") in str(message.get("HTML"))
+    assert aanhef.replace("{ZAAK_INITIATOR}", naam) in str(message.get("HTML"))
     assert kept_mail(zac, zac_url, zaak, message) == OPENBAAR_MAIL
     # ZAC clears the indicatie after it stores the mail.
     wait_for_bevestiging(zac, zac_url, zaak)
@@ -148,22 +187,22 @@ def own_productaanvraagtype(
     return productaanvraagtype
 
 
-@pytest.fixture(name="brp_productaanvraagtype")
-def fixture_brp_productaanvraagtype(
+@pytest.fixture(name="initiator_productaanvraagtype")
+def fixture_initiator_productaanvraagtype(
     podiumd_env: Environment,
     zac: requests.Session,
     openzaak: ApiClient,
     registry: ResourceRegistry,
     test_zaaktype: JsonObject,
 ) -> str:
-    """Return the productaanvraagtype of a throwaway zaaktype with BRP koppeling and ontvangstbevestiging."""
+    """Return the productaanvraagtype of a throwaway zaaktype with BRP and KvK koppeling and ontvangstbevestiging."""
     return own_productaanvraagtype(
         podiumd_env,
         zac,
         openzaak,
         registry,
         test_zaaktype,
-        betrokkeneKoppelingen={"brpKoppelen": True},
+        betrokkeneKoppelingen={"brpKoppelen": True, "kvkKoppelen": True},
         automaticEmailConfirmation=dict(EMAIL_CONFIRMATION.wanted),
     )
 
@@ -203,23 +242,30 @@ def test_ontvangstbevestiging_goes_to_the_initiators_voorkeur_address_else_the_f
     mailpit: ApiClient,
     registry: ResourceRegistry,
     productaanvraag_objecttype: str,
-    brp_productaanvraagtype: str,
+    initiator_productaanvraagtype: str,
 ) -> None:
     """ZAC mails the initiator's Open Klant e-mail address with isStandaardAdres, else the first."""
     partij = make_partij(openklant, registry)
-    make_partij_identificator(openklant, registry, partij, "bsn", KIERKEGAARD)
-    assert partijen_of(openklant, KIERKEGAARD) == [partij["url"]], f"other Open Klant partijen have BSN {KIERKEGAARD}"
+    make_partij_identificator(openklant, registry, partij, "bsn", basisregistraties.KIERKEGAARD)
+    assert partijen_of(openklant, basisregistraties.KIERKEGAARD) == [partij["url"]], (
+        f"other Open Klant partijen have BSN {basisregistraties.KIERKEGAARD}"
+    )
     for _ in range(2):
         make_digitaal_adres(openklant, registry, partij, own_address(registry), standaard=False)
     adressen = expanded(openklant, str(partij["url"]), "digitaleAdressen")
-    betrokkenen = [{"inpBsn": KIERKEGAARD, "rolOmschrijvingGeneriek": "initiator"}]
+    betrokkenen = [{"inpBsn": basisregistraties.KIERKEGAARD, "rolOmschrijvingGeneriek": "initiator"}]
 
-    def bevestigd_aan(adres: JsonObject, aanvraag: str) -> None:
-        kenmerk = registry.tagged(aanvraag)
+    def bevestigd_aan(adres: JsonObject, soort: str) -> None:
+        kenmerk = registry.tagged(soort)
         make_productaanvraag(
-            objecten, registry, productaanvraag_objecttype, brp_productaanvraagtype, kenmerk, betrokkenen=betrokkenen
+            objecten,
+            registry,
+            productaanvraag_objecttype,
+            initiator_productaanvraagtype,
+            kenmerk,
+            betrokkenen=betrokkenen,
         )
-        zaak = productaanvraag_zaak(openzaak, registry, kenmerk)
+        zaak = aanvraag.productaanvraag_zaak(openzaak, registry, kenmerk)
         message = received_message(mailpit, registry, timeout=PRODUCTAANVRAAG_TIMEOUT, to=str(adres["adres"]))
         assert str(zaak["identificatie"]) in str(message.get("HTML"))
 
@@ -241,7 +287,7 @@ def is_left_unconfirmed(zac: requests.Session, zac_url: str, zaak: JsonObject) -
     """Whether the zaak keeps the indicatie that no bevestiging was sent, BEVESTIGING_WAIT seconds after ZAC linked
     the aanvraag's contactgegevens.
     """
-    zaak_with_contactgegevens(zac, zac_url, str(zaak["uuid"]))
+    aanvraag.zaak_with_contactgegevens(zac, zac_url, str(zaak["uuid"]))
     return is_never(
         lambda: is_confirmed(zac, zac_url, zaak),
         timeout=BEVESTIGING_WAIT,
@@ -284,7 +330,7 @@ def test_without_an_e_mail_address_no_ontvangstbevestiging_is_sent(
     kenmerk = registry.tagged("zonder-adres")
     make_submission_contact(openklant, registry, kenmerk, "0612345678")
     make_productaanvraag(objecten, registry, productaanvraag_objecttype, productaanvraagtype, kenmerk)
-    zaak = productaanvraag_zaak(openzaak_productaanvraag, registry, kenmerk)
+    zaak = aanvraag.productaanvraag_zaak(openzaak_productaanvraag, registry, kenmerk)
     assert is_left_unconfirmed(zac, podiumd_env.profile.urls["zac"], zaak)
 
 
@@ -315,7 +361,7 @@ def test_with_the_ontvangstbevestiging_off_no_mail_is_sent(
     adres = own_address(registry)
     make_submission_contact(openklant, registry, kenmerk, adres)
     make_productaanvraag(objecten, registry, productaanvraag_objecttype, stil_productaanvraagtype, kenmerk)
-    zaak = productaanvraag_zaak(openzaak, registry, kenmerk)
+    zaak = aanvraag.productaanvraag_zaak(openzaak, registry, kenmerk)
     assert is_left_unconfirmed(zac_as_admin(podiumd_env), podiumd_env.profile.urls["zac"], zaak)
     assert search(mailpit, f"to:{quoted(adres)}") == []
 
@@ -347,11 +393,11 @@ def test_zaak_from_the_inbox_productaanvragen_gets_no_ontvangstbevestiging(
     """ZAC links an inbox productaanvraag to the zaak it starts without mailing; the indicatie stays."""
     kenmerk = registry.tagged("inbox-bevestiging")
     adres = own_address(registry)
-    clean_up_inbox_entries(zac, urls["zac"], registry, kenmerk)
+    aanvraag.clean_up_inbox_entries(zac, urls["zac"], registry, kenmerk)
     make_submission_contact(openklant, registry, kenmerk, adres)
     # As Open Formulieren sends it; without bijlagen ZAC 5.9.1 answers 500 (zac-36).
     make_productaanvraag(objecten, registry, productaanvraag_objecttype, kenmerk, kenmerk, bijlagen=[])
-    entry = inbox_productaanvraag(zac, urls["zac"], kenmerk)
+    entry = aanvraag.inbox_productaanvraag(zac, urls["zac"], kenmerk)
     body = zaak_body(zac_parameters, omschrijving=kenmerk, communicatiekanaal=E_FORMULIER)
     zaak = start_zaak(zac, urls["zac"], {**body, "inboxProductaanvraag": entry})
     clean_up_zaak(zac, urls["zac"], openzaak_productaanvraag, registry, zaak)

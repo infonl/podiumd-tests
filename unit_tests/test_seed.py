@@ -553,3 +553,24 @@ def test_objects_of_a_versioned_objecttype_get_its_newest_published_version(fake
     assert objecten_module.versioned_objecttype_url(object(), api(), "Productaanvraag") == url  # pyright: ignore[reportArgumentType]
     objecten_module.make_object(api(), ResourceRegistry("run1"), url, {})
     assert body(sent[-1])["record"]["typeVersion"] == 2  # pyright: ignore[reportIndexIssue]
+
+
+VESTIGING = {"kvkNummer": "68750110", "vestigingsNummer": "000037178601", "rolOmschrijvingGeneriek": "initiator"}
+
+
+@pytest.mark.parametrize(
+    ("keyword", "betrokkenen", "marked"),
+    [("oneOf", [VESTIGING], 1), ("anyOf", [VESTIGING], 0), ("oneOf", [{"kvkNummer": "68750110"}], 0)],
+    ids=["one-of", "any-of", "no-vestiging"],
+)
+def test_kvk_vestiging_is_an_xfail_only_where_the_schema_has_one_of(
+    fake_http, monkeypatch, keyword, betrokkenen, marked
+):
+    schema = {"$defs": {"betrokkene": {keyword: [{"required": ["kvkNummer"]}]}}}
+    fake_http({"GET /v1/objecttypes/ot1/versions/2": (200, {"jsonSchema": schema})})
+    url = "https://objecten.example.test/api/v2/objecttypes/ot1"
+    monkeypatch.setattr(objecten_module, "TYPE_VERSIONS", {url: 2})
+    markers = []
+    request = SimpleNamespace(applymarker=markers.append)
+    objecten_module.expect_kvk_vestiging_refused(request, api(), url, betrokkenen)  # pyright: ignore[reportArgumentType]
+    assert len(markers) == marked

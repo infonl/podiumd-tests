@@ -9,8 +9,12 @@ from importlib.resources import files
 from typing import TYPE_CHECKING
 from typing import cast
 
+import pytest
+
 from podiumd_tests.bootstrap.bpmn import uuid_of
+from podiumd_tests.defects import DefectSymptomError
 from podiumd_tests.django_snippets import run_snippet
+from podiumd_tests.json_data import section
 from podiumd_tests.json_data import strings
 from podiumd_tests.seed.openzaak import today
 from podiumd_tests.seed.tagged_types import TaggedTypes
@@ -60,6 +64,25 @@ def versioned_objecttype_url(env: Environment, objecttypen: ApiClient, name: str
     published = [str(version.get("version")) for version in versions if version.get("status") == "published"]
     TYPE_VERSIONS[url] = max((int(number) for number in published), default=1)
     return url
+
+
+# The xfail of a productaanvraag with a betrokkene at vestiging level where Objecten refuses one.
+KVK_VESTIGING_REFUSED = (
+    "[podiumd-chart-42] the Productaanvraag-Dimpact version Objecten validates against refuses a betrokkene with "
+    "kvkNummer and vestigingsNummer (oneOf matches two branches); helm-charts #729 publishes anyOf on a new install "
+    "or with updateExistingVersions"
+)
+
+
+def expect_kvk_vestiging_refused(
+    request: pytest.FixtureRequest, objecttypen: ApiClient, objecttype: str, betrokkenen: Sequence[JsonObject]
+) -> None:
+    """Mark the test a strict xfail when Objecten refuses a betrokkene with kvkNummer and vestigingsNummer of it."""
+    if not any("kvkNummer" in betrokkene and "vestigingsNummer" in betrokkene for betrokkene in betrokkenen):
+        return
+    version = objecttypen.get(f"objecttypes/{uuid_of(objecttype)}/versions/{TYPE_VERSIONS.get(objecttype, 1)}")
+    if "oneOf" in section(section(section(version, "jsonSchema"), "$defs"), "betrokkene"):
+        request.applymarker(pytest.mark.xfail(strict=True, raises=DefectSymptomError, reason=KVK_VESTIGING_REFUSED))
 
 
 def named_objecttypes(objecttypen: ApiClient, name: str) -> list[JsonObject]:

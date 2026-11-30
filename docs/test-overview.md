@@ -13,13 +13,13 @@ component and integration, without and with the destructive tests; the test suit
 | --- | --- | --- | --- |
 | smoke | 247 | 45 | 12 |
 | component | 1031 | 600 | 73 |
-| integration | 256 | 154 | 32 |
+| integration | 257 | 154 | 31 |
 | perf | 80 | 9 | 0 |
-| **full tier** | **1427** | **739** | **88** |
+| **full tier** | **1428** | **739** | **87** |
 | **chaos tier** | **107** | **60** | **29** |
-| **test suite** | **1614** | **808** | **117** |
+| **test suite** | **1615** | **808** | **116** |
 
-Unit tests (`unit_tests/`, functions): 1090. Perf endpoints (`perf/runs.py`): 32.
+Unit tests (`unit_tests/`, functions): 1091. Perf endpoints (`perf/runs.py`): 32.
 
 ## Per area
 
@@ -92,7 +92,7 @@ Unit tests (`unit_tests/`, functions): 1090. Perf endpoints (`perf/runs.py`): 32
 | integration | portaal_samenwerken | 2 | 1 |
 | integration | portaal_zaken | 18 | 13 |
 | integration | productaanvraag | 8 | 8 |
-| integration | productaanvraag_bevestiging | 5 | 5 |
+| integration | productaanvraag_bevestiging | 6 | 5 |
 | integration | productaanvraag_fouten | 6 | 5 |
 | integration | productaanvraag_inbox | 4 | 4 |
 | integration | sso | 17 | 3 |
@@ -119,7 +119,7 @@ The origin of each test's first source marker (`sources.ORIGINS`).
 | PZW | 45 |
 | TA | 295 |
 | ZAC | 13 |
-| draaiboek | 87 |
+| draaiboek | 88 |
 | external | 216 |
 | hosting | 40 |
 | podiumd-tests | 530 |
@@ -183,7 +183,6 @@ Ids of infonl/podiumd-known-issues.
 | podiumd-chart-5 | 1 |
 | podiumd-chart-7 | 1 |
 | podiumd-chart-24 | 2 |
-| podiumd-chart-42 | 1 |
 | podiumd-chart-43 | 1 |
 | podiumd-chart-44 | 1 |
 | podiumd-chart-48 | 1 |

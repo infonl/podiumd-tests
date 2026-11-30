@@ -23,7 +23,6 @@ from podiumd_tests.bootstrap.bpmn import bpmn_link
 from podiumd_tests.bootstrap.bpmn import link_assignment
 from podiumd_tests.bootstrap.bpmn import uuid_of
 from podiumd_tests.bootstrap.names import BPMN_PRODUCTAANVRAAGTYPE
-from podiumd_tests.defects import DefectSymptomError
 from podiumd_tests.defects import symptom
 from podiumd_tests.json_data import section
 from podiumd_tests.openformulieren import make_form
@@ -31,6 +30,7 @@ from podiumd_tests.openformulieren import productaanvraag_registration
 from podiumd_tests.openformulieren import submit
 from podiumd_tests.responses import expect_status
 from podiumd_tests.seed.objecten import created_notificatie
+from podiumd_tests.seed.objecten import expect_kvk_vestiging_refused
 from podiumd_tests.seed.objecten import forget_productaanvraag
 from podiumd_tests.seed.objecten import make_productaanvraag
 from podiumd_tests.seed.openklant import make_submission_contact
@@ -196,22 +196,18 @@ def test_betrokkenen_of_a_productaanvraag_become_rollen(
     assert shown.get("verblijfplaats")
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=DefectSymptomError,
-    reason="[podiumd-chart-42] the podiumd chart's Productaanvraag-Dimpact objecttype (4.10.0, 4.10.1) refuses a "
-    "betrokkene with kvkNummer and vestigingsNummer (oneOf matches two branches); not reported upstream",
-)
 @pytest.mark.source(PRODUCTAANVRAAG_SOURCE, "ZAC adds a company betrokkene at vestiging level as a rol.")
 @pytest.mark.scenario("""
     Given ZAC starts zaken of the BPMN test zaaktype, with a KvK koppeling, for a productaanvraagtype
     When a productaanvraag names a company with its vestiging as belanghebbende
     Then the zaak has that vestiging as belanghebbende
 """)
-def test_company_betrokkene_at_vestiging_level_becomes_a_rol(
+def test_company_betrokkene_at_vestiging_level_becomes_a_rol(  # fixtures
+    request: pytest.FixtureRequest,
     zac: requests.Session,
     urls: dict[str, str],
     objecten: ApiClient,
+    objecttypen: ApiClient,
     openzaak: ApiClient,
     registry: ResourceRegistry,
     productaanvraag_objecttype: str,
@@ -224,6 +220,7 @@ def test_company_betrokkene_at_vestiging_level_becomes_a_rol(
         "vestigingsNummer": KVK_TEST_VESTIGING,
         "rolOmschrijvingGeneriek": "belanghebbende",
     }
+    expect_kvk_vestiging_refused(request, objecttypen, productaanvraag_objecttype, [betrokkene])
     with symptom():
         make_productaanvraag(
             objecten, registry, productaanvraag_objecttype, bpmn_productaanvraagtype, kenmerk, betrokkenen=[betrokkene]
