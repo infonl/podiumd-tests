@@ -50,7 +50,7 @@ from podiumd_tests.zac import save_zaakafhandelparameters
 from podiumd_tests.zac import send_with_person
 from podiumd_tests.zac import user_groups
 from podiumd_tests.zac import zaak_body
-from podiumd_tests.zac import zaakafhandelparameters
+from podiumd_tests.zac import zaakafhandelparameters_rows
 from podiumd_tests.zac_betrokkenen import wijzig_initiator
 
 if TYPE_CHECKING:
@@ -165,7 +165,11 @@ def test_handled_zaaktypen_pass_zacs_inrichtingscheck(zac: requests.Session, url
     """
     # ZAC caches catalogus data; clear it (Admin, as after changing a zaaktype) so the check sees Open Zaak's state.
     clear_ztc_cache(zac, urls["zac"])
-    handled = {section(p, "zaaktype").get("identificatie") for p in zaakafhandelparameters(zac, urls["zac"])}
+    handled = {
+        section(row, "zaaktype").get("identificatie")
+        for row in zaakafhandelparameters_rows(zac, urls["zac"])
+        if row.get("creatiedatum") is not None
+    }
     checks = get_entries(zac, f"{urls['zac']}/rest/health-check/zaaktypes")
     failing = {
         str(section(c, "zaaktype").get("identificatie")): problems
@@ -513,12 +517,12 @@ def test_new_zaaktype_has_empty_zaakafhandelparameters(
 def test_zaakafhandelparameters_list_the_zaaktypen_of_zacs_catalogus(
     podiumd_env: Environment, zac: requests.Session, urls: dict[str, str], openzaak: ApiClient
 ) -> None:
-    """GET zaakafhandelparameters lists the zaaktypen of catalogus CATALOGUS_DOMEIN; creatiedatum is set iff id is."""
+    """GET zaakafhandelparameters lists the zaaktypen of catalogus CATALOGUS_DOMEIN; a row has a creatiedatum iff its
+    zaaktype has saved zaakafhandelparameters."""
     catalogus = zac_catalogus(podiumd_env, openzaak)
     zaaktypen = openzaak.list(f"{CATALOGI}/zaaktypen", {"catalogus": str(catalogus["url"])})
-    listed = get_entries(zac, f"{urls['zac']}/rest/zaakafhandelparameters")
+    listed = {str(section(row, "zaaktype")["uuid"]): row for row in zaakafhandelparameters_rows(zac, urls["zac"])}
     # ZAC lists only the first page of Open Zaak's answer: 100 zaaktypen.
-    assert {str(section(item, "zaaktype")["uuid"]) for item in listed} == {
-        uuid_of(zaaktype["url"]) for zaaktype in zaaktypen[:100]
-    }
-    assert [item for item in listed if (item.get("id") is None) != (item.get("creatiedatum") is None)] == []
+    assert set(listed) == {uuid_of(zaaktype["url"]) for zaaktype in zaaktypen[:100]}
+    saved = {uuid: read_zaakafhandelparameters(zac, urls["zac"], uuid).get("id") is not None for uuid in listed}
+    assert {uuid: row.get("creatiedatum") is not None for uuid, row in listed.items()} == saved

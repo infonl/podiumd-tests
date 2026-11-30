@@ -7,6 +7,7 @@ Tests run only where profile setting zac_catalogus_writes allows them to publish
 from __future__ import annotations
 
 import dataclasses
+import functools
 
 from http import HTTPStatus
 from typing import TYPE_CHECKING
@@ -32,6 +33,8 @@ from podiumd_tests.zac import configure_zaaktype
 from podiumd_tests.zac import inrichtingscheck_problems
 from podiumd_tests.zac import read_zaakafhandelparameters
 from podiumd_tests.zac import user_groups
+from podiumd_tests.zac import zaakafhandelparameters_page
+from podiumd_tests.zac import zaakafhandelparameters_rows
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -59,8 +62,8 @@ LIST_TIMEOUT = 60
 
 
 def _listed(zac: requests.Session, zac_url: str, zaaktype: JsonObject) -> JsonObject | None:
-    """Return ZAC's entry of the zaaktype version in its list of zaakafhandelparameters; None when not listed."""
-    found = get_entries(zac, f"{zac_url}/rest/zaakafhandelparameters")
+    """Return ZAC's row of the zaaktype version in its list of zaakafhandelparameters; None when not listed."""
+    found = zaakafhandelparameters_rows(zac, zac_url, str(zaaktype["identificatie"]))
     return next((item for item in found if section(item, "zaaktype").get("uuid") == uuid_of(zaaktype["url"])), None)
 
 
@@ -99,6 +102,55 @@ def test_new_zaaktype_in_zacs_catalogus_is_listed(
     configure_zaaktype(zac, zac_url, uuid, user_groups(zac, zac_url)[0])
     configured = _listed(zac, zac_url, zaaktype) or {}
     assert str(configured.get("creatiedatum")).startswith(today())
+
+
+# From this release ZAC lists the zaakafhandelparameters in pages, with filters (#7972).
+PAGED_LIST = (5, 13, 0)
+
+
+def _uuids(rows: list[JsonObject]) -> list[str]:
+    return [str(section(row, "zaaktype").get("uuid")) for row in rows]
+
+
+@pytest.mark.scenario("""
+    Given ZAC's own catalogus has a configured zaaktype and a new one that is not configured
+    When the beheerder pages through ZAC's list of zaakafhandelparameters one row at a time
+    Then the pages hold the rows of the whole list, in its order, and each page names its total
+    And a filter on the zaaktype's identificatie lists only that zaaktype
+    And a filter on valide or not valide splits the list, and the not valide part holds the new zaaktype
+    And the list offers the identificaties of its zaaktypen as filter options
+""")
+def test_zaakafhandelparameters_list_pages_and_filters(
+    podiumd_env: Environment,
+    zac: requests.Session,
+    urls: dict[str, str],
+    openzaak: ApiClient,
+    test_zaaktype: JsonObject,
+    eigen_catalogus: JsonObject,
+    registry: ResourceRegistry,
+) -> None:
+    """GET zaakafhandelparameters pages with page and rows, and filters on zaaktypeIdentificatie and isValide."""
+    skip_older_than(podiumd_env, "zac", PAGED_LIST, "its list of zaakafhandelparameters has no pages or filters")
+    zaaktype = publish_zac_zaaktype(podiumd_env, openzaak, registry, test_zaaktype, catalogus=eigen_catalogus["url"])
+    zac_url = urls["zac"]
+    wait_until(
+        lambda: _listed(zac, zac_url, zaaktype), timeout=LIST_TIMEOUT, description=f"{zaaktype['omschrijving']} in ZAC"
+    )
+    listed = zaakafhandelparameters_rows(zac, zac_url)
+    read_page = functools.partial(zaakafhandelparameters_page, zac, zac_url)
+    pages = [read_page(page=page, rows=1) for page in range(len(listed) + 1)]
+    assert {page["totaal"] for page in pages} == {len(listed)}
+    assert [_uuids(entries(page["resultaten"])) for page in pages] == [[uuid] for uuid in _uuids(listed)] + [[]]
+    mine = read_page(zaaktypeIdentificatie=str(zaaktype["identificatie"]))
+    assert (_uuids(entries(mine["resultaten"])), mine["totaal"]) == ([uuid_of(zaaktype["url"])], 1)
+    split = {
+        valide: _uuids(entries(read_page(isValide=str(valide).lower(), rows=len(listed))["resultaten"]))
+        for valide in (True, False)
+    }
+    assert split == {valide: _uuids([row for row in listed if row.get("valide") is valide]) for valide in (True, False)}
+    assert uuid_of(zaaktype["url"]) in split[False]
+    options = {str(option.get("identificatie")) for option in entries(pages[0].get("filterZaaktypes"))}
+    assert options == {str(section(row, "zaaktype").get("identificatie")) for row in listed}
 
 
 # What a broken zaaktype lacks, as ZAC's inrichtingscheck reports it (inrichtingscheck_problems), and its types.

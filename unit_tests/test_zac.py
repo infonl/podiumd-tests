@@ -107,23 +107,54 @@ def test_can_open_zaak_raises_on_another_status(fake_http):
         zac.can_open_zaak(requests.Session(), ZAC, {"uuid": "u-1"})
 
 
-def parameters(identificatie, *, enabled=True, id_: int | None = 1):
+def parameters(uuid, identificatie="zt1", *, enabled=True, saved=True):
     confirmation = {"enabled": enabled, "templateName": "t", "emailSender": {"mail": "x"}}
-    return {"id": id_, "zaaktype": {"identificatie": identificatie}, "automaticEmailConfirmation": confirmation}
+    return {
+        "id": 1 if saved else None,
+        "creatiedatum": "2026-11-30T10:00:00Z" if saved else None,
+        "zaaktype": {"identificatie": identificatie, "uuid": uuid},
+        "automaticEmailConfirmation": confirmation,
+    }
+
+
+def list_answers(*found, paged=False):
+    """ZAC's list of these zaakafhandelparameters, as ZAC 5.13 (paged) or 5.9 answers it, and each one's read."""
+    listed = {"resultaten": list(found), "totaal": len(found)} if paged else list(found)
+    reads = {f"GET /rest/zaakafhandelparameters/{p['zaaktype']['uuid']}": (200, p) for p in found}
+    return {"GET /rest/zaakafhandelparameters": (200, listed), **reads}
 
 
 @pytest.mark.parametrize(
     ("found", "on"),
     [
-        ([parameters("zt1"), parameters("zt1"), parameters("zt2", enabled=False)], True),
-        ([parameters("zt1"), parameters("zt1", enabled=False)], False),
-        ([parameters("zt1", id_=None)], False),
+        ([parameters("u1"), parameters("u2"), parameters("u3", "zt2", enabled=False)], True),
+        ([parameters("u1"), parameters("u2", enabled=False)], False),
+        ([parameters("u1", saved=False)], False),
     ],
     ids=["every-version", "one-version-off", "only-without-parameters"],
 )
 def test_confirmation_on(fake_http, found, on):
-    fake_http({"GET /rest/zaakafhandelparameters": (200, found)})
+    fake_http(list_answers(*found))
     assert zac.is_confirmation_on(requests.Session(), ZAC, "zt1") is on
+
+
+@pytest.mark.parametrize("paged", [True, False], ids=["zac-5.13", "zac-5.9"])
+def test_zaakafhandelparameters_reads_the_saved_ones_of_the_zaaktype(fake_http, paged):
+    rows = [parameters("u1"), parameters("u2", saved=False), parameters("u3", "zt2")]
+    sent = fake_http(list_answers(*rows, paged=paged))
+    found = zac.zaakafhandelparameters(requests.Session(), ZAC, "zt1")
+    assert found == [rows[0]]
+    assert [request.url for request in sent] == [
+        f"{ZAC}/rest/zaakafhandelparameters?page=0&rows=100&zaaktypeIdentificatie=zt1",
+        f"{ZAC}/rest/zaakafhandelparameters/u1",
+    ]
+
+
+def test_zaakafhandelparameters_rows_reads_every_page(fake_http):
+    page = {"resultaten": [parameters("u1"), parameters("u2", saved=False)], "totaal": 3}
+    sent = fake_http({"GET /rest/zaakafhandelparameters": (200, page)})
+    assert len(zac.zaakafhandelparameters_rows(requests.Session(), ZAC)) == 4
+    assert [request.url.split("?")[1] for request in sent] == ["page=0&rows=100", "page=1&rows=100"]
 
 
 def test_mail_address_of_gemeente_is_zacs_gemeente_mail(env_factory, fake_runner):

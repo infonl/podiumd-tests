@@ -224,7 +224,7 @@ def fixture_postgres_restart(  # fixtures
         need_bootstrap(ADMIN.name)
         zac, zac_url = zac_as_admin(podiumd_env), urls["zac"]
         # Read from ZAC's own database through its connection pool.
-        extra = {"zac_zaakafhandelparameters": lambda: zac_app.zaakafhandelparameters(zac, zac_url)}
+        extra = {"zac_zaakafhandelparameters": lambda: zac_app.zaakafhandelparameters_rows(zac, zac_url)}
     return restart_under_load(
         request,
         podiumd_env,

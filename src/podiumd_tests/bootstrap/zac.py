@@ -22,7 +22,6 @@ from podiumd_tests.json_data import section
 from podiumd_tests.responses import expect_status
 from podiumd_tests.zac import clear_ztc_cache
 from podiumd_tests.zac import is_confirmation_sent
-from podiumd_tests.zac import read_zaakafhandelparameters
 from podiumd_tests.zac import save_zaakafhandelparameters
 from podiumd_tests.zac import zaakafhandelparameters
 from podiumd_tests.zac import zac_session
@@ -102,11 +101,8 @@ class ZacParameters:
             return True
         http, zac = self._session(ctx), ctx.env.profile.urls["zac"]
         versions = zaakafhandelparameters(http, zac, identificatie)
-        for version in versions:
-            uuid = str(section(version, "zaaktype")["uuid"])
-            if not self.part.is_on(self.part.read(read_zaakafhandelparameters(http, zac, uuid))):
-                return False
-        return bool(versions)
+        part = self.part
+        return bool(versions) and all(part.is_on(part.read(version)) for version in versions)
 
     def apply(self, ctx: Context, /) -> dict[str, str]:
         """Switch the part on where it is off; record the old value of what it changed."""
@@ -120,13 +116,11 @@ class ZacParameters:
         if not versions:
             msg = f"ZAC has no zaakafhandelparameters for zaaktype {identificatie}: the environment owner sets them"
             raise LookupError(msg)
-        for found in versions:
-            uuid = str(section(found, "zaaktype")["uuid"])
-            parameters = read_zaakafhandelparameters(http, zac, uuid)
+        for parameters in versions:
             old = self.part.read(parameters)
             if self.part.is_on(old):
                 continue
-            record.setdefault(uuid, old)
+            record.setdefault(str(section(parameters, "zaaktype")["uuid"]), old)
             save_zaakafhandelparameters(http, zac, self.part.write(parameters, {**old, **self.part.wanted}))
         return {self.store_key: json.dumps(record, sort_keys=True)}
 

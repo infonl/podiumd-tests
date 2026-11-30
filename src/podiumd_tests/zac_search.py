@@ -20,6 +20,7 @@ from podiumd_tests.responses import expect_status
 from podiumd_tests.responses import get_entries
 from podiumd_tests.wait import wait_until
 from podiumd_tests.zac import INDEX_TIMEOUT
+from podiumd_tests.zac import all_results
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -45,11 +46,7 @@ def search_failure(http: requests.Session, zac_url: str) -> str | None:
 
 def search_all(http: requests.Session, zac_url: str, rows: int, **query: object) -> list[JsonObject]:
     """Return every result of ZAC's search with these RestZoekParameters, read page by page of rows."""
-    found = search(http, zac_url, rows=rows, **query)
-    results = entries(found["resultaten"])
-    for page in range(1, -(-int(str(found["totaal"])) // rows)):
-        results.extend(entries(search(http, zac_url, page=page, rows=rows, **query)["resultaten"]))
-    return results
+    return all_results(lambda page: search(http, zac_url, page=page, rows=rows, **query))
 
 
 def csv_export_lines(http: requests.Session, zac_url: str, **query: object) -> list[list[str]]:

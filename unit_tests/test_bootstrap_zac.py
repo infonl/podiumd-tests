@@ -43,6 +43,7 @@ def _b64(text):
 def answers(confirmation):
     parameters = {
         "id": 2,
+        "creatiedatum": "2026-11-30T10:00:00Z",
         "zaaktype": {"identificatie": "zt-1", "uuid": UUID},
         "automaticEmailConfirmation": confirmation,
     }

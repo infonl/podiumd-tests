@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import itertools
 import json
 import re
 import time
@@ -117,17 +118,54 @@ def user_groups(http: requests.Session, zac_url: str) -> list[str]:
     return strings(logged_in_user(http, zac_url)["groupIds"])
 
 
-def zaakafhandelparameters(http: requests.Session, zac_url: str, identificatie: str | None = None) -> list[JsonObject]:
-    """ZAC's zaakafhandelparameters of every version of the zaaktype, or of every zaaktype ZAC handles.
+ZAAKAFHANDELPARAMETERS = "/rest/zaakafhandelparameters"
+# Rows per page read of ZAC's list of zaakafhandelparameters.
+LIST_ROWS = 100
 
-    ZAC also lists its catalogus' zaaktypen without zaakafhandelparameters, with id null; those are left out.
+
+def all_results(read_page: Callable[[int], JsonObject]) -> list[JsonObject]:
+    """Return the resultaten of a ZAC RestResultaat, reading pages from 0 until totaal or an empty page."""
+    results: list[JsonObject] = []
+    for page in itertools.count():
+        found = read_page(page)
+        batch = entries(found["resultaten"])
+        results += batch
+        if not batch or len(results) >= int(str(found["totaal"])):
+            break
+    return results
+
+
+def zaakafhandelparameters_page(http: requests.Session, zac_url: str, **query: str | int) -> JsonObject:
+    """Return a page of ZAC's list of zaakafhandelparameters with these query parameters.
+
+    ZAC before 5.13 (#7972) ignores the query and answers every row as a list, returned here as one page.
     """
-    found = get_entries(http, f"{zac_url}/rest/zaakafhandelparameters")
+    body: object = expect_status(http.get(zac_url + ZAAKAFHANDELPARAMETERS, params=query), HTTPStatus.OK).json()
+    if isinstance(body, dict):
+        return cast("JsonObject", body)
+    rows = entries(body)
+    return {"resultaten": rows, "totaal": len(rows)}
+
+
+def zaakafhandelparameters_rows(
+    http: requests.Session, zac_url: str, identificatie: str | None = None
+) -> list[JsonObject]:
+    """Return every row of ZAC's list of zaakafhandelparameters: one per zaaktype version of its default catalogus.
+
+    A row without creatiedatum has no saved zaakafhandelparameters. From ZAC 5.13 a row holds only zaaktype,
+    processDefinition, creatiedatum and valide.
+    """
+    query = {"zaaktypeIdentificatie": identificatie} if identificatie else {}
+    rows = all_results(lambda page: zaakafhandelparameters_page(http, zac_url, page=page, rows=LIST_ROWS, **query))
+    return [row for row in rows if identificatie in {None, section(row, "zaaktype").get("identificatie")}]
+
+
+def zaakafhandelparameters(http: requests.Session, zac_url: str, identificatie: str | None = None) -> list[JsonObject]:
+    """Return ZAC's saved zaakafhandelparameters of every version of the zaaktype, or of every zaaktype in its list."""
     return [
-        parameters
-        for parameters in found
-        if parameters.get("id") is not None
-        and identificatie in {None, section(parameters, "zaaktype").get("identificatie")}
+        read_zaakafhandelparameters(http, zac_url, str(section(row, "zaaktype")["uuid"]))
+        for row in zaakafhandelparameters_rows(http, zac_url, identificatie)
+        if row.get("creatiedatum") is not None
     ]
 
 
@@ -146,7 +184,7 @@ def productaanvraag_parameters(http: requests.Session, zac_url: str, profile: Pr
 
 def read_zaakafhandelparameters(http: requests.Session, zac_url: str, zaaktype_uuid: str) -> JsonObject:
     """Return ZAC's zaakafhandelparameters of one zaaktype version, complete for a save; id None when it has none."""
-    response = http.get(f"{zac_url}/rest/zaakafhandelparameters/{zaaktype_uuid}")
+    response = http.get(f"{zac_url}{ZAAKAFHANDELPARAMETERS}/{zaaktype_uuid}")
     return cast("JsonObject", expect_status(response, HTTPStatus.OK).json())
 
 
