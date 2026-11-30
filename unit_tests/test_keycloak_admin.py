@@ -176,3 +176,27 @@ def test_server_info_is_outside_the_realm(fake_http):
     sent = fake_http({**TOKEN, "GET /admin/serverinfo": (200, {"systemInfo": {}})})
     assert KeycloakAdmin(requests.Session(), KC, "master", ("admin", "pw")).server_info() == {"systemInfo": {}}
     assert sent[-1].url == f"{KC}/admin/serverinfo"
+
+
+def test_impersonating_clients_checks_the_service_accounts_composite_roles(admin):
+    clients = [
+        {"id": "rm", "clientId": "realm-management"},
+        {"id": "c-1", "clientId": "opa", "serviceAccountsEnabled": True},
+        {"id": "c-2", "clientId": "zac", "serviceAccountsEnabled": True},
+        {"id": "c-3", "clientId": "web"},
+    ]
+    keycloak, _sent = admin(
+        {
+            ("GET", "/clients"): (200, clients),
+            ("GET", "/clients/c-1/service-account-user"): (200, {"id": "u-1"}),
+            ("GET", "/clients/c-2/service-account-user"): (200, {"id": "u-2"}),
+            ("GET", "/users/u-1/role-mappings/clients/rm/composite"): (200, [{"name": "impersonation"}]),
+            ("GET", "/users/u-2/role-mappings/clients/rm/composite"): (200, [{"name": "view-users"}]),
+        }
+    )
+    assert keycloak.impersonating_clients() == ["opa"]
+
+
+def test_impersonating_clients_without_realm_management_is_empty(admin):
+    keycloak, _sent = admin({("GET", "/clients"): (200, [])})
+    assert keycloak.impersonating_clients() == []

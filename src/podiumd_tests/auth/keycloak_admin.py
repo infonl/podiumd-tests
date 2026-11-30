@@ -197,6 +197,25 @@ class KeycloakAdmin:  # noqa: PLR0904  # one method per Admin REST call
         clients = cast("list[JsonObject]", self._get("/clients", {"clientId": client_id}))
         return clients[0] if clients else None
 
+    def clients(self) -> list[JsonObject]:
+        """Return every client of the realm."""
+        return cast("list[JsonObject]", self._get("/clients"))
+
+    def impersonating_clients(self) -> list[str]:
+        """clientIds whose service account holds realm-management's impersonation role, directly or composite."""
+        management = self.client("realm-management")
+        if management is None:
+            return []
+        found: list[str] = []
+        for client in self.clients():
+            if not client.get("serviceAccountsEnabled"):
+                continue
+            user = cast("JsonObject", self._get(f"/clients/{client['id']}/service-account-user"))
+            path = f"/users/{user['id']}/role-mappings/clients/{management['id']}/composite"
+            if "impersonation" in {str(role.get("name")) for role in cast("list[JsonObject]", self._get(path))}:
+                found.append(str(client.get("clientId")))
+        return found
+
     def client_role(self, client_id: str, role: str) -> tuple[str, JsonObject] | None:
         """(client uuid, role) when the client and its role exist."""
         client = self.client(client_id)

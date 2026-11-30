@@ -9,12 +9,15 @@ from requests.cookies import RequestsCookieJar
 from urllib3 import HTTPHeaderDict
 from urllib3 import HTTPResponse
 
+from podiumd_tests.security import clients_using_features
 from podiumd_tests.security import conforming_password
 from podiumd_tests.security import days_valid
+from podiumd_tests.security import enabled_features
 from podiumd_tests.security import has_api_version
 from podiumd_tests.security import insecure_jar_cookies
 from podiumd_tests.security import insecure_session_cookies
 from podiumd_tests.security import is_foreign_origin_allowed
+from podiumd_tests.security import is_password_grant_open
 from podiumd_tests.security import missing_security_headers
 from podiumd_tests.security import policy_breaking_passwords
 from podiumd_tests.security import realm_policy_gaps
@@ -213,3 +216,42 @@ def test_tls_below_ncsc_lists_old_versions_and_each_weak_tls12_suite():
     assert offered[0] == "ALL:COMPLEMENTOFALL:@SECLEVEL=0"
     assert "!ECDHE-RSA-AES128-GCM-SHA256" in offered[2]
     assert offered[-1].endswith("!AES256-SHA:!ECDHE-ARIA128-GCM-SHA256:@SECLEVEL=0")
+
+
+@pytest.mark.parametrize(
+    ("status", "body", "is_open"),
+    [
+        (401, {"error": "invalid_grant", "error_description": "Invalid user credentials"}, True),
+        (200, {"access_token": "t"}, True),
+        (400, {"error": "unauthorized_client"}, False),
+        (404, None, False),
+        (403, None, False),
+    ],
+)
+def test_password_grant_is_open_when_keycloak_checks_the_password(response_factory, status, body, is_open):
+    response = response_factory(status=status, json_body=body)
+    if body is not None:
+        response.headers["Content-Type"] = "application/json"
+    assert is_password_grant_open(response) is is_open
+
+
+def test_enabled_features_names_the_unused_ones_that_are_on():
+    info = {
+        "features": [
+            {"name": "IMPERSONATION", "enabled": True},
+            {"name": "DEVICE_FLOW", "enabled": False},
+            {"name": "CIBA", "enabled": True},
+            {"name": "TOKEN_EXCHANGE", "enabled": True},
+        ]
+    }
+    assert enabled_features(info) == ["impersonation", "ciba"]
+
+
+def test_clients_using_features_by_their_attributes():
+    clients = [
+        {"clientId": "tv", "attributes": {"oauth2.device.authorization.grant.enabled": "true"}},
+        {"clientId": "bank", "attributes": {"oidc.ciba.grant.enabled": "true"}},
+        {"clientId": "zac", "attributes": {"oidc.ciba.grant.enabled": "false"}},
+        {"clientId": "plain"},
+    ]
+    assert clients_using_features(clients) == ["tv: device-flow", "bank: ciba"]

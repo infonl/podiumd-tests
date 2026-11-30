@@ -1,4 +1,4 @@
-"""Security baseline of an environment: Keycloak realm settings, response headers, cookies, CORS, certificates, TLS.
+"""Security baseline of an environment: Keycloak settings and hardening, headers, cookies, CORS, certificates, TLS.
 
 The baseline is what podiumd's own Keycloak realm templates set since podiumd 4.6.0
 (charts/podiumd/templates/keycloak-*-realm-config.yaml), what a public web app sends, and NCSC's TLS guidelines 2.1.
@@ -14,10 +14,12 @@ import string
 from typing import TYPE_CHECKING
 from typing import cast
 
+from podiumd_tests.json_data import entries
 from podiumd_tests.json_data import section
 
 if TYPE_CHECKING:
     from collections.abc import Callable
+    from collections.abc import Sequence
 
     import requests
 
@@ -25,6 +27,13 @@ if TYPE_CHECKING:
 
     from podiumd_tests.json_data import JsonObject
 
+# Keycloak features no PodiumD component uses.
+UNUSED_FEATURES = ("impersonation", "device-flow", "ciba")
+# Client attributes that turn on device flow and CIBA for a client.
+FEATURE_ATTRIBUTES = {
+    "device-flow": "oauth2.device.authorization.grant.enabled",
+    "ciba": "oidc.ciba.grant.enabled",
+}
 # Longest access token podiumd's templates allow (their default is 60 s).
 MAX_ACCESS_TOKEN_SECONDS = 300
 # Most failed logins before Keycloak locks a user out.
@@ -227,3 +236,32 @@ def tls_below_ncsc(agreed: Callable[[ssl.TLSVersion, str], str | None]) -> list[
 def has_api_version(response: requests.Response) -> bool:
     """Return whether the response's API-Version header holds an unprefixed SemVer version (ADR API-57)."""
     return SEMVER.fullmatch(response.headers.get("API-Version", "")) is not None
+
+
+def is_password_grant_open(response: requests.Response) -> bool:
+    """Whether Keycloak checked the password of a password grant: the grant is open to a client on that host.
+
+    Keycloak answers unauthorized_client for a client without direct access grants; a refused path answers 403 or 404.
+    """
+    body: object = response.json() if "json" in response.headers.get("Content-Type", "") else {}
+    return response.ok or (isinstance(body, dict) and cast("JsonObject", body).get("error") == "invalid_grant")
+
+
+def enabled_features(server_info: JsonObject, names: tuple[str, ...] = UNUSED_FEATURES) -> list[str]:
+    """Which of these features GET /admin/serverinfo shows enabled (its names are like DEVICE_FLOW)."""
+    found = {
+        str(feature.get("name")).lower().replace("_", "-")
+        for feature in entries(server_info.get("features"))
+        if feature.get("enabled")
+    }
+    return [name for name in names if name in found]
+
+
+def clients_using_features(clients: Sequence[JsonObject]) -> list[str]:
+    """Each client that turns on device flow or CIBA, as "clientId: feature"."""
+    return [
+        f"{client.get('clientId')}: {feature}"
+        for client in clients
+        for feature, attribute in FEATURE_ATTRIBUTES.items()
+        if section(client, "attributes").get(attribute) == "true"
+    ]
