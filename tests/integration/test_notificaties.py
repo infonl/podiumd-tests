@@ -258,15 +258,25 @@ def test_failed_delivery_is_retried(
     assert [e.get("status") for e in callback.received() if match(e)] == [500, 204]
 
 
+# Objecten names a PATCH partial_update, a PUT update.
+CHANGES = ("update", "partial_update")
+
+
 @pytest.mark.requires("objecten", "cluster")
 @pytest.mark.source(
     "upstream maykinmedia/objects-api docs/api/_assets/objects-api.postman_collection.json",
     "Create object: Objecten publishes the new object on Open Notificaties' kanaal objecten.",
 )
+@pytest.mark.source(
+    "POO Externe Taak POC: JSON Schema en End-to-End Flow Demonstratie",
+    "A form updates the task's object; Objecten's notification of the update is what the task's creator acts on.",
+)
 @pytest.mark.scenario("""
     Given a subscriber on kanaal objecten in Open Notificaties
     When an object is created in Objecten
     Then the subscriber gets a notification that names the object's objecttype
+    When the object's data is changed
+    Then the subscriber gets a notification of the change of that object
 """)
 def test_object_is_notified_on_kanaal_objecten(
     podiumd_env: Environment,
@@ -275,7 +285,7 @@ def test_object_is_notified_on_kanaal_objecten(
     registry: ResourceRegistry,
     callback: Callback,
 ) -> None:
-    """A new object reaches kanaal objecten with its objecttype as kenmerk.
+    """A new and a changed object reach kanaal objecten, the new one with its objecttype as kenmerk.
 
     Open Formulieren's objects API registration and the productaanvraag chain depend on it.
     """
@@ -286,6 +296,18 @@ def test_object_is_notified_on_kanaal_objecten(
         callback, notification("objecten", "object", "create", created["url"]), "the object's create notification"
     )
     assert section(body, "kenmerken").get("objectType") == afdeling
+    record = section(created, "record")
+    changed = {
+        "typeVersion": record["typeVersion"],
+        "startAt": record["startAt"],
+        "data": {**section(record, "data"), "naam": "y"},
+    }
+    objecten.patch(str(created["url"]), {"record": changed})
+    notified(
+        callback,
+        lambda entry: any(notification("objecten", "object", actie, created["url"])(entry) for actie in CHANGES),
+        "the object's change notification",
+    )
 
 
 @pytest.mark.requires("cluster")
