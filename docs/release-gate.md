@@ -10,6 +10,9 @@ Before a PodiumD release goes to an estate (an environment that a customer or a 
 `estate-profile report` runs export and check over many estates, so the hosting party learns before an upgrade what
 each estate must do.
 
+Whether an environment is healthy and set up right today is `podiumd-tests check-env`; whether podiumd-tests can run
+there is `doctor` ([README](../README.md#which-command-answers-what)).
+
 ## Rules
 
 - Never write to an estate. `export` and `report` only read; `apply` and `restore` refuse every environment outside

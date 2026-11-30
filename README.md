@@ -53,6 +53,7 @@ docker build -t podiumd-tests .
 ```bash
 podiumd-tests env list                        # known environments
 podiumd-tests doctor --env <name>             # can a run work right now?
+podiumd-tests check-env --env <name>          # is the environment healthy and set up right?
 podiumd-tests bootstrap --env <name>          # once per install
 podiumd-tests run --env <name> --tier smoke   # results in results/<YYYY-MM>/<run>/
 ```
@@ -83,8 +84,32 @@ podiumd-tests run --env <name> --tier smoke   # results in results/<YYYY-MM>/<ru
    `podiumd-tests sweep --env <name>` deletes what it left behind. When an
    environment no longer needs testing, `podiumd-tests unbootstrap --env <name>`.
 
-Exit codes: 0 pass, 1 test failures, 2 configuration or preflight error,
+Exit codes: 0 pass, 1 test failures (check-env: a finding), 2 configuration or preflight error,
 3 tier not allowed for the environment, 4 environment locked by another run.
+
+## Which command answers what
+
+| Command | Question | Changes the environment |
+|---|---|---|
+| `doctor --env <name>` | Can podiumd-tests run here: kube access, every URL and secret, the bootstrapped test users? | no |
+| `check-env --env <name>` | Is the environment healthy and set up right? | no |
+| `estate-profile export` and `check` | Does an estate have a setting that a known upgrade hazard needs? See [Release gate](docs/release-gate.md). | no |
+
+`check-env` runs the tests marked `@pytest.mark.check_env(group, fix)` and doctor's checks, in about five minutes.
+It needs no bootstrap and takes no lock, so it runs on every profile, smoke-only estates included; without kube access
+the checks that need the cluster skip with one reason. Each finding names its check, the fact and the fix, grouped
+by owner:
+
+| Group | Checks | Owner |
+|---|---|---|
+| Platform | workloads, Helm replicas, pods, Jobs, resource requests, Cilium, metrics and logs, operator CRDs | hosting/platform |
+| Certificates and outbound links | gateway CA bundles, security headers, cookies, CORS, certificate expiry, TLS, the apps' Service certificates, Frank!Gateway routes | hosting/platform |
+| Wiring | the apps' Services and their credentials, OIDC, mail routes, API health, ZGW tokens | functioneel beheer / platform |
+| Configuration data | Open Formulieren's broken-form checks | functioneel beheer |
+| Test prerequisites | doctor's URLs, secrets and ZAC test users | podiumd-tests setup |
+
+The findings go to `findings.md` in the run's results folder, next to `summary.md`. A new check gets the marker with
+its group (`check_env.GROUPS`) and a fix; a check that needs bootstrap cannot have it.
 
 ## Tiers
 

@@ -7,6 +7,7 @@ results/<YYYY-MM>/<YYYYMMDD-HHMMSS>_<env>_<tier>_<runid>/
   run.json      # environment, chart version, component versions, capabilities, suite commit, counts
   junit.xml     # every test with its outcome and message (JUnit XML)
   summary.md    # counts, failures, known defects, skip reasons and the reports tests record
+  findings.md   # check-env only: the findings per owner, each with its fix
   report.html   # every test with outcome, duration, message and log (pytest-html); not committed
   progress.log  # one line per finished test while the run goes on: time, count, outcome, test, duration
   perf/         # perf tier only
