@@ -1,7 +1,6 @@
 # Release gate
 
-Before a PodiumD release goes to an estate (an environment that a customer or a hosting party runs), the release
-gate answers two questions:
+Before a PodiumD release goes to an estate (an environment that a customer or a hosting party runs), the release gate answers two questions:
 
 1. Does the estate have a setting that a known upgrade hazard needs? `estate-profile export` reads the estate's
    settings read-only into a profile; `estate-profile check` evaluates the known hazards on it.
