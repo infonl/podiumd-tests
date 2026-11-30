@@ -1,11 +1,13 @@
-"""The zgw_consumers Services of the Django apps: their credentials, the config fields that reference them, and the
-/view-config/ checks.
+"""The zgw_consumers Services of the Django apps: their credentials and mTLS certificates, the config fields that
+reference them, and the /view-config/ checks.
 """
 
 from __future__ import annotations
 
 import html
 import re
+import tempfile
+import time
 
 from dataclasses import dataclass
 from http import HTTPStatus
@@ -17,6 +19,9 @@ from urllib.parse import urlsplit
 from podiumd_tests.components import component_for_host
 from podiumd_tests.django_snippets import run_snippet
 from podiumd_tests.responses import expect_status
+from podiumd_tests.security import MIN_CERT_DAYS
+from podiumd_tests.security import days_valid
+from podiumd_tests.sessions import peer_certificate
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -24,6 +29,7 @@ if TYPE_CHECKING:
     import requests
 
     from podiumd_tests.environment import Environment
+    from podiumd_tests.json_data import JsonObject
 
 # A list endpoint per API that answers 2xx only to an authorised client. The API is the path before /api/
 # (Open Zaak, Open Klant), else the component of the host. Zaken API: statussen, as its zaken list needs Accept-Crs.
@@ -140,6 +146,57 @@ def service_problems(env: Environment, component: str) -> list[str]:
     probed = _services(env, component, {uuid: path or "" for uuid, path in paths.items()})
     checked = [service for service in probed if str(service["uuid"]) in paths]
     return [problem for service in checked if (problem := service_problem(service, paths[str(service["uuid"])]))]
+
+
+def certificate_problems(env: Environment, component: str) -> list[str]:
+    """Why the mTLS certificates of the component's referenced Services are wrong; [] when none is.
+
+    A client certificate needs its matching private key, a server certificate holds none and verifies the
+    api_root's host as the only trusted chain, and both stay valid for MIN_CERT_DAYS.
+    """
+    now = time.time()
+    referenced = [service for service in _services(env, component, {}) if service["referenced"]]
+    return [problem for service in referenced for problem in _certificate_problems(service, now)]
+
+
+def _certificate_problems(service: Mapping[str, object], now: float) -> list[str]:
+    api_root = str(service["api_root"])
+    problems: list[str] = []
+    # The private key each role needs (key_pair of the snippet), and the api_root a server certificate verifies.
+    for role, key_pair, verified_root in (("client", True, None), ("server", None, api_root)):
+        certificate = cast("JsonObject | None", service[f"{role}_certificate"])
+        if certificate is not None:
+            described = f"{service['name']} {api_root}: {role} certificate {certificate['label']}"
+            found = _problems(certificate, now, verified_root, key_pair=key_pair)
+            problems += [f"{described} {problem}" for problem in found]
+    return problems
+
+
+def _problems(certificate: JsonObject, now: float, verified_root: str | None, *, key_pair: bool | None) -> list[str]:
+    key = cast("bool | None", certificate["key_pair"])
+    keys = {True: "a private key", False: "a private key that does not match it", None: "no private key"}
+    problems = [] if key is key_pair else [f"has {keys[key]}"]
+    days = days_valid(certificate, now)
+    if days < MIN_CERT_DAYS:
+        problems.append(f"expires in {days:.0f} days")
+    unverified = _unverified(verified_root, str(certificate["pem"])) if verified_root else None
+    if unverified:
+        problems.append(unverified)
+    return problems
+
+
+def _unverified(api_root: str, pem: str) -> str | None:
+    """Why the host of api_root does not verify with the PEM as the only trusted chain; None when it does."""
+    if urlsplit(api_root).scheme != "https":
+        return "is set on a non-https api_root"
+    with tempfile.NamedTemporaryFile("w", encoding="utf-8", suffix=".pem") as chain:
+        chain.write(pem)
+        chain.flush()
+        try:
+            peer_certificate(api_root, ca_file=chain.name)
+        except OSError as error:  # ssl.SSLCertVerificationError included
+            return f"does not verify the host: {type(error).__name__} {error}"
+    return None
 
 
 def reference_problems(env: Environment, component: str) -> list[str]:

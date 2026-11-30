@@ -31,6 +31,8 @@ ORIGINS = {
     "PC": "Dimpact Confluence space PC (PodiumD Contact)",
     # An analysis or design page of PodiumD Ontwikkeling Overkoepelend: "POO <page title>, <row or section>".
     "POO": "Dimpact Confluence space POO (PodiumD Ontwikkeling Overkoepelend)",
+    # A configuration page of the Dimpact Kenniscentrum: "DS <page title>".
+    "DS": "Dimpact Confluence space DS (Dimpact Kenniscentrum)",
     # The test goals of a Dimpact Jira story (dimpact.atlassian.net): "Jira <key>".
     "Jira": "Dimpact Jira, a story's test goals",
     # A requirement of the PodiumD hosting standards: "hosting <COMP id>".

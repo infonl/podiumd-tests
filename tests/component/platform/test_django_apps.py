@@ -23,6 +23,7 @@ from podiumd_tests.pytest_plugin import requiring
 from podiumd_tests.security import insecure_jar_cookies
 from podiumd_tests.workloads import expect_defect
 from podiumd_tests.zgw_services import SERVICE_REFERENCES
+from podiumd_tests.zgw_services import certificate_problems
 from podiumd_tests.zgw_services import reference_problems
 from podiumd_tests.zgw_services import service_problems
 
@@ -98,6 +99,25 @@ def test_zgw_services_authenticate(request: pytest.FixtureRequest, podiumd_env: 
     assert [problem for problem in problems if problem not in leftover] == []
     with symptom():
         assert leftover == []
+
+
+@pytest.mark.source(
+    "DS Instellen van Client- en Servercertificaten bij externe HTTPS-koppelingen (mTLS)",
+    "The client certificate field takes a key pair, the server certificate field only the chain of the other side.",
+)
+@pytest.mark.cluster
+@pytest.mark.requires("cluster")
+@pytest.mark.parametrize("component", [requiring(c, c) for c in ZGW_CONSUMER_APPS])
+@pytest.mark.scenario("""
+    Given each deployed app that calls other APIs through configured services
+    When the certificates of those services are read
+    Then each client certificate has its matching private key and each server certificate has none
+    And every certificate stays valid for at least the minimum number of days ahead
+    And each server certificate alone verifies its service's host
+""")
+def test_zgw_service_certificates(podiumd_env: Environment, component: str) -> None:
+    """The mTLS certificates of the app's referenced Services are set up right; none set passes."""
+    assert certificate_problems(podiumd_env, component) == []
 
 
 @pytest.mark.source(

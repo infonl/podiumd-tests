@@ -12,14 +12,14 @@ component and integration, without and with the destructive tests; the test suit
 | Tier | Tests | Scenarios | Expected failures |
 | --- | --- | --- | --- |
 | smoke | 245 | 44 | 12 |
-| component | 1016 | 595 | 71 |
+| component | 1027 | 596 | 71 |
 | integration | 256 | 154 | 32 |
 | perf | 80 | 9 | 0 |
-| **full tier** | **1410** | **733** | **86** |
+| **full tier** | **1421** | **734** | **86** |
 | **chaos tier** | **107** | **60** | **29** |
-| **test suite** | **1597** | **802** | **115** |
+| **test suite** | **1608** | **803** | **115** |
 
-Unit tests (`unit_tests/`, functions): 1065. Perf endpoints (`perf/runs.py`): 32.
+Unit tests (`unit_tests/`, functions): 1067. Perf endpoints (`perf/runs.py`): 32.
 
 ## Per area
 
@@ -52,7 +52,7 @@ Unit tests (`unit_tests/`, functions): 1065. Perf endpoints (`perf/runs.py`): 32
 | component | openvtb | 16 | 9 |
 | component | openzaak | 177 | 78 |
 | component | pabc | 10 | 10 |
-| component | platform | 73 | 22 |
+| component | platform | 84 | 23 |
 | component | referentielijsten | 2 | 2 |
 | component | zaakbrug | 16 | 12 |
 | component | zac | 367 | 270 |
@@ -107,6 +107,7 @@ The origin of each test's first source marker (`sources.ORIGINS`).
 
 | Origin | Tests |
 | --- | --- |
+| DS | 11 |
 | EX | 19 |
 | Jira | 7 |
 | MK | 45 |

@@ -1,10 +1,12 @@
 """Read-only: the zgw_consumers Services, each probed through its own client. Params: probes ({uuid: path}), used.
 
 used is a list of Service filters for Services an app uses by type, without a field (Open Beheer's Catalogi APIs).
-Returns [{uuid, name, api_root, auth_type, referenced, status}]; referenced is True when a config field (any
-foreign key or many-to-many to Service) or a filter in used selects it; status is the HTTP status of
+Returns [{uuid, name, api_root, auth_type, referenced, status, client_certificate, server_certificate}];
+referenced is True when a config field (any foreign key or many-to-many to Service) or a filter in used selects
+it; status is the HTTP status of
 GET <api_root><path> with the Service's own credentials, the exception's type name, or None when the Service is
-not in probes.
+not in probes. A certificate is None or {label, notAfter (as SSLSocket.getpeercert() gives it), key_pair, pem}:
+key_pair is None without private key, else whether the key matches the certificate; pem is the public certificate.
 """
 
 
@@ -24,9 +26,24 @@ def run(params):
                 "auth_type": service.auth_type,
                 "referenced": service.pk in referenced,
                 "status": status,
+                "client_certificate": _described(service.client_certificate),
+                "server_certificate": _described(service.server_certificate),
             }
         )
     return found
+
+
+def _described(certificate):
+    if certificate is None:
+        return None
+    with certificate.public_certificate.open(mode="rb") as pem:
+        public = pem.read().decode()
+    return {
+        "label": certificate.label,
+        "notAfter": certificate.expiry_date.strftime("%b %d %H:%M:%S %Y GMT"),
+        "key_pair": certificate.is_valid_key_pair(),
+        "pem": public,
+    }
 
 
 def _referenced(params):

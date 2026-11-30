@@ -1,11 +1,17 @@
 """Unit tests for the zgw_consumers Service checks."""
 
+import ssl
+import time
+
+from pathlib import Path
+
 import pytest
 import requests
 
 from podiumd_tests import zgw_services
 from podiumd_tests.zgw_services import SERVICE_REFERENCES
 from podiumd_tests.zgw_services import ServiceReference
+from podiumd_tests.zgw_services import certificate_problems
 from podiumd_tests.zgw_services import list_path
 from podiumd_tests.zgw_services import reference_problems
 from podiumd_tests.zgw_services import service_problem
@@ -136,3 +142,51 @@ def test_view_config_problems_are_the_failed_checks(monkeypatch, response_factor
     )
     assert view_config_problems(session, "https://openzaak.local") == problems
     assert asked == [url]
+
+
+def certificate(days, key_pair, label="c1"):
+    expires = time.strftime("%b %d %H:%M:%S %Y GMT", time.gmtime(time.time() + days * 86400 + 3600))
+    return {"label": label, "notAfter": expires, "key_pair": key_pair, "pem": f"PEM {label}"}
+
+
+def with_certificates(client, server, api_root="https://zaken.example.test/api/v1/", *, referenced=True):
+    found = service(api_root, None, referenced=referenced)
+    return {**found, "client_certificate": client, "server_certificate": server}
+
+
+def test_certificate_problems_pass_a_matching_pair_and_a_server_chain_that_verifies(page_env, monkeypatch):
+    chains = []
+    monkeypatch.setattr(
+        zgw_services,
+        "peer_certificate",
+        lambda url, ca_file: chains.append((url, Path(ca_file).read_text(encoding="utf-8"))),
+    )
+    env = page_env(zgw_services)
+    unreferenced = with_certificates(None, certificate(1, key_pair=True), referenced=False)
+    env.snippet_result = [with_certificates(certificate(90, key_pair=True), certificate(90, None, "s")), unreferenced]
+    assert certificate_problems(env, "openzaak") == []
+    assert chains == [("https://zaken.example.test/api/v1/", "PEM s")]
+
+
+def test_certificate_problems_name_keys_expiry_and_unverified_hosts(page_env, monkeypatch):
+    def refuse(_url, ca_file):
+        raise ssl.SSLCertVerificationError(1, f"certificate verify failed ({Path(ca_file).suffix})")
+
+    monkeypatch.setattr(zgw_services, "peer_certificate", refuse)
+    env = page_env(zgw_services)
+    env.snippet_result = [
+        with_certificates(certificate(90, None), certificate(5, key_pair=True, label="s")),
+        with_certificates(certificate(90, key_pair=False), certificate(90, None, "s"), "http://zaken.local/api/v1/"),
+        with_certificates(None, None),
+    ]
+    assert certificate_problems(env, "openzaak") == [
+        "s1 https://zaken.example.test/api/v1/: client certificate c1 has no private key",
+        "s1 https://zaken.example.test/api/v1/: server certificate s has a private key",
+        "s1 https://zaken.example.test/api/v1/: server certificate s expires in 5 days",
+        (
+            "s1 https://zaken.example.test/api/v1/: server certificate s does not verify the host: "
+            "SSLCertVerificationError certificate verify failed (.pem)"
+        ),
+        "s1 http://zaken.local/api/v1/: client certificate c1 has a private key that does not match it",
+        "s1 http://zaken.local/api/v1/: server certificate s is set on a non-https api_root",
+    ]
