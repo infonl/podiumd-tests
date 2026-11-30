@@ -186,6 +186,20 @@ def convert_to_pdf(http: requests.Session, zac_url: str, zaak: JsonObject, docum
     return http.post(url, params={"zaak": str(zaak["uuid"])}, timeout=CONVERT_TIMEOUT)
 
 
+def document_maken(http: requests.Session, zac_url: str, zaak: JsonObject, taak_id: str | None) -> requests.Response:
+    """Start Document maken (SmartDocuments' wizard) for the zaak, or its open taak; ZAC's answer."""
+    body = {
+        "zaakUuid": zaak["uuid"],
+        "taskId": taak_id,
+        "title": "podiumd-tests",
+        "author": "podiumd-tests",
+        "creationDate": datetime.now(UTC).isoformat(),
+        "smartDocumentsTemplateGroupId": "podiumd-tests",
+        "smartDocumentsTemplateId": "podiumd-tests",
+    }
+    return http.post(f"{zac_url}/rest/document-creation/create-document-attended", json=body)
+
+
 def lock_document(
     http: requests.Session, zac_url: str, zaak: JsonObject, document: JsonObject, registry: ResourceRegistry
 ) -> None:

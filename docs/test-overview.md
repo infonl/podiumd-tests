@@ -12,14 +12,14 @@ component and integration, without and with the destructive tests; the test suit
 | Tier | Tests | Scenarios | Expected failures |
 | --- | --- | --- | --- |
 | smoke | 245 | 44 | 12 |
-| component | 1014 | 593 | 71 |
+| component | 1015 | 594 | 71 |
 | integration | 256 | 154 | 32 |
 | perf | 80 | 9 | 0 |
-| **full tier** | **1408** | **731** | **86** |
+| **full tier** | **1409** | **732** | **86** |
 | **chaos tier** | **107** | **60** | **29** |
-| **test suite** | **1595** | **800** | **115** |
+| **test suite** | **1596** | **801** | **115** |
 
-Unit tests (`unit_tests/`, functions): 1064. Perf endpoints (`perf/runs.py`): 32.
+Unit tests (`unit_tests/`, functions): 1065. Perf endpoints (`perf/runs.py`): 32.
 
 ## Per area
 
@@ -55,7 +55,7 @@ Unit tests (`unit_tests/`, functions): 1064. Perf endpoints (`perf/runs.py`): 32
 | component | platform | 73 | 22 |
 | component | referentielijsten | 2 | 2 |
 | component | zaakbrug | 16 | 12 |
-| component | zac | 365 | 268 |
+| component | zac | 366 | 269 |
 | component | zgw_office_addin | 4 | 3 |
 | integration | continuiteit | 20 | 11 |
 | integration | continuiteit_belasting | 8 | 7 |
@@ -114,7 +114,7 @@ The origin of each test's first source marker (`sources.ORIGINS`).
 | PCP | 1 |
 | PI | 54 |
 | POO | 10 |
-| PZW | 41 |
+| PZW | 42 |
 | TA | 295 |
 | ZAC | 13 |
 | draaiboek | 87 |

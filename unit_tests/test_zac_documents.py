@@ -57,6 +57,13 @@ def test_delete_document_sends_the_zaak_and_a_reden(fake_http):
     assert json.loads(sent[-1].body) == {"zaakUuid": "z1", "reden": "podiumd-tests"}
 
 
+def test_document_maken_names_the_zaak_and_the_taak(fake_http):
+    sent = fake_http({"POST /rest/document-creation/create-document-attended": (500, {"message": "uit"})})
+    assert zac_documents.document_maken(requests.Session(), ZAC, {"uuid": "z1"}, "t1").status_code == 500
+    body = json.loads(sent[-1].body)
+    assert (body["zaakUuid"], body["taskId"]) == ("z1", "t1")
+
+
 def test_uploaded_document_skips_without_a_documenttype(fake_http):
     fake_http({"GET /rest/informatieobjecten/informatieobjecttypes/zaak/z1": (200, [])})
     with pytest.raises(pytest.skip.Exception, match="no informatieobjecttypen"):
