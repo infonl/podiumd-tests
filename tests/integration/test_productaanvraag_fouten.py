@@ -6,6 +6,8 @@ how the chain handles the case now; where the analysis named a wanted behaviour,
 
 from __future__ import annotations
 
+import time
+
 from typing import TYPE_CHECKING
 
 import pytest
@@ -17,6 +19,7 @@ from podiumd_tests.seed.openzaak import ZAKEN
 from podiumd_tests.seed.openzaak import make_document
 from podiumd_tests.seed.zac_zaaktype import ZAC_TYPES
 from podiumd_tests.wait import wait_until
+from podiumd_tests.workloads import component_down
 from podiumd_tests.zac import NOTIFICATION_TIMEOUT
 from podiumd_tests.zac import user_events_offered
 from podiumd_tests.zac_documents import inbox_documenten
@@ -25,6 +28,8 @@ from podiumd_tests.zac_productaanvraag import productaanvraag_zaak
 from podiumd_tests.zac_productaanvraag import productaanvraag_zaaktype
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+
     import requests
 
     from podiumd_tests.clients.api import ApiClient
@@ -156,3 +161,50 @@ def test_kvk_betrokkene_without_kvk_koppeling_still_starts_the_zaak(
     zaak = productaanvraag_zaak(openzaak, registry, kenmerk)
     wait_for_process(zac, podiumd_env.profile.urls["zac"], zaak)
     assert productaanvraag_rollen(openzaak, zaak) == set()
+
+
+@pytest.mark.destructive
+@pytest.mark.parametrize(
+    "stopped",
+    [
+        pytest.param(
+            "zac",
+            marks=pytest.mark.source(
+                FOUTAFHANDELING, "Open Notificaties: ZAC is unreachable; 3 retries by default, then it stops."
+            ),
+        ),
+        pytest.param(
+            "opennotificaties",
+            marks=pytest.mark.source(
+                FOUTAFHANDELING,
+                "Objecten cannot send the notificatie to Open Notificaties; 3 retries by default, then it stops.",
+            ),
+        ),
+    ],
+)
+@pytest.mark.scenario("""
+    Given ZAC starts zaken of a CMMN zaaktype for a productaanvraagtype
+    When ZAC, or Open Notificaties, is stopped
+    And a productaanvraag comes in while it is down
+    And it is started again
+    Then ZAC starts the zaak of the productaanvraag
+""")
+def test_a_productaanvraag_made_during_an_outage_becomes_a_zaak(  # fixtures
+    podiumd_env: Environment,
+    http: requests.Session,
+    openzaak: ApiClient,
+    objecten: ApiClient,
+    registry: ResourceRegistry,
+    test_zaaktype: JsonObject,
+    productaanvraag_objecttype: str,
+    record_property: Callable[[str, object], None],
+    stopped: str,
+) -> None:
+    """A productaanvraag that arrives while ZAC or Open Notificaties is down becomes a zaak once it is back."""
+    kenmerk = registry.tagged(f"uitval-{stopped}")
+    _, aanvraagtype = cmmn_aanvraagtype(podiumd_env, openzaak, registry, test_zaaktype, kenmerk)
+    with component_down(podiumd_env, http, stopped):
+        down = time.time()
+        make_productaanvraag(objecten, registry, productaanvraag_objecttype, aanvraagtype, kenmerk)
+    record_property("measured", {"outage_seconds": round(time.time() - down)})
+    productaanvraag_zaak(openzaak, registry, kenmerk)
