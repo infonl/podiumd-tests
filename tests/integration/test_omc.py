@@ -44,6 +44,7 @@ from podiumd_tests.wait import wait_until
 from podiumd_tests.zac import afhandelen
 from podiumd_tests.zac import afronden_intake
 from podiumd_tests.zac import read_zaak
+from podiumd_tests.zac_productaanvraag import productaanvraag_rollen
 from podiumd_tests.zac_productaanvraag import productaanvraag_zaak
 from podiumd_tests.zac_productaanvraag import productaanvraag_zaaktype
 from podiumd_tests.zac_productaanvraag import submit_digid_aanvraag
@@ -102,7 +103,9 @@ def inwoner_zaak(
 )
 @pytest.mark.scenario("""
     Given an inwoner logged in with DigiD submits a form that registers a productaanvraag, e-mail preferred over phone
-    When ZAC makes it a zaak of a zaaktype whose statussen inform, OMC sends the zaak-created e-mail to the e-mail
+    When ZAC makes it a zaak of a zaaktype whose statussen inform
+    Then the inwoner's BSN from DigiD is the zaak's initiator
+    And OMC sends the zaak-created e-mail to the e-mail
     When the inwoner prefers the phone and the behandelaar finishes the intake in ZAC
     Then OMC sends the zaak-updated SMS to the phone
     When the behandelaar closes the zaak in ZAC
@@ -118,7 +121,7 @@ def test_productaanvraag_zaak_informs_the_inwoner_at_the_voorkeursadres(  # the 
     test_zaaktype: JsonObject,
     productaanvraag_objecttype: str,
 ) -> None:
-    """OMC informs the productaanvraag's initiator at the voorkeursDigitaalAdres the partij has at each status."""
+    """The DigiD BSN becomes the zaak's initiator, whom OMC informs at the partij's voorkeursDigitaalAdres per status."""
     need_chain(podiumd_env, need_bootstrap, "openformulieren-oidc-mock")
     zac_url, aanvraagtype = podiumd_env.profile.urls["zac"], registry.tagged("omc-aanvraag")
     zac = productaanvraag_zaaktype(
@@ -131,6 +134,7 @@ def test_productaanvraag_zaak_informs_the_inwoner_at_the_voorkeursadres(  # the 
     )
     assert [betrokkene.get("inpBsn") for betrokkene in entries(aanvraag.get("betrokkenen"))] == [DE_JAGER]
     zaak = productaanvraag_zaak(openzaak, registry, str(section(aanvraag, "bron")["kenmerk"]))
+    assert productaanvraag_rollen(openzaak, zaak) == {("initiator", "natuurlijk_persoon", DE_JAGER)}
     notify_request(podiumd_env, EMAIL, email, "NOTIFY_TEMPLATEID_EMAIL_ZAAKCREATE")
     set_voorkeursadres(openklant, DE_JAGER, phone)
     afronden_intake(zac, zac_url, zaak)
