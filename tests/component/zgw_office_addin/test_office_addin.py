@@ -31,6 +31,9 @@ if TYPE_CHECKING:
 
 pytestmark = [pytest.mark.component, pytest.mark.requires("zgw-office-addin")]
 
+# Above the 1 MiB request body limit of nginx and Fastify; a document of about 1.5 MB as base64 in JSON.
+LARGE_BODY = 2 * 1024 * 1024
+
 
 @pytest.mark.source(
     "podiumd-tests", "PodiumD 4.10 adds the ZGW Office add-in: its manifests must point to the public https host."
@@ -109,3 +112,30 @@ def test_backend_refuses_a_document_upload_with_an_unsigned_token(
     registry.add(f"documents of {zaak['identificatie']}", lambda: delete_documents_of(openzaak, str(zaak["url"])))
     with symptom():
         assert response.status_code in REFUSED, describe(response)
+
+
+@pytest.mark.source(
+    "PZW Acc testen Groningen PZ-8370",
+    "Documents from Word, Excel and Outlook are stored on a zaak through the ZGW Office add-in.",
+)
+@pytest.mark.xfail(
+    strict=True,
+    raises=DefectSymptomError,
+    reason="[zgw-office-addin-3] zgw-office-addin 0.12.0 answers 413 to every request body over 1 MiB to /proxy/"
+    " (nginx client_max_body_size, Fastify bodyLimit); not yet reported upstream",
+)
+@pytest.mark.scenario("""
+    Given no token
+    When a client uploads a small document and a document of 2 MiB to a zaak through the ZGW Office add-in
+    Then the add-in refuses both for the missing token
+    And not the large one for its size
+""")
+def test_backend_refuses_a_large_upload_without_a_token_as_a_small_one(
+    http: requests.Session, urls: dict[str, str]
+) -> None:
+    """A 2 MiB body reaches the backend's token check, as a small one does: 401, not 413."""
+    url = f"{urls['zgw-office-addin']}{BACKEND}/zaken/ptest-unknown/documenten"
+    small, large = (http.post(url, json={"titel": "ptest.txt", "inhoud": "A" * size}) for size in (8, LARGE_BODY))
+    expect_status(small, *REFUSED)
+    with symptom():
+        assert large.status_code == small.status_code, describe(large)
