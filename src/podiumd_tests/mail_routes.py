@@ -15,6 +15,7 @@ from podiumd_tests.json_data import section
 from podiumd_tests.kube import decode_secret
 from podiumd_tests.kube import metadata_name
 from podiumd_tests.kube import metadata_namespace
+from podiumd_tests.workloads import pod_containers
 
 if TYPE_CHECKING:
     from podiumd_tests.auth.keycloak_admin import KeycloakAdmin
@@ -112,8 +113,7 @@ def workload_routes(env: Environment) -> list[MailRoute]:
     routes: list[MailRoute] = []
     for workload in env.workloads():
         namespace = str(section(workload, "metadata").get("namespace") or env.profile.kube.namespace)
-        pod = section(section(section(workload, "spec"), "template"), "spec")
-        for container in entries(pod.get("containers")):
+        for container in pod_containers(workload, with_init=False):
             where = f"{metadata_name(workload)}/{container.get('name')}"
             routes += _container_routes(sources, where, container, namespace)
     return routes

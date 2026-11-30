@@ -1,0 +1,46 @@
+"""The gateways to the registers trust the certificates of KvK, BRP and BAG.
+
+A CA bundle without the upstream's root makes the gateway answer 502 to every call to that upstream.
+"""
+
+from __future__ import annotations
+
+from typing import TYPE_CHECKING
+
+import pytest
+
+from podiumd_tests.upstream_trust import API_PROXY
+from podiumd_tests.upstream_trust import OUTWAY
+from podiumd_tests.upstream_trust import gateway_upstreams
+from podiumd_tests.upstream_trust import untrusted
+
+if TYPE_CHECKING:
+    from podiumd_tests.kube import Kube
+
+pytestmark = [
+    pytest.mark.smoke,
+    pytest.mark.cluster,
+    pytest.mark.requires("cluster"),
+    pytest.mark.source(
+        "podiumd-tests",
+        "test-dimp's api-proxy answered 502 to KvK: its CA bundle lacked the root of KvK's certificate.",
+    ),
+]
+
+
+@pytest.mark.parametrize("gateway", [API_PROXY, OUTWAY])
+@pytest.mark.scenario("""
+    Given a gateway to the registers (the api-proxy or the Frank!Gateway outway)
+    When it connects to each https register it forwards to, with its own CA bundle
+    Then it trusts the register's certificate chain
+""")
+def test_gateway_trusts_its_register_upstreams(kube: Kube, gateway: str) -> None:
+    """Each https upstream the gateway verifies has a certificate chain its CA bundle trusts."""
+    deployment = kube.get_optional("deployment", gateway)
+    if deployment is None:
+        pytest.skip(f"no deployment {gateway}")
+    verified = [upstream for upstream in gateway_upstreams(kube, gateway) if upstream.verify]
+    if not verified:
+        pytest.skip(f"{gateway} verifies no https upstream")
+    problems = [problem for upstream in verified if (problem := untrusted(kube, upstream, deployment))]
+    assert not problems, "; ".join(problems)

@@ -11,15 +11,15 @@ component and integration, without and with the destructive tests; the test suit
 
 | Tier | Tests | Scenarios | Expected failures |
 | --- | --- | --- | --- |
-| smoke | 245 | 44 | 12 |
+| smoke | 247 | 45 | 12 |
 | component | 1028 | 597 | 71 |
 | integration | 256 | 154 | 32 |
 | perf | 80 | 9 | 0 |
-| **full tier** | **1422** | **735** | **86** |
+| **full tier** | **1424** | **736** | **86** |
 | **chaos tier** | **107** | **60** | **29** |
-| **test suite** | **1609** | **804** | **115** |
+| **test suite** | **1611** | **805** | **115** |
 
-Unit tests (`unit_tests/`, functions): 1072. Perf endpoints (`perf/runs.py`): 32.
+Unit tests (`unit_tests/`, functions): 1077. Perf endpoints (`perf/runs.py`): 32.
 
 ## Per area
 
@@ -34,6 +34,7 @@ Unit tests (`unit_tests/`, functions): 1072. Perf endpoints (`perf/runs.py`): 32
 | smoke | metrics | 5 | 5 |
 | smoke | oidc | 20 | 5 |
 | smoke | reachability | 34 | 2 |
+| smoke | upstream_trust | 2 | 1 |
 | smoke | web_security | 129 | 6 |
 | smoke | zgw_auth | 4 | 2 |
 | component | basisregistraties | 74 | 24 |
@@ -121,7 +122,7 @@ The origin of each test's first source marker (`sources.ORIGINS`).
 | draaiboek | 87 |
 | external | 216 |
 | hosting | 40 |
-| podiumd-tests | 527 |
+| podiumd-tests | 529 |
 | upstream | 238 |
 
 ## Expected failures per known issue

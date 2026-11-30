@@ -20,10 +20,10 @@ from typing import cast
 import yaml
 
 from podiumd_tests.config import REPO_ROOT
-from podiumd_tests.json_data import entries
 from podiumd_tests.json_data import section
 from podiumd_tests.wait import WaitTimeoutError
 from podiumd_tests.wait import wait_until
+from podiumd_tests.workloads import pod_containers
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -81,7 +81,7 @@ def manifests(image: str = "") -> list[dict[str, object]]:
 def _container(deployment: JsonObject) -> dict[str, object]:
     return cast(
         "dict[str, object]",
-        entries(section(section(section(deployment, "spec"), "template"), "spec").get("containers"))[0],
+        pod_containers(deployment, with_init=False)[0],
     )
 
 

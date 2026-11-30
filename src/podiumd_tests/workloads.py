@@ -65,9 +65,14 @@ ROOT_TIMEOUT = 10.0
 BUILD_ENTRY_LIMIT = 200
 
 
+def pod_spec(workload: JsonObject) -> JsonObject:
+    """Return the spec of a Deployment's or StatefulSet's pod template."""
+    return section(section(section(workload, "spec"), "template"), "spec")
+
+
 def pod_containers(workload: JsonObject, *, with_init: bool) -> list[JsonObject]:
     """Return the containers of a Deployment's or StatefulSet's pod template, init containers first when asked."""
-    pod = section(section(section(workload, "spec"), "template"), "spec")
+    pod = pod_spec(workload)
     found = entries(pod.get("containers"))
     return [*entries(pod.get("initContainers")), *found] if with_init else found
 

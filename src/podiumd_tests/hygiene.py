@@ -21,6 +21,7 @@ from podiumd_tests.kube import metadata_name
 from podiumd_tests.kube import metadata_namespace
 from podiumd_tests.process import ProcessError
 from podiumd_tests.workloads import pod_containers
+from podiumd_tests.workloads import pod_spec
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -54,7 +55,7 @@ BUDGET_MIN_REPLICAS = 2
 
 def baseline_violations(workload: JsonObject) -> list[str]:
     """Return what in the workload's pod template breaks the Pod Security Standard "baseline"."""
-    name, pod = metadata_name(workload), section(section(section(workload, "spec"), "template"), "spec")
+    name, pod = metadata_name(workload), pod_spec(workload)
     host_namespaces = ("hostNetwork", "hostPID", "hostIPC")
     found = [f"{name}: {key}" for key in host_namespaces if pod.get(key) is True]
     found += [
@@ -193,13 +194,9 @@ def missing_probes(workload: JsonObject, services: Sequence[JsonObject]) -> list
     ]
 
 
-def _pod(workload: JsonObject) -> JsonObject:
-    return section(section(section(workload, "spec"), "template"), "spec")
-
-
 def _is_true_for_all_containers(workload: JsonObject, check: Callable[[JsonObject, JsonObject], bool]) -> bool:
     containers = pod_containers(workload, with_init=False)
-    return bool(containers) and all(check(container, _pod(workload)) for container in containers)
+    return bool(containers) and all(check(container, pod_spec(workload)) for container in containers)
 
 
 def _security(container: JsonObject, pod: JsonObject, key: str) -> object:
@@ -240,7 +237,7 @@ def _has_probes(workload: JsonObject, objects: Objects) -> bool:
 
 
 def _is_spread(workload: JsonObject, _objects: Objects) -> bool:
-    pod = _pod(workload)
+    pod = pod_spec(workload)
     return bool(pod.get("topologySpreadConstraints") or section(pod, "affinity").get("podAntiAffinity"))
 
 
