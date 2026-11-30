@@ -33,6 +33,9 @@ PREREQUISITES = "prerequisites"
 # Doctor checks that are no test prerequisite: a check_env test reports them (workloads, cilium), or check-env
 # takes no lock.
 NOT_PREREQUISITES = ("workloads ", "cilium", "lock")
+# Doctor checks of podiumd-tests' own bootstrap: an estate with wiring off (profile bootstrap.wiring) is not
+# bootstrapped by design.
+BOOTSTRAP = "bootstrap "
 # @pytest.mark.check_env(group, fix): the names of its junit properties.
 PROPERTIES = ("check_env", "fix")
 
@@ -77,15 +80,16 @@ def _check_name(test_id: str) -> str:
     return f"{module.rpartition('.')[2]}::{test}"
 
 
-def findings(checks: list[Check], details: Details) -> list[Finding]:
+def findings(checks: list[Check], details: Details, *, wiring: bool) -> list[Finding]:
     """Return the doctor checks that warn or fail as test prerequisites, then the failed and errored tests.
 
     A test without the marker (an error at collection) counts as a test prerequisite.
     """
+    ignored = NOT_PREREQUISITES if wiring else (*NOT_PREREQUISITES, BOOTSTRAP)
     found = [
         Finding(PREREQUISITES, check.name, check.detail, check.hint)
         for check in checks
-        if check.status in {"warn", "fail"} and not check.name.startswith(NOT_PREREQUISITES)
+        if check.status in {"warn", "fail"} and not check.name.startswith(ignored)
     ]
     found += [
         Finding(

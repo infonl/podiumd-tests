@@ -651,7 +651,7 @@ def cmd_check_env(args: argparse.Namespace) -> int:
     code = _exit_code(info.exit_code)
     if code == EXIT_CONFIG:
         return code
-    found = check_env.findings(checks, details)
+    found = check_env.findings(checks, details, wiring=env.profile.wiring)
     text = env.redactor.redact(check_env.report(env.profile.name, found, details))
     results.LocalDirSink(Path(args.results_dir)).write_text(f"{directory}/findings.md", text)
     print(text, end="")

@@ -28,12 +28,23 @@ def test_findings_are_the_failing_prerequisites_and_the_failed_tests():
             Entry("tests.component.test_x::test_y[a.b]", "ImportError: no module"),
         ]
     )
-    assert findings(checks, details) == [
+    assert findings(checks, details, wiring=True) == [
         Finding("prerequisites", "url zac", "https://zac.x: HTTP 503", "environment down?"),
         Finding("prerequisites", "zac users", "no ZAC role: ptest-admin", ""),
         Finding("platform", "test_cluster::test_pods_healthy", "unhealthy pods: zac", "read its logs"),
         Finding("prerequisites", "test_x::test_y[a.b]", "ImportError: no module", ""),
     ]
+
+
+def test_bootstrap_is_a_finding_only_where_the_profile_allows_wiring():
+    checks = [
+        Check("bootstrap infra-mock-server", "fail", "missing", "run bootstrap"),
+        Check("zac users", "warn", "no ZAC role: ptest-admin"),
+    ]
+    users = Finding("prerequisites", "zac users", "no ZAC role: ptest-admin", "")
+    mock_server = Finding("prerequisites", "bootstrap infra-mock-server", "missing", "run bootstrap")
+    assert findings(checks, Details(), wiring=True) == [mock_server, users]
+    assert findings(checks, Details(), wiring=False) == [users]
 
 
 def test_report_lists_the_findings_per_owner_then_known_defects_and_skip_reasons():
