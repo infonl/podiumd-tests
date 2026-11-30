@@ -6,6 +6,7 @@ how the chain handles the case now; where the analysis named a wanted behaviour,
 
 from __future__ import annotations
 
+import re
 import time
 
 from typing import TYPE_CHECKING
@@ -16,6 +17,7 @@ from podiumd_tests.basisregistraties import KVK_TEST_NUMMER
 from podiumd_tests.defects import DefectSymptomError
 from podiumd_tests.defects import symptom
 from podiumd_tests.responses import UnexpectedStatusError
+from podiumd_tests.responses import invalid_reasons
 from podiumd_tests.seed.objecten import make_productaanvraag
 from podiumd_tests.seed.opennotificaties import scheduled_deliveries
 from podiumd_tests.seed.openzaak import ZAKEN
@@ -128,8 +130,7 @@ def test_objecten_refuses_an_invalid_vestigingsnummer(
 ) -> None:
     """The Productaanvraag-Dimpact objecttype refuses a vestigingsnummer of 5 digits, so ZAC never gets one."""
     betrokkene = {"vestigingsNummer": "12345", "rolOmschrijvingGeneriek": "initiator"}
-    # Objecten names one failed check of the property, its pattern or its minLength, which differs per build.
-    with pytest.raises(UnexpectedStatusError, match=r"'12345' (does not match|is too short)"):
+    with pytest.raises(UnexpectedStatusError) as refused:
         make_productaanvraag(
             objecten,
             registry,
@@ -138,6 +139,10 @@ def test_objecten_refuses_an_invalid_vestigingsnummer(
             registry.tagged("vestigingsnummer"),
             betrokkenen=[betrokkene],
         )
+    assert refused.value.response is not None
+    reasons = invalid_reasons(refused.value.response)
+    # Objecten names one failed check of the property: its pattern or its minLength.
+    assert any(re.match(r"'12345' (does not match|is too short)", reason) for reason in reasons), reasons
 
 
 @pytest.mark.source(

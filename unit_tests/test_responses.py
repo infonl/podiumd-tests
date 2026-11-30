@@ -12,6 +12,7 @@ from podiumd_tests.responses import expect_status
 from podiumd_tests.responses import get_entries
 from podiumd_tests.responses import invalid_codes
 from podiumd_tests.responses import invalid_names
+from podiumd_tests.responses import invalid_reasons
 from podiumd_tests.responses import is_root_answering
 from podiumd_tests.responses import is_server_error
 from podiumd_tests.responses import root_problem
@@ -28,8 +29,9 @@ def test_expect_status_names_method_url_and_expectation(response_factory):
     response.request = requests.Request("POST", response.url).prepare()
     with pytest.raises(
         UnexpectedStatusError, match=r"^POST https://oz\.example\.test/zaken: HTTP 200, expected 401 or 403$"
-    ):
+    ) as refused:
         expect_status(response, HTTPStatus.UNAUTHORIZED, HTTPStatus.FORBIDDEN)
+    assert refused.value.response is response
 
 
 def test_describe_without_request_assumes_get(response_factory):
@@ -88,5 +90,7 @@ def test_invalid_codes_and_names(response_factory):
     response = response_factory(status=400, json_body={"invalidParams": params})
     assert invalid_codes(response) == ["bad-url", "zaaktype-mismatch"]
     assert invalid_names(response) == {"zaaktype", "nonFieldErrors"}
+    reasons = response_factory(status=400, json_body={"invalid_params": [{**params[0], "reason": "'1' is too short"}]})
+    assert invalid_reasons(reasons) == ["'1' is too short"]
     open_object = response_factory(status=400, json_body={"invalid_params": params[:1]})
     assert invalid_codes(open_object) == ["bad-url"]

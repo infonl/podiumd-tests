@@ -19,6 +19,9 @@ BODY_EXCERPT = 300
 class UnexpectedStatusError(AssertionError):
     """A response had another status than expected. An AssertionError, so pytest reports a test failure."""
 
+    # The response expect_status refused, for its whole body.
+    response: requests.Response | None = None
+
 
 def describe(response: requests.Response) -> str:
     """One line for messages: method, final URL and status."""
@@ -32,7 +35,9 @@ def expect_status(response: requests.Response, *expected: int) -> requests.Respo
     if response.status_code not in expected:
         msg = f"{describe(response)}, expected {' or '.join(str(status) for status in expected)}"
         body = " ".join(response.text.split())[:BODY_EXCERPT]
-        raise UnexpectedStatusError(f"{msg}: {body}" if body else msg)
+        error = UnexpectedStatusError(f"{msg}: {body}" if body else msg)
+        error.response = response
+        raise error
     return response
 
 
@@ -88,6 +93,11 @@ def _invalid_params(response: requests.Response) -> list[JsonObject]:
 def invalid_codes(response: requests.Response) -> list[str]:
     """Return the codes in a ZGW validation error's invalidParams, in order."""
     return [str(param["code"]) for param in _invalid_params(response)]
+
+
+def invalid_reasons(response: requests.Response) -> list[str]:
+    """Return the reasons in a ZGW validation error's invalidParams, in order."""
+    return [str(param["reason"]) for param in _invalid_params(response)]
 
 
 def invalid_names(response: requests.Response) -> set[str]:
