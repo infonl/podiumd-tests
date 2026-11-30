@@ -16,13 +16,17 @@ from typing import cast
 
 import pytest
 
+from podiumd_tests import zac_beheer
+from podiumd_tests import zac_documents
 from podiumd_tests.bootstrap.steps import ADMIN
+from podiumd_tests.defects import symptom
 from podiumd_tests.json_data import entries
 from podiumd_tests.json_data import section
 from podiumd_tests.json_data import strings
 from podiumd_tests.responses import describe
 from podiumd_tests.responses import expect_status
 from podiumd_tests.wait import wait_until
+from podiumd_tests.workloads import expect_defect
 from podiumd_tests.zac import GERELATEERD
 from podiumd_tests.zac import LIST_TIMEOUT
 from podiumd_tests.zac import POLICIES
@@ -34,10 +38,6 @@ from podiumd_tests.zac import read_zaak
 from podiumd_tests.zac import user_events_offered
 from podiumd_tests.zac import verlengen
 from podiumd_tests.zac import zaak_status
-from podiumd_tests.zac_beheer import referentietabel
-from podiumd_tests.zac_beheer import referentietabel_values
-from podiumd_tests.zac_documents import document_url
-from podiumd_tests.zac_documents import uploaded_document
 from podiumd_tests.zac_search import is_taak_listed
 from podiumd_tests.zac_taken import AANVULLENDE_INFORMATIE
 from podiumd_tests.zac_taken import ADVIES_EXTERN
@@ -60,6 +60,7 @@ if TYPE_CHECKING:
 
     import requests
 
+    from podiumd_tests.environment import Environment
     from podiumd_tests.json_data import JsonObject
     from podiumd_tests.seed.registry import ResourceRegistry
 
@@ -281,7 +282,7 @@ def _acties(zac: requests.Session, zac_url: str, zaak: JsonObject) -> set[str]:
 
 def _document(zac: requests.Session, zac_url: str, zaak: JsonObject, document: JsonObject) -> JsonObject:
     """ZAC's view of the zaak's document."""
-    response = zac.get(document_url(zac_url, document), params={"zaak": str(zaak["uuid"])})
+    response = zac.get(zac_documents.document_url(zac_url, document), params={"zaak": str(zaak["uuid"])})
     return cast("JsonObject", expect_status(response, HTTPStatus.OK).json())
 
 
@@ -358,11 +359,10 @@ def test_raadpleger_cannot_start_a_taak(
     assert refused.status_code == HTTPStatus.FORBIDDEN, describe(refused)
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="[zac-12] ZAC 5.9.1 does not store the referentietabel of human task parameters on their first save, so "
-    "Advies intern offers no Advies values; not yet reported upstream",
-)
+# ZAC offers the Advies values on a zaaktype configured in one save from this release on (zac-12).
+ADVIES_AFTER_FIRST_SAVE = (5, 13, 0)
+
+
 @ZAC_TEAM
 @THROWAWAY
 @TAKEN_ZAAKTYPE
@@ -371,16 +371,30 @@ def test_raadpleger_cannot_start_a_taak(
     When the behandelaar starts Advies intern on a zaak in behandeling
     Then the taak offers the values of the referentietabel Advies to choose from
 """)
-def test_advies_intern_offers_the_advies_referentietabel(
-    zac: requests.Session, urls: dict[str, str], behandeling: JsonObject, zac_group: str
+def test_advies_intern_offers_the_advies_referentietabel(  # fixtures
+    request: pytest.FixtureRequest,
+    podiumd_env: Environment,
+    zac: requests.Session,
+    urls: dict[str, str],
+    behandeling: JsonObject,
+    zac_group: str,
 ) -> None:
     """The taak's tabellen hold the values of the referentietabel the human task parameters name for field ADVIES."""
+    expect_defect(
+        request,
+        podiumd_env,
+        "zac",
+        lambda version: version < ADVIES_AFTER_FIRST_SAVE,
+        reason="[zac-12] ZAC before 5.13.0 does not store the referentietabel of human task parameters on their first "
+        "save, so Advies intern offers no Advies values; fixed in ZAC 5.13.0 (#8006, PZ-13546)",
+    )
     zac_url = urls["zac"]
     taak = started_taak(
         zac, zac_url, behandeling, ADVIES_INTERN, (zac_group, ADMIN.username), taakdata={"vraag": VRAAG}
     )
-    wanted = referentietabel_values(referentietabel(zac, zac_url, "ADVIES"))
-    assert sorted(strings(section(taak, "tabellen").get("ADVIES"))) == sorted(wanted)
+    wanted = zac_beheer.referentietabel_values(zac_beheer.referentietabel(zac, zac_url, "ADVIES"))
+    with symptom():
+        assert sorted(strings(section(taak, "tabellen").get("ADVIES"))) == sorted(wanted)
 
 
 @ZAC_TEAM
@@ -403,7 +417,7 @@ def test_goedkeuren_signs_the_selected_document(
 ) -> None:
     """Opslaan keeps Goedkeuren's taakdata unsigned; afronden signs the documents in ondertekenen, once only."""
     zac_url = urls["zac"]
-    document = uploaded_document(zac, zac_url, behandeling, registry, suffix="pdf")
+    document = zac_documents.uploaded_document(zac, zac_url, behandeling, registry, suffix="pdf")
     vraag = {"vraag": VRAAG, "relevanteDocumenten": str(document["uuid"])}
     akkoord = {"ondertekenen": str(document["uuid"]), "goedkeuren": "goedkeuren.AKKOORD"}
     taak = started_taak(zac, zac_url, behandeling, GOEDKEUREN, (zac_group, ADMIN.username), taakdata=vraag)
@@ -437,7 +451,7 @@ def test_document_verzenden_records_the_verzenddatum(
 ) -> None:
     """Completing Document verzenden sets the verzenddatum of the documents in taakdata documentenVerzendenPost."""
     zac_url = urls["zac"]
-    document = uploaded_document(zac, zac_url, behandeling, registry, suffix="pdf")
+    document = zac_documents.uploaded_document(zac, zac_url, behandeling, registry, suffix="pdf")
     taakdata = {"documentenVerzendenPost": str(document["uuid"]), "toelichting": TOELICHTING}
     taak = started_taak(zac, zac_url, behandeling, DOCUMENT_VERZENDEN, (zac_group, ADMIN.username), taakdata=taakdata)
     gisteren = date.today() - timedelta(days=1)  # noqa: DTZ011  # ZAC's local date
