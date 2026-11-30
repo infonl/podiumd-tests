@@ -13,11 +13,11 @@ component and integration, without and with the destructive tests; the test suit
 | --- | --- | --- | --- |
 | smoke | 245 | 44 | 12 |
 | component | 1011 | 593 | 71 |
-| integration | 254 | 153 | 32 |
+| integration | 256 | 154 | 32 |
 | perf | 80 | 9 | 0 |
-| **full tier** | **1403** | **730** | **86** |
+| **full tier** | **1405** | **731** | **86** |
 | **chaos tier** | **107** | **60** | **29** |
-| **test suite** | **1590** | **799** | **115** |
+| **test suite** | **1592** | **800** | **115** |
 
 Unit tests (`unit_tests/`, functions): 1064. Perf endpoints (`perf/runs.py`): 32.
 
@@ -77,7 +77,7 @@ Unit tests (`unit_tests/`, functions): 1064. Perf endpoints (`perf/runs.py`): 32
 | integration | formulier_zaak | 6 | 4 |
 | integration | formulier_zaaktype_versie | 1 | 1 |
 | integration | kiss_contactverzoek | 8 | 4 |
-| integration | kiss_kennis | 7 | 3 |
+| integration | kiss_kennis | 9 | 4 |
 | integration | kiss_website | 1 | 1 |
 | integration | klacht_bezwaar | 1 | 1 |
 | integration | klantcontact_zaak | 3 | 3 |
@@ -110,7 +110,7 @@ The origin of each test's first source marker (`sources.ORIGINS`).
 | EX | 19 |
 | Jira | 7 |
 | MK | 45 |
-| PC | 1 |
+| PC | 3 |
 | PCP | 1 |
 | PI | 54 |
 | POO | 10 |
