@@ -89,11 +89,23 @@ Exit codes: 0 pass, 1 test failures (check-env: a finding), 2 configuration or p
 
 ## Which command answers what
 
+In the order of a first run against an environment:
+
 | Command | Question | Changes the environment |
 |---|---|---|
+| `env list`, `show`, `init` | Which profiles exist, what does one hold; `init` drafts a profile from the cluster's ingresses and HTTPRoutes. | no |
 | `doctor --env <name>` | Can podiumd-tests run here: kube access, every URL and secret, the bootstrapped test users? | no |
 | `check-env --env <name>` | Is the environment healthy and set up right? | no |
-| `estate-profile export` and `check` | Does an estate have a setting that a known upgrade hazard needs? See [Release gate](docs/release-gate.md). | no |
+| `standards --env <name>` | Does each workload meet the PodiumD hosting standards? | no |
+| `estate-profile export`, `check`, `report` | Does an estate have a setting that a known upgrade hazard needs? `report` does it for many environments. See [Release gate](docs/release-gate.md). | no |
+| `estate-profile apply`, `restore` | Give a test environment an estate profile's Keycloak master settings, and undo it. | yes: Keycloak master realm |
+| `lock status`, `break` | Who holds the environment's lock; `break` removes a podiumd-tests hold. | `break`: the lock |
+| `bootstrap --env <name>` | Create the test users, clients and wiring the tests need, named `ptest-bootstrap-*`. | yes |
+| `seed-volume --env <name>` | Top up the perf tier's volume data, tagged `ptest-volume`. | yes |
+| `run --env <name> --tier <tier>` | Run a tier; see [Tiers](#tiers). | yes, except `smoke` |
+| `sweep --env <name>` | Delete run-tagged objects that interrupted runs left behind. | yes |
+| `unseed-volume --env <name>` | Delete all volume data. | yes |
+| `unbootstrap --env <name>` | Remove everything bootstrap created. | yes |
 
 `check-env` runs the tests marked `@pytest.mark.check_env(group, fix)` and doctor's checks, in about five minutes.
 It needs no bootstrap and takes no lock, so it runs on every profile, smoke-only estates included; without kube access
