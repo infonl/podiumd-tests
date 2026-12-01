@@ -10,6 +10,7 @@ import re
 
 from datetime import date
 from datetime import timedelta
+from functools import partial
 from http import HTTPStatus
 from typing import TYPE_CHECKING
 
@@ -35,6 +36,7 @@ from podiumd_tests.workloads import expect_defect
 from podiumd_tests.zac import BEVESTIGING_NIET_VERSTUURD
 from podiumd_tests.zac import DUE_DATES
 from podiumd_tests.zac import INDEX_TIMEOUT
+from podiumd_tests.zac import MANUAL
 from podiumd_tests.zac import assignment
 from podiumd_tests.zac import hervatten
 from podiumd_tests.zac import opschorten
@@ -545,28 +547,40 @@ def test_word_saves_an_edited_document_as_a_new_version(
 @pytest.mark.source(
     "draaiboek ZAC-039", "A document sent by post outside ZAC gets the indication verzonden in the documents overview."
 )
+@pytest.mark.source(
+    MANUAL,
+    "Document verzenden: only a definitief PDF without ontvangstdatum, not confidentieel or higher, can be sent.",
+)
 @pytest.mark.scenario("""
-    Given a definitief PDF document on a zaak in ZAC
-    When the behandelaar records that the document was sent by post
+    Given a zaak in ZAC with a definitief PDF, a text file, a PDF in bewerking, a received PDF and a confidentieel PDF
+    When the behandelaar chooses Document verzenden
+    Then ZAC offers only the definitief PDF, and refuses to record any of the others as sent
+    When the behandelaar records that the PDF was sent by post
     Then the zaak's documents mark the document as verzonden
 """)
 def test_sent_document_is_marked_verzonden(
     zac: requests.Session, urls: dict[str, str], zac_zaak: Callable[..., JsonObject], registry: ResourceRegistry
 ) -> None:
-    """A PDF marked as sent (by post, outside ZAC) has the indication VERZONDEN in the zaak's documents.
-
-    ZAC lets only definitief, not confidential PDFs be sent.
-    """
+    """Only a definitief PDF without ontvangstdatum, below confidentieel, is offered and sent; it gets VERZONDEN."""
+    zac_url = urls["zac"]
     zaak = zac_zaak()
-    document = zac_documents.uploaded_document(zac, urls["zac"], zaak, registry, suffix="pdf")
-    body = {
-        "zaakUuid": zaak["uuid"],
-        "verzenddatum": date.today().isoformat(),  # noqa: DTZ011  # a local date
-        "informatieobjecten": [document["uuid"]],
-        "toelichting": "per post",
+    document = zac_documents.uploaded_document(zac, zac_url, zaak, registry, suffix="pdf")
+    received = zac_documents.form_date(date.today())  # noqa: DTZ011  # a local date
+    pdf = partial(zac_documents.uploaded_document, zac, zac_url, zaak, registry, suffix="pdf")
+    unsendable = [
+        zac_documents.uploaded_document(zac, zac_url, zaak, registry, suffix="txt"),
+        pdf(status="in_bewerking"),
+        pdf(ontvangstdatum=received),
+        pdf(vertrouwelijkheidaanduiding="CONFIDENTIEEL"),
+    ]
+    offered = [str(found.get("uuid")) for found in zac_documents.te_verzenden(zac, zac_url, zaak)]
+    assert offered == [str(document["uuid"])]
+    refused = {
+        str(other["titel"]): zac_documents.verzenden(zac, zac_url, zaak, other).status_code for other in unsendable
     }
-    expect_status(zac.post(f"{urls['zac']}/rest/informatieobjecten/informatieobjecten/verzenden", json=body), 200, 204)
-    listed = {str(d.get("uuid")): d for d in zac_documents.zaak_documents(zac, urls["zac"], zaak)}
+    assert set(refused.values()) == {HTTPStatus.FORBIDDEN}, refused
+    expect_status(zac_documents.verzenden(zac, zac_url, zaak, document), HTTPStatus.OK, HTTPStatus.NO_CONTENT)
+    listed = {str(d.get("uuid")): d for d in zac_documents.zaak_documents(zac, zac_url, zaak)}
     assert "VERZONDEN" in strings(listed[str(document["uuid"])].get("indicaties"))
 
 

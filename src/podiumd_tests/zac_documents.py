@@ -376,6 +376,22 @@ def zaak_documents(
     return entries(expect_status(listed, HTTPStatus.OK).json())
 
 
+def te_verzenden(zac: requests.Session, zac_url: str, zaak: JsonObject) -> list[JsonObject]:
+    """Return the zaak's documents ZAC offers in Document verzenden."""
+    return get_entries(zac, f"{zac_url}/rest/informatieobjecten/informatieobjecten/zaak/{zaak['uuid']}/teVerzenden")
+
+
+def verzenden(zac: requests.Session, zac_url: str, zaak: JsonObject, document: JsonObject) -> requests.Response:
+    """Record that the zaak's document was sent by post today, as Document verzenden does; ZAC's answer."""
+    body = {
+        "zaakUuid": zaak["uuid"],
+        "verzenddatum": datetime.now(tz=UTC).date().isoformat(),
+        "informatieobjecten": [document["uuid"]],
+        "toelichting": "per post",
+    }
+    return zac.post(f"{zac_url}/rest/informatieobjecten/informatieobjecten/verzenden", json=body)
+
+
 def stored_mail(zac: requests.Session, zac_url: str, zaak: JsonObject, message: JsonObject) -> tuple[JsonObject, bytes]:
     """Return the zaak's document of the mail, which ZAC titles with the mail's subject, and its content.
 
