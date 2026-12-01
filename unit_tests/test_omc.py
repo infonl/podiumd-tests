@@ -13,6 +13,7 @@ from podiumd_tests.mock_server import NOTIFY_MESSAGEBOX
 from podiumd_tests.omc import EMAIL
 from podiumd_tests.omc import make_inwoner_zaak
 from podiumd_tests.omc import notify_request
+from podiumd_tests.seed.openklant import onderwerpobjecten_about
 from podiumd_tests.seed.openklant import random_phone_number
 from podiumd_tests.seed.openzaak import ZaaktypeParts
 from podiumd_tests.seed.registry import ResourceRegistry
@@ -186,14 +187,14 @@ def test_confirm_delivery_posts_notifys_receipt_with_omcs_token(fake_http, env_f
     }
 
 
-def test_klantcontacten_about_keep_only_the_object_and_cleanup_deletes_them(fake_http, monkeypatch):
+def test_onderwerpobjecten_about_keep_only_the_object_and_cleanup_deletes_them(fake_http, monkeypatch):
     about = {"klantcontact": {"url": f"{API}/klantcontacten/k1"}, "onderwerpobjectidentificator": {"objectId": "b1"}}
     other = {"klantcontact": {"url": f"{API}/klantcontacten/k2"}, "onderwerpobjectidentificator": {"objectId": "b2"}}
     fake_http({"GET /onderwerpobjecten": (200, {"results": [about, other], "next": None})})
     deleted: list[str] = []
     monkeypatch.setattr(omc, "delete_klantcontact_tree", lambda _client, url: deleted.append(url))
     client = ApiClient(requests.Session(), API, {})
-    assert omc.klantcontacten_about(client, "b1") == [about]
+    assert onderwerpobjecten_about(client, "b1") == [about]
     registry = ResourceRegistry("ptest-x")
     omc.clean_up_klantcontacten(client, registry, "b1")
     registry.cleanup()

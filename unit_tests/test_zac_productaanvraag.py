@@ -35,6 +35,19 @@ def test_registration_template_names_the_type_and_the_logged_in_initiator(profil
     assert content.get("betrokkenen") == wanted
 
 
+@pytest.mark.parametrize("documenttype", [("PTEST", "000000000", "bijlage"), None])
+def test_registration_stores_the_pdf_and_uploads_only_with_a_documenttype(profile_factory, env_factory, documenttype):
+    env = env_factory(profile_factory(urls={"objecten": API}))
+    registration = productaanvraag_registration(env, f"{API}/objecttypes/ot1/", "t", documenttype=documenttype)
+    options = section(registration, "options")
+    rendered = str(options["content_json"]).replace("{% json_summary %}", "{}")
+    content = json.loads(rendered.replace("{% uploaded_attachment_urls %}", "[]"))
+    domein, rsin, omschrijving = documenttype or ("", "", "")
+    assert options["catalogue"] == {"domain": domein, "rsin": rsin}
+    assert (options["iot_submission_report"], options["iot_attachment"]) == (omschrijving, omschrijving)
+    assert ("pdf" in content, "bijlagen" in content) == (bool(documenttype), bool(documenttype))
+
+
 def test_forget_productaanvraag_deletes_the_objects_of_the_kenmerk(fake_http):
     found = {"results": [{"url": f"{API}/objects/o1"}], "next": None}
     sent = fake_http({"GET /objects": (200, found), "DELETE /objects/o1": (204, None)})

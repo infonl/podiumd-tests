@@ -294,6 +294,13 @@ def make_onderwerpobject(
     return _create(openklant, registry, "onderwerpobjecten", body)
 
 
+def onderwerpobjecten_about(openklant: ApiClient, object_id: str) -> list[JsonObject]:
+    """Return the onderwerpobjecten in Open Klant whose objectId is object_id (a zaak, bericht or klantcontact uuid)."""
+    found = openklant.list("onderwerpobjecten", {"onderwerpobjectidentificatorObjectId": object_id})
+    # Checked here too: a filter the server ignored would match every onderwerpobject.
+    return [item for item in found if section(item, "onderwerpobjectidentificator").get("objectId") == object_id]
+
+
 # What a klantcontact links to: its interne taken, onderwerpobjecten and betrokkenen.
 KLANTCONTACT_EXPAND = "leiddeTotInterneTaken,gingOverOnderwerpobjecten,hadBetrokkenen"
 

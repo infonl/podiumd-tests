@@ -24,6 +24,7 @@ from podiumd_tests.seed.openklant import delete_klantcontact_tree
 from podiumd_tests.seed.openklant import make_digitaal_adres
 from podiumd_tests.seed.openklant import make_partij
 from podiumd_tests.seed.openklant import make_partij_identificator
+from podiumd_tests.seed.openklant import onderwerpobjecten_about
 from podiumd_tests.seed.openklant import partijen_of
 from podiumd_tests.seed.openklant import random_bsn
 from podiumd_tests.seed.openklant import set_voorkeursadres
@@ -158,18 +159,11 @@ def confirm_delivery(http: requests.Session, env: Environment, sent: JsonObject,
     expect_status(confirm, HTTPStatus.OK, HTTPStatus.CREATED, HTTPStatus.ACCEPTED)
 
 
-def klantcontacten_about(openklant: ApiClient, object_id: str) -> list[JsonObject]:
-    """Return the onderwerpobjecten in Open Klant whose objectId is object_id (a zaak or bericht uuid)."""
-    found = openklant.list("onderwerpobjecten", {"onderwerpobjectidentificatorObjectId": object_id})
-    # Checked here too: a filter the server ignored would match every onderwerpobject.
-    return [item for item in found if section(item, "onderwerpobjectidentificator").get("objectId") == object_id]
-
-
 def clean_up_klantcontacten(openklant: ApiClient, registry: ResourceRegistry, object_id: str) -> None:
     """Delete, at cleanup, the klantcontacten OMC registers about object_id."""
 
     def delete() -> None:
-        for item in klantcontacten_about(openklant, object_id):
+        for item in onderwerpobjecten_about(openklant, object_id):
             delete_klantcontact_tree(openklant, str(section(item, "klantcontact").get("url")))
 
     registry.add(f"klantcontacten about {object_id}", delete)

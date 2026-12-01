@@ -27,12 +27,12 @@ from podiumd_tests.omc import OMC_LISTEN
 from podiumd_tests.omc import SMS
 from podiumd_tests.omc import clean_up_klantcontacten
 from podiumd_tests.omc import confirm_delivery
-from podiumd_tests.omc import klantcontacten_about
 from podiumd_tests.omc import listen_answers
 from podiumd_tests.omc import make_inwoner
 from podiumd_tests.omc import make_inwoner_zaak
 from podiumd_tests.omc import notify_request
 from podiumd_tests.responses import expect_status
+from podiumd_tests.seed.openklant import onderwerpobjecten_about
 from podiumd_tests.seed.openklant import random_phone_number
 from podiumd_tests.seed.openklant import set_voorkeursadres
 from podiumd_tests.seed.openzaak import close_zaak
@@ -210,7 +210,7 @@ def test_delivery_receipt_becomes_a_klantcontact(
     sent = notify_request(podiumd_env, EMAIL, adres, "NOTIFY_TEMPLATEID_EMAIL_ZAAKCREATE")
     confirm_delivery(http, podiumd_env, sent, adres, "email")
     wait_until(
-        lambda: klantcontacten_about(openklant, uuid),
+        lambda: onderwerpobjecten_about(openklant, uuid),
         timeout=MAIL_TIMEOUT,
         description=f"klantcontact about zaak {zaak['identificatie']} in Open Klant",
     )

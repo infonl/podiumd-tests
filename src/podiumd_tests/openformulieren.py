@@ -421,18 +421,31 @@ def make_form(  # noqa: PLR0913, PLR0917  # mirrors the snippet's parameters
 AUTH_BSN = "{{ variables.auth_bsn }}"
 
 
+# The productaanvraag's pdf and bijlagen: the documents Open Formulieren stored in the Documenten API.
+DOCUMENTEN = ', "pdf": "{{ submission.pdf_url }}", "bijlagen": {% uploaded_attachment_urls %}'
+
+
 def productaanvraag_registration(
-    env: Environment, objecttype: str, aanvraagtype: str, *, auth_initiator: bool = False
+    env: Environment,
+    objecttype: str,
+    aanvraagtype: str,
+    *,
+    auth_initiator: bool = False,
+    documenttype: tuple[str, str, str] | None = None,
 ) -> dict[str, object]:
     """Return a registration of a productaanvraag in Objecten, with Open Formulieren's productaanvraag template.
 
     auth_initiator: the logged-in inwoner's BSN as initiator in betrokkenen, which ZAC 5.12 reads it from.
+    documenttype: (catalogus domein, rsin, informatieobjecttype omschrijving) of the form's PDF and uploads.
     """
     initiator = [{"inpBsn": AUTH_BSN, "rolOmschrijvingGeneriek": "initiator"}]
     betrokkenen = f', "betrokkenen": {json.dumps(initiator)}' if auth_initiator else ""
+    documenten = DOCUMENTEN if documenttype else ""
+    domein, rsin, omschrijving = documenttype or ("", "", "")
     content = (
         '{"bron": {"naam": "Open Formulieren", "kenmerk": "{{ submission.public_reference }}"},'
-        f' "type": {json.dumps(aanvraagtype)}, "aanvraaggegevens": {{% json_summary %}}, "taal": "nld"{betrokkenen}}}'
+        f' "type": {json.dumps(aanvraagtype)}, "aanvraaggegevens": {{% json_summary %}}, "taal": "nld"'
+        f"{betrokkenen}{documenten}}}"
     )
     return {
         "backend": "objects_api",
@@ -445,9 +458,10 @@ def productaanvraag_registration(
             "update_existing_object": False,
             "upload_submission_csv": False,
             "auth_attribute_path": [],
-            "iot_submission_report": "",
+            "catalogue": {"domain": domein, "rsin": rsin},
+            "iot_submission_report": omschrijving,
             "iot_submission_csv": "",
-            "iot_attachment": "",
+            "iot_attachment": omschrijving,
         },
     }
 
@@ -467,6 +481,21 @@ def tagged_forms(env: Environment) -> list[str]:
     params: dict[str, object] = {"prefix": TAG_PREFIX, "action": "list"}
     found = run_snippet(env.kube, env.deployment_for("openformulieren"), "openformulieren_form", params)
     return [str(slug) for slug in cast("list[object]", found)]
+
+
+# A Form.io text field, shown in the submission's summary.
+OMSCHRIJVING = {"type": "textfield", "key": "omschrijving", "label": "Omschrijving", "showInSummary": True}
+# A Form.io file field of one upload of at most 20 kB.
+BIJLAGE: dict[str, object] = {
+    "type": "file",
+    "key": "bijlage",
+    "label": "Bijlage",
+    "fileMaxSize": "20KB",
+    "storage": "url",
+    "url": "",
+    "multiple": False,
+    "file": {"type": []},
+}
 
 
 def upload_file(  # noqa: PLR0913, PLR0917  # one upload

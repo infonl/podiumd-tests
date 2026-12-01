@@ -14,32 +14,34 @@ from typing import TYPE_CHECKING
 
 import pytest
 
+from podiumd_tests import openformulieren as formulier
 from podiumd_tests import zac_productaanvraag as aanvraag
 from podiumd_tests.basisregistraties import EREBOS
 from podiumd_tests.basisregistraties import KIERKEGAARD
 from podiumd_tests.basisregistraties import KVK_TEST_NUMMER
 from podiumd_tests.basisregistraties import KVK_TEST_VESTIGING
+from podiumd_tests.bootstrap import names
 from podiumd_tests.bootstrap.bpmn import bpmn_link
 from podiumd_tests.bootstrap.bpmn import link_assignment
 from podiumd_tests.bootstrap.bpmn import uuid_of
-from podiumd_tests.bootstrap.names import BPMN_PRODUCTAANVRAAGTYPE
 from podiumd_tests.defects import symptom
 from podiumd_tests.json_data import section
-from podiumd_tests.openformulieren import make_form
-from podiumd_tests.openformulieren import productaanvraag_registration
-from podiumd_tests.openformulieren import submit
+from podiumd_tests.json_data import strings
 from podiumd_tests.responses import expect_status
 from podiumd_tests.seed.objecten import created_notificatie
 from podiumd_tests.seed.objecten import expect_kvk_vestiging_refused
 from podiumd_tests.seed.objecten import forget_productaanvraag
 from podiumd_tests.seed.objecten import make_productaanvraag
+from podiumd_tests.seed.openklant import klantcontacten_about
 from podiumd_tests.seed.openklant import make_submission_contact
+from podiumd_tests.seed.openklant import onderwerpobjecten_about
 from podiumd_tests.seed.openzaak import ZAKEN
 from podiumd_tests.seed.openzaak import make_document
 from podiumd_tests.seed.openzaak import zaaktype_parts
 from podiumd_tests.wait import wait_until
 from podiumd_tests.zac import E_FORMULIER
 from podiumd_tests.zac import NOTIFICATION_TIMEOUT
+from podiumd_tests.zac import PRODUCTAANVRAAG_FLOW
 from podiumd_tests.zac import PRODUCTAANVRAAG_SOURCE
 from podiumd_tests.zac import PRODUCTAANVRAAG_TIMEOUT
 from podiumd_tests.zac import assignment
@@ -78,6 +80,9 @@ pytestmark = [
 @pytest.mark.source(
     "PI test_productaanvraag_flow.py",
     "A productaanvraag object makes ZAC create a zaak through the environment's standard chart wiring.",
+)
+@pytest.mark.source(
+    PRODUCTAANVRAAG_FLOW, "Steps 1.3 to 2.3: Objecten notifies ZAC through Open Notificaties; ZAC creates the zaak."
 )
 @pytest.mark.scenario("""
     Given ZAC handles productaanvragen of a zaaktype
@@ -119,10 +124,11 @@ def test_new_form_becomes_a_zac_zaak(
 ) -> None:
     """A new form registered as a productaanvraag in Objecten, as the gemeente sets it up, makes ZAC start a zaak."""
     slug = registry.tagged("zac-formulier")
-    registration = productaanvraag_registration(podiumd_env, productaanvraag_objecttype, productaanvraagtype)
-    field = {"type": "textfield", "key": "omschrijving", "label": "Omschrijving", "showInSummary": True}
-    make_form(podiumd_env, registry, slug, [field], registration)
-    status = submit(podiumd_env, http, registry, slug, {"omschrijving": slug}, timeout=PRODUCTAANVRAAG_TIMEOUT)
+    registration = formulier.productaanvraag_registration(podiumd_env, productaanvraag_objecttype, productaanvraagtype)
+    formulier.make_form(podiumd_env, registry, slug, [formulier.OMSCHRIJVING], registration)
+    status = formulier.submit(
+        podiumd_env, http, registry, slug, {"omschrijving": slug}, timeout=PRODUCTAANVRAAG_TIMEOUT
+    )
     kenmerk = str(status["publicReference"])
     forget_productaanvraag(objecten, registry, kenmerk)
     zaak = aanvraag.productaanvraag_zaak(openzaak_productaanvraag, registry, kenmerk)
@@ -141,7 +147,7 @@ PRODUCTAANVRAAG_GEBRUIKER = "Productaanvraag"
 def fixture_bpmn_productaanvraagtype(need_bootstrap: Callable[..., None]) -> str:
     """Return the productaanvraagtype ZAC starts zaken of the BPMN test zaaktype for."""
     need_bootstrap("zac-bpmn-process", "zac-bpmn-productaanvraag")
-    return BPMN_PRODUCTAANVRAAGTYPE
+    return names.BPMN_PRODUCTAANVRAAGTYPE
 
 
 def handled_zaak(
@@ -155,6 +161,9 @@ def handled_zaak(
 
 
 @pytest.mark.source(PRODUCTAANVRAAG_SOURCE, "ZAC adds the productaanvraag's betrokkenen as rollen of their roltype.")
+@pytest.mark.source(
+    PRODUCTAANVRAAG_FLOW, "Step 2.7: the BSN or KvK-nummer in the productaanvraag becomes a rol of the zaak."
+)
 @pytest.mark.scenario("""
     Given ZAC starts zaken of the BPMN test zaaktype, with BRP and KvK koppelingen, for a productaanvraagtype
     When a productaanvraag names two initiators, a person and a company as belanghebbende, and a behandelaar
@@ -233,6 +242,9 @@ def test_company_betrokkene_at_vestiging_level_becomes_a_rol(  # fixtures
 
 
 @pytest.mark.source(PRODUCTAANVRAAG_SOURCE, "ZAC takes the zaak's details, location and documents from the aanvraag.")
+@pytest.mark.source(
+    PRODUCTAANVRAAG_FLOW, "Steps 2.3 to 2.6: ZAC links the productaanvraag, its PDF and its bijlagen to the zaak."
+)
 @pytest.mark.scenario("""
     Given ZAC starts zaken of the BPMN test zaaktype for a productaanvraagtype
     When a productaanvraag with omschrijving, a long toelichting, location, its PDF and two bijlagen is added
@@ -302,12 +314,70 @@ def test_productaanvraag_zaak_takes_the_details_and_documents(
     assert door == {PRODUCTAANVRAAG_GEBRUIKER}
 
 
+@pytest.mark.requires("openformulieren")
+@pytest.mark.source(
+    PRODUCTAANVRAAG_FLOW,
+    "Steps 1.1, 1.2, 2.5 and 2.6: Open Formulieren stores the form's PDF and uploads in Open Zaak; ZAC links them.",
+)
+@pytest.mark.scenario("""
+    Given a form that registers a productaanvraag for the BPMN test zaaktype
+    And stores the form's PDF and its uploads as documents of that zaaktype
+    When an inwoner submits the form with a bijlage
+    Then the productaanvraag in Objecten names the PDF and the bijlage that Open Formulieren stored in Open Zaak
+    And ZAC links both documents to the zaak it starts
+""")
+def test_form_pdf_and_bijlage_become_documents_of_the_zaak(  # fixtures
+    podiumd_env: Environment,
+    zac: requests.Session,
+    urls: dict[str, str],
+    objecten: ApiClient,
+    openzaak: ApiClient,
+    registry: ResourceRegistry,
+    productaanvraag_objecttype: str,
+    bpmn_productaanvraagtype: str,
+    need_bootstrap: Callable[..., None],
+) -> None:
+    """Open Formulieren's PDF and upload are the productaanvraag's pdf and bijlagen, and the zaak's two documents."""
+    need_bootstrap("openzaak-of-autorisatie")
+    base = urls["openformulieren"]
+    slug = registry.tagged("formulier-documenten")
+    registration = formulier.productaanvraag_registration(
+        podiumd_env,
+        productaanvraag_objecttype,
+        bpmn_productaanvraagtype,
+        documenttype=(names.TEST_CATALOGUS_DOMEIN, names.TEST_CATALOGUS_RSIN, names.BPMN_IOT),
+    )
+    formulier.make_form(podiumd_env, registry, slug, [formulier.OMSCHRIJVING, formulier.BIJLAGE], registration)
+    http = podiumd_env.session()
+    submission, headers = formulier.start_submission(http, base, slug)
+    formulier.forget_submission(podiumd_env, registry, str(submission["id"]))
+    upload = expect_status(
+        formulier.upload_file(http, base, submission, headers, "bijlage.txt", b"bijlage"), HTTPStatus.OK
+    )
+    data = {"omschrijving": slug, "bijlage": [formulier.file_value(base, upload.json())]}
+    status = formulier.complete_submission(
+        podiumd_env, http, submission, headers, data, timeout=PRODUCTAANVRAAG_TIMEOUT
+    )
+    kenmerk = str(status["publicReference"])
+    stored = aanvraag.registered_productaanvraag(objecten, registry, kenmerk)
+    zaak = handled_zaak(zac, urls["zac"], openzaak, registry, kenmerk)
+    pdf, bijlagen = str(stored.get("pdf")), strings(stored.get("bijlagen"))
+    links = openzaak.list(f"{ZAKEN}/zaakinformatieobjecten", {"zaak": str(zaak["url"])})
+    linked = {str(link["informatieobject"]): openzaak.get(str(link["informatieobject"])) for link in links}
+    assert (sorted(linked), len(bijlagen)) == (sorted([pdf, *bijlagen]), 1)
+    assert (linked[pdf]["formaat"], linked[bijlagen[0]]["bestandsnaam"]) == ("application/pdf", "bijlage.txt")
+
+
 @pytest.mark.requires("openklant")
 @pytest.mark.source(PRODUCTAANVRAAG_SOURCE, "ZAC links the contactgegevens left for this aanvraag to the zaak.")
+@pytest.mark.source(
+    PRODUCTAANVRAAG_FLOW, "Step 2.8: ZAC finds the form's klantcontact in Open Klant and links it to the new zaak."
+)
 @pytest.mark.scenario("""
     Given a form's submitter left an e-mail address and a telefoonnummer for this aanvraag only
     When the form's productaanvraag, without betrokkenen, makes ZAC start a zaak
     Then the zaak shows them as its zaakspecifieke contactgegevens and has no initiator
+    And Open Klant links the submitter's klantcontact to the zaak
     And the zaak has the groep and behandelaar of the zaaktype's zaakafhandelparameters
 """)
 def test_aanvraagspecifieke_contactgegevens_are_on_the_zaak(
@@ -321,7 +391,7 @@ def test_aanvraagspecifieke_contactgegevens_are_on_the_zaak(
     productaanvraag_objecttype: str,
     zac_parameters: JsonObject,
 ) -> None:
-    """ZAC shows the aanvraag's own e-mail address and telefoonnummer on the zaak, which has no initiator."""
+    """ZAC shows the aanvraag's own e-mail address and telefoonnummer and links its klantcontact; no initiator."""
     kenmerk = registry.tagged("contact")
     adres, telefoon = f"{kenmerk}@example.invalid", "0612345678"
     make_submission_contact(openklant, registry, kenmerk, adres, telefoon)
@@ -329,6 +399,8 @@ def test_aanvraagspecifieke_contactgegevens_are_on_the_zaak(
     uuid = str(aanvraag.productaanvraag_zaak(openzaak_productaanvraag, registry, kenmerk)["uuid"])
     zaak = aanvraag.zaak_with_contactgegevens(zac, urls["zac"], uuid)
     assert section(zaak, "zaakSpecificContactDetails") == {"emailAddress": adres, "telephoneNumber": telefoon}
+    submitted = [klantcontact["uuid"] for klantcontact in klantcontacten_about(openklant, kenmerk)]
+    assert [section(link, "klantcontact")["uuid"] for link in onderwerpobjecten_about(openklant, uuid)] == submitted
     assert zaak.get("initiatorIdentificatie") is None
     assert assignment(zaak) == (zac_parameters["defaultGroepId"], zac_parameters.get("defaultBehandelaarId"))
 
@@ -372,6 +444,9 @@ def test_zaakspecifiek_e_mail_address_stays_when_the_initiator_changes(
 
 
 @pytest.mark.source(PRODUCTAANVRAAG_SOURCE, "ZAC handles a productaanvraag once, also when notified of it again.")
+@pytest.mark.source(
+    PRODUCTAANVRAAG_FLOW, "Handling redelivered notifications: of notifications at the same time one wins the claim."
+)
 @pytest.mark.scenario("""
     Given ZAC starts zaken of the BPMN test zaaktype for a productaanvraagtype
     When a productaanvraag is added and ZAC is notified of it three more times at once

@@ -19,6 +19,7 @@ from podiumd_tests.seed.openzaak import zaaktype_parts
 from podiumd_tests.wait import wait_until
 from podiumd_tests.zac import E_FORMULIER
 from podiumd_tests.zac import NOTIFICATION_TIMEOUT
+from podiumd_tests.zac import PRODUCTAANVRAAG_FLOW
 from podiumd_tests.zac import PRODUCTAANVRAAG_SOURCE
 from podiumd_tests.zac import PRODUCTAANVRAAG_TIMEOUT
 from podiumd_tests.zac import clean_up_zaak
@@ -49,6 +50,9 @@ pytestmark = [
 
 
 @pytest.mark.source(PRODUCTAANVRAAG_SOURCE, "ZAC keeps a productaanvraag of a type it does not handle in its inbox.")
+@pytest.mark.source(
+    PRODUCTAANVRAAG_FLOW, "Without a CMMN or BPMN mapping ZAC registers an inbox productaanvraag, no zaak."
+)
 @pytest.mark.scenario("""
     Given a PDF and a bijlage in ZAC's Inbox documenten
     And a productaanvraag with an initiator, the PDF and the bijlage, of a type no zaaktype in ZAC handles

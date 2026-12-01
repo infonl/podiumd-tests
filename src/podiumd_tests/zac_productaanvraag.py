@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING
 
 from podiumd_tests.json_data import entries
 from podiumd_tests.json_data import section
+from podiumd_tests.openformulieren import OMSCHRIJVING
 from podiumd_tests.openformulieren import complete_submission
 from podiumd_tests.openformulieren import logged_in_submission
 from podiumd_tests.openformulieren import make_form
@@ -172,12 +173,15 @@ def submit_digid_aanvraag(  # noqa: PLR0913  # the form's parts
     """
     slug = registry.tagged("digid-aanvraag")
     registration = productaanvraag_registration(env, objecttype, aanvraagtype, auth_initiator=True)
-    field = {"type": "textfield", "key": "omschrijving", "label": "Omschrijving", "showInSummary": True}
-    make_form(env, registry, slug, [field], registration, ("digid_oidc",))
+    make_form(env, registry, slug, [OMSCHRIJVING], registration, ("digid_oidc",))
     http, submission, headers = logged_in_submission(env, registry, slug, "digid_oidc", {"bsn": [bsn]})
     data = {"omschrijving": slug}
     status = complete_submission(env, http, submission, headers, data, timeout=PRODUCTAANVRAAG_TIMEOUT)
-    kenmerk = str(status["publicReference"])
+    return registered_productaanvraag(objecten, registry, str(status["publicReference"]))
+
+
+def registered_productaanvraag(objecten: ApiClient, registry: ResourceRegistry, kenmerk: str) -> JsonObject:
+    """Return the data of the one productaanvraag Open Formulieren registered in Objecten; cleanup deletes it."""
     forget_productaanvraag(objecten, registry, kenmerk)
     found = objecten.list("objects", {"data_attr": f"bron__kenmerk__exact__{kenmerk}"})
     if len(found) != 1:

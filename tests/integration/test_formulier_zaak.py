@@ -17,6 +17,7 @@ from podiumd_tests.bootstrap.steps import NAW
 from podiumd_tests.bootstrap.steps import NAW_DATA
 from podiumd_tests.bootstrap.steps import ZGW_REGISTRATION
 from podiumd_tests.json_data import section
+from podiumd_tests.openformulieren import BIJLAGE
 from podiumd_tests.openformulieren import COMPLETE
 from podiumd_tests.openformulieren import complete_submission
 from podiumd_tests.openformulieren import download_report
@@ -198,18 +199,6 @@ def test_repeating_group_rows_are_added_edited_and_submitted(
     data = {**NAW_DATA, "kinderen": list(gewijzigd)}
     status = complete_submission(podiumd_env, http, submission, headers, data, timeout=REGISTRATION_TIMEOUT)
     assert registered_zaak(podiumd_env, openzaak, registry, status)["zaaktype"] == test_zaaktype["url"]
-
-
-BIJLAGE = {
-    "type": "file",
-    "key": "bijlage",
-    "label": "Bijlage",
-    "fileMaxSize": "20KB",
-    "storage": "url",
-    "url": "",
-    "multiple": False,
-    "file": {"type": []},
-}
 
 
 @pytest.mark.requires("cluster")

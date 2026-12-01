@@ -26,6 +26,7 @@ from podiumd_tests.mailpit import own_address
 from podiumd_tests.mailpit import quoted
 from podiumd_tests.mailpit import received_message
 from podiumd_tests.mailpit import search
+from podiumd_tests.seed import zac_zaaktype
 from podiumd_tests.seed.objecten import expect_kvk_vestiging_refused
 from podiumd_tests.seed.objecten import make_productaanvraag
 from podiumd_tests.seed.openklant import expanded
@@ -34,13 +35,11 @@ from podiumd_tests.seed.openklant import make_partij
 from podiumd_tests.seed.openklant import make_partij_identificator
 from podiumd_tests.seed.openklant import make_submission_contact
 from podiumd_tests.seed.openklant import partijen_of
-from podiumd_tests.seed.zac_zaaktype import email_informatieobjecttype
-from podiumd_tests.seed.zac_zaaktype import make_zac_zaaktype
-from podiumd_tests.seed.zac_zaaktype import zac_as_admin
 from podiumd_tests.wait import is_never
 from podiumd_tests.wait import wait_until
 from podiumd_tests.zac import BEVESTIGING_NIET_VERSTUURD
 from podiumd_tests.zac import E_FORMULIER
+from podiumd_tests.zac import PRODUCTAANVRAAG_FLOW
 from podiumd_tests.zac import PRODUCTAANVRAAG_TIMEOUT
 from podiumd_tests.zac import clean_up_zaak
 from podiumd_tests.zac import mail_address
@@ -86,6 +85,10 @@ VESTIGING_INITIATOR = {
 @pytest.mark.source(
     "draaiboek OF-002",
     "A form leads to a zaak in ZAC, which automatically sends a receipt confirmation with the zaaknummer.",
+)
+@pytest.mark.source(
+    PRODUCTAANVRAAG_FLOW,
+    "Step 2.8: for a CMMN case ZAC mails the confirmation to the aanvraag's own e-mail address, else the initiator's.",
 )
 @pytest.mark.parametrize(
     ("aanvraagtype", "zaken", "betrokkenen"),
@@ -144,7 +147,7 @@ def test_zac_mails_the_initiator_an_ontvangstbevestiging(  # fixtures and parame
         )
     zaak = aanvraag.productaanvraag_zaak(request.getfixturevalue(zaken), registry, kenmerk)
     # ZAC reads a user's zaaktypen at login: log in after the aanvraagtype's zaaktype was granted.
-    zac, zac_url = zac_as_admin(podiumd_env), podiumd_env.profile.urls["zac"]
+    zac, zac_url = zac_zaaktype.zac_as_admin(podiumd_env), podiumd_env.profile.urls["zac"]
     shown = aanvraag.zaak_with_contactgegevens(zac, zac_url, str(zaak["uuid"]))
     assert section(shown, "zaakSpecificContactDetails").get("emailAddress") == adres
     vestigingen = [(str(found["kvkNummer"]), str(found["vestigingsNummer"])) for found in betrokkenen]
@@ -187,8 +190,10 @@ def own_productaanvraagtype(
     """
     zac_url = podiumd_env.profile.urls["zac"]
     need_bootstrap("openzaak-iot-email")
-    email = email_informatieobjecttype(openzaak, str(test_zaaktype["catalogus"]))
-    parameters = make_zac_zaaktype(podiumd_env, openzaak, registry, test_zaaktype, informatieobjecttypen=(email,))
+    email = zac_zaaktype.email_informatieobjecttype(openzaak, str(test_zaaktype["catalogus"]))
+    parameters = zac_zaaktype.make_zac_zaaktype(
+        podiumd_env, openzaak, registry, test_zaaktype, informatieobjecttypen=(email,)
+    )
     # ZAC refuses a productaanvraagtype that the zaakafhandelparameters of another zaaktype have.
     productaanvraagtype = registry.tagged(f"aanvraag-{secrets.token_hex(3)}")
     merged = {name: {**section(parameters, name), **value} for name, value in wanted.items()}
@@ -198,7 +203,9 @@ def own_productaanvraagtype(
     # ZAC keeps the zaakafhandelparameters of a deleted zaaktype.
     registry.add(
         f"productaanvraagtype {productaanvraagtype}",
-        lambda: save_zaakafhandelparameters(zac_as_admin(podiumd_env), zac_url, {**saved, "productaanvraagtype": None}),
+        lambda: save_zaakafhandelparameters(
+            zac_zaaktype.zac_as_admin(podiumd_env), zac_url, {**saved, "productaanvraagtype": None}
+        ),
     )
     return productaanvraagtype
 
@@ -381,7 +388,7 @@ def test_with_the_ontvangstbevestiging_off_no_mail_is_sent(
     make_submission_contact(openklant, registry, kenmerk, adres)
     make_productaanvraag(objecten, registry, productaanvraag_objecttype, stil_productaanvraagtype, kenmerk)
     zaak = aanvraag.productaanvraag_zaak(openzaak, registry, kenmerk)
-    assert is_left_unconfirmed(zac_as_admin(podiumd_env), podiumd_env.profile.urls["zac"], zaak)
+    assert is_left_unconfirmed(zac_zaaktype.zac_as_admin(podiumd_env), podiumd_env.profile.urls["zac"], zaak)
     assert search(mailpit, f"to:{quoted(adres)}") == []
 
 

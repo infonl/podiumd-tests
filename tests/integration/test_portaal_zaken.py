@@ -33,6 +33,7 @@ from podiumd_tests.openinwoner import portal_zaak
 from podiumd_tests.openinwoner import upload_document
 from podiumd_tests.responses import expect_status
 from podiumd_tests.seed.openklant import delete_klantcontact_tree
+from podiumd_tests.seed.openklant import onderwerpobjecten_about
 from podiumd_tests.seed.openklant import random_bsn
 from podiumd_tests.seed.openzaak import ZAKEN
 from podiumd_tests.seed.openzaak import clean_up_new_documents
@@ -498,10 +499,9 @@ def test_question_about_a_zaak_reaches_open_klant(
     """A question asked on the zaak's status page becomes a klantcontact about the zaak (TA int-164)."""
     need_bootstrap(INWONER.name, *MIJN_ZAKEN_WIRING, "openinwoner-zaaktype-config", "openinwoner-openklant")
     zaak = portal_zaak(openzaak, registry, parts)
-    about = {"onderwerpobjectidentificatorObjectId": str(zaak["uuid"])}
 
     def klantcontacten() -> list[str]:
-        return [str(section(o, "klantcontact")["url"]) for o in openklant.list("onderwerpobjecten", about)]
+        return [str(section(o, "klantcontact")["url"]) for o in onderwerpobjecten_about(openklant, str(zaak["uuid"]))]
 
     registry.add(
         f"questions about zaak {zaak['uuid']}",

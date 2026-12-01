@@ -30,11 +30,11 @@ from podiumd_tests.omc import bericht_event
 from podiumd_tests.omc import clean_up_klantcontacten
 from podiumd_tests.omc import confirm_delivery
 from podiumd_tests.omc import expect_outcome
-from podiumd_tests.omc import klantcontacten_about
 from podiumd_tests.omc import listen
 from podiumd_tests.omc import make_inwoner
 from podiumd_tests.omc import notify_request
 from podiumd_tests.omc import setting_skip
+from podiumd_tests.seed.openklant import onderwerpobjecten_about
 from podiumd_tests.seed.openvtb import BERICHTENBOX_TYPE
 from podiumd_tests.seed.openvtb import make_bericht
 from podiumd_tests.seed.openvtb import missing_celery
@@ -266,7 +266,7 @@ def test_berichtenbox_delivery_becomes_a_klantcontact(  # the chain's clients
     bericht, bsn, sent = offer_to_berichtenbox(request, podiumd_env, need_bootstrap, clients, registry, parts)
     confirm_delivery(http, podiumd_env, sent, bsn, "messagebox")
     about = wait_until(
-        lambda: klantcontacten_about(openklant, str(bericht["uuid"])),
+        lambda: onderwerpobjecten_about(openklant, str(bericht["uuid"])),
         timeout=MAIL_TIMEOUT,
         description=f"klantcontact about bericht {bericht['uuid']} in Open Klant",
     )

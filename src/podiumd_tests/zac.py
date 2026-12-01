@@ -63,6 +63,10 @@ REINDEX_TIMEOUT = 1800
 PRODUCTAANVRAAG_TIMEOUT = 120
 # ZAC's handling of a productaanvraag.
 PRODUCTAANVRAAG_SOURCE = "upstream infonl/dimpact-zaakafhandelcomponent src/main/kotlin/nl/info/zac/productaanvraag"
+# ZAC's description of the productaanvraag flow, its steps numbered.
+PRODUCTAANVRAAG_FLOW = (
+    "upstream infonl/dimpact-zaakafhandelcomponent docs/solution-architecture/productRequestSupport.md"
+)
 # The communicatiekanaal of a zaak from a productaanvraag.
 E_FORMULIER = "E-formulier"
 # ZAC indexes a zaak in Solr after Open Notificaties tells it about the change.

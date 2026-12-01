@@ -17,6 +17,7 @@ import pytest
 from podiumd_tests.basisregistraties import EREBOS
 from podiumd_tests.basisregistraties import KVK_TEST_NUMMER
 from podiumd_tests.bootstrap.bpmn import uuid_of
+from podiumd_tests.bootstrap.names import BPMN_PRODUCTAANVRAAGTYPE
 from podiumd_tests.bootstrap.steps import ADMIN
 from podiumd_tests.bootstrap.zac import EMAIL_CONFIRMATION
 from podiumd_tests.defects import symptom
@@ -25,15 +26,11 @@ from podiumd_tests.json_data import entries
 from podiumd_tests.json_data import section
 from podiumd_tests.responses import describe
 from podiumd_tests.responses import get_entries
+from podiumd_tests.seed import zac_zaaktype
 from podiumd_tests.seed.openzaak import CATALOGI
 from podiumd_tests.seed.openzaak import today
-from podiumd_tests.seed.zac_zaaktype import make_role_group
-from podiumd_tests.seed.zac_zaaktype import make_zac_zaaktype
-from podiumd_tests.seed.zac_zaaktype import publish_new_version
-from podiumd_tests.seed.zac_zaaktype import publish_zac_zaaktype
-from podiumd_tests.seed.zac_zaaktype import zac_as_admin
-from podiumd_tests.seed.zac_zaaktype import zac_catalogus
 from podiumd_tests.workloads import expect_defect
+from podiumd_tests.zac import PRODUCTAANVRAAG_FLOW
 from podiumd_tests.zac import assignment
 from podiumd_tests.zac import behandelaar_groups
 from podiumd_tests.zac import clean_up_zaak
@@ -259,11 +256,11 @@ def test_new_zaaktype_version_keeps_the_zaakafhandelparameters(
     zac_url = urls["zac"]
     begin = (date.fromisoformat(today()) - timedelta(days=7)).isoformat()
     # ZAC copies the einddatum gepland waarschuwing only to a version with a servicenorm.
-    oud = make_zac_zaaktype(
+    oud = zac_zaaktype.make_zac_zaaktype(
         podiumd_env, openzaak, registry, test_zaaktype, beginGeldigheid=begin, versiedatum=begin, servicenorm="P10D"
     )
     # A login after make_zac_zaaktype: ZAC reads the rights on the zaaktype from PABC at login.
-    zac = zac_as_admin(podiumd_env)
+    zac = zac_zaaktype.zac_as_admin(podiumd_env)
     _fill_in(zac, zac_url, oud)
     oud = read_zaakafhandelparameters(zac, zac_url, _uuid(oud))
     oude_zaak = _zaak(zac, urls, openzaak, registry, oud)
@@ -279,7 +276,7 @@ def test_new_zaaktype_version_keeps_the_zaakafhandelparameters(
         reason="[zac-45] ZAC 5.10 and later deadlock on parallel notifications of a new zaaktype version (cache lock "
         "held during a query against an uncommitted insert) until the 300 s transaction timeout; not yet reported upstream",
     )
-    nieuw = publish_new_version(podiumd_env, openzaak, registry, test_zaaktype, zaaktype)
+    nieuw = zac_zaaktype.publish_new_version(podiumd_env, openzaak, registry, test_zaaktype, zaaktype)
     with symptom():
         copied = copied_zaakafhandelparameters(zac, zac_url, uuid_of(nieuw["url"]))
     assert comparable(copied) == comparable(oud)
@@ -314,8 +311,8 @@ def test_zac_offers_the_groups_pabc_authorises_as_behandelaar(
     registry: ResourceRegistry,
 ) -> None:
     """ZAC's behandelaar groups of a zaaktype are those whose realm roles PABC maps to behandelaar for it."""
-    behandelaars = make_role_group(podiumd_env, registry, "behandelaar")
-    raadplegers = make_role_group(podiumd_env, registry, "raadpleger")
+    behandelaars = zac_zaaktype.make_role_group(podiumd_env, registry, "behandelaar")
+    raadplegers = zac_zaaktype.make_role_group(podiumd_env, registry, "raadpleger")
     offered = behandelaar_groups(zac, urls["zac"], str(section(zac_eigen_zaaktype, "zaaktype")["omschrijving"]))
     assert (behandelaars in offered, raadplegers in offered) == (True, False)
     outside = behandelaar_groups(zac, urls["zac"], registry.tagged("buiten-domein"))
@@ -325,29 +322,36 @@ def test_zac_offers_the_groups_pabc_authorises_as_behandelaar(
 @ZAC_TEAM
 @THROWAWAY
 @EIGEN_ZAAKTYPE
+@pytest.mark.source(
+    PRODUCTAANVRAAG_FLOW,
+    "Step 2.8.3: a productaanvraagtype with both a CMMN and a BPMN mapping; ZAC refuses to configure the second.",
+)
 @pytest.mark.scenario("""
-    Given a zaaktype configured in ZAC, and the estate's zaaktype for productaanvragen with its productaanvraagtype
-    When the beheerder saves that productaanvraagtype, or an empty one, on the zaaktype
-    Then ZAC refuses both
+    Given a CMMN zaaktype configured in ZAC
+    And the estate's zaaktype for productaanvragen and the BPMN test zaaktype, each with its productaanvraagtype
+    When the beheerder saves either productaanvraagtype, or an empty one, on the CMMN zaaktype
+    Then ZAC refuses all three
     When the beheerder saves a productaanvraagtype of its own, and then none
     Then ZAC reads back that productaanvraagtype, and then none
 """)
-def test_productaanvraagtype_is_unique_and_can_be_cleared(
+def test_productaanvraagtype_is_unique_and_can_be_cleared(  # fixtures
     zac: requests.Session,
     urls: dict[str, str],
     zac_eigen_zaaktype: JsonObject,
     zac_parameters: JsonObject,
     registry: ResourceRegistry,
+    need_bootstrap: Callable[..., None],
 ) -> None:
-    """ZAC refuses a productaanvraagtype another zaaktype has, and an empty one; None clears it."""
+    """ZAC refuses a productaanvraagtype of another CMMN or a BPMN zaaktype, and an empty one; None clears it."""
     bezet = zac_parameters.get("productaanvraagtype")
     if not bezet:
         pytest.skip(f"zaaktype {section(zac_parameters, 'zaaktype').get('identificatie')} has no productaanvraagtype")
+    need_bootstrap("zac-bpmn-productaanvraag")
     zac_url, uuid = urls["zac"], _uuid(zac_eigen_zaaktype)
     parameters = read_zaakafhandelparameters(zac, zac_url, uuid)
     answers = {
         waarde: put_zaakafhandelparameters(zac, zac_url, {**parameters, "productaanvraagtype": waarde})
-        for waarde in (bezet, "")
+        for waarde in (bezet, BPMN_PRODUCTAANVRAAGTYPE, "")
     }
     assert {waarde: answer.status_code for waarde, answer in answers.items()} == dict.fromkeys(
         answers, HTTPStatus.BAD_REQUEST
@@ -487,7 +491,7 @@ def test_new_zaaktype_has_empty_zaakafhandelparameters(
     registry: ResourceRegistry,
 ) -> None:
     """ZAC answers a zaaktype without zaakafhandelparameters with its defaults: no id, model, groep or creatiedatum."""
-    zaaktype = publish_zac_zaaktype(podiumd_env, openzaak, registry, test_zaaktype)
+    zaaktype = zac_zaaktype.publish_zac_zaaktype(podiumd_env, openzaak, registry, test_zaaktype)
     uuid = uuid_of(zaaktype["url"])
     found = read_zaakafhandelparameters(zac, urls["zac"], uuid)
     fields = ("id", "valide", "caseDefinition", "defaultGroepId", "humanTaskParameters", "creatiedatum")
@@ -518,7 +522,7 @@ def test_zaakafhandelparameters_list_the_zaaktypen_of_zacs_catalogus(
 ) -> None:
     """GET zaakafhandelparameters lists the zaaktypen of catalogus CATALOGUS_DOMEIN; a row has a creatiedatum iff its
     zaaktype has saved zaakafhandelparameters."""
-    catalogus = zac_catalogus(podiumd_env, openzaak)
+    catalogus = zac_zaaktype.zac_catalogus(podiumd_env, openzaak)
     zaaktypen = openzaak.list(f"{CATALOGI}/zaaktypen", {"catalogus": str(catalogus["url"])})
     listed = {str(section(row, "zaaktype")["uuid"]): row for row in zaakafhandelparameters_rows(zac, urls["zac"])}
     # ZAC lists only the first page of Open Zaak's answer: 100 zaaktypen.
