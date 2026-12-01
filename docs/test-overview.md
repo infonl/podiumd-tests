@@ -13,11 +13,11 @@ component and integration, without and with the destructive tests; the test suit
 | --- | --- | --- | --- |
 | smoke | 247 | 45 | 12 |
 | component | 1043 | 608 | 73 |
-| integration | 259 | 156 | 33 |
+| integration | 264 | 156 | 38 |
 | perf | 80 | 9 | 0 |
 | **full tier** | **1441** | **748** | **92** |
-| **chaos tier** | **108** | **61** | **26** |
-| **test suite** | **1629** | **818** | **118** |
+| **chaos tier** | **113** | **61** | **31** |
+| **test suite** | **1634** | **818** | **123** |
 
 Unit tests (`unit_tests/`, functions): 1126. Perf endpoints (`perf/runs.py`): 32.
 
@@ -62,7 +62,7 @@ Unit tests (`unit_tests/`, functions): 1126. Perf endpoints (`perf/runs.py`): 32
 | integration | continuiteit_belasting | 8 | 7 |
 | integration | continuiteit_herstart | 34 | 2 |
 | integration | continuiteit_opslag | 12 | 12 |
-| integration | continuiteit_taakbericht | 1 | 1 |
+| integration | continuiteit_taakbericht | 6 | 1 |
 | integration | continuiteit_zoekindex | 6 | 3 |
 | integration | formulier_betaling | 19 | 6 |
 | integration | formulier_klantprofiel | 1 | 1 |
@@ -123,7 +123,7 @@ The origin of each test's first source marker (`sources.ORIGINS`).
 | draaiboek | 86 |
 | external | 216 |
 | hosting | 40 |
-| podiumd-tests | 534 |
+| podiumd-tests | 539 |
 | upstream | 246 |
 
 ## Expected failures per known issue
@@ -142,6 +142,7 @@ Ids of infonl/podiumd-known-issues.
 | kiss-5 | 1 |
 | kiss-7 | 2 |
 | maykin-common-1 | 1 |
+| notifications-api-common-1 | 4 |
 | omc-1 | 1 |
 | omc-3 | 1 |
 | omc-4 | 1 |
@@ -160,6 +161,7 @@ Ids of infonl/podiumd-known-issues.
 | open-formulieren-5 | 2 |
 | open-formulieren-7 | 1 |
 | open-formulieren-8 | 1 |
+| open-formulieren-9 | 1 |
 | open-inwoner-1 | 1 |
 | open-inwoner-2 | 2 |
 | open-inwoner-3 | 1 |

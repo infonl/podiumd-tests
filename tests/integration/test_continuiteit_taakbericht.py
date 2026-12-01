@@ -15,14 +15,28 @@ from typing import TYPE_CHECKING
 
 import pytest
 
+from podiumd_tests import openformulieren as forms
+from podiumd_tests.bootstrap.names import ITA_OBJECTTYPES
 from podiumd_tests.bootstrap.names import TEST_CATALOGUS_RSIN
+from podiumd_tests.bootstrap.names import TEST_FORM
+from podiumd_tests.bootstrap.steps import NAW_DATA
 from podiumd_tests.celery_broker import QUEUED_TIMEOUT
 from podiumd_tests.celery_broker import lose_task
 from podiumd_tests.celery_broker import worker_stopped
+from podiumd_tests.defects import DefectSymptomError
+from podiumd_tests.defects import symptom
+from podiumd_tests.json_data import section
 from podiumd_tests.pytest_plugin import requiring
+from podiumd_tests.seed.objecten import make_object
+from podiumd_tests.seed.objecten import objecttype_url
+from podiumd_tests.seed.openklant import make_partij
+from podiumd_tests.seed.openklant import random_bsn
 from podiumd_tests.seed.opennotificaties import dispatch_deliveries
 from podiumd_tests.seed.opennotificaties import make_abonnement
+from podiumd_tests.seed.opennotificaties import make_cloudevent_abonnement
 from podiumd_tests.seed.opennotificaties import scheduled_deliveries
+from podiumd_tests.seed.openvtb import BERICHT_EVENTS
+from podiumd_tests.seed.openvtb import make_bericht
 from podiumd_tests.seed.openzaak import make_zaak
 from podiumd_tests.wait import WaitTimeoutError
 from podiumd_tests.wait import wait_until
@@ -30,8 +44,10 @@ from podiumd_tests.wait import wait_until
 if TYPE_CHECKING:
     from collections.abc import Callable
 
+    from podiumd_tests.clients.api import ApiClient
     from podiumd_tests.environment import Environment
     from podiumd_tests.mock_server import Callback
+    from podiumd_tests.seed.registry import ResourceRegistry
 
 pytestmark = [
     pytest.mark.integration,
@@ -44,8 +60,13 @@ pytestmark = [
 # Seconds the app gets to complete the work once its worker is back. Open Notificaties retries a delivery that is
 # in progress for 10 x NOTIFICATION_REQUESTS_TIMEOUT (60 s on minikube).
 RECOVERY_LIMIT = 15 * 60
+# notifications-api-common's tasks that send one notificatie or CloudEvent to Open Notificaties.
+SEND_NOTIFICATION = "notifications_api_common.tasks.send_notification"
+SEND_CLOUDEVENT = "notifications_api_common.tasks.send_cloudevent"
 # Open Notificaties' delivery of one scheduled notificatie to one abonnement.
 SEND_TO_SUB = "nrc.api.tasks.send_to_sub"
+# The first task of the chain that processes a completed submission, with its later tasks in its message.
+PROCESS_SUBMISSION = "openforms.appointments.tasks.maybe_register_appointment"
 ZAAK_CREATE = ("zaken", "zaak", "create")
 
 
@@ -78,6 +99,58 @@ def _subscribed(request: pytest.FixtureRequest, kanaal: str, filters: dict[str, 
     return callback
 
 
+def zaak_notificatie(request: pytest.FixtureRequest) -> Work:
+    """Create a zaak in Open Zaak with a subscriber on kanaal zaken; its notificatie is the work.
+
+    Open Zaak 1.31 keeps the notificatie only as a FailedNotification row, which nothing resends.
+    """
+    callback = _subscribed(request, "zaken", {"bronorganisatie": TEST_CATALOGUS_RSIN})
+    url = _new_zaak(request)
+    return Work(url, _notified(callback, url, ZAAK_CREATE))
+
+
+def object_notificatie(request: pytest.FixtureRequest) -> Work:
+    """Create an object in Objecten with a subscriber on kanaal objecten; its notificatie is the work.
+
+    Objecten 4.3 keeps the notificatie only as a FailedNotification row, which nothing resends; it has no beat.
+    """
+    callback = _subscribed(request, "objecten", {})
+    registry: ResourceRegistry = request.getfixturevalue("registry")
+    afdeling = objecttype_url(request.getfixturevalue("podiumd_env"), ITA_OBJECTTYPES[0])
+    data = {"identificatie": registry.tagged("afdeling"), "naam": "x"}
+    url = str(make_object(request.getfixturevalue("objecten"), registry, afdeling, data)["url"])
+    return Work(url, _notified(callback, url, ("objecten", "object", "create")))
+
+
+def partij_notificatie(request: pytest.FixtureRequest) -> Work:
+    """Create a partij in Open Klant with a subscriber on kanaal partijen; its notificatie is the work.
+
+    Open Klant 2.19 keeps the notificatie only as a FailedNotification row, which nothing resends; it has no beat.
+    """
+    callback = _subscribed(request, "partijen", {})
+    url = str(make_partij(request.getfixturevalue("openklant"), request.getfixturevalue("registry"))["url"])
+    return Work(url, _notified(callback, url, ("partijen", "partij", "create")))
+
+
+def bericht_cloudevent(request: pytest.FixtureRequest) -> Work:
+    """Create a bericht in Open VTB with a subscriber on its bericht events; its bericht-geregistreerd is the work.
+
+    Open VTB 0.2 keeps the event only as a FailedNotification row; its hourly beat sends only bericht-gepubliceerd.
+    """
+    callback, registry = _callback(request), request.getfixturevalue("registry")
+    make_cloudevent_abonnement(request.getfixturevalue("opennotificaties"), registry, callback.url, BERICHT_EVENTS)
+    berichten: ApiClient = request.getfixturevalue("openvtb_berichten")
+    env: Environment = request.getfixturevalue("podiumd_env")
+    uuid = str(make_bericht(env, berichten, registry, f"urn:nld:brp:bsn:{random_bsn()}")["uuid"])
+    event = f"{BERICHT_EVENTS}bericht-geregistreerd"
+
+    def is_done() -> bool:
+        bodies = [section(entry, "body") for entry in callback.received()]
+        return any(body.get("type") == event and body.get("subject") == uuid for body in bodies)
+
+    return Work(uuid, is_done)
+
+
 def delivery(request: pytest.FixtureRequest) -> Work:
     """Have Open Notificaties queue the delivery of a new zaak's notificatie to a subscriber; that is the work.
 
@@ -98,8 +171,84 @@ def delivery(request: pytest.FixtureRequest) -> Work:
     return Work(scheduled, _notified(callback, url, ZAAK_CREATE))
 
 
+def submission_registration(request: pytest.FixtureRequest) -> Work:
+    """Complete a submission of the test form; its processing and registration as a zaak is the work.
+
+    Open Formulieren 4.0 retries only a submission with needs_on_completion_retry, which a lost message never sets.
+    """
+    env: Environment = request.getfixturevalue("podiumd_env")
+    request.getfixturevalue("need_bootstrap")(
+        "openformulieren-form", "openformulieren-zgw-group", "openzaak-of-autorisatie"
+    )
+    registry: ResourceRegistry = request.getfixturevalue("registry")
+    session = env.session()
+    submission, headers = forms.start_submission(session, env.profile.urls["openformulieren"], TEST_FORM)
+    uuid = str(submission["id"])
+    forms.forget_submission(env, registry, uuid)
+    data = {"klacht_omschrijving": registry.tagged("klacht"), **NAW_DATA}
+    forms.send_submission(session, submission, headers, data, timeout=QUEUED_TIMEOUT)
+    return Work(
+        int(forms.registration_state(env, uuid)["pk"]),
+        lambda: forms.registration_state(env, uuid)["status"] == "success",
+    )
+
+
+# The work is lost: nothing sends a FailedNotification again.
+NOTIFICATION_LOST = pytest.mark.xfail(
+    strict=True,
+    raises=DefectSymptomError,
+    reason="[notifications-api-common-1] notifications-api-common 0.13.1 never resends a notification whose Celery"
+    " task message was lost; not yet reported upstream",
+)
+SUBMISSION_LOST = pytest.mark.xfail(
+    strict=True,
+    raises=DefectSymptomError,
+    reason="[open-formulieren-9] Open Formulieren 4.0.10 leaves a submission whose Celery task message was lost"
+    " pending: retry_processing_submissions picks only needs_on_completion_retry; not yet reported upstream",
+)
+
 FLOWS = [
+    requiring(
+        "openzaak",
+        "openzaak",
+        SEND_NOTIFICATION,
+        zaak_notificatie,
+        test_id="openzaak-notificatie",
+        marks=[NOTIFICATION_LOST],
+    ),
+    requiring(
+        "objecten",
+        "objecten",
+        SEND_NOTIFICATION,
+        object_notificatie,
+        test_id="objecten-notificatie",
+        marks=[NOTIFICATION_LOST],
+    ),
+    requiring(
+        "openklant",
+        "openklant",
+        SEND_NOTIFICATION,
+        partij_notificatie,
+        test_id="openklant-notificatie",
+        marks=[NOTIFICATION_LOST],
+    ),
+    requiring(
+        "openvtb",
+        "openvtb",
+        SEND_CLOUDEVENT,
+        bericht_cloudevent,
+        test_id="openvtb-cloudevent",
+        marks=[NOTIFICATION_LOST],
+    ),
     requiring("openzaak", "opennotificaties", SEND_TO_SUB, delivery, test_id="opennotificaties-delivery"),
+    requiring(
+        "openformulieren",
+        "openformulieren",
+        PROCESS_SUBMISSION,
+        submission_registration,
+        test_id="openformulieren-registration",
+        marks=[SUBMISSION_LOST],
+    ),
 ]
 
 
@@ -132,4 +281,5 @@ def test_work_is_completed_although_its_task_message_was_lost(
     with suppress(WaitTimeoutError):
         wait_until(work.is_done, timeout=RECOVERY_LIMIT, interval=10, description=f"the work of task {lost.id}")
     record_property("completed_seconds_after_restart", round(time.time() - back))
-    assert work.is_done(), f"{component} did not complete {task} {lost.id} ({work.about}) within {RECOVERY_LIMIT} s"
+    with symptom():
+        assert work.is_done(), f"{component} did not complete {task} {lost.id} ({work.about}) within {RECOVERY_LIMIT} s"

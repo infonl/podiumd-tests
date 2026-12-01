@@ -27,7 +27,7 @@ Scenarios: test functions; Tests: the runs pytest collects.
 | A klantcontact about a zaak, in Open Klant and through KISS | `kiss-zaak` | 3 | 3 |
 | KISS finds kennisartikelen, VAC's and websites | `kiss-zoeken` | 5 | 10 |
 | Changes reach subscribers through Open Notificaties | `notificaties` | 15 | 17 |
-| Notifications and queued work survive an outage | `wachtrij` | 8 | 9 |
+| Notifications and queued work survive an outage | `wachtrij` | 8 | 14 |
 | Open Archiefbeheer destroys a zaak | `archiefvernietiging` | 10 | 10 |
 
 ## Inwoner or company logs in with DigiD or eHerkenning
@@ -717,7 +717,7 @@ Steps, the scenario of `tests/integration/test_continuiteit_belasting.py::test_n
 | [test_continuiteit_belasting.py::test_zac_finds_the_zaken_made_while_it_restarts](../tests/integration/test_continuiteit_belasting.py) | ZAC's search finds every zaak Open Zaak created while ZAC's pod was replaced. | chaos |  |
 | [test_continuiteit_opslag.py::test_no_notificatie_is_lost_when_postgres_restarts](../tests/integration/test_continuiteit_opslag.py) | Every zaak Open Zaak creates around a Postgres restart reaches the subscriber. | chaos | open-zaak-17 |
 | [test_continuiteit_opslag.py::test_no_notificatie_is_lost_when_redis_restarts](../tests/integration/test_continuiteit_opslag.py) | Every zaak Open Zaak creates around a Redis restart reaches the subscriber. | chaos |  |
-| [test_continuiteit_taakbericht.py::test_work_is_completed_although_its_task_message_was_lost](../tests/integration/test_continuiteit_taakbericht.py) | The app completes work whose task message was removed from its queue. | chaos |  |
+| [test_continuiteit_taakbericht.py::test_work_is_completed_although_its_task_message_was_lost](../tests/integration/test_continuiteit_taakbericht.py) | The app completes work whose task message was removed from its queue. | chaos | notifications-api-common-1, open-formulieren-9 |
 
 ## Open Archiefbeheer destroys a zaak
 
