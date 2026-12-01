@@ -151,6 +151,7 @@ def test_render_flows_shows_the_chain_its_steps_tests_and_gaps(monkeypatch):
         _flow_case(known_issues=("omc-4",)),
         _flow_case(),
         _flow_case(function="test_omc.py::test_b", destructive=True),
+        _case(tier="integration", function="test_omc.py::test_d", module="tests/integration/test_omc.py"),
         _case(tier="integration", function="test_mail.py::test_c", module="tests/integration/test_mail.py"),
     ]
     text = overview.render_flows(cases)

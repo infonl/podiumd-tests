@@ -778,9 +778,7 @@ Steps of the flows above that no test follows; the work list for new tests.
 ## Integration modules without a test in a flow
 
 - [test_continuiteit.py](../tests/integration/test_continuiteit.py)
-- [test_continuiteit_belasting.py](../tests/integration/test_continuiteit_belasting.py)
 - [test_continuiteit_herstart.py](../tests/integration/test_continuiteit_herstart.py)
-- [test_continuiteit_opslag.py](../tests/integration/test_continuiteit_opslag.py)
 - [test_continuiteit_zoekindex.py](../tests/integration/test_continuiteit_zoekindex.py)
 - [test_formulier_logica.py](../tests/integration/test_formulier_logica.py)
 - [test_formulier_opschonen.py](../tests/integration/test_formulier_opschonen.py)

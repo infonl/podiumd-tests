@@ -324,7 +324,8 @@ def render_flows(cases: list[Case]) -> str:
     of_flows = _of_flows(cases)
     rows = list(starmap(_summary_row, of_flows.items()))
     sections = [line for item in of_flows.items() for line in _flow_section(*item)]
-    unassigned = sorted({case.module for case in cases if case.tier == "integration" and not case.flows})
+    in_flow = {case.module for case in cases if case.flows}
+    unassigned = sorted({case.module for case in cases if case.tier == "integration"} - in_flow)
     lines = [FLOWS_HEADER, *_table(("Flow", "Marker", "Scenarios", "Tests"), rows), *sections]
     lines += [
         "## Not covered by tests",
