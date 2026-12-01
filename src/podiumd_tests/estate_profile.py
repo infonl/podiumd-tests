@@ -42,7 +42,6 @@ from podiumd_tests.json_data import strings
 from podiumd_tests.kube import KubeError
 from podiumd_tests.kube import metadata_labels
 from podiumd_tests.kube import metadata_name
-from podiumd_tests.kube import metadata_namespace
 from podiumd_tests.process import ProcessError
 from podiumd_tests.responses import UnexpectedStatusError
 from podiumd_tests.wait import parse_duration
@@ -251,8 +250,9 @@ def _signals(env: Environment, statefulset: JsonObject | None, since: str, now: 
         mark_unknown(signals, "operator_client_not_found", "no Keycloak StatefulSet")
         mark_unknown(signals, "otp_flow_errors", "no Keycloak StatefulSet")
     else:
+        seconds = int(parse_duration(since).total_seconds())
         try:
-            log = _keycloak_log(env.kube, statefulset, since)
+            log = env.kube.logs(statefulset, since=f"{seconds}s", timeout=LOG_TIMEOUT)
         except KubeError as exc:
             mark_unknown(signals, "operator_client_not_found", reason(exc))
             mark_unknown(signals, "otp_flow_errors", reason(exc))
@@ -271,15 +271,6 @@ def _signals(env: Environment, statefulset: JsonObject | None, since: str, now: 
     signals["keycloak_jobs_failed"] = workloads.failed_jobs(jobs, keycloaks)
     signals["keycloak_jobs_hanging"] = workloads.hanging_jobs(jobs, now - HANGING)
     return signals
-
-
-def _keycloak_log(kube: Kube, statefulset: JsonObject, since: str) -> str:
-    """Return what every Keycloak pod logged in the last `since`."""
-    selector = section(section(section(statefulset, "spec"), "selector"), "matchLabels")
-    labels = ",".join(f"{key}={value}" for key, value in selector.items())
-    seconds = int(parse_duration(since).total_seconds())
-    args = ("logs", "-l", labels, f"--since={seconds}s", "--tail=-1", "--max-log-requests=20")
-    return kube.run(*args, namespace=metadata_namespace(statefulset), timeout=LOG_TIMEOUT)
 
 
 def log_signals(log: str) -> dict[str, int]:

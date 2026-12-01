@@ -43,6 +43,8 @@ if TYPE_CHECKING:
     from podiumd_tests.json_data import JsonObject
 
 DEFAULT_TIMEOUT = 30
+# kubectl logs -l reads at most this many pods at once.
+MAX_LOG_PODS = 20
 # Django project path in every Maykin image (Open Zaak, Open Klant, Objecten, Open Inwoner).
 MANAGE_PY = "/app/src/manage.py"
 READ_STDIN = "import sys; exec(sys.stdin.read())"
@@ -141,10 +143,23 @@ class Kube:
         """Raise KubeError unless the API server answers /readyz."""
         self.run("get", "--raw", "/readyz", f"--request-timeout={timeout}s", timeout=timeout + 5)
 
-    def logs(self, deployment: str, *, since: str, container: str | None = None) -> str:
-        """Return the log lines a deployment's pod wrote in the last `since` (e.g. "5m")."""
-        args = ["logs", f"deployment/{deployment}", f"--since={since}"]
-        return self.run(*args, *([f"--container={container}"] if container else []))
+    def logs(
+        self,
+        workload: str | JsonObject,
+        *,
+        since: str,
+        container: str | None = None,
+        timeout: int = DEFAULT_TIMEOUT,
+    ) -> str:
+        """Return what every pod of a workload (a Deployment's name, or the object) logged in the last `since` (5m)."""
+        found = self.get_json("deployment", workload) if isinstance(workload, str) else workload
+        selector = section(section(section(found, "spec"), "selector"), "matchLabels")
+        # A CronJob's pods can carry the workload's labels too (ZAC's zac-sig-del).
+        labels = [f"{key}={value}" for key, value in selector.items()]
+        labels.append("!job-name")
+        args = ["logs", "-l", ",".join(labels), f"--since={since}", "--tail=-1", f"--max-log-requests={MAX_LOG_PODS}"]
+        args += [f"--container={container}"] if container else []
+        return self.run(*args, namespace=metadata_namespace(found) or None, timeout=timeout)
 
     def exec(self, deployment: str, *argv: str, timeout: int = DEFAULT_TIMEOUT) -> str:
         """Run a command in the first pod of a deployment; return its stdout."""

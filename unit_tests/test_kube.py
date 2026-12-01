@@ -122,10 +122,12 @@ def test_exec_errors_prefer_the_exception_over_later_log_lines(fake_runner):
         Kube("ctx", "ns", fake_runner).exec_django_shell("openzaak", "print(1)")
 
 
-def test_logs_reads_a_deployments_recent_lines_of_one_container(fake_runner):
-    fake_runner.answers["logs deployment/zac"] = (0, "line 1\nline 2\n")
+def test_logs_reads_the_recent_lines_of_one_container_in_every_pod_of_a_deployment(fake_runner):
+    deployment = {"metadata": {"namespace": "podiumd"}, "spec": {"selector": {"matchLabels": {"app": "zac"}}}}
+    fake_runner.answers["get deployment zac"] = (0, json.dumps(deployment))
+    fake_runner.answers["logs -l app=zac,!job-name"] = (0, "line 1\nline 2\n")
     assert Kube("ctx", "podiumd", fake_runner).logs("zac", since="10m", container="zac") == "line 1\nline 2\n"
-    assert fake_runner.calls[-1][-3:] == ["deployment/zac", "--since=10m", "--container=zac"]
+    assert fake_runner.calls[-1][-4:] == ["--since=10m", "--tail=-1", "--max-log-requests=20", "--container=zac"]
 
 
 @pytest.mark.parametrize(
