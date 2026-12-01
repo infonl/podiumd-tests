@@ -106,6 +106,16 @@ def dimpact_productaanvraag_schema() -> JsonObject:
     return cast("JsonObject", json.loads(text))
 
 
+# The podiumd chart's ConfigMap of the schemas its create-required-objecttypen Job publishes, one <name>.json each.
+CHART_SCHEMAS = "create-required-objecttypen-schemas"
+
+
+def chart_objecttype_schema(env: Environment, name: str) -> JsonObject | None:
+    """Return the JSON schema the podiumd chart publishes for the objecttype; None when it ships none."""
+    text = section(env.kube.get_optional("configmap", CHART_SCHEMAS) or {}, "data").get(f"{name}.json")
+    return cast("JsonObject", json.loads(text)) if isinstance(text, str) else None
+
+
 OBJECTTYPES = TaggedTypes("objecttype", "objecttypen", "objecttypen_tagged")
 # A JSON schema every object meets.
 ANY_OBJECT = {"$schema": "https://json-schema.org/draft/2020-12/schema", "type": "object"}

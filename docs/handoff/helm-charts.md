@@ -120,5 +120,6 @@ deploy.
    objecten.create_required_objecttypen_job.updateExistingVersions; upgrade guide C2"). The Job stays green.
 2. Mention the warning in step C2 of the upgrade guide.
 
-podiumd-tests adds an optional `check-env` check for the same mismatch. Tell podiumd-tests the PR; it verifies the
-warning on kees00, which has no opt-in.
+podiumd-tests' `check-env` reports the same mismatch for Productaanvraag-Dimpact
+(`test_productaanvraag_schema_is_the_charts`). Tell podiumd-tests the PR; it verifies the warning on kees00, which has
+no opt-in.
