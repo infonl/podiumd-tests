@@ -12,12 +12,12 @@ component and integration, without and with the destructive tests; the test suit
 | Tier | Tests | Scenarios | Expected failures |
 | --- | --- | --- | --- |
 | smoke | 247 | 45 | 12 |
-| component | 1050 | 612 | 74 |
+| component | 1051 | 613 | 74 |
 | integration | 270 | 158 | 38 |
 | perf | 80 | 9 | 0 |
-| **full tier** | **1452** | **752** | **93** |
+| **full tier** | **1453** | **753** | **93** |
 | **chaos tier** | **115** | **63** | **31** |
-| **test suite** | **1647** | **824** | **124** |
+| **test suite** | **1648** | **825** | **124** |
 
 Unit tests (`unit_tests/`, functions): 1134. Perf endpoints (`perf/runs.py`): 32.
 
@@ -49,7 +49,7 @@ Unit tests (`unit_tests/`, functions): 1134. Perf endpoints (`perf/runs.py`): 32
 | component | openformulieren | 12 | 9 |
 | component | openinwoner | 36 | 25 |
 | component | openklant | 15 | 11 |
-| component | opennotificaties | 11 | 7 |
+| component | opennotificaties | 12 | 8 |
 | component | openvtb | 16 | 9 |
 | component | openzaak | 177 | 78 |
 | component | pabc | 10 | 10 |
@@ -125,7 +125,7 @@ The origin of each test's first source marker (`sources.ORIGINS`).
 | external | 216 |
 | hosting | 40 |
 | podiumd-tests | 537 |
-| upstream | 270 |
+| upstream | 271 |
 
 ## Expected failures per known issue
 

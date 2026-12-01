@@ -38,6 +38,8 @@ SUBSCRIBERS = {
     "openinwoner": (WEBHOOK, ("zaken",)),
     "omc": (LISTEN_PATH, ("zaken",)),
 }
+# Kanalen of OMC's taak, bericht and besluit scenarios, which PodiumD keeps off (helm-charts omc-BASICS.md).
+OMC_KEPT_OFF = ("besluiten", "objecten")
 
 
 @pytest.mark.requires("cluster")
@@ -67,6 +69,25 @@ def test_component_is_subscribed_to_the_kanalen_it_acts_on(
 ) -> None:
     """Each subscriber has abonnementen on its callback path covering the kanalen it acts on."""
     assert sorted(set(kanalen) - subscribed_kanalen(abonnementen(podiumd_env), callback)) == []
+
+
+@pytest.mark.requires("cluster", "omc")
+@pytest.mark.source(
+    "upstream Dimpact-Samenwerking/helm-charts charts/podiumd/docs/apps/omc/omc-BASICS.md",
+    "OMC's taskAssigned, messageReceived and decisionMade scenarios are not supported in PodiumD.",
+)
+@pytest.mark.scenario("""
+    Given OMC is deployed for its zaak scenarios only
+    When Open Notificaties' abonnementen are read
+    Then no abonnement sends kanaal objecten or besluiten to OMC
+""")
+@pytest.mark.check_env(
+    "wiring", "remove kanalen objecten and besluiten from OMC's abonnement until PodiumD supports those scenarios"
+)
+def test_omc_gets_no_kanaal_of_the_scenarios_podiumd_keeps_off(podiumd_env: Environment) -> None:
+    """OMC's callback has no abonnement on objecten or besluiten, the kanalen of its unsupported scenarios."""
+    subscribed = subscribed_kanalen(abonnementen(podiumd_env), LISTEN_PATH)
+    assert sorted(subscribed & set(OMC_KEPT_OFF)) == []
 
 
 @pytest.mark.parametrize("naam", sorted(KANALEN))
