@@ -6,8 +6,9 @@ API has the same catalogus gets the same configuration: Mijn zaken lists a zaak 
 so a group without it shows the zaak without contact form or upload. Actions: status, apply, remove.
 Params: action, group (ZGWApiGroupConfig name), domein, rsin, identificatie, iot_omschrijving,
 record ({"created": [[model, pk]], "changed": [[model, pk, {field: old value}]]}), which remove
-undoes. Optional notify (apply only): the portal's mail on each status and on a document of the
-informatieobjecttype, on or off.
+undoes. Optional, apply only: notify, the portal's mail on each status and on a document of the
+informatieobjecttype, on or off, which also configures each statustype; fields ({"zaaktype", "iot" or
+"statustype": {field: value}}), fields of those configurations (statustype only with notify).
 """
 
 import contextlib
@@ -39,9 +40,17 @@ def run(params):
     record.setdefault("changed", [])
     for target, types in targets:
         _apply(models, record, target, types)
-        if "notify" in params:
-            _notify(models, record, _found(models, *types), types[1], params["notify"])
+        _settings(models, record, params, types)
     return {"present": True, "record": record}
+
+
+def _settings(models, record, params, types):
+    found = _found(models, *types)
+    fields = params.get("fields") or {}
+    if "notify" in params:
+        _notify(models, record, found, types[1], params["notify"], fields.get("statustype") or {})
+    for key in ("zaaktype", "iot"):
+        _enable(record, key, found[key], fields.get(key) or {})
 
 
 def _without_group(params):
@@ -94,14 +103,14 @@ def _apply(models, record, group, types):
     )
 
 
-def _notify(models, record, found, zaaktype, notify):
+def _notify(models, record, found, zaaktype, notify, statustype_fields):  # noqa: PLR0913, PLR0917  # the record and the settings
     _enable(record, "iot", found["iot"], {"document_notification_enabled": notify})
     for url in zaaktype["statustypen"]:
         config = models["statustype"].objects.filter(zaaktype_config=found["zaaktype"], statustype_url=url).first()
         if config is None:
             fields = {"zaaktype_config": found["zaaktype"], "statustype_url": url, "zaaktype_uuids": [zaaktype["uuid"]]}
             config = _create(models, record, "statustype", **fields)
-        _enable(record, "statustype", config, {"notify_status_change": notify})
+        _enable(record, "statustype", config, {"notify_status_change": notify, **statustype_fields})
 
 
 def _models():
@@ -184,9 +193,11 @@ def _fields_set(instance, fields):
 
 
 def _value(instance, field):
-    # zaaktype_uuids holds UUID objects; the record and the comparisons use strings.
+    # zaaktype_uuids holds UUID objects and a date field a date; the record and the comparisons use strings.
     value = getattr(instance, field)
-    return sorted(str(uuid) for uuid in value) if field == "zaaktype_uuids" else value
+    if field == "zaaktype_uuids":
+        return sorted(str(uuid) for uuid in value)
+    return value.isoformat() if hasattr(value, "isoformat") else value
 
 
 def _remove(models, record):

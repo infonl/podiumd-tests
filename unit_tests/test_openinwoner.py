@@ -1,6 +1,8 @@
 """Unit tests for the Open Inwoner page helpers, on a fake page."""
 
 from contextlib import nullcontext
+from datetime import UTC
+from datetime import datetime
 
 import pytest
 import requests
@@ -216,3 +218,24 @@ def test_search_page_fails_when_open_inwoner_says_search_is_down(fake_http, page
     fake_http({"/search/": (200, page)})
     with pytest.raises(error) if error else nullcontext():
         assert openinwoner.search_page(requests.Session(), PORTAL, query="x") == page.decode()
+
+
+@pytest.mark.parametrize(("fragment", "listed"), [(b'<a href="/mijn-zaken/2/u-1/status/">', True), (b"<p></p>", False)])
+def test_is_zaak_listed_searches_mijn_zaken_on_the_identificatie(fake_http, env, fragment, listed):
+    sent = fake_http({"/mijn-zaken/content/": (200, fragment)})
+    assert openinwoner.is_zaak_listed(requests.Session(), env, {"uuid": "u-1", "identificatie": "ZAAK-1"}) is listed
+    assert sent[0].url == f"{PORTAL}/mijn-zaken/content/?search=ZAAK-1"
+    assert sent[0].headers["HX-Request"] == "true"
+
+
+def test_configure_zaaktype_sends_the_fields_of_each_configuration(env):
+    env.snippet_result = {"present": True, "record": {}}
+    registry = ResourceRegistry("ptest-x", keep=True)
+    configure_zaaktype(env, registry, "ptest-x-zaaktype", zaaktype={"zaken_visible_from": "2026-12-02"})
+    sent = env.snippets[0][2]
+    assert sent["fields"] == {"zaaktype": {"zaken_visible_from": "2026-12-02"}}
+    assert "notify" not in sent
+
+
+def test_action_deadline_is_fifteen_days_on_in_dutch():
+    assert openinwoner.action_deadline(datetime(2026, 12, 20, 12, tzinfo=UTC)) == "4 januari 2027"

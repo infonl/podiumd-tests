@@ -13,13 +13,13 @@ component and integration, without and with the destructive tests; the test suit
 | --- | --- | --- | --- |
 | smoke | 247 | 45 | 12 |
 | component | 1043 | 608 | 73 |
-| integration | 264 | 156 | 38 |
+| integration | 270 | 158 | 38 |
 | perf | 80 | 9 | 0 |
-| **full tier** | **1441** | **748** | **92** |
+| **full tier** | **1447** | **750** | **92** |
 | **chaos tier** | **113** | **61** | **31** |
-| **test suite** | **1634** | **818** | **123** |
+| **test suite** | **1640** | **820** | **123** |
 
-Unit tests (`unit_tests/`, functions): 1126. Perf endpoints (`perf/runs.py`): 32.
+Unit tests (`unit_tests/`, functions): 1129. Perf endpoints (`perf/runs.py`): 32.
 
 ## Per area
 
@@ -88,10 +88,11 @@ Unit tests (`unit_tests/`, functions): 1126. Perf endpoints (`perf/runs.py`): 32
 | integration | omc | 5 | 5 |
 | integration | omc_bericht | 5 | 5 |
 | integration | omc_scenarios | 12 | 11 |
-| integration | portaal_notificaties | 3 | 3 |
+| integration | portaal_notificaties | 5 | 3 |
 | integration | portaal_openklant | 6 | 6 |
 | integration | portaal_samenwerken | 2 | 1 |
 | integration | portaal_zaken | 18 | 13 |
+| integration | portaal_zichtbaarheid | 4 | 2 |
 | integration | productaanvraag | 9 | 9 |
 | integration | productaanvraag_bevestiging | 6 | 5 |
 | integration | productaanvraag_fouten | 6 | 5 |
@@ -118,13 +119,13 @@ The origin of each test's first source marker (`sources.ORIGINS`).
 | PI | 53 |
 | POO | 10 |
 | PZW | 50 |
-| TA | 295 |
+| TA | 294 |
 | ZAC | 13 |
-| draaiboek | 86 |
+| draaiboek | 88 |
 | external | 216 |
 | hosting | 40 |
 | podiumd-tests | 539 |
-| upstream | 246 |
+| upstream | 251 |
 
 ## Expected failures per known issue
 

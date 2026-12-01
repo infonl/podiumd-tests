@@ -21,8 +21,7 @@ from podiumd_tests.openformulieren import make_form
 from podiumd_tests.openformulieren import registered_zaak
 from podiumd_tests.openformulieren import submit
 from podiumd_tests.seed.catalogi import ZaaktypeTypes
-from podiumd_tests.seed.catalogi import make_publishable_zaaktype
-from podiumd_tests.seed.catalogi import publish
+from podiumd_tests.seed.catalogi import make_published_zaaktype
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -54,7 +53,7 @@ def _version(  # one zaaktype version
 ) -> JsonObject:
     """Publish a version of a throwaway zaaktype that allows the test informatieobjecttype."""
     types = ZaaktypeTypes(informatieobjecttypen=(parts.informatieobjecttype,))
-    return publish(openzaak, make_publishable_zaaktype(env, openzaak, registry, template, types, **fields))
+    return make_published_zaaktype(env, openzaak, registry, template, types, **fields)
 
 
 @pytest.mark.source(

@@ -23,12 +23,13 @@ from podiumd_tests.omc import EMAIL
 from podiumd_tests.omc import MAIL_TIMEOUT
 from podiumd_tests.omc import make_inwoner_zaak
 from podiumd_tests.omc import notify_request
+from podiumd_tests.openinwoner import OI_MANUAL
+from podiumd_tests.openinwoner import action_deadline
 from podiumd_tests.openinwoner import configure_zaaktype
 from podiumd_tests.openinwoner import make_account
 from podiumd_tests.openinwoner import notification_outcome
 from podiumd_tests.seed.catalogi import ZaaktypeTypes
-from podiumd_tests.seed.catalogi import make_publishable_zaaktype
-from podiumd_tests.seed.catalogi import publish
+from podiumd_tests.seed.catalogi import make_published_zaaktype
 from podiumd_tests.seed.openzaak import link_document
 from podiumd_tests.seed.openzaak import make_document
 from podiumd_tests.seed.openzaak import make_status
@@ -73,17 +74,22 @@ def fixture_inwoner_zaak(  # fixtures
     selectielijst_zaaktype: JsonObject,
     parts: ZaaktypeParts,
 ) -> Callable[..., InwonerZaak]:
-    """make(portal): a zaak of a new zaaktype for which the portal's notifications are on or off."""
+    """make(portal, ...): a zaak of a new zaaktype for which the portal's notifications are on or off.
+
+    informeren: the statustypen inform the initiator; action_required: each status asks the initiator to act.
+    """
     need_bootstrap("openinwoner-zgw-group", "omc-abonnement", "infra-mock-server")
     reason = oi_notifications_missing(podiumd_env) or notify_mock_missing(podiumd_env)
     if reason:
         pytest.skip(reason)
 
-    def make(*, portal: bool) -> InwonerZaak:
-        types = ZaaktypeTypes(statustypen=TYPES, informeren=True, informatieobjecttypen=(parts.informatieobjecttype,))
-        concept = make_publishable_zaaktype(podiumd_env, openzaak, registry, selectielijst_zaaktype, types)
-        zaaktype = publish(openzaak, concept)
-        configure_zaaktype(podiumd_env, registry, str(zaaktype["identificatie"]), notify=portal)
+    def make(*, portal: bool, informeren: bool = True, action_required: bool = False) -> InwonerZaak:
+        types = ZaaktypeTypes(
+            statustypen=TYPES, informeren=informeren, informatieobjecttypen=(parts.informatieobjecttype,)
+        )
+        zaaktype = make_published_zaaktype(podiumd_env, openzaak, registry, selectielijst_zaaktype, types)
+        statustype = {"action_required": action_required}
+        configure_zaaktype(podiumd_env, registry, str(zaaktype["identificatie"]), notify=portal, statustype=statustype)
         own = zaaktype_parts(openzaak, zaaktype)
         adres = own_address(registry)
         forget_mails(podiumd_env, registry, f"to:{quoted(adres)}")
@@ -107,33 +113,72 @@ def portal_outcome(env: Environment, resource_url: str) -> str:
 
 
 @pytest.mark.tc("OI-043")
+@pytest.mark.parametrize(
+    ("portal", "informeren", "skipped"),
+    [
+        pytest.param(False, True, "'notify_status_change' is False", id="zaaktype"),
+        pytest.param(
+            True,
+            False,
+            "status_type.informeren is false",
+            id="statustype",
+            marks=pytest.mark.source(
+                OI_MANUAL, "14.10.1: without the eSuite workaround, StatusType.informeren decides who is notified."
+            ),
+        ),
+    ],
+)
 @pytest.mark.source("draaiboek OI-043", "A gemeente can choose to notify through the bronsysteem only.")
 @pytest.mark.scenario("""
-    Given a zaaktype whose status changes the portal does not report
+    Given a zaaktype whose status changes the portal does not report, or whose statustypen inform nobody
     And a zaak of it whose initiator has a portal account and an e-mail address in Open Klant
     When the zaak gets its next status
-    Then OMC asks Notify to send the zaak-updated e-mail
+    Then OMC asks Notify to send the zaak-updated e-mail when the statustype informs
     And the portal handles the change without sending a mail
 """)
-def test_without_the_portal_only_omc_informs(
-    podiumd_env: Environment, openzaak: ApiClient, mailpit: ApiClient, inwoner_zaak: Callable[..., InwonerZaak]
+def test_portal_does_not_mail_a_status_it_does_not_report(
+    podiumd_env: Environment,
+    openzaak: ApiClient,
+    mailpit: ApiClient,
+    inwoner_zaak: Callable[..., InwonerZaak],
+    portal: bool,  # noqa: FBT001  # a parameter
+    informeren: bool,  # noqa: FBT001  # a parameter
+    skipped: str,
 ) -> None:
-    """With the portal's notifications off for the zaaktype, only OMC informs the initiator of a status change."""
-    made = inwoner_zaak(portal=False)
+    """With the portal's notifications off for the zaaktype, or informeren off, the portal mails nothing."""
+    made = inwoner_zaak(portal=portal, informeren=informeren)
     status = make_status(openzaak, made.zaak, str(made.parts.statustypen[1]["url"]))
-    notify_request(podiumd_env, EMAIL, made.adres, "NOTIFY_TEMPLATEID_EMAIL_ZAAKUPDATE")
-    assert "'notify_status_change' is False" in portal_outcome(podiumd_env, str(status["url"]))
+    if informeren:
+        # Without informeren OMC stops too (test_status_without_informeren_is_not_mailed).
+        notify_request(podiumd_env, EMAIL, made.adres, "NOTIFY_TEMPLATEID_EMAIL_ZAAKUPDATE")
+    assert skipped in portal_outcome(podiumd_env, str(status["url"]))
     assert search(mailpit, f"to:{quoted(made.adres)}") == []
 
 
 @pytest.mark.tc("OI-041", "OI-044")
+@pytest.mark.parametrize(
+    "action_required",
+    [
+        pytest.param(False, id="status"),
+        pytest.param(
+            True,
+            id="actie-nodig",
+            marks=pytest.mark.source(
+                OI_MANUAL,
+                "14.10.2: a status with Actie nodig mails that the inwoner must act, by today plus the action"
+                " deadline (15 days by default, 14.3.1).",
+            ),
+        ),
+    ],
+)
 @pytest.mark.source("draaiboek OI-044", "A gemeente can choose to notify through both the portal and the bronsysteem.")
 @pytest.mark.scenario("""
-    Given a zaaktype whose status changes the portal reports
+    Given a zaaktype whose status changes the portal reports, with or without Actie nodig
     And a zaak of it whose initiator has a portal account and an e-mail address in Open Klant
     When the zaak gets its next status
     Then OMC asks Notify to send the zaak-updated e-mail
     And the portal mails the initiator that the zaak was updated
+    And with Actie nodig the mail asks for documents by today plus 15 days
 """)
 def test_portal_and_omc_both_inform(
     podiumd_env: Environment,
@@ -141,13 +186,18 @@ def test_portal_and_omc_both_inform(
     mailpit: ApiClient,
     registry: ResourceRegistry,
     inwoner_zaak: Callable[..., InwonerZaak],
+    action_required: bool,  # noqa: FBT001  # a parameter
 ) -> None:
     """With the portal's notifications on for the zaaktype, both OMC and the portal inform of a status change."""
-    made = inwoner_zaak(portal=True)
+    made = inwoner_zaak(portal=True, action_required=action_required)
     make_status(openzaak, made.zaak, str(made.parts.statustypen[1]["url"]))
     notify_request(podiumd_env, EMAIL, made.adres, "NOTIFY_TEMPLATEID_EMAIL_ZAAKUPDATE")
     message = received_message(mailpit, registry, timeout=MAIL_TIMEOUT, to=made.adres)
-    assert str(made.zaak["identificatie"]) in str(message["HTML"])
+    html = str(message["HTML"])
+    assert str(made.zaak["identificatie"]) in html
+    assert ("(actie vereist)" in str(message["Subject"])) is action_required
+    if action_required:
+        assert action_deadline() in html
 
 
 @pytest.mark.tc("OI-042")

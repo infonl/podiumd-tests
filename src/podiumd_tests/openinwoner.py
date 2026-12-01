@@ -4,6 +4,9 @@ from __future__ import annotations
 
 import re
 
+from datetime import UTC
+from datetime import datetime
+from datetime import timedelta
 from http import HTTPStatus
 from typing import TYPE_CHECKING
 from typing import cast
@@ -24,6 +27,8 @@ from podiumd_tests.seed.openzaak import make_status
 from podiumd_tests.seed.openzaak import make_zaak
 
 if TYPE_CHECKING:
+    from collections.abc import Mapping
+
     import requests
 
     from playwright.sync_api import Locator
@@ -42,8 +47,29 @@ LOGINS = {"inwoner": (INWONER, "digid"), "bedrijf": (BEDRIJF, "eherkenning")}
 # Bootstrap steps of Mijn zaken: the logins (wiring W1), pages (W5) and zaken (W4).
 MIJN_ZAKEN_WIRING = ("openinwoner-oidc-mock", "openinwoner-cms-pages", "openinwoner-zgw-group")
 MIJN_ZAKEN = "/mijn-zaken/"
+# Mijn zaken loads its list and a zaak's status after the page itself, slower with much data.
+LIST_TIMEOUT_MS = 30_000
 # Mijn zaken loads its list and a zaak's status as htmx fragments; the list answers 400 without this header.
 HTMX = {"HX-Request": "true"}
+# Source marker origin of Open Inwoner's beheerhandleiding; the reason starts with the chapter.
+OI_MANUAL = "upstream maykinmedia/open-inwoner docs/beheerhandleiding"
+# Open Inwoner's default action_required_deadline_days.
+ACTION_DEADLINE_DAYS = 15
+# Django's Dutch month names, as Open Inwoner's mails write a date: "16 december 2026".
+MONTHS = (
+    "januari",
+    "februari",
+    "maart",
+    "april",
+    "mei",
+    "juni",
+    "juli",
+    "augustus",
+    "september",
+    "oktober",
+    "november",
+    "december",
+)
 
 
 def portal_login_url(env: Environment, method: str, next_path: str = "/") -> str:
@@ -67,6 +93,18 @@ def portal_login(page: Page, env: Environment, method: str, user: KeycloakUser, 
         page.goto(portal + next_path)
 
 
+def mijn_zaken_login(page: Page, env: Environment, who: str = "inwoner") -> None:
+    """Log the kind of user of LOGINS in; the page ends on Mijn zaken."""
+    identity, method = LOGINS[who]
+    portal_login(page, env, method, identity, MIJN_ZAKEN)
+
+
+def open_zaak_status(page: Page, env: Environment, zaak: JsonObject, who: str = "inwoner") -> None:
+    """Log the kind of user of LOGINS in and open the zaak's status page from Mijn zaken."""
+    mijn_zaken_login(page, env, who)
+    page.locator(f'a[href*="{zaak["uuid"]}"]').first.click()  # noqa: B907  # CSS selector
+
+
 def portal_session(env: Environment, method: str, user: KeycloakUser) -> requests.Session:
     """Return a session logged in to the portal with "digid" or "eherkenning", without a browser.
 
@@ -85,12 +123,16 @@ def portal_zaak(  # noqa: PLR0913, PLR0917  # the zaak's initiator
     identity: KeycloakUser = INWONER,
     generiek: str = "initiator",
     machtiging: str = "",
+    *,
+    first_status: bool = True,
+    **fields: object,
 ) -> JsonObject:
     """Create an openbaar zaak with its first status (Open Inwoner hides zaken without one) and the identity's rol.
 
-    generiek and machtiging: the omschrijvingGeneriek of the identity's roltype and its indicatieMachtiging.
+    generiek and machtiging: the omschrijvingGeneriek of the identity's roltype and its indicatieMachtiging;
+    fields override the zaak's, as in make_zaak.
     """
-    zaak = make_zaak(openzaak, registry, parts.zaaktype)
+    zaak = make_zaak(openzaak, registry, parts.zaaktype, **fields)
     attributes = identity.attributes
     roltype = parts.roltypen[generiek]
     if "bsn" in attributes:
@@ -99,7 +141,8 @@ def portal_zaak(  # noqa: PLR0913, PLR0917  # the zaak's initiator
         # The login carries the vestiging, and Open Inwoner filters on it too.
         vestiging = {"kvkNummer": attributes["kvk"][0], "vestigingsNummer": attributes["vestigingsnummer"][0]}
         make_rol(openzaak, registry, zaak, roltype, "niet_natuurlijk_persoon", machtiging, **vestiging)
-    make_status(openzaak, zaak, str(parts.statustypen[0]["url"]))
+    if first_status:
+        make_status(openzaak, zaak, str(parts.statustypen[0]["url"]))
     return zaak
 
 
@@ -113,6 +156,17 @@ def zaak_status_url(fragment: str, list_url: str, zaak: JsonObject) -> str:
         msg = f"Mijn zaken at {list_url} does not list zaak {zaak['identificatie']}"
         raise LookupError(msg)
     return urljoin(list_url, match[1])
+
+
+def is_zaak_listed(portal: requests.Session, env: Environment, zaak: JsonObject) -> bool:
+    """Whether the logged-in portal session's Mijn zaken, searched on the zaak's identificatie, lists the zaak."""
+    list_url = f"{env.profile.urls['openinwoner']}{MIJN_ZAKEN}content/"
+    found = portal.get(list_url, params={"search": str(zaak["identificatie"])}, headers=HTMX)
+    try:
+        zaak_status_url(expect_status(found, HTTPStatus.OK).text, list_url, zaak)
+    except LookupError:
+        return False
+    return True
 
 
 def ask_anonymously(page: Page, env: Environment, subject: str, vraag: str, email: str) -> None:
@@ -221,13 +275,24 @@ def make_account(env: Environment, registry: ResourceRegistry, bsn: str, email: 
     registry.add_snippet(f"Open Inwoner account {bsn}", env.kube, deployment, "oi_account", {"delete": bsn})
 
 
-def configure_zaaktype(env: Environment, registry: ResourceRegistry, identificatie: str, *, notify: bool) -> None:
-    """Configure a zaaktype of the test catalogus in Open Inwoner like the test zaaktype, its notifications on or off.
+def configure_zaaktype(
+    env: Environment,
+    registry: ResourceRegistry,
+    identificatie: str,
+    *,
+    notify: bool | None = None,
+    **fields: Mapping[str, object],
+) -> None:
+    """Configure a zaaktype of the test catalogus in Open Inwoner like the test zaaktype.
 
-    The portal mails on each status and on a document of the test informatieobjecttype.
+    notify: the portal's mail on each status and on a document of the test informatieobjecttype, on or off; it also
+    configures each statustype. fields zaaktype, iot and statustype: fields of the zaaktype's, the test
+    informatieobjecttype's and (with notify) each statustype's configuration, such as zaken_visible_from.
     """
     deployment = env.deployment_for("openinwoner")
-    params = {**OI_ZAAKTYPE_CONFIG.params, "identificatie": identificatie, "notify": notify}
+    params = {**OI_ZAAKTYPE_CONFIG.params, "identificatie": identificatie, "fields": fields}
+    if notify is not None:
+        params["notify"] = notify
     applied = cast(
         "JsonObject", run_snippet(env.kube, deployment, OI_ZAAKTYPE_CONFIG.snippet, {**params, "action": "apply"})
     )
@@ -235,6 +300,12 @@ def configure_zaaktype(env: Environment, registry: ResourceRegistry, identificat
     registry.add_snippet(
         f"Open Inwoner zaaktype {identificatie}", env.kube, deployment, OI_ZAAKTYPE_CONFIG.snippet, undo
     )
+
+
+def action_deadline(now: datetime | None = None) -> str:
+    """Return the deadline an Actie nodig mail sent now names; Open Inwoner's workers take the UTC date."""
+    day = (now or datetime.now(tz=UTC)).date() + timedelta(days=ACTION_DEADLINE_DAYS)
+    return f"{day.day} {MONTHS[day.month - 1]} {day.year}"
 
 
 def notification_outcome(env: Environment, resource_url: str) -> JsonObject | None:

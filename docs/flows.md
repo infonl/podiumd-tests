@@ -18,9 +18,9 @@ Scenarios: test functions; Tests: the runs pytest collects.
 | Open Formulieren's klantprofiel reads and writes Open Klant | `klantprofiel` | 1 | 1 |
 | A productaanvraag becomes a zaak in ZAC | `productaanvraag` | 18 | 19 |
 | ZAC mails an ontvangstbevestiging for a productaanvraag | `ontvangstbevestiging` | 5 | 6 |
-| A zaak shows in Open Inwoner's Mijn zaken | `mijn-zaken` | 13 | 18 |
+| A zaak shows in Open Inwoner's Mijn zaken | `mijn-zaken` | 15 | 22 |
 | A question asked in Open Inwoner reaches the KCC | `portaal-vragen` | 6 | 6 |
-| A zaak's status or document informs the inwoner through the portal and OMC | `portaal-notificaties` | 3 | 3 |
+| A zaak's status or document informs the inwoner through the portal and OMC | `portaal-notificaties` | 3 | 5 |
 | OMC informs the inwoner of a zaak through Notify | `omc-zaak` | 16 | 17 |
 | OMC delivers an Open VTB bericht to the Berichtenbox or by e-mail | `omc-bericht` | 5 | 5 |
 | A contactverzoek registered in KISS reaches ITA | `kiss-contactverzoek` | 4 | 8 |
@@ -382,9 +382,11 @@ Steps, the scenario of `tests/integration/test_portaal_zaken.py::test_zaak_start
 | [test_portaal_zaken.py::test_search_on_a_zaaknummer_opens_the_zaak](../tests/integration/test_portaal_zaken.py) | A logged-in inwoner who searches on the number of one of their zaken lands on that zaak. | full |  |
 | [test_portaal_zaken.py::test_upload_is_refused_while_clamav_is_down](../tests/integration/test_portaal_zaken.py) | Without ClamAV, Open Inwoner does not pass an unscanned upload to the zaak. | chaos |  |
 | [test_portaal_zaken.py::test_uploaded_document_reaches_the_zaak](../tests/integration/test_portaal_zaken.py) | A file uploaded on the zaak's status page becomes a document of the zaak (TA int-111, int-162). | core |  |
-| [test_portaal_zaken.py::test_zaak_document_can_be_downloaded](../tests/integration/test_portaal_zaken.py) | A definitief document of the zaak is on its status page and downloads with its content (TA int-31, reg-143). | full |  |
+| [test_portaal_zaken.py::test_zaak_document_can_be_downloaded](../tests/integration/test_portaal_zaken.py) | Only a definitief, openbaar document of the zaak is on its status page and downloads (TA int-31, reg-143). | full |  |
 | [test_portaal_zaken.py::test_zaak_shows_its_current_status](../tests/integration/test_portaal_zaken.py) | The zaak's status page shows the status Open Zaak (and so ZAC) has now, not an earlier one. | full | open-inwoner-2 |
 | [test_portaal_zaken.py::test_zaak_started_in_zac_shows_in_mijn_zaken](../tests/integration/test_portaal_zaken.py) | A zaak started in ZAC with the inwoner as initiator is listed in the inwoner's Mijn zaken. | full |  |
+| [test_portaal_zichtbaarheid.py::test_mijn_zaken_lists_only_zaken_the_inwoner_may_see](../tests/integration/test_portaal_zichtbaarheid.py) | Mijn zaken leaves out a zaak without status, of an intern zaaktype, above openbaar or before Toon zaken vanaf. | full |  |
+| [test_portaal_zichtbaarheid.py::test_zaak_page_offers_only_what_the_zaaktype_switches_on](../tests/integration/test_portaal_zichtbaarheid.py) | The contact form follows the zaaktype's setting, the upload those of its informatieobjecttype and statustype. | full |  |
 
 ## A question asked in Open Inwoner reaches the KCC
 
@@ -449,17 +451,18 @@ flowchart LR
 
 Steps, the scenario of `tests/integration/test_portaal_notificaties.py::test_portal_and_omc_both_inform`:
 
-- Given a zaaktype whose status changes the portal reports
+- Given a zaaktype whose status changes the portal reports, with or without Actie nodig
 - And a zaak of it whose initiator has a portal account and an e-mail address in Open Klant
 - When the zaak gets its next status
 - Then OMC asks Notify to send the zaak-updated e-mail
 - And the portal mails the initiator that the zaak was updated
+- And with Actie nodig the mail asks for documents by today plus 15 days
 
 | Test | Checks | Tier | Known issue |
 | --- | --- | --- | --- |
 | [test_portaal_notificaties.py::test_new_document_mails_through_the_portal](../tests/integration/test_portaal_notificaties.py) | A definitive, public document on the zaak makes the portal mail the initiator. | full |  |
 | [test_portaal_notificaties.py::test_portal_and_omc_both_inform](../tests/integration/test_portaal_notificaties.py) | With the portal's notifications on for the zaaktype, both OMC and the portal inform of a status change. | full |  |
-| [test_portaal_notificaties.py::test_without_the_portal_only_omc_informs](../tests/integration/test_portaal_notificaties.py) | With the portal's notifications off for the zaaktype, only OMC informs the initiator of a status change. | full |  |
+| [test_portaal_notificaties.py::test_portal_does_not_mail_a_status_it_does_not_report](../tests/integration/test_portaal_notificaties.py) | With the portal's notifications off for the zaaktype, or informeren off, the portal mails nothing. | full |  |
 
 ## OMC informs the inwoner of a zaak through Notify
 

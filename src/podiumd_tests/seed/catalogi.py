@@ -158,6 +158,19 @@ def make_publishable_zaaktype(
     return openzaak.get(str(url))
 
 
+def make_published_zaaktype(
+    env: Environment,
+    openzaak: ApiClient,
+    registry: ResourceRegistry,
+    template: JsonObject,
+    types: ZaaktypeTypes = PUBLISHABLE,
+    /,
+    **fields: object,
+) -> JsonObject:
+    """Create and publish a zaaktype as make_publishable_zaaktype makes it; the published zaaktype."""
+    return publish(openzaak, make_publishable_zaaktype(env, openzaak, registry, template, types, **fields))
+
+
 def eigenschap_body(zaaktype: str, naam: str) -> dict[str, object]:
     """Build a text eigenschap of a zaaktype."""
     specificatie: dict[str, object] = {

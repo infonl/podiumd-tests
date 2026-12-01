@@ -23,12 +23,14 @@ from podiumd_tests.bootstrap.steps import IDENTITIES
 from podiumd_tests.browser import browser_session
 from podiumd_tests.json_data import section
 from podiumd_tests.mailpit import received_message
+from podiumd_tests.openinwoner import LIST_TIMEOUT_MS
 from podiumd_tests.openinwoner import LOGINS
-from podiumd_tests.openinwoner import MIJN_ZAKEN
 from podiumd_tests.openinwoner import MIJN_ZAKEN_WIRING
+from podiumd_tests.openinwoner import OI_MANUAL
 from podiumd_tests.openinwoner import choose_document
 from podiumd_tests.openinwoner import is_virus_scan_enabled
-from podiumd_tests.openinwoner import portal_login
+from podiumd_tests.openinwoner import mijn_zaken_login
+from podiumd_tests.openinwoner import open_zaak_status
 from podiumd_tests.openinwoner import portal_zaak
 from podiumd_tests.openinwoner import upload_document
 from podiumd_tests.responses import expect_status
@@ -72,7 +74,6 @@ pytestmark = [
 INWONER, _, BEDRIJF = IDENTITIES
 # The EICAR anti-virus test file: every virus scanner reports it, it is no malware.
 EICAR = rb"X5O!P%@AP[4\PZX54(P^)7CC)7}$EICAR-STANDARD-ANTIVIRUS-TEST-FILE!$H+H*"
-LIST_TIMEOUT_MS = 30_000
 MAIL_TIMEOUT = 60
 # An accepted upload reaches the zaak in Open Zaak within this time.
 UPLOAD_TIMEOUT = 30
@@ -102,12 +103,6 @@ def fixture_virus_scan(podiumd_env: Environment) -> None:
         )
 
 
-def log_in(page: Page, podiumd_env: Environment, who: str = "inwoner") -> None:
-    """Log the identity in; the page ends on Mijn zaken."""
-    identity, method = LOGINS[who]
-    portal_login(page, podiumd_env, method, identity, MIJN_ZAKEN)
-
-
 # Search can be switched off by test_portaal_zoeken; it runs on the same worker.
 @pytest.mark.xdist_group("openinwoner-search")
 @pytest.mark.tc("OI-091")
@@ -128,7 +123,7 @@ def test_search_on_a_zaaknummer_opens_the_zaak(
     """A logged-in inwoner who searches on the number of one of their zaken lands on that zaak."""
     need_bootstrap(INWONER.name, *MIJN_ZAKEN_WIRING, "openinwoner-cms-pages")
     zaak = portal_zaak(openzaak, registry, parts)
-    log_in(page, podiumd_env)
+    mijn_zaken_login(page, podiumd_env)
     page.goto(f"{podiumd_env.profile.urls['openinwoner']}/search/?query={zaak['identificatie']}")
     expect(page).to_have_url(re.compile(str(zaak["uuid"])))
 
@@ -198,7 +193,7 @@ def test_inwoners_zaak_is_in_mijn_zaken(
     """Mijn zaken lists a zaak with the inwoner as initiator and fits the screen width (TA int-21, reg-95, 61)."""
     need_bootstrap(INWONER.name, *MIJN_ZAKEN_WIRING)
     zaak = portal_zaak(openzaak, registry, parts)
-    log_in(page, podiumd_env)
+    mijn_zaken_login(page, podiumd_env)
     expect_listed(page, zaak)
     overflow = page.evaluate("document.documentElement.scrollWidth - document.documentElement.clientWidth")
     assert overflow <= 0, f"{screen}: page {overflow}px wider than the screen"
@@ -224,7 +219,7 @@ def test_bedrijfs_zaak_is_in_mijn_zaken(
     """A zaak of the company's vestiging is listed after an eHerkenning login (TA int-141)."""
     need_bootstrap(BEDRIJF.name, *MIJN_ZAKEN_WIRING)
     zaak = portal_zaak(openzaak, registry, parts, BEDRIJF)
-    log_in(page, podiumd_env, "bedrijf")
+    mijn_zaken_login(page, podiumd_env, "bedrijf")
     expect_listed(page, zaak)
 
 
@@ -257,7 +252,7 @@ def test_gemachtigde_sees_the_zaak_in_mijn_zaken(
     zaak = portal_zaak(openzaak, registry, parts, LOGINS[who][0], "belanghebbende", "gemachtigde")
     initiator = parts.roltypen["initiator"]
     make_rol(openzaak, registry, zaak, initiator, "natuurlijk_persoon", "machtiginggever", inpBsn=random_bsn())
-    log_in(page, podiumd_env, who)
+    mijn_zaken_login(page, podiumd_env, who)
     expect_listed(page, zaak)
 
 
@@ -301,11 +296,18 @@ def test_zaak_shows_its_current_status(
     "TA interaction/31-document-portaal-ui.spec.ts",
     "Documents of a zaak are visible to the logged-in inwoner on the zaak's detail page.",
 )
+@pytest.mark.source(
+    OI_MANUAL,
+    "14.3.1: documents show only with a visible status (definitief and gearchiveerd by default) and up to the"
+    " documents' maximum vertrouwelijkheid (openbaar by default).",
+)
 @pytest.mark.scenario("""
     Given an inwoner's zaak in Open Zaak with a definitief document
+    And a document in bewerking and a vertrouwelijk one
     When the inwoner opens the zaak in Mijn zaken
-    Then the zaak shows the document
+    Then the zaak shows the definitief document
     And the document downloads with its content
+    And the zaak shows neither other document, and the portal refuses to download them
 """)
 def test_zaak_document_can_be_downloaded(
     page: Page,
@@ -315,22 +317,35 @@ def test_zaak_document_can_be_downloaded(
     parts: ZaaktypeParts,
     need_bootstrap: Callable[..., None],
 ) -> None:
-    """A definitief document of the zaak is on its status page and downloads with its content (TA int-31, reg-143)."""
+    """Only a definitief, openbaar document of the zaak is on its status page and downloads (TA int-31, reg-143)."""
     need_bootstrap(INWONER.name, *MIJN_ZAKEN_WIRING)
     zaak = portal_zaak(openzaak, registry, parts)
     inhoud = registry.tagged("documentinhoud")
     document = make_document(openzaak, registry, parts.informatieobjecttype, inhoud, status="definitief")
     link_document(openzaak, registry, zaak, document)
+    hidden = [
+        make_document(openzaak, registry, parts.informatieobjecttype, titel=registry.tagged(titel), **fields)
+        for titel, fields in (
+            ("in-bewerking", {"status": "in_bewerking"}),
+            ("vertrouwelijk", {"status": "definitief", "vertrouwelijkheidaanduiding": "vertrouwelijk"}),
+        )
+    ]
+    for other in hidden:
+        link_document(openzaak, registry, zaak, other)
     open_zaak_status(page, podiumd_env, zaak)
     # The status page loads the zaak's documents after the page itself ("Gegevens laden...").
     expect(page.get_by_text(str(document["titel"])).first).to_be_visible(timeout=LIST_TIMEOUT_MS)
+    for other in hidden:
+        expect(page.get_by_text(str(other["titel"]))).to_have_count(0)
     document_uuid = str(document["url"]).rsplit("/", 1)[-1]
     href = page.locator(f'a[href*="{document_uuid}"]').first.get_attribute("href")  # noqa: B907  # CSS selector
     assert href, "no download link for the document"
-    download = browser_session(page, podiumd_env).get(
-        re.sub(r"^/", f"{podiumd_env.profile.urls['openinwoner']}/", href)
-    )
-    assert inhoud in download.text
+    portal = browser_session(page, podiumd_env)
+    download_url = re.sub(r"^/", f"{podiumd_env.profile.urls['openinwoner']}/", href)
+    assert inhoud in portal.get(download_url).text
+    for other in hidden:
+        refused = portal.get(download_url.replace(document_uuid, str(other["url"]).rsplit("/", 1)[-1]))
+        assert refused.status_code == HTTPStatus.FORBIDDEN, f"{other['titel']}: {refused.status_code}"
 
 
 @pytest.mark.core
@@ -464,12 +479,6 @@ def expect_listed(page: Page, zaak: JsonObject) -> None:
     expect(page.get_by_text(str(zaak["identificatie"])).first).to_be_visible(timeout=LIST_TIMEOUT_MS)
 
 
-def open_zaak_status(page: Page, podiumd_env: Environment, zaak: JsonObject, who: str = "inwoner") -> None:
-    """Log the identity in and open the zaak's status page from Mijn zaken."""
-    log_in(page, podiumd_env, who)
-    page.locator(f'a[href*="{zaak["uuid"]}"]').first.click()  # noqa: B907  # CSS selector
-
-
 def documents_of(openzaak: ApiClient, zaak: JsonObject) -> list[str]:
     """The file names of the zaak's documents."""
     links = openzaak.list(f"{ZAKEN}/zaakinformatieobjecten", {"zaak": str(zaak["url"])})
@@ -551,7 +560,7 @@ def test_zaak_started_in_zac_shows_in_mijn_zaken(
     need_bootstrap(INWONER.name, *MIJN_ZAKEN_WIRING)
     complete_intake(zac, urls["zac"], bpmn_zaak, (zac_group, ADMIN.username))
     make_person_initiator(zac, urls["zac"], bpmn_zaak, EREBOS)
-    log_in(page, podiumd_env)
+    mijn_zaken_login(page, podiumd_env)
     expect_listed(page, bpmn_zaak)
 
 

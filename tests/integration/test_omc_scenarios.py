@@ -37,8 +37,7 @@ from podiumd_tests.omc import notify_request
 from podiumd_tests.omc import setting_skip
 from podiumd_tests.omc import zaak_notificatie
 from podiumd_tests.seed.catalogi import ZaaktypeTypes
-from podiumd_tests.seed.catalogi import make_publishable_zaaktype
-from podiumd_tests.seed.catalogi import publish
+from podiumd_tests.seed.catalogi import make_published_zaaktype
 from podiumd_tests.seed.objecten import created_notificatie
 from podiumd_tests.seed.objecten import make_object
 from podiumd_tests.seed.objecten import objecttype_url
@@ -131,8 +130,9 @@ def test_status_without_informeren_is_not_mailed(
 ) -> None:
     """A status of a statustype with informeren false: 206 with that reason."""
     types = ZaaktypeTypes(informatieobjecttypen=(parts.informatieobjecttype,))
-    concept = make_publishable_zaaktype(podiumd_env, openzaak, registry, selectielijst_zaaktype, types)
-    own = zaaktype_parts(openzaak, publish(openzaak, concept))
+    own = zaaktype_parts(
+        openzaak, make_published_zaaktype(podiumd_env, openzaak, registry, selectielijst_zaaktype, types)
+    )
     zaak = make_zaak(openzaak, registry, own.zaaktype)
     status = make_status(openzaak, zaak, str(own.statustypen[0]["url"]))
     response = listen(http, podiumd_env, zaak_notificatie(zaak, "status", str(status["url"])))
