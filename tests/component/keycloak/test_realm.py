@@ -33,8 +33,9 @@ pytestmark = [pytest.mark.component, pytest.mark.requires("keycloak")]
 ACCOUNT_CLIENTS = ("account", "account-console")
 # Server info names of the features podiumd turns off (keycloak.features.disabled).
 UNUSED_FEATURES = frozenset(("IMPERSONATION", "DEVICE_FLOW", "CIBA"))
-# Discovery keys of the device flow and CIBA.
-FLOW_ENDPOINTS = frozenset(("device_authorization_endpoint", "backchannel_authentication_endpoint"))
+# The device flow's and CIBA's endpoints. With the feature on, an unknown client gets 401 invalid_client; Keycloak
+# 26.8 keeps CIBA in the discovery document when the feature is off, so the endpoints themselves are checked.
+FLOW_ENDPOINTS = ("/protocol/openid-connect/auth/device", "/protocol/openid-connect/ext/ciba/auth")
 
 
 @pytest.fixture(name="realm")
@@ -163,24 +164,27 @@ def test_realm_has_no_account_console(
 @pytest.mark.scenario("""
     When Keycloak's server info is read
     Then the features impersonation, device flow and CIBA are off
-    And the realm the applications log in to advertises no device or CIBA endpoint
+    And the realm the applications log in to serves no device or CIBA endpoint
     And Keycloak refuses to impersonate a user of that realm, as the feature is off
 """)
 def test_unused_keycloak_features_are_off(
     podiumd_env: Environment, http: requests.Session, urls: dict[str, str], realm: str
 ) -> None:
-    """Keycloak reports impersonation, device flow and CIBA off; the realm advertises and allows none of them."""
+    """Keycloak reports impersonation, device flow and CIBA off; the realm serves and allows none of them."""
     admin = for_environment(podiumd_env, realm)
     # Keycloak never impersonates a service account: no session starts, with or without the feature.
     user_id = admin.any_service_account_user_id()
     if user_id is None:
         pytest.skip(f"realm {realm} has no client with a service account")
-    config = http.get(discovery_url(urls["keycloak"], realm)).json()
+    answers = {
+        path: http.post(realm_url(urls["keycloak"], realm, path), data={"client_id": "ptest-unknown"}).status_code
+        for path in FLOW_ENDPOINTS
+    }
     with symptom():
         enabled = sorted(admin.enabled_features() & UNUSED_FEATURES)
         assert not enabled, f"Keycloak has features {enabled} enabled"
-        advertised = sorted(set(config) & FLOW_ENDPOINTS)
-        assert not advertised, f"realm {realm} advertises {advertised}"
+        served = {path: status for path, status in answers.items() if status == HTTPStatus.UNAUTHORIZED}
+        assert not served, f"realm {realm} serves {served} (401 invalid_client: the endpoint checks clients)"
         status = admin.impersonation_status(user_id)
         assert status == HTTPStatus.NOT_IMPLEMENTED, f"impersonation in realm {realm} answered {status}, expected 501"
 
