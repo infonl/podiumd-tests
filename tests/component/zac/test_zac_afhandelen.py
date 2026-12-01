@@ -27,6 +27,7 @@ from podiumd_tests.wait import wait_until
 from podiumd_tests.zac import HEROPEND
 from podiumd_tests.zac import INDEX_TIMEOUT
 from podiumd_tests.zac import LIST_TIMEOUT
+from podiumd_tests.zac import MANUAL
 from podiumd_tests.zac import NIET_ONTVANKELIJK_REDEN
 from podiumd_tests.zac import afbreken
 from podiumd_tests.zac import afhandelen
@@ -34,10 +35,12 @@ from podiumd_tests.zac import afronden_intake
 from podiumd_tests.zac import afsluiten
 from podiumd_tests.zac import heropenen
 from podiumd_tests.zac import logged_in_user
+from podiumd_tests.zac import opschorten
 from podiumd_tests.zac import read_zaak
 from podiumd_tests.zac import resultaattypen
 from podiumd_tests.zac import user_event
 from podiumd_tests.zac import verdelen
+from podiumd_tests.zac import verlengen
 from podiumd_tests.zac import wijzig_zaak
 from podiumd_tests.zac import zaak_historie
 from podiumd_tests.zac import zaak_status
@@ -46,6 +49,7 @@ from podiumd_tests.zac_documents import lock_document
 from podiumd_tests.zac_documents import unlock_document
 from podiumd_tests.zac_documents import uploaded_document
 from podiumd_tests.zac_search import is_zaak_listed
+from podiumd_tests.zac_taken import human_tasks_offered
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -64,6 +68,9 @@ pytestmark = [
         "ZAC team's regression scenarios before PodiumD 4.10 (docs/research/zac-scenario-gaps.md, zaak-lifecycle).",
     ),
 ]
+
+# Days a test asks to suspend or extend a zaak.
+DAYS = 5
 
 
 def _afhandelen(zac: requests.Session, zac_url: str, zaak: JsonObject) -> JsonObject:
@@ -173,27 +180,37 @@ def test_afhandelen_closes_the_zaak_with_its_resultaat(
         _assert_archief(openzaak, closed, in_open_zaak, brondatum)
 
 
+@pytest.mark.source(MANUAL, "Zaak heropenen: no new taken, no opschorten or verlengen; documents can still be added.")
 @pytest.mark.scenario("""
     Given an afgehandelde zaak in ZAC
     When a user with the right to reopen heropent it with a reden
     Then the zaak is Heropend and open, without resultaat and archiefactiedatum
+    And ZAC offers no taken, and refuses to suspend or extend it
+    But a document can still be added
     And it cannot be afgebroken
     But it can be afgehandeld again
 """)
 def test_heropend_zaak_loses_its_resultaat_and_can_be_closed_again(
-    zac: requests.Session, urls: dict[str, str], zac_zaak: Callable[..., JsonObject]
+    zac: requests.Session, urls: dict[str, str], zac_zaak: Callable[..., JsonObject], registry: ResourceRegistry
 ) -> None:
-    """heropenen: status Heropend, resultaat and archiefActiedatum cleared; afbreken refused; afsluiten closes again."""
+    """heropenen: status Heropend, resultaat and archiefActiedatum cleared; no taken, opschorten or verlengen; a
+    document is added; afbreken refused; afsluiten closes again.
+    """
+    zac_url = urls["zac"]
     zaak = zac_zaak()
-    afronden_intake(zac, urls["zac"], zaak)
-    closed = _afhandelen(zac, urls["zac"], zaak)
+    afronden_intake(zac, zac_url, zaak)
+    closed = _afhandelen(zac, zac_url, zaak)
     if not section(closed, "rechten").get("heropenen"):
         pytest.skip("the test admin may not reopen zaken of this zaaktype in the estate's PABC dataset")
-    reopened = expect_status(heropenen(zac, urls["zac"], zaak), HTTPStatus.OK).json()
+    reopened = expect_status(heropenen(zac, zac_url, zaak), HTTPStatus.OK).json()
     assert (section(reopened, "status").get("naam"), reopened["isOpen"]) == (HEROPEND, True)
     assert (reopened.get("resultaat"), reopened.get("archiefActiedatum")) == (None, None)
-    expect_status(afbreken(zac, urls["zac"], zaak), *REFUSED)
-    again = expect_status(afsluiten(zac, urls["zac"], zaak), HTTPStatus.OK)
+    assert human_tasks_offered(zac, zac_url, reopened) == []
+    expect_status(opschorten(zac, zac_url, reopened, DAYS), *REFUSED)
+    expect_status(verlengen(zac, zac_url, reopened, DAYS), *REFUSED)
+    uploaded_document(zac, zac_url, reopened, registry)
+    expect_status(afbreken(zac, zac_url, zaak), *REFUSED)
+    again = expect_status(afsluiten(zac, zac_url, zaak), HTTPStatus.OK)
     assert again.json()["isOpen"] is False
 
 
