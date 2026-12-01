@@ -12,6 +12,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
+from typing import cast
 
 from podiumd_tests.cilium import CILIUM
 from podiumd_tests.cilium import HUBBLE
@@ -21,11 +22,22 @@ from podiumd_tests.components import deployed_components
 from podiumd_tests.kube import cluster_service
 
 if TYPE_CHECKING:
+    import pytest
+
     from podiumd_tests.config import Profile
 
 COMPONENTS_WITH_DEPLOYMENT = frozenset(name for name, component in COMPONENTS.items() if component.deployment_prefixes)
 CLUSTER = "cluster"
 NETWORK = (CILIUM, HUBBLE)
+
+
+def required(item: pytest.Item) -> list[str]:
+    """Return the capabilities the test's @pytest.mark.requires(...) markers name."""
+    return [
+        str(capability)
+        for marker in item.iter_markers("requires")
+        for capability in cast("tuple[object, ...]", marker.args)
+    ]
 
 
 @dataclass(frozen=True)

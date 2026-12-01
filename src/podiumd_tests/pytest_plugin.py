@@ -16,6 +16,7 @@ from typing import cast
 
 import pytest
 
+from podiumd_tests import capabilities
 from podiumd_tests import check_env
 from podiumd_tests import replicas
 from podiumd_tests import results
@@ -58,7 +59,6 @@ if TYPE_CHECKING:
     from _pytest.mark.structures import ParameterSet  # pytest.param's type; pytest has no public name for it
 
     from podiumd_tests.bootstrap.keycloak import KeycloakUser
-    from podiumd_tests.capabilities import Capabilities
     from podiumd_tests.clients.api import ApiClient
     from podiumd_tests.credentials import SecretResolver
     from podiumd_tests.json_data import JsonObject
@@ -133,7 +133,7 @@ def fixture_credentials(podiumd_env: Environment) -> SecretResolver:
 
 
 @pytest.fixture(scope="session", name="caps")
-def fixture_caps(podiumd_env: Environment) -> Capabilities:
+def fixture_caps(podiumd_env: Environment) -> capabilities.Capabilities:
     """Return the detected capabilities of the environment."""
     return podiumd_env.capabilities
 
@@ -637,11 +637,7 @@ def pytest_runtest_setup(item: pytest.Item) -> None:
     problems = item.stash.get(MARKER_PROBLEMS_KEY, None)
     if problems:
         pytest.fail("\n".join(problems), pytrace=False)
-    needed = [
-        str(capability)
-        for marker in item.iter_markers("requires")
-        for capability in cast("tuple[object, ...]", marker.args)
-    ]
+    needed = capabilities.required(item)
     if needed:
         reason = _environment(item.config).capabilities.skip_reason(*needed)
         if reason:
