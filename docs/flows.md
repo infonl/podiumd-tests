@@ -760,7 +760,7 @@ Steps, the scenario of `tests/component/openarchiefbeheer/test_vernietiging.py::
 | Test | Checks | Tier | Known issue |
 | --- | --- | --- | --- |
 | [test_vernietiging.py::test_beheerder_sets_the_short_procedure_zaaktypen](../tests/component/openarchiefbeheer/test_vernietiging.py) | Only the functioneel beheerder changes which zaaktypen take the short procedure, and the choice is kept. | chaos |  |
-| [test_vernietiging.py::test_destruction_deletes_a_zac_zaak_and_its_document](../tests/component/openarchiefbeheer/test_vernietiging.py) | OAB deletes the documents of the zaak, then the zaak. | chaos | open-archiefbeheer-8 |
+| [test_vernietiging.py::test_destruction_deletes_a_zac_zaak_and_its_document](../tests/component/openarchiefbeheer/test_vernietiging.py) | OAB deletes the documents of the zaak, then the zaak; ZAC drops the zaak. | chaos | open-archiefbeheer-8 |
 | [test_vernietiging.py::test_destruction_deletes_the_besluit_and_its_document](../tests/component/openarchiefbeheer/test_vernietiging.py) | OAB deletes the zaak's besluit with its besluitinformatieobject and the document it links. | chaos |  |
 | [test_vernietiging.py::test_destruction_deletes_the_productaanvraag_of_the_zaak](../tests/component/openarchiefbeheer/test_vernietiging.py) | OAB deletes the productaanvraag object linked to the zaak before it deletes the zaak itself. | chaos |  |
 | [test_vernietiging.py::test_destruction_deletes_the_zaak_and_leaves_a_report](../tests/component/openarchiefbeheer/test_vernietiging.py) | The destruction deletes the zaak in Open Zaak; the report keeps its metadata (TA reg-170). | chaos |  |
@@ -778,7 +778,6 @@ Steps of the flows above that no test follows; the work list for new tests.
   - A lost Celery task message of Open Zaak's notificatie or Open Formulieren's registration: only Open Notificaties' delivery task is tested.
 - Open Archiefbeheer destroys a zaak:
   - The klantcontacten in Open Klant about a destroyed zaak: no test.
-  - What ZAC shows of a destroyed zaak (its search, its zaak page): no test.
 
 ## Integration modules without a test in a flow
 

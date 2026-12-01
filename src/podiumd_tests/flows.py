@@ -266,9 +266,6 @@ FLOWS = {
             ("openarchiefbeheer", "mailpit"),
         ),
         "tests/component/openarchiefbeheer/test_vernietiging.py::test_destruction_deletes_the_zaak_and_leaves_a_report",
-        missing=(
-            "The klantcontacten in Open Klant about a destroyed zaak: no test",
-            "What ZAC shows of a destroyed zaak (its search, its zaak page): no test",
-        ),
+        missing=("The klantcontacten in Open Klant about a destroyed zaak: no test",),
     ),
 }

@@ -21,6 +21,7 @@ from podiumd_tests.bootstrap.names import PREFIX
 from podiumd_tests.bootstrap.names import PRODUCTAANVRAAG_OBJECTTYPE
 from podiumd_tests.bootstrap.names import TEST_ZAAKTYPE
 from podiumd_tests.bootstrap.steps import ADMIN
+from podiumd_tests.defects import DefectSymptomError
 from podiumd_tests.defects import symptom
 from podiumd_tests.mailpit import received
 from podiumd_tests.oab import cache_for_test
@@ -47,6 +48,7 @@ from podiumd_tests.seed.openzaak import today
 from podiumd_tests.workloads import expect_defect
 from podiumd_tests.zac import heropenen
 from podiumd_tests.zac_documents import uploaded_document
+from podiumd_tests.zac_search import wait_unlisted
 from podiumd_tests.zac_taken import complete_task
 from podiumd_tests.zac_taken import open_task
 
@@ -374,30 +376,40 @@ def fixture_zac_zaak_on_list(
 
 @pytest.mark.xfail(
     strict=True,
+    raises=DefectSymptomError,
     reason="[open-archiefbeheer-8] Open Archiefbeheer 2.0.0 keeps the documents of a destroyed zaak (resource_type "
     "enkelvoudiginformatieobject vs enkelvoudiginformatieobjecten); fixed on main (open-archiefbeheer#1124), not released",
 )
 @pytest.mark.destructive
 @ZAC_ZAAK
+# ZAC drops the zaak from its search on Open Notificaties' notification.
+@pytest.mark.requires("opennotificaties")
 @ZAC_TEAM
 @pytest.mark.scenario("""
     Given a zaak with a document that ZAC closed, due for destruction
     And a vernietigingslijst of the zaak that the reviewer and the archivist accepted
     When the destruction runs
-    Then the document is gone from Open Zaak
-    And the zaak is gone from Open Zaak
+    Then the zaak is gone from Open Zaak
+    And ZAC's search no longer finds it, and ZAC answers not found for its zaak page
+    And the document is gone from Open Zaak
 """)
-def test_destruction_deletes_a_zac_zaak_and_its_document(
+def test_destruction_deletes_a_zac_zaak_and_its_document(  # OAB, Open Zaak and ZAC
     podiumd_env: Environment,
     oab: Callable[[str], requests.Session],
     api: str,
     openzaak: ApiClient,
+    zac: requests.Session,
+    urls: dict[str, str],
     zac_zaak_on_list: tuple[JsonObject, str, str],
 ) -> None:
-    """OAB deletes the documents of the zaak, then the zaak."""
+    """OAB deletes the documents of the zaak, then the zaak; ZAC drops the zaak."""
     zaak, document, lijst = zac_zaak_on_list
     run_destruction(podiumd_env, oab, api, lijst)
-    assert (_is_in_open_zaak(openzaak, document), _is_in_open_zaak(openzaak, str(zaak["url"]))) == (False, False)
+    assert not _is_in_open_zaak(openzaak, str(zaak["url"]))
+    wait_unlisted(zac, urls["zac"], zaak)
+    expect_status(zac.get(f"{urls['zac']}/rest/zaken/zaak/{zaak['uuid']}"), HTTPStatus.NOT_FOUND)
+    with symptom():
+        assert not _is_in_open_zaak(openzaak, document)
 
 
 @pytest.mark.xfail(
