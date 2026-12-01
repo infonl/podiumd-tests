@@ -16,6 +16,7 @@ from podiumd_tests.json_data import section
 from podiumd_tests.kube import KubeError
 from podiumd_tests.kube import metadata_labels
 from podiumd_tests.kube import metadata_name
+from podiumd_tests.kube import pods_by_ip
 from podiumd_tests.process import start_process
 from podiumd_tests.wait import wait_until
 from podiumd_tests.workloads import ready_endpoints
@@ -228,10 +229,21 @@ def app_connections(env: Environment, pod: JsonObject) -> list[str]:
 
 
 def replica_app_connections(env: Environment) -> dict[str, list[str]]:
-    """Return the app connections of each redis-ha pod that reports role:slave, for the pods that have any."""
+    """Return the app connections of each redis-ha pod that reports role:slave, for the pods that have any.
+
+    A connection from a pod of the environment names that pod: "<address> (<pod>)".
+    """
     replicas = [pod for pod in redis_pods(env) if reported_role(env, pod) == "slave"]
     connected = {metadata_name(pod): app_connections(env, pod) for pod in replicas}
-    return {name: clients for name, clients in connected.items() if clients}
+    if not any(connected.values()):
+        return {}
+    names = pods_by_ip(env.items("pods"))
+
+    def named(address: str) -> str:
+        pod = names.get(address.rsplit(":", 1)[0])
+        return f"{address} ({pod})" if pod else address
+
+    return {name: [named(address) for address in clients] for name, clients in connected.items() if clients}
 
 
 # Run in a Redis pod (the NetworkPolicy admits redis-ha's own pods): SET <prefix><n> <n> through redis-ha-master,

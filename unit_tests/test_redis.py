@@ -152,6 +152,9 @@ def test_app_connections_skip_the_replication_link_and_the_pod_itself():
     assert redis.app_connections(env, replica) == ["10.0.1.9:52000"]
     env = cast("Environment", FakeEnv({"pods": [replica]}, f"role:slave\n{clients}"))
     assert redis.replica_app_connections(env) == {"redis-ha-1": ["10.0.1.9:52000"]}
+    app = {"metadata": {"name": "openzaak-worker-1"}, "status": {"podIP": "10.0.1.9"}}
+    env = cast("Environment", FakeEnv({"pods": [replica, app]}, f"role:slave\n{clients}"))
+    assert redis.replica_app_connections(env) == {"redis-ha-1": ["10.0.1.9:52000 (openzaak-worker-1)"]}
 
 
 def test_sentinel_and_redis_pods_are_told_apart_by_role():

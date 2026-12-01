@@ -20,7 +20,7 @@ from podiumd_tests.json_data import entries
 from podiumd_tests.json_data import section
 from podiumd_tests.kube import KubeError
 from podiumd_tests.kube import metadata_name
-from podiumd_tests.kube import metadata_namespace
+from podiumd_tests.kube import pods_by_ip
 from podiumd_tests.process import start_process
 
 if TYPE_CHECKING:
@@ -180,10 +180,7 @@ def describe_drops(kube: Kube, path: Path) -> list[str]:
     events = entries([json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line])
     if not events:
         return []
-    pods = {
-        str(section(pod, "status").get("podIP")): f"{metadata_namespace(pod)}/{metadata_name(pod)}"
-        for pod in kube.items("pods", all_namespaces=True)
-    }
+    pods = pods_by_ip(kube.items("pods", all_namespaces=True), qualified=True)
     seen: dict[str, tuple[str, int]] = {}
     for event in events:
         summary = section(event, "summary")

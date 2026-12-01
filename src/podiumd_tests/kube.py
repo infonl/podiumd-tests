@@ -37,6 +37,7 @@ if TYPE_CHECKING:
     import subprocess  # nosec B404  # type only
 
     from collections.abc import Generator
+    from collections.abc import Iterable
     from collections.abc import Mapping
     from collections.abc import Sequence
 
@@ -337,6 +338,16 @@ def is_condition_true(item: Mapping[str, object], kind: str) -> bool:
 def metadata_namespace(item: Mapping[str, object]) -> str:
     """metadata.namespace of a Kubernetes object, or an empty string."""
     return str(section(item, "metadata").get("namespace", ""))
+
+
+def pods_by_ip(pods: Iterable[Mapping[str, object]], *, qualified: bool = False) -> dict[str, str]:
+    """Return each pod's name by its pod IP; namespace/name when qualified."""
+    return {
+        str(section(pod, "status").get("podIP")): (
+            f"{metadata_namespace(pod)}/{metadata_name(pod)}" if qualified else metadata_name(pod)
+        )
+        for pod in pods
+    }
 
 
 # Serialises refresh_context across processes: two overlapping refreshes would restore each other's switch.
