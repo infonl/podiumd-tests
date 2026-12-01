@@ -20,6 +20,7 @@ from podiumd_tests.bootstrap.names import TEST_CATALOGUS_RSIN
 from podiumd_tests.bootstrap.steps import django_secret_key
 from podiumd_tests.django_snippets import run_snippet
 from podiumd_tests.json_data import entries
+from podiumd_tests.json_data import section
 from podiumd_tests.responses import expect_status
 from podiumd_tests.seed.openzaak import ZAKEN
 from podiumd_tests.seed.openzaak import delete_zaak
@@ -109,9 +110,14 @@ def cache_for_test(env: Environment, registry: ResourceRegistry, urls: list[str]
     cache_zaken(env, urls, cached=True)
 
 
-def due_date() -> str:
-    """Return yesterday in Open Zaak's local date: an archiefactiedatum that queue_destruction accepts."""
-    return (date.today() - timedelta(days=1)).isoformat()  # noqa: DTZ011  # Open Zaak's local date
+def due_date(days: int = -1) -> str:
+    """Return the date days from today in Open Zaak's local date; yesterday is an archiefactiedatum that is due."""
+    return (date.today() + timedelta(days=days)).isoformat()  # noqa: DTZ011  # Open Zaak's local date
+
+
+def waiting_period_days(env: Environment) -> int:
+    """Return OAB's WAITING_PERIOD in days (setting oab_waiting_period_days)."""
+    return int(env.profile.settings.get("oab_waiting_period_days", "7"))
 
 
 def due_zaken(
@@ -186,10 +192,22 @@ def user_pk(oab: Sessions, api: str, role: str, user: str | None = None) -> int:
     return int(str(next(found)["pk"]))
 
 
+def list_detail(oab: Sessions, api: str, lijst: str) -> JsonObject:
+    """Return the list as the record manager sees it."""
+    return expect_status(oab("recordmanager").get(f"{api}/destruction-lists/{lijst}/"), HTTPStatus.OK).json()
+
+
 def list_status(oab: Sessions, api: str, lijst: str) -> str:
     """Return the list's status, as the record manager sees it."""
-    return str(
-        expect_status(oab("recordmanager").get(f"{api}/destruction-lists/{lijst}/"), HTTPStatus.OK).json()["status"]
+    return str(list_detail(oab, api, lijst)["status"])
+
+
+def mark_ready(oab: Sessions, api: str, lijst: str) -> None:
+    """Offer the list for review as the record manager."""
+    expect_status(
+        oab("recordmanager").post(f"{api}/destruction-lists/{lijst}/mark_ready_review/", json={}),
+        HTTPStatus.CREATED,
+        HTTPStatus.OK,
     )
 
 
@@ -216,12 +234,25 @@ def new_list(
     ).json()
     lijst = str(created["uuid"])
     if ready:
-        expect_status(
-            oab("recordmanager").post(f"{api}/destruction-lists/{lijst}/mark_ready_review/", json={}),
-            HTTPStatus.CREATED,
-            HTTPStatus.OK,
-        )
+        mark_ready(oab, api, lijst)
     return lijst
+
+
+def other_selectielijstklasse(session: requests.Session, api: str, zaak: str, current: str) -> str:
+    """Return a selectielijstklasse other than current, with a bewaartermijn, that OAB offers for the zaak."""
+    choices = expect_status(
+        session.get(f"{api}/_selectielijstklasse-choices/", params={"zaak": zaak}), HTTPStatus.OK
+    ).json()
+    # A choice without bewaartermijn has waardering blijvend_bewaren, which takes no archiefactiedatum.
+    found = [
+        str(choice["value"])
+        for choice in entries(choices)
+        if section(choice, "extraData").get("bewaartermijn") and choice["value"] != current
+    ]
+    if not found:
+        msg = f"OAB offers no selectielijstklasse with a bewaartermijn other than {current} for zaak {zaak}"
+        raise AssertionError(msg)
+    return found[0]
 
 
 def make_final(oab: Sessions, api: str, lijst: str) -> requests.Response:
@@ -252,7 +283,7 @@ def queue(oab: Sessions, api: str, lijst: str) -> JsonObject:
         HTTPStatus.OK,
         HTTPStatus.NO_CONTENT,
     )
-    return expect_status(oab("recordmanager").get(f"{api}/destruction-lists/{lijst}/"), HTTPStatus.OK).json()
+    return list_detail(oab, api, lijst)
 
 
 def run_destruction(env: Environment, oab: Sessions, api: str, lijst: str, timeout: float = 120) -> str:
@@ -266,7 +297,7 @@ def processed_status(oab: Sessions, api: str, lijst: str, timeout: float) -> str
     """Wait until OAB has finished processing the list; its processingStatus (succeeded, failed)."""
 
     def processed() -> str | None:
-        found = expect_status(oab("recordmanager").get(f"{api}/destruction-lists/{lijst}/"), HTTPStatus.OK).json()
+        found = list_detail(oab, api, lijst)
         return None if found["processingStatus"] in {"new", "queued", "processing"} else str(found["processingStatus"])
 
     return wait_until(processed, timeout=timeout, description=f"destruction of list {lijst}")
@@ -281,6 +312,15 @@ def report_config(parts: ZaaktypeParts) -> dict[str, object]:
         "resultaattype": parts.resultaattypen[0],
         "informatieobjecttype": parts.informatieobjecttype,
     }
+
+
+def report_zaken(openzaak: ApiClient, parts: ZaaktypeParts, naam: str) -> list[JsonObject]:
+    """Return the zaken of the test zaaktype that hold the destruction report of the list named naam."""
+    return [
+        zaak
+        for zaak in openzaak.list(f"{ZAKEN}/zaken", {"zaaktype": parts.zaaktype})
+        if naam in str(zaak.get("toelichting") or "")
+    ]
 
 
 def destroy(  # noqa: PLR0913  # the list, OAB, and Open Zaak that gets its report
@@ -299,14 +339,11 @@ def destroy(  # noqa: PLR0913  # the list, OAB, and Open Zaak that gets its repo
 
     The report goes to a zaak of the test zaaktype (ArchiveConfig fields of report_config).
     """
-    naam = str(
-        expect_status(oab("recordmanager").get(f"{api}/destruction-lists/{lijst}/"), HTTPStatus.OK).json()["name"]
-    )
+    naam = str(list_detail(oab, api, lijst)["name"])
 
     def delete_report() -> None:
-        for rapport in openzaak.list(f"{ZAKEN}/zaken", {"zaaktype": parts.zaaktype}):
-            if naam in str(rapport.get("toelichting") or ""):
-                delete_zaak(openzaak, str(rapport["url"]), with_documents=True)
+        for rapport in report_zaken(openzaak, parts, naam):
+            delete_zaak(openzaak, str(rapport["url"]), with_documents=True)
 
     registry.add(f"destruction report of {naam}", delete_report)
     if retry:  # OAB processes a failed list at once when it is queued again

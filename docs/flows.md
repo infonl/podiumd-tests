@@ -28,7 +28,7 @@ Scenarios: test functions; Tests: the runs pytest collects.
 | KISS finds kennisartikelen, VAC's and websites | `kiss-zoeken` | 5 | 10 |
 | Changes reach subscribers through Open Notificaties | `notificaties` | 16 | 20 |
 | Notifications and queued work survive an outage | `wachtrij` | 8 | 14 |
-| Open Archiefbeheer destroys a zaak | `archiefvernietiging` | 10 | 10 |
+| Open Archiefbeheer destroys a zaak | `archiefvernietiging` | 12 | 12 |
 
 ## Inwoner or company logs in with DigiD or eHerkenning
 
@@ -756,6 +756,7 @@ Steps, the scenario of `tests/component/openarchiefbeheer/test_vernietiging.py::
 - And the list is deleted
 - And the zaak is gone from Open Zaak
 - And the destruction report names the zaak with its metadata columns
+- And the report is a zaak with the configured resultaat, status and document type
 
 | Test | Checks | Tier | Known issue |
 | --- | --- | --- | --- |
@@ -763,11 +764,13 @@ Steps, the scenario of `tests/component/openarchiefbeheer/test_vernietiging.py::
 | [test_vernietiging.py::test_destruction_deletes_a_zac_zaak_and_its_document](../tests/component/openarchiefbeheer/test_vernietiging.py) | OAB deletes the documents of the zaak, then the zaak; ZAC drops the zaak. | chaos | open-archiefbeheer-8 |
 | [test_vernietiging.py::test_destruction_deletes_the_besluit_and_its_document](../tests/component/openarchiefbeheer/test_vernietiging.py) | OAB deletes the zaak's besluit with its besluitinformatieobject and the document it links. | chaos |  |
 | [test_vernietiging.py::test_destruction_deletes_the_productaanvraag_of_the_zaak](../tests/component/openarchiefbeheer/test_vernietiging.py) | OAB deletes the productaanvraag object linked to the zaak before it deletes the zaak itself. | chaos |  |
-| [test_vernietiging.py::test_destruction_deletes_the_zaak_and_leaves_a_report](../tests/component/openarchiefbeheer/test_vernietiging.py) | The destruction deletes the zaak in Open Zaak; the report keeps its metadata (TA reg-170). | chaos |  |
+| [test_vernietiging.py::test_destruction_deletes_the_zaak_and_leaves_a_report](../tests/component/openarchiefbeheer/test_vernietiging.py) | The destruction deletes the zaak in Open Zaak; the report keeps its metadata in a zaak of the configured types. | chaos |  |
+| [test_vernietiging.py::test_destruction_keeps_the_klantcontact_about_the_zaak](../tests/component/openarchiefbeheer/test_vernietiging.py) | Open Archiefbeheer deletes the zaak and leaves its klantcontact in Open Klant. | chaos |  |
 | [test_vernietiging.py::test_destruction_waits_and_can_be_aborted](../tests/component/openarchiefbeheer/test_vernietiging.py) | Started destruction is planned after the waiting period, and aborting returns the list (TA reg-170 ABC-034). | full |  |
 | [test_vernietiging.py::test_reviewer_and_record_manager_get_their_mails](../tests/component/openarchiefbeheer/test_vernietiging.py) | OAB mails the reviewer when a list is ready to review, and its author when the reviewer requests changes. | chaos |  |
 | [test_vernietiging.py::test_short_procedure_destruction_leaves_a_report](../tests/component/openarchiefbeheer/test_vernietiging.py) | After a short-procedure destruction the report lists the zaak with its metadata columns. | chaos |  |
 | [test_vernietiging.py::test_short_procedure_list_cannot_go_to_the_archivist](../tests/component/openarchiefbeheer/test_vernietiging.py) | With the short procedure, the reviewer's acceptance makes the list ready to delete; the archivist cannot review it. | chaos |  |
+| [test_vernietiging.py::test_zaak_not_yet_due_is_not_destroyed](../tests/component/openarchiefbeheer/test_vernietiging.py) | OAB refuses to plan, or fails to destroy, a zaak whose archiefactiedatum has not passed. | chaos |  |
 | [test_vernietiging.py::test_zaak_reopened_in_zac_is_not_destroyed](../tests/component/openarchiefbeheer/test_vernietiging.py) | Reopening clears the zaak's archiefnominatie and archiefactiedatum in Open Zaak, so the zaak is not due. | chaos | open-archiefbeheer-9 |
 
 ## Not covered by tests
@@ -777,7 +780,7 @@ Steps of the flows above that no test follows; the work list for new tests.
 - Notifications and queued work survive an outage:
   - A lost Celery task message of Open Zaak's notificatie or Open Formulieren's registration: only Open Notificaties' delivery task is tested.
 - Open Archiefbeheer destroys a zaak:
-  - The klantcontacten in Open Klant about a destroyed zaak: no test.
+  - The onderwerpobject that links a klantcontact in Open Klant to a destroyed zaak: Open Archiefbeheer deletes only one a zaakobject points to, which Open Zaak refuses for Open Klant (401); the test checks only that the klantcontact stays.
 
 ## Integration modules without a test in a flow
 

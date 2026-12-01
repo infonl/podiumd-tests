@@ -196,3 +196,31 @@ def test_destroy_fails_when_the_list_is_not_deleted(fake_http, page_env):
     failed = {"processingStatus": "failed", "status": "ready_to_delete"}
     with pytest.raises(AssertionError, match="ended failed with status ready_to_delete"):
         _destroy(fake_http, page_env, ResourceRegistry("run"), failed)
+
+
+def test_other_selectielijstklasse_skips_the_current_and_blijvend_bewaren(fake_http):
+    choices = [
+        {"value": "slk-current", "extraData": {"bewaartermijn": "P10Y"}},
+        {"value": "slk-blijvend", "extraData": {"bewaartermijn": None}},
+        {"value": "slk-other", "extraData": {"bewaartermijn": "P5Y"}},
+    ]
+    sent = fake_http({"/api/v1/_selectielijstklasse-choices/": (200, choices)})
+    assert oab.other_selectielijstklasse(requests.Session(), API, "z-1", "slk-current") == "slk-other"
+    assert "zaak=z-1" in str(sent[0].url)
+    fake_http({"/api/v1/_selectielijstklasse-choices/": (200, choices[:2])})
+    with pytest.raises(AssertionError, match="no selectielijstklasse with a bewaartermijn other than slk-current"):
+        oab.other_selectielijstklasse(requests.Session(), API, "z-1", "slk-current")
+
+
+def test_report_zaken_are_the_zaken_naming_the_list():
+    zaken = [{"toelichting": "Destruction report of list: lijst-1"}, {"toelichting": None}, {"toelichting": "other"}]
+    openzaak = SimpleNamespace(list=lambda _path, params: zaken if params == {"zaaktype": "zt"} else [])
+    found = oab.report_zaken(openzaak, SimpleNamespace(zaaktype="zt"), "lijst-1")  # pyright: ignore[reportArgumentType]
+    assert found == zaken[:1]
+
+
+def test_waiting_period_is_7_days_unless_the_profile_sets_it(profile_factory):
+    default = SimpleNamespace(profile=profile_factory())
+    none = SimpleNamespace(profile=profile_factory(settings={"oab_waiting_period_days": "0"}))
+    assert (oab.waiting_period_days(default), oab.waiting_period_days(none)) == (7, 0)  # pyright: ignore[reportArgumentType]
+    assert oab.due_date(1) == (date.today() + timedelta(days=1)).isoformat()  # noqa: DTZ011  # as due_date

@@ -13,10 +13,7 @@ from typing import TYPE_CHECKING
 import pytest
 
 from podiumd_tests.auth.keycloak_admin import user_email
-from podiumd_tests.bootstrap.bpmn import SELECT
-from podiumd_tests.bootstrap.bpmn import SIGN
-from podiumd_tests.bootstrap.bpmn import SUMMARY
-from podiumd_tests.bootstrap.bpmn import complete_intake
+from podiumd_tests.bootstrap import bpmn
 from podiumd_tests.bootstrap.names import PREFIX
 from podiumd_tests.bootstrap.names import PRODUCTAANVRAAG_OBJECTTYPE
 from podiumd_tests.bootstrap.names import TEST_ZAAKTYPE
@@ -27,17 +24,20 @@ from podiumd_tests.mailpit import received
 from podiumd_tests.oab import cache_for_test
 from podiumd_tests.oab import destroy
 from podiumd_tests.oab import due_date
+from podiumd_tests.oab import list_detail
 from podiumd_tests.oab import list_status
 from podiumd_tests.oab import new_list
 from podiumd_tests.oab import queue
 from podiumd_tests.oab import ready_to_delete
 from podiumd_tests.oab import report_config
+from podiumd_tests.oab import report_zaken
 from podiumd_tests.oab import review
 from podiumd_tests.oab import run_destruction
+from podiumd_tests.oab import waiting_period_days
 from podiumd_tests.responses import REFUSED
 from podiumd_tests.responses import expect_status
-from podiumd_tests.seed.objecten import make_productaanvraag
-from podiumd_tests.seed.objecten import objecttype_url
+from podiumd_tests.seed import objecten as objecten_seed
+from podiumd_tests.seed import openklant as klanten
 from podiumd_tests.seed.openzaak import DELETE_WITH_RESULTAAT_FIXED
 from podiumd_tests.seed.openzaak import DOCUMENTEN
 from podiumd_tests.seed.openzaak import ZAKEN
@@ -78,6 +78,7 @@ REG_171 = pytest.mark.source(
     "TA regression/171-oab-short-procedure.spec.ts",
     "OAB's short procedure: the full process with the archivist skipped.",
 )
+MANUAL = "upstream maykinmedia/open-archiefbeheer backend/docs/manual"
 
 
 @pytest.mark.tc("ABC-024")
@@ -100,8 +101,7 @@ def test_destruction_waits_and_can_be_aborted(
     lijst = ready_to_delete(oab, api, zaak, registry)
     planned = queue(oab, api, lijst).get("plannedDestructionDate")
     assert planned
-    # OAB's WAITING_PERIOD, 7 days by default; an environment may set it to 0 (settings.oab_waiting_period_days).
-    if int(podiumd_env.profile.settings.get("oab_waiting_period_days", "7")) > 0:
+    if waiting_period_days(podiumd_env) > 0:
         assert str(planned) > today()
     else:
         assert str(planned) >= today()
@@ -132,6 +132,10 @@ REPORT_COLUMNS = ("Zaak Identificatie", "Zaaktype Identificatie", "Resultaat", "
 @pytest.mark.usefixtures("destruction_fails_before_1_31")
 @pytest.mark.tc("ABC-032", "ABC-033")
 @REG_170
+@pytest.mark.source(
+    f"{MANUAL}/3-administrator/3.4-vernietigingsrapport-configureren.rst",
+    "The destruction report is a zaak with the configured resultaat, status and informatieobjecttype.",
+)
 @pytest.mark.scenario("""
     Given a vernietigingslijst of one closed zaak that the reviewer and the archivist accepted
     When the record manager starts the destruction and it runs
@@ -139,6 +143,7 @@ REPORT_COLUMNS = ("Zaak Identificatie", "Zaaktype Identificatie", "Resultaat", "
     And the list is deleted
     And the zaak is gone from Open Zaak
     And the destruction report names the zaak with its metadata columns
+    And the report is a zaak with the configured resultaat, status and document type
 """)
 def test_destruction_deletes_the_zaak_and_leaves_a_report(
     podiumd_env: Environment,
@@ -150,14 +155,34 @@ def test_destruction_deletes_the_zaak_and_leaves_a_report(
     registry: ResourceRegistry,
     oab_config: Callable[..., None],
 ) -> None:
-    """The destruction deletes the zaak in Open Zaak; the report keeps its metadata (TA reg-170)."""
-    oab_config("ArchiveConfig", **report_config(parts))
+    """The destruction deletes the zaak in Open Zaak; the report keeps its metadata in a zaak of the configured types."""
+    config = report_config(parts)
+    oab_config("ArchiveConfig", **config)
     lijst = ready_to_delete(oab, api, zaak, registry)
     with symptom():
         report = destroy(podiumd_env, oab, api, lijst, openzaak=openzaak, parts=parts, registry=registry)
     openzaak.request("GET", str(zaak["url"]), HTTPStatus.NOT_FOUND)
     assert str(zaak["identificatie"]) in report
     assert [c for c in REPORT_COLUMNS if c not in report] == []
+    rapporten = report_zaken(openzaak, parts, str(list_detail(oab, api, lijst)["name"]))
+    expected = {
+        "resultaattype": config["resultaattype"],
+        "statustype": config["statustype"],
+        "informatieobjecttypen": [config["informatieobjecttype"]],
+    }
+    assert [_report_types(openzaak, rapport) for rapport in rapporten] == [expected]
+
+
+def _report_types(openzaak: ApiClient, rapport: JsonObject) -> dict[str, object]:
+    """The types of the report zaak's resultaat, status and documents."""
+    documenten = openzaak.list(f"{ZAKEN}/zaakinformatieobjecten", {"zaak": str(rapport["url"])})
+    return {
+        "resultaattype": openzaak.get(str(rapport["resultaat"])).get("resultaattype"),
+        "statustype": openzaak.get(str(rapport["status"])).get("statustype"),
+        "informatieobjecttypen": [
+            openzaak.get(str(d["informatieobject"])).get("informatieobjecttype") for d in documenten
+        ],
+    }
 
 
 @pytest.mark.destructive
@@ -183,8 +208,8 @@ def test_destruction_deletes_the_productaanvraag_of_the_zaak(
 ) -> None:
     """OAB deletes the productaanvraag object linked to the zaak before it deletes the zaak itself."""
     kenmerk = registry.tagged("oab-productaanvraag")
-    aanvraag = make_productaanvraag(
-        objecten, registry, objecttype_url(podiumd_env, PRODUCTAANVRAAG_OBJECTTYPE), kenmerk, kenmerk
+    aanvraag = objecten_seed.make_productaanvraag(
+        objecten, registry, objecten_seed.objecttype_url(podiumd_env, PRODUCTAANVRAAG_OBJECTTYPE), kenmerk, kenmerk
     )
     link = {
         "zaak": zaak["url"],
@@ -199,8 +224,68 @@ def test_destruction_deletes_the_productaanvraag_of_the_zaak(
     objecten.request("GET", str(aanvraag["url"]), HTTPStatus.NOT_FOUND)
 
 
-def _is_in_open_zaak(openzaak: ApiClient, url: str) -> bool:
-    return openzaak.request("GET", url, HTTPStatus.OK, HTTPStatus.NOT_FOUND).status_code == HTTPStatus.OK
+def _is_in(client: ApiClient, url: str) -> bool:
+    return client.request("GET", url, HTTPStatus.OK, HTTPStatus.NOT_FOUND).status_code == HTTPStatus.OK
+
+
+@pytest.mark.destructive
+@pytest.mark.requires("openklant")
+@pytest.mark.source(
+    "podiumd-tests",
+    "A klantcontact about a zaak is a record of the KCC; destroying the zaak in Open Archiefbeheer must not delete it.",
+)
+@pytest.mark.scenario("""
+    Given a closed zaak with a klantcontact about it in Open Klant, as KISS records it
+    And a vernietigingslijst of the zaak that the reviewer and the archivist accepted
+    When the destruction runs
+    Then the zaak is gone from Open Zaak
+    And the klantcontact is still in Open Klant
+""")
+def test_destruction_keeps_the_klantcontact_about_the_zaak(
+    podiumd_env: Environment,
+    oab: Callable[[str], requests.Session],
+    api: str,
+    openzaak: ApiClient,
+    openklant: ApiClient,
+    zaak: JsonObject,
+    registry: ResourceRegistry,
+) -> None:
+    """Open Archiefbeheer deletes the zaak and leaves its klantcontact in Open Klant."""
+    klantcontact = klanten.make_klantcontact(openklant, registry)
+    klanten.make_onderwerpobject(openklant, registry, klantcontact, str(zaak["uuid"]))
+    run_destruction(podiumd_env, oab, api, ready_to_delete(oab, api, zaak, registry))
+    assert (_is_in(openzaak, str(zaak["url"])), _is_in(openklant, str(klantcontact["url"]))) == (False, True)
+
+
+@pytest.mark.destructive
+@pytest.mark.source(
+    f"{MANUAL}/1-record-manager/1.7-vernietigingslijst-vernietigen.rst",
+    "A zaak is destroyed only once its archiefactiedatum has passed.",
+)
+@pytest.mark.scenario("""
+    Given a closed zaak whose archiefactiedatum is tomorrow
+    And a vernietigingslijst of the zaak that the reviewer and the archivist accepted
+    When the record manager starts the destruction and it runs at once
+    Then the destruction fails, or is refused where the waiting period is 0 days
+    And the zaak is still in Open Zaak
+""")
+def test_zaak_not_yet_due_is_not_destroyed(
+    podiumd_env: Environment,
+    oab: Callable[[str], requests.Session],
+    api: str,
+    openzaak: ApiClient,
+    closed_zaak: Callable[..., JsonObject],
+    registry: ResourceRegistry,
+) -> None:
+    """OAB refuses to plan, or fails to destroy, a zaak whose archiefactiedatum has not passed."""
+    zaak = closed_zaak(archiefactiedatum=due_date(days=1))
+    lijst = ready_to_delete(oab, api, zaak, registry)
+    if waiting_period_days(podiumd_env) > 0:
+        assert run_destruction(podiumd_env, oab, api, lijst) == "failed"
+    else:
+        started = oab("recordmanager").post(f"{api}/destruction-lists/{lijst}/queue_destruction/", json={})
+        expect_status(started, HTTPStatus.BAD_REQUEST)
+    assert _is_in(openzaak, str(zaak["url"]))
 
 
 @pytest.mark.destructive
@@ -229,7 +314,7 @@ def test_destruction_deletes_the_besluit_and_its_document(
     link = link_besluit_document(openzaak, registry, besluit, document)
     # The list itself may fail on the zaak (open-archiefbeheer-4); the besluiten go first.
     run_destruction(podiumd_env, oab, api, ready_to_delete(oab, api, zaak, registry))
-    left = [url for url in (besluit["url"], link["url"], document["url"]) if _is_in_open_zaak(openzaak, str(url))]
+    left = [url for url in (besluit["url"], link["url"], document["url"]) if _is_in(openzaak, str(url))]
     assert left == []
 
 
@@ -359,10 +444,13 @@ def fixture_zac_zaak_on_list(
     """
     zac_url, uuid = urls["zac"], str(bpmn_zaak["uuid"])
     document = uploaded_document(zac, zac_url, bpmn_zaak, registry, suffix="pdf")
-    complete_intake(zac, zac_url, bpmn_zaak, (zac_group, ADMIN.username))
-    for task, field in ((SELECT, "ZAAK_Documenten_Ondertekenen_Selectie"), (SIGN, "ZAAK_Documenten_Te_Ondertekenen")):
+    bpmn.complete_intake(zac, zac_url, bpmn_zaak, (zac_group, ADMIN.username))
+    for task, field in (
+        (bpmn.SELECT, "ZAAK_Documenten_Ondertekenen_Selectie"),
+        (bpmn.SIGN, "ZAAK_Documenten_Te_Ondertekenen"),
+    ):
         complete_task(zac, zac_url, open_task(zac, zac_url, uuid, task), {field: []})
-    complete_task(zac, zac_url, open_task(zac, zac_url, uuid, SUMMARY), {})
+    complete_task(zac, zac_url, open_task(zac, zac_url, uuid, bpmn.SUMMARY), {})
     url = openzaak.url(f"{ZAKEN}/zaken/{uuid}")
     zaak = openzaak.request("PATCH", url, HTTPStatus.OK, json={"archiefactiedatum": due_date()}).json()
     if zaak.get("archiefnominatie") != "vernietigen":
@@ -405,11 +493,11 @@ def test_destruction_deletes_a_zac_zaak_and_its_document(  # OAB, Open Zaak and 
     """OAB deletes the documents of the zaak, then the zaak; ZAC drops the zaak."""
     zaak, document, lijst = zac_zaak_on_list
     run_destruction(podiumd_env, oab, api, lijst)
-    assert not _is_in_open_zaak(openzaak, str(zaak["url"]))
+    assert not _is_in(openzaak, str(zaak["url"]))
     wait_unlisted(zac, urls["zac"], zaak)
     expect_status(zac.get(f"{urls['zac']}/rest/zaken/zaak/{zaak['uuid']}"), HTTPStatus.NOT_FOUND)
     with symptom():
-        assert not _is_in_open_zaak(openzaak, document)
+        assert not _is_in(openzaak, document)
 
 
 @pytest.mark.xfail(
@@ -441,7 +529,7 @@ def test_zaak_reopened_in_zac_is_not_destroyed(
     zaak, document, lijst = zac_zaak_on_list
     expect_status(heropenen(zac, urls["zac"], bpmn_zaak), HTTPStatus.OK)
     run_destruction(podiumd_env, oab, api, lijst)
-    assert (_is_in_open_zaak(openzaak, document), _is_in_open_zaak(openzaak, str(zaak["url"]))) == (True, True)
+    assert (_is_in(openzaak, document), _is_in(openzaak, str(zaak["url"]))) == (True, True)
 
 
 # OAB's mails per event: (EmailConfig field prefix, the user who gets it).
@@ -480,9 +568,7 @@ def test_reviewer_and_record_manager_get_their_mails(  # OAB, its config and Mai
     }
     oab_config("EmailConfig", **fields)
     lijst = new_list(oab, api, zaak, registry)
-    naam = str(
-        expect_status(oab("recordmanager").get(f"{api}/destruction-lists/{lijst}/"), HTTPStatus.OK).json()["name"]
-    )
+    naam = str(list_detail(oab, api, lijst)["name"])
     proposals = [{"zaakUrl": zaak["url"], "feedback": "bewaren"}]
     for event, role in MAILS:
         if event == "changes_requested":

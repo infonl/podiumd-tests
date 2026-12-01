@@ -54,28 +54,34 @@ def fixture_api(urls: dict[str, str]) -> str:
 @pytest.fixture(name="closed_zaak")
 def fixture_closed_zaak(
     podiumd_env: Environment, openzaak: ApiClient, registry: ResourceRegistry, parts: ZaaktypeParts
-) -> Callable[[], JsonObject]:
+) -> Callable[..., JsonObject]:
     """Makes a zaak of the test that ended two days ago with archiefnominatie vernietigen, in OAB's zaken cache.
 
-    Its archiefactiedatum is yesterday, not ten years ahead: queue_destruction accepts it.
+    Its archiefactiedatum is yesterday, not ten years ahead: queue_destruction accepts it. Keyword archiefactiedatum
+    sets another date.
     """
     if not parts.resultaattypen:
         pytest.skip("test zaaktype has no resultaattype (Selectielijst API was unreachable at bootstrap)")
-    return lambda: _closed_zaak(podiumd_env, openzaak, registry, parts)
+    return lambda **fields: _closed_zaak(podiumd_env, openzaak, registry, parts, **fields)
 
 
 @pytest.fixture(name="zaak")
-def fixture_zaak(closed_zaak: Callable[[], JsonObject]) -> JsonObject:
+def fixture_zaak(closed_zaak: Callable[..., JsonObject]) -> JsonObject:
     """One closed zaak of the test, in OAB's zaken cache."""
     return closed_zaak()
 
 
 def _closed_zaak(
-    podiumd_env: Environment, openzaak: ApiClient, registry: ResourceRegistry, parts: ZaaktypeParts
+    podiumd_env: Environment,
+    openzaak: ApiClient,
+    registry: ResourceRegistry,
+    parts: ZaaktypeParts,
+    archiefactiedatum: str | None = None,
 ) -> JsonObject:
     gezet = datetime.now(UTC) - timedelta(days=2)
     zaak = close_zaak(openzaak, make_zaak(openzaak, registry, parts.zaaktype), parts, gezet)
-    zaak = openzaak.request("PATCH", str(zaak["url"]), HTTPStatus.OK, json={"archiefactiedatum": due_date()}).json()
+    datum = {"archiefactiedatum": archiefactiedatum or due_date()}
+    zaak = openzaak.request("PATCH", str(zaak["url"]), HTTPStatus.OK, json=datum).json()
     cache_for_test(podiumd_env, registry, [str(zaak["url"])])
     return zaak
 

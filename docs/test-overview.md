@@ -12,14 +12,14 @@ component and integration, without and with the destructive tests; the test suit
 | Tier | Tests | Scenarios | Expected failures |
 | --- | --- | --- | --- |
 | smoke | 247 | 45 | 12 |
-| component | 1047 | 610 | 73 |
+| component | 1050 | 612 | 74 |
 | integration | 270 | 158 | 38 |
 | perf | 80 | 9 | 0 |
-| **full tier** | **1451** | **752** | **92** |
-| **chaos tier** | **113** | **61** | **31** |
-| **test suite** | **1644** | **822** | **123** |
+| **full tier** | **1452** | **752** | **93** |
+| **chaos tier** | **115** | **63** | **31** |
+| **test suite** | **1647** | **824** | **124** |
 
-Unit tests (`unit_tests/`, functions): 1131. Perf endpoints (`perf/runs.py`): 32.
+Unit tests (`unit_tests/`, functions): 1134. Perf endpoints (`perf/runs.py`): 32.
 
 ## Per area
 
@@ -44,7 +44,7 @@ Unit tests (`unit_tests/`, functions): 1131. Perf endpoints (`perf/runs.py`): 32
 | component | kiss | 66 | 22 |
 | component | objecten | 18 | 8 |
 | component | omc | 3 | 2 |
-| component | openarchiefbeheer | 38 | 32 |
+| component | openarchiefbeheer | 41 | 34 |
 | component | openbeheer | 4 | 4 |
 | component | openformulieren | 12 | 9 |
 | component | openinwoner | 36 | 25 |
@@ -119,13 +119,13 @@ The origin of each test's first source marker (`sources.ORIGINS`).
 | PI | 53 |
 | POO | 10 |
 | PZW | 49 |
-| TA | 292 |
+| TA | 289 |
 | ZAC | 12 |
-| draaiboek | 87 |
+| draaiboek | 85 |
 | external | 216 |
 | hosting | 40 |
-| podiumd-tests | 536 |
-| upstream | 263 |
+| podiumd-tests | 537 |
+| upstream | 270 |
 
 ## Expected failures per known issue
 
@@ -148,7 +148,7 @@ Ids of infonl/podiumd-known-issues.
 | omc-3 | 1 |
 | omc-4 | 1 |
 | open-archiefbeheer-1 | 1 |
-| open-archiefbeheer-2 | 1 |
+| open-archiefbeheer-2 | 2 |
 | open-archiefbeheer-3 | 1 |
 | open-archiefbeheer-5 | 1 |
 | open-archiefbeheer-6 | 1 |
