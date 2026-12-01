@@ -184,6 +184,6 @@ def test_audittrail_goes_with_the_deleted_object(
 ) -> None:
     """The audittrail of a zaak, document or besluit holds its create and change, and is empty after its DELETE."""
     url = make(openzaak, registry, parts)
-    assert audittrail(podiumd_env, url) == trail
+    assert [entry[:2] for entry in audittrail(podiumd_env, url)] == trail
     delete(openzaak, url)
     assert audittrail(podiumd_env, url) == []

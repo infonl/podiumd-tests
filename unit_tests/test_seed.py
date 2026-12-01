@@ -283,10 +283,16 @@ def test_delete_zaak_with_documents_accepts_500_once_the_zaak_is_gone(fake_http)
     ]
 
 
+def test_download_accepts_any_content_type(fake_http):
+    sent = fake_http({"/v1/documenten/d1/download": (200, b"ptest")})
+    response = openzaak.download(api(), {"url": f"{API}/documenten/d1"})
+    assert (response.content, sent[0].headers["Accept"]) == (b"ptest", "*/*")
+
+
 def test_audittrail_reads_the_entries_of_the_hoofdobject(env_factory, fake_runner):
     fake_runner.answers["get deployments"] = (0, json.dumps({"items": [{"metadata": {"name": "openzaak"}}]}))
-    fake_runner.answers["exec -i deploy/openzaak"] = (0, 'PTEST_VALUE=[["zaak", "create"], ["rol", "create"]]\n')
-    assert openzaak.audittrail(env_factory(), ZAAK) == [("zaak", "create"), ("rol", "create")]
+    fake_runner.answers["exec -i deploy/openzaak"] = (0, 'PTEST_VALUE=[["zaak", "create", "ptest-id", "ptest"]]\n')
+    assert openzaak.audittrail(env_factory(), ZAAK) == [("zaak", "create", "ptest-id", "ptest")]
     assert json.dumps({"url": ZAAK}).strip("{}") in fake_runner.stdins[-1]
 
 

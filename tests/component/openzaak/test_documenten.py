@@ -21,6 +21,7 @@ from podiumd_tests.responses import invalid_names
 from podiumd_tests.seed.catalogi import make_concept_iot
 from podiumd_tests.seed.openzaak import DOCUMENTEN
 from podiumd_tests.seed.openzaak import ZAKEN
+from podiumd_tests.seed.openzaak import download
 from podiumd_tests.seed.openzaak import link_document
 from podiumd_tests.seed.openzaak import make_besluit
 from podiumd_tests.seed.openzaak import make_document
@@ -188,8 +189,8 @@ def test_large_documents_with_the_same_name_keep_their_own_content(
         unlocked = list(pool.map(unlock, documents))
     stored = []
     for document in documents:
-        download = openzaak.http.get(f"{document['url']}/download", headers={**openzaak.headers(), "Accept": "*/*"})
-        stored.append(download.content if download.status_code == HTTPStatus.OK else b"")
+        response = download(openzaak, document)
+        stored.append(response.content if response.status_code == HTTPStatus.OK else b"")
     assert unlocked == [HTTPStatus.NO_CONTENT for _ in range(SAME_NAME_UPLOADS)]
     assert [s == c for s, c in zip(stored, contents, strict=True)] == [True for _ in range(SAME_NAME_UPLOADS)]
 

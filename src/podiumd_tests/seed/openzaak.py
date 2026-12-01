@@ -35,6 +35,8 @@ from podiumd_tests.wait import wait_until
 if TYPE_CHECKING:
     from collections.abc import Callable
 
+    import requests
+
     from podiumd_tests.clients.api import ApiClient
     from podiumd_tests.environment import Environment
     from podiumd_tests.json_data import JsonObject
@@ -124,10 +126,13 @@ def delete_zaak(
         openzaak.delete(document)
 
 
-def audittrail(env: Environment, url: str) -> list[tuple[str, str]]:
-    """Return (resource, actie) per audittrail entry of a zaak, document or besluit, oldest first."""
+def audittrail(env: Environment, url: str) -> list[tuple[str, ...]]:
+    """Return (resource, actie, gebruikersId, gebruikersWeergave) per audittrail entry of a zaak, document or besluit.
+
+    Oldest first; the gebruiker is the user_id and user_representation in the token of the client that made the change.
+    """
     found = run_snippet(env.kube, env.deployment_for("openzaak"), "openzaak_audittrail", {"url": url})
-    return [(str(resource), str(actie)) for resource, actie in cast("list[list[object]]", found)]
+    return [tuple(str(value) for value in entry) for entry in cast("list[list[object]]", found)]
 
 
 def make_zaak(openzaak: ApiClient, registry: ResourceRegistry, zaaktype: str, **fields: object) -> JsonObject:
@@ -383,6 +388,11 @@ def link_document(
     """Create a zaakinformatieobject linking a document to a zaak."""
     body = {"zaak": zaak["url"], "informatieobject": document["url"], "titel": registry.tagged("koppeling")}
     return _create(openzaak, registry, f"{ZAKEN}/zaakinformatieobjecten", body)
+
+
+def download(openzaak: ApiClient, document: JsonObject) -> requests.Response:
+    """GET the content of a document; the response, whatever its status."""
+    return openzaak.http.get(f"{document['url']}/download", headers={**openzaak.headers(), "Accept": "*/*"})
 
 
 def objectinformatieobjecten(openzaak: ApiClient, document: JsonObject) -> list[JsonObject]:
