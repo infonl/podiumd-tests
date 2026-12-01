@@ -17,6 +17,7 @@ from typing import cast
 import pytest
 
 from podiumd_tests import workloads
+from podiumd_tests import zac as zac_app
 from podiumd_tests import zac_beheer
 from podiumd_tests import zac_documents
 from podiumd_tests.bootstrap.steps import ADMIN
@@ -29,7 +30,6 @@ from podiumd_tests.responses import expect_status
 from podiumd_tests.wait import wait_until
 from podiumd_tests.zac import GERELATEERD
 from podiumd_tests.zac import LIST_TIMEOUT
-from podiumd_tests.zac import POLICIES
 from podiumd_tests.zac import afronden_intake
 from podiumd_tests.zac import assignment
 from podiumd_tests.zac import koppel
@@ -134,12 +134,15 @@ def test_started_task_is_in_mijn_taken(
 @ZAAK_LIFECYCLE
 @THROWAWAY
 @TAKEN_ZAAKTYPE
+@pytest.mark.source(zac_app.MANUAL, "Intake afronden: offered only once every Aanvullende informatie taak is afgerond.")
 @pytest.mark.scenario("""
     Given a zaak in ZAC, gerelateerd to another zaak
     When the behandelaar starts the taak Aanvullende informatie with opschorten until its fatale datum
     Then the zaak is opgeschort, its streefdatum and fatale datum moved by those days; the other zaak is not
+    And ZAC does not offer to finish the intake
     When the behandelaar completes the taak with hervatten
     Then the zaak is no longer opgeschort, and its dates moved back by the days not used
+    And ZAC offers to finish the intake
     And ZAC refuses a second Aanvullende informatie with opschorten: a zaak is opgeschort once
 """)
 def test_aanvullende_informatie_with_opschorten_suspends_once_until_hervatten(
@@ -149,7 +152,10 @@ def test_aanvullende_informatie_with_opschorten_suspends_once_until_hervatten(
     start_taak: Callable[..., JsonObject],
     zac_group: str,
 ) -> None:
-    """zaakOpschorten suspends only the zaak until the task's fatale datum; zaakHervatten resumes it; never again."""
+    """zaakOpschorten suspends only the zaak until the task's fatale datum; zaakHervatten resumes it; never again.
+
+    INTAKE_AFRONDEN is offered only while the taak is not open.
+    """
     zac_url = urls["zac"]
     zaak, ander = zac_taken_zaak(), zac_taken_zaak()
     expect_status(koppel(zac, zac_url, zaak, ander, GERELATEERD), HTTPStatus.OK, HTTPStatus.NO_CONTENT)
@@ -159,10 +165,12 @@ def test_aanvullende_informatie_with_opschorten_suspends_once_until_hervatten(
     assert (opgeschort["isOpgeschort"], _dates(opgeschort)) == (True, moved_dates(zaak, SUSPENSION_DAYS))
     ongemoeid = read_zaak(zac, zac_url, str(ander["uuid"]))
     assert (ongemoeid["isOpgeschort"], _dates(ongemoeid)) == (False, _dates(ander))
+    assert "INTAKE_AFRONDEN" not in _acties(zac, zac_url, zaak)
 
     complete_task(zac, zac_url, taak, {"zaakHervatten": "true"})
     hervat = read_zaak(zac, zac_url, str(zaak["uuid"]))
     assert (hervat["isOpgeschort"], _dates(hervat)) == (False, _dates(zaak))
+    assert "INTAKE_AFRONDEN" in _acties(zac, zac_url, zaak)
     again = start_human_task(
         zac, zac_url, zaak, AANVULLENDE_INFORMATIE, zac_group, fataledatum=fataledatum, taakdata=OPSCHORTEN
     )
@@ -295,26 +303,40 @@ def _document(zac: requests.Session, zac_url: str, zaak: JsonObject, document: J
 @ZAC_TEAM
 @THROWAWAY
 @TAKEN_ZAAKTYPE
+@pytest.mark.source(zac_app.MANUAL, "Taakgegevens: a taak switched off in the zaakafhandelparameters is not offered.")
 @pytest.mark.scenario("""
     Given a zaak in behandeling in ZAC, of a zaaktype with every human task on
     Then ZAC offers the taken Goedkeuren, Advies intern, Advies extern and Document verzenden
+    When the beheerder switches Document verzenden off for the zaaktype
+    Then ZAC no longer offers Document verzenden on the zaak
     When the behandelaar starts Advies intern with a vraag and a toelichting
     Then the taak keeps both and is in Mijn taken, and the zaak cannot be afgehandeld
     When the behandelaar completes the taak with an advies
     Then the taak is afgerond with that advies and leaves Mijn taken
     And the zaak can be afgehandeld
 """)
-def test_open_advies_intern_holds_off_afhandelen(
-    zac: requests.Session, urls: dict[str, str], behandeling: JsonObject, zac_group: str
+def test_open_advies_intern_holds_off_afhandelen(  # the zaak, its zaaktype and the cleanup
+    zac: requests.Session,
+    urls: dict[str, str],
+    zac_taken_zaaktype: JsonObject,
+    behandeling: JsonObject,
+    zac_group: str,
+    registry: ResourceRegistry,
 ) -> None:
-    """The stage In behandeling offers the four human tasks; ZAAK_AFHANDELEN waits until the open one is afgerond."""
+    """The stage In behandeling offers the active human tasks; ZAAK_AFHANDELEN waits until the open one is afgerond."""
     zac_url = urls["zac"]
-    offered = wait_until(
-        lambda: {str(item.get("naam")) for item in human_tasks_offered(zac, zac_url, behandeling)} or None,
-        timeout=LIST_TIMEOUT,
-        description=f"human tasks on {behandeling['identificatie']}",
+
+    def offered() -> set[str]:
+        return {str(item.get("naam")) for item in human_tasks_offered(zac, zac_url, behandeling)}
+
+    every = wait_until(
+        lambda: offered() or None, timeout=LIST_TIMEOUT, description=f"human tasks on {behandeling['identificatie']}"
     )
-    assert offered == {GOEDKEUREN, ADVIES_INTERN, ADVIES_EXTERN, DOCUMENT_VERZENDEN}
+    assert every == {GOEDKEUREN, ADVIES_INTERN, ADVIES_EXTERN, DOCUMENT_VERZENDEN}
+    uuid = str(section(zac_taken_zaaktype, "zaaktype")["uuid"])
+    registry.add(f"human tasks of {uuid}", lambda: activate_human_tasks(zac, zac_url, uuid))
+    activate_human_tasks(zac, zac_url, uuid, DOCUMENT_VERZENDEN_POST={"actief": False})
+    assert offered() == {GOEDKEUREN, ADVIES_INTERN, ADVIES_EXTERN}
     taak = started_taak(
         zac,
         zac_url,
@@ -342,7 +364,7 @@ def test_open_advies_intern_holds_off_afhandelen(
     assert "ZAAK_AFHANDELEN" in _acties(zac, zac_url, behandeling)
 
 
-@pytest.mark.source(POLICIES, "A raadpleger reads a zaak's taken but starts none.")
+@pytest.mark.source(zac_app.POLICIES, "A raadpleger reads a zaak's taken but starts none.")
 @THROWAWAY
 @TAKEN_ZAAKTYPE
 @pytest.mark.scenario("""
