@@ -78,7 +78,11 @@ def _subscribed(request: pytest.FixtureRequest, kanaal: str, filters: dict[str, 
 
 
 def delivery(request: pytest.FixtureRequest) -> Work:
-    """Open Notificaties 1.17 keeps each delivery as a ScheduledNotification row; its beat retries one stuck in progress."""
+    """Have Open Notificaties queue the delivery of a new zaak's notificatie to a subscriber; that is the work.
+
+    Open Notificaties 1.17 keeps each delivery as a ScheduledNotification row; execute_notifications queues it again
+    once it has been in progress for 10 x NOTIFICATION_REQUESTS_TIMEOUT.
+    """
     env: Environment = request.getfixturevalue("podiumd_env")
     callback = _subscribed(request, "zaken", {"bronorganisatie": TEST_CATALOGUS_RSIN})
     url = _new_zaak(request)
@@ -119,7 +123,7 @@ def test_work_is_completed_although_its_task_message_was_lost(
     task: str,
     start: Callable[[pytest.FixtureRequest], Work],
 ) -> None:
-    """The app completes work whose task message was removed from its queue; how it recovers is in `start`'s docstring."""
+    """The app completes work whose task message was removed from its queue."""
     with worker_stopped(podiumd_env, component) as database:
         work = start(request)
         lost = lose_task(podiumd_env, database, task, work.about)

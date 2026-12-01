@@ -17,6 +17,7 @@ if TYPE_CHECKING:
     from podiumd_tests.environment import Environment
 
 ENV = cast("Environment", SimpleNamespace(kube=None))
+PROFILE = SimpleNamespace(name="test-env")
 
 
 def message(task_id, task, args):
@@ -41,8 +42,11 @@ def test_a_message_is_about_a_text_in_its_arguments_or_its_first_argument():
 
 
 def test_broker_database_is_the_number_of_a_redis_ha_url(monkeypatch):
-    variables = {"openzaak": {"redis://redis-ha-master:6379/5"}, "other": {"redis://elsewhere:6379/1"}, "top": set()}
-    variables["top"] = {"redis://redis-ha-master:6379"}
+    variables = {
+        "openzaak": {"redis://redis-ha-master.podiumd.svc.cluster.local:6379/5"},
+        "other": {"redis://elsewhere:6379/1"},
+        "top": {"redis://redis-ha-master:6379"},
+    }
     monkeypatch.setattr(
         celery_broker, "component_variables", lambda _env, component: {"CELERY_BROKER_URL": variables[component]}
     )
@@ -52,14 +56,23 @@ def test_broker_database_is_the_number_of_a_redis_ha_url(monkeypatch):
 
 
 @pytest.fixture
-def redis_calls(monkeypatch):
-    """Answer LRANGE with two messages and EVAL with "1"; return the arguments of each redis-cli call."""
+def queue():
+    return [message("t1", "app.other", ["x"]), message("t2", "app.send", ["https://oz/zaken/1"])]
+
+
+@pytest.fixture
+def redis_calls(monkeypatch, queue):
+    """Answer LRANGE with the queue and EVAL by removing that task id; return the arguments of each redis-cli call."""
     calls = []
-    queue = "\n".join((message("t1", "app.other", ["x"]), message("t2", "app.send", ["https://oz/zaken/1"])))
 
     def cli(_env, _pod, *args):
         calls.append(args)
-        return queue if "LRANGE" in args else "1\n"
+        if "LRANGE" in args:
+            return "\n".join(queue)
+        removed = [entry for entry in queue if json.loads(entry)["headers"]["id"] == args[-1]]
+        for entry in removed:
+            queue.remove(entry)
+        return f"{len(removed)}\n"
 
     monkeypatch.setattr(celery_broker, "master_pod", lambda _env: {"metadata": {"name": "redis-ha-0"}})
     monkeypatch.setattr(celery_broker, "redis_cli", cli)
@@ -72,6 +85,13 @@ def test_lose_task_removes_the_matching_message_by_id(redis_calls):
     assert redis_calls[0] == ("-n", "5", "LRANGE", "celery", "0", "-1")
     assert redis_calls[1][:3] == ("-n", "5", "EVAL")
     assert redis_calls[1][-3:] == ("1", "celery", "t2")
+
+
+@pytest.mark.usefixtures("redis_calls")
+def test_lose_task_fails_when_a_copy_stays_queued(queue):
+    queue.append(message("t3", "app.send", ["https://oz/zaken/1"]))
+    with pytest.raises(AssertionError, match="still queued"):
+        celery_broker.lose_task(ENV, 5, "app.send", "zaken/1")
 
 
 def test_remove_task_without_a_master_fails(monkeypatch):
@@ -88,12 +108,14 @@ def test_worker_stopped_scales_the_worker_to_zero(monkeypatch):
         scaled.append((workload, replicas))
         yield
 
-    monkeypatch.setattr(celery_broker, "worker_deployment", lambda _env, component: f"{component}-worker")
+    monkeypatch.setattr(celery_broker, "required_worker", lambda _env, component: f"{component}-worker")
     monkeypatch.setattr(celery_broker, "broker_database", lambda _env, _component: 5)
     monkeypatch.setattr(celery_broker, "scaled", fake_scaled)
     with celery_broker.worker_stopped(ENV, "openzaak") as database:
         assert database == 5
     assert scaled == [("deployment/openzaak-worker", 0)]
-    monkeypatch.setattr(celery_broker, "worker_deployment", lambda _env, _component: None)
-    with pytest.raises(AssertionError, match="no Celery worker Deployment"), ExitStack() as stack:
-        stack.enter_context(celery_broker.worker_stopped(ENV, "openzaak"))
+    monkeypatch.setattr(celery_broker, "broker_database", lambda _env, _component: None)
+    with pytest.raises(pytest.skip.Exception, match="broker of openzaak"), ExitStack() as stack:
+        stack.enter_context(
+            celery_broker.worker_stopped(cast("Environment", SimpleNamespace(profile=PROFILE)), "openzaak")
+        )

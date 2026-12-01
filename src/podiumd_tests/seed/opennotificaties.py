@@ -85,7 +85,8 @@ def scheduled_deliveries(env: Environment, resource_suffix: str, callback_url: s
 
 
 def dispatch_deliveries(env: Environment, resource_suffix: str, callback_url: str) -> list[int]:
-    """Have Open Notificaties queue its due deliveries now; return the ids of those about the resource to callback_url.
+    """Have Open Notificaties queue every due delivery of the environment now; return the ids of those about the
+    resource to callback_url.
 
     The ids are the first argument of the send_to_sub tasks queued for them.
     """

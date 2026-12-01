@@ -482,6 +482,9 @@ def test_worker_deployment_is_the_main_deployment_with_worker(env_factory):
     env.__dict__["deployment_names"] = ["openformulieren", "openformulieren-worker", "openzaak"]
     assert workloads.worker_deployment(env, "openformulieren") == "openformulieren-worker"
     assert workloads.worker_deployment(env, "openzaak") is None
+    assert workloads.required_worker(env, "openformulieren") == "openformulieren-worker"
+    with pytest.raises(pytest.skip.Exception, match="no worker Deployment of openzaak"):
+        workloads.required_worker(env, "openzaak")
 
 
 def _database_env(env_factory, host, *, from_config_map=False):

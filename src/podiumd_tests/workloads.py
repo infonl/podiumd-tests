@@ -748,6 +748,14 @@ def worker_deployment(env: Environment, component: str) -> str | None:
     return worker if worker in env.deployment_names else None
 
 
+def required_worker(env: Environment, component: str) -> str:
+    """Return the component's Celery worker Deployment; skip the test when it has none."""
+    worker = worker_deployment(env, component)
+    if worker is None:
+        pytest.skip(f"no worker Deployment of {component} on {env.profile.name}")
+    return worker
+
+
 @contextmanager
 def component_down(env: Environment, http: requests.Session, component: str) -> Generator[None]:
     """Run the block with the component's main deployment stopped and its root failing.

@@ -117,9 +117,7 @@ def test_no_notificatie_is_lost_while_the_notifier_is_down(  # fixtures
         deployment = podiumd_env.deployment_for(stopped)
         outage = workloads.component_down(podiumd_env, http, stopped)
     else:
-        deployment = workloads.worker_deployment(podiumd_env, "openzaak")
-        if deployment is None:
-            pytest.skip(f"no worker Deployment of openzaak on {podiumd_env.profile.name}")
+        deployment = workloads.required_worker(podiumd_env, "openzaak")
         outage = workloads.scaled(podiumd_env.kube, f"deployment/{deployment}", 0)
     callback = new_callback()
     make_abonnement(opennotificaties, registry, callback.url, "zaken", {"bronorganisatie": TEST_CATALOGUS_RSIN})
@@ -343,9 +341,7 @@ def test_no_submission_is_lost_while_the_open_formulieren_worker_is_down(
 ) -> None:
     """Every form submitted while Open Formulieren's worker is down is registered as a zaak once it is back."""
     need_bootstrap("openformulieren-form", "openformulieren-zgw-group", "openzaak-of-autorisatie")
-    worker = workloads.worker_deployment(podiumd_env, "openformulieren")
-    if worker is None:
-        pytest.skip(f"no worker Deployment of openformulieren on {podiumd_env.profile.name}")
+    worker = workloads.required_worker(podiumd_env, "openformulieren")
     before = workloads.cluster_state(podiumd_env)
     start = time.time()
     calls = {"of_submit": sender(podiumd_env, registry)}
