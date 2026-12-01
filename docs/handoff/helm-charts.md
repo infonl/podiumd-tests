@@ -111,7 +111,7 @@ Tell podiumd-tests the PR; it runs the test on minikube.
 #729 gives Productaanvraag-Dimpact `anyOf`, but only a new install gets it: an upgraded estate keeps its published
 version with `oneOf` unless it lists the type in `objecten.create_required_objecttypen_job.updateExistingVersions`
 (4.10.3-to-4.11.0 guide, step C2, optional). Without it, Objecten keeps refusing a productaanvraag for a vestiging.
-minikube and kees00 showed this on 2026-12-01; podiumd-minikube's opt-in published version 2 ("schema changed").
+minikube (upgraded) showed this on 2026-12-01, kees00 on 2026-11-30 (4.10.2 upgraded to 4.11.0); podiumd-minikube's opt-in published version 2 ("schema changed").
 Helm cannot see Objecten's published versions, but the `create-required-objecttypen` Job can, and it runs on every
 deploy.
 
@@ -121,5 +121,5 @@ deploy.
 2. Mention the warning in step C2 of the upgrade guide.
 
 podiumd-tests' `check-env` reports the same mismatch for Productaanvraag-Dimpact
-(`test_productaanvraag_schema_is_the_charts`). Tell podiumd-tests the PR; it verifies the warning on kees00, which has
-no opt-in.
+(`test_productaanvraag_schema_is_the_charts`). Tell podiumd-tests the PR; it verifies the warning on an estate upgraded
+from 4.10.x without the opt-in (kees00 built as 4.10.2, then upgraded).
