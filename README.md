@@ -109,6 +109,8 @@ In the order of a first run against an environment:
 
 ### check-env
 
+Needs first: a profile (`env init`). No bootstrap: it runs doctor's checks itself.
+
 `check-env` runs the tests marked `@pytest.mark.check_env(group, fix)` and doctor's checks, in about five minutes.
 It needs no bootstrap and takes no lock, so it runs on every profile, smoke-only estates included; without kube access
 the checks that need the cluster skip with one reason. Each finding names its check, the fact and the fix, grouped
@@ -127,6 +129,8 @@ its group (`check_env.GROUPS`) and a fix; a check that needs bootstrap cannot ha
 
 ### standards
 
+Needs first: a profile with kube access (`env init`).
+
 `standards --env <name>` prints a matrix of the environment's workloads against the hosting standard checks, each
 with its COMP number: no literal secrets, probes, a startup probe, memory limits, non-root, drop ALL, a read-only
 filesystem, 2 or more replicas, a PodDisruptionBudget, spread over nodes and an autoscaler. `--output <file>` writes
@@ -135,6 +139,10 @@ repository, `hosting-standards/`.
 
 ### estate-profile
 
+Needs first: a smoke-only profile of the estate (`env init`, kept in podiumd-known-issues and passed with
+`--envs-dir`). `check` reads what `export` wrote; `apply` needs an exported profile and your own test environment;
+`restore` undoes an `apply`.
+
 The release gate, before a PodiumD release goes to an estate: `export` reads an estate's settings read-only into a
 profile, `check` lists the actions a known upgrade hazard needs (exit 1 when any), and `report` does both for many
 estates into one folder. `apply` and `restore` set a profile's Keycloak master settings on your own test environment,
@@ -142,12 +150,18 @@ so the upgrade path can be tried there, and undo it. Rules and steps: [Release g
 
 ### lock
 
+Needs first: a profile (`env init`).
+
 `bootstrap`, `unbootstrap` and every tier except `smoke` hold the environment's lock while they run: a Lease in the
 cluster and, where the profile sets `lock_file`, a lock file; where it sets `env_ledger` they also book the env
 ledger. `lock --env <name>` shows the holders; `lock break --env <name>` removes the holds of podiumd-tests that a
 crashed run left, never another owner's.
 
 ### run and its tiers
+
+Needs first: a profile (`env init`) and, except for `smoke`, `bootstrap`; `smoke` needs it only for the DigiD and
+eHerkenning login checks. `run` runs `doctor` itself unless `--skip-doctor`. For `perf`, `seed-volume` first gives
+runs with the same volume data, so they compare.
 
 A profile's `allowed_tiers` limits which tiers may run against that
 environment. `core`, `full` and `chaos` run on pytest-xdist workers, half the machine's CPUs and at most 8; profile
@@ -162,6 +176,10 @@ setting `pytest_workers` changes that (1 runs serially).
 | `chaos` | only tests marked `destructive`: a component or SMTP stopped and recovery, changes to global settings (Open Archiefbeheer), and on a profile with setting `replicas_command` the tests that need several pods (fixture `several_replicas` switches them on once per run). Opt-in. | yes: disrupts other users meanwhile |
 
 ### Bootstrap and cleanup
+
+Needs first: a profile (`env init`); `bootstrap` runs `doctor` itself unless `--skip-doctor`. `seed-volume` needs
+`bootstrap`'s clients. `sweep` is for after a crashed `run`; `unseed-volume` and `unbootstrap` undo `seed-volume` and
+`bootstrap`.
 
 `podiumd-tests bootstrap --env <name>` creates what the tests need and a PodiumD
 install lacks. Run it once after an install or reinstall, before `core`;
