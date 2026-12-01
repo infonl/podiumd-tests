@@ -1,0 +1,157 @@
+# Flow descriptions and manuals as test sources
+
+Researched 2026-12-01, read-only. Scope: the components' own descriptions of the productaanvraag and contactverzoek
+flows and their user and beheer manuals, checked statement by statement against the suite (test docstrings,
+scenarios and source markers). Only statements about behaviour of the deployed platform count; screen layout,
+navigation and wording do not.
+
+Sources, read through the GitHub API:
+
+| Source | Repository, commit | Read |
+| --- | --- | --- |
+| ZAC productaanvraag flow | infonl/dimpact-zaakafhandelcomponent `0d571289` | `docs/solution-architecture/productRequestSupport.md` |
+| ZAC manuals | same | `docs/manuals/ZAC-gebruikershandleiding`, `docs/manuals/inrichting-zaakafhandelcomponent` |
+| KISS | klantinteractie-servicesysteem/KISS-frontend `ca1abdb8` | `docs/architectuur/Architectuur.md`, `docs/decision-record/contactverzoeken.md`, `docs/manual` |
+| ITA | interne-taak-afhandeling/ITA `c75842a6` | `docs/decision-record/index.rst`, `docs/steering/TECH.md`, `docs/manual/index.rst` |
+| Open Inwoner | maykinmedia/open-inwoner `08c35241` | `docs/beheerhandleiding/` 14_zaken, 09_klantensysteem, 05_inlog_koppelingen |
+| Open Archiefbeheer | maykinmedia/open-archiefbeheer `242602ef` | `backend/docs/manual/index.rst` (Processtappen) and the pages it links |
+
+The manuals describe main; minikube runs ZAC 5.13.0, ITA 3.3.4, KISS 3.2.2, Open Inwoner 2.5.1, Open Archiefbeheer
+2.0.0 and Open Formulieren 4.0.10. Where code was read to settle a statement, it was the deployed version's tag.
+
+## ZAC productaanvraag flow
+
+Source marker: `upstream infonl/dimpact-zaakafhandelcomponent docs/solution-architecture/productRequestSupport.md`
+(`zac.PRODUCTAANVRAAG_FLOW`), with the step number in the reason.
+
+| Step | Statement | Test |
+| --- | --- | --- |
+| 1.1, 1.2 | Open Formulieren stores the form as PDF and each upload as a document in Open Zaak | `test_form_pdf_and_bijlage_become_documents_of_the_zaak` (new) |
+| 1.3 | The form's data becomes a productaanvraag in Objecten, which notifies Open Notificaties | `test_new_form_becomes_a_zac_zaak`, `test_productaanvraag_becomes_a_zaak` |
+| 1.3.1 | The DigiD BSN is stored in the productaanvraag | `test_omc.py` (`submit_digid_aanvraag`) |
+| 2.1, claim | Of notifications at the same time one wins the claim; one zaak | `test_repeated_notifications_start_one_zaak` |
+| 2.2 to 2.6 | ZAC links the productaanvraag, its PDF and its bijlagen to the new zaak | `test_productaanvraag_zaak_takes_the_details_and_documents`, `test_form_pdf_and_bijlage_become_documents_of_the_zaak` |
+| 2.7 | BSN or KvK-nummer (and vestigingsnummer) become a rol | `test_betrokkenen_of_a_productaanvraag_become_rollen`, `test_company_betrokkene_at_vestiging_level_becomes_a_rol` |
+| 2.8.1, 2.8.2 | A CMMN case or BPMN process is started | `test_productaanvraag_fouten.py` (CMMN), `handled_zaak` in `test_productaanvraag.py` (BPMN) |
+| 2.8.3 | CMMN wins when both are mapped | `test_productaanvraagtype_is_unique_and_can_be_cleared` (extended): ZAC refuses to give a CMMN zaaktype the BPMN zaaktype's productaanvraagtype, so the case cannot be configured |
+| 2.8 | ZAC finds the form's klantcontact in Open Klant and links it to the zaak | `test_aanvraagspecifieke_contactgegevens_are_on_the_zaak` (extended: the onderwerpobject in Open Klant) |
+| 2.8 | CMMN: confirmation mail to the aanvraag's address, else the initiator's | `test_productaanvraag_bevestiging.py` |
+| no mapping | An inbox productaanvraag, no zaak | `test_productaanvraag_inbox.py` |
+| outage | A productaanvraag made while ZAC or Open Notificaties is down becomes a zaak | `test_productaanvraag_fouten.py` (chaos tier) |
+
+For a CMMN zaak ZAC adds the rollen, documents and contactgegevens after it started the case (section "Handling
+redelivered notifications"), so a test reads them only once they are there: `added_rollen`,
+`zaak_with_contactgegevens`. `test_kvk_betrokkene_without_kvk_koppeling_still_starts_the_zaak` asserts that no rol
+was added right after the case started; that assertion holds also before ZAC set up the zaak.
+
+Not tested:
+
+- The claim timeout (`PRODUCTAANVRAAG_CLAIM_TIMEOUT_MINUTES`, 10 minutes): needs ZAC stopped halfway through a
+  handling.
+- "On an error ZAC logs it and acknowledges the notification": a productaanvraag that makes the handling fail is not
+  known; `test_document_of_another_informatieobjecttype_leaves_the_process_running` shows a bad document is no error.
+- "Open Formulieren does not call Objecttypes": not observable without request logs.
+
+## KISS and ITA: contactverzoek
+
+Source marker for the decision records: `upstream interne-taak-afhandeling/ITA docs/decision-record/index.rst`.
+KISS's statements (a contactverzoek is a klantcontact with an internetaak, contactgegevens on the betrokkene's
+digitale adressen, actoren of soort medewerker or organisatorische eenheid, afdeling and groep as objecttypen, a
+medewerker from the smoelenboek index) are covered by `test_kiss_contactverzoek.py` and
+`tests/component/ita/` (see [kiss-ita-scenario-gaps.md](kiss-ita-scenario-gaps.md)).
+
+| ITA statement | Test |
+| --- | --- |
+| The poller mails each new contactverzoek to its actoren | `test_new_contactverzoek_is_mailed_to_its_actor` (new) |
+| Each contactmoment is about the previous one: a chain from the contactverzoek's klantcontact | `test_answering_an_internetaak_registers_a_klantcontact` (extended) |
+| Linking a zaak creates an onderwerpobject, a second replaces it | `test_zaak_is_linked_and_replaced_by_zaaknummer` |
+| With two or more zaken linked, ITA refuses a new link | same test (extended) |
+| A closed contactverzoek is verwerkt, off the open lists, still readable | `test_closing_a_contactverzoek_moves_it_to_mijn_historie`, `test_a_verwerkt_contactverzoek_is_read_only` |
+| Beheer only with the beheerrol; kanalen are added, renamed and deleted | `test_beheerder_manages_kanalen`, `test_only_the_beheerder_lists_all_contactverzoeken` |
+| Telefoonnummers labelled with their omschrijving, one e-mail address | `test_detail_falls_back_to_the_partijs_adressen` (e-mail only) |
+
+Not tested: the first page of 100 internetaken per actor (needs over 100 contactverzoeken of one actor); without
+kanalen a contactverzoek cannot be handled (needs every kanaal deleted on a shared environment); the kanalen order
+in the detail screen (UI).
+
+The two ITA documents disagree with the code of 3.3.4. The decision record says every assigned actor with a known
+e-mail address gets the mail; `ActorEmailResolutionService` mails the medewerkers, and the afdelingen and groepen
+only when no medewerker has an address (one party, as on forwarding; the test asserts that). It says the poller
+runs once a minute and tracks the creation time; `TECH.md` and the chart say every 15 minutes, and `NieuweInternetakenNotifier` tracks
+`toegewezenOp`: when forwarding sets a new `toegewezenOp` (verify), the new actoren are mailed again. The tests that assert that an
+address got no mail share an xdist group with the tests that run the poller (`ita.POLLER_GROUP`).
+
+## ZAC manuals
+
+About 115 statements; most are covered by `tests/component/zac/`. Gaps that ZAC's REST API can reach, with the test
+to extend:
+
+| Manual section | Gap | Extend |
+| --- | --- | --- |
+| Document verzenden | Only a definitief PDF without ontvangstdatum, not confidentieel or higher, is offered and accepted | `test_zac_zaak.py::test_sent_document_is_marked_verzonden` |
+| Heropenen | A heropende zaak offers no taken, no opschorten or verlengen; documents can still be added | `test_zac_afhandelen.py::test_heropend_zaak_loses_its_resultaat_and_can_be_closed_again` |
+| Zoeken | AND, OR, NOT and the wildcard `*` in the text search | `test_zac_zoeken.py` (ZAC escapes the text; may show a mismatch) |
+| Zaakspecifiek opheffen | Lifting removes the medewerkers with a historie line; marking again does not restore them | `test_zac_zaakspecifiek.py::test_handed_over_zaak_stays_open_to_the_former_behandelaar` |
+| Zaakspecifiek, CMMN taak | A CMMN taak toegekend to a colleague gives access; that colleague cannot be detached | `test_zac_zaakspecifiek.py::test_taak_of_a_marked_zaak_is_read_only_by_its_behandelaar` |
+| Taakgegevens | A taak switched off in the zaakafhandelparameters is not offered | `test_zac_taken.py::test_open_advies_intern_holds_off_afhandelen` |
+| Intake afronden | Not offered while an Aanvullende informatie taak is open | `test_zac_taken.py::test_aanvullende_informatie_with_opschorten_suspends_once_until_hervatten` |
+| Verlengen, verdelen | Refused when the zaaktype has no verlenging; the reden of verdelen and vrijgeven in the historie | `test_zac_zaak.py`, `test_zac_toekennen.py` |
+| Others | Mailtemplate in use cannot be deleted; inrichtingscheck failure cases; zip download; BAG pand, openbare ruimte and woonplaats; procesmodel fixed after the first zaak; besluit refuses a document of another type; waarschuwingsvenster above 31 days | `test_zac_beheer.py`, `test_zac_catalogus.py`, `test_zac_bag.py`, `test_zac_zaakafhandelparameters.py`, `test_zac_besluiten.py` |
+
+Not testable here: SmartDocuments document creation, the BRP proxy's own protocollering, the PABC role
+`zaakspecifiek_geautoriseerd` (not in PodiumD's PABC dataset), verdelen continuing after an Open Zaak error for one
+zaak.
+
+Two statements conflict with what the suite finds: "a document added to a beëindigde zaak becomes definitief" (no
+role may add a document to a closed zaak, `test_closed_zaak_rights_follow_the_role`), and "taken can be repeated"
+(ZAC refuses a second Aanvullende informatie after an opschorting). Both are manual mismatches, not test gaps.
+
+## Open Inwoner beheerhandleiding
+
+Covered: Mijn zaken by BSN, KvK and vestiging and for a gemachtigde (`test_portaal_zaken.py`), statuses and
+documents of a zaak, questions to Open Klant (DigiD, eHerkenning, anonymous) and Mijn vragen
+(`test_portaal_openklant.py`), status notifications through the portal and OMC (`test_portaal_notificaties.py`),
+the zaken webhook refusing unauthenticated calls, DigiD and eHerkenning through Keycloak and one account per BSN or
+KvK (`tests/component/openinwoner/`).
+
+Gaps, by value:
+
+1. Mijn zaken visibility: a zaak without status, of an intern zaaktype, above the maximum vertrouwelijkheid
+   (default openbaar) or older than "Toon zaken vanaf" is not listed (14.1.8, 14.3.1, 14.10.1). New test from
+   `portal_zaak`.
+2. Documents: one in bewerking or above openbaar is not shown (14.3.1). Extend
+   `test_zaak_document_can_be_downloaded`.
+3. Statustype informeren false gives no portal mail; "Actie nodig" sends the action mail with a deadline of today
+   plus 15 days (14.10). Extend `test_without_the_portal_only_omc_informs` and `test_portal_and_omc_both_inform`.
+4. Contact form and uploads switched off per zaaktype, informatieobjecttype or statustype (14.10).
+5. A question's klantcontact has kanaal `mijn_vragen_kanaal`, its interne taak goes to `mijn_vragen_actor` (9.1.2).
+   Extend `test_question_shows_in_mijn_vragen`. The manual says answers are fetched from every kanaal;
+   `test_question_answered_in_ita_shows_as_answered` says Mijn vragen shows answers of that kanaal only: verify.
+6. A login refreshes the klantgegevens from Open Klant (9.1); a Keycloak admin without BSN or KvK gets 403 on Mijn
+   zaken (14.1.9).
+
+Not testable here: eSuite settings, several klantensystemen, eIDAS and RSIN-type eHerkenning (need new mock claims),
+session renewal, notificatiebericht retry and retention.
+
+## Open Archiefbeheer Processtappen
+
+Covered: the states of a vernietigingslijst through both reviews, rejection and the record manager's answer,
+the short procedure, the waiting period and abort, destruction with its report, the mails
+(`tests/component/openarchiefbeheer/`).
+
+Gaps, by value:
+
+1. The destruction report zaak: archiefnominatie blijvend bewaren, the configured resultaat and status, the report
+   document of the configured informatieobjecttype (3.4). Extend
+   `test_vernietiging.py::test_destruction_deletes_the_zaak_and_leaves_a_report`.
+2. Review rules: approve only without, reject only with zaak exceptions; a co-reviewer cannot decide; the reviewer
+   assigns co-reviewers (2.1, 2.2). Extend `test_rejected_list_goes_back_to_the_record_manager` and
+   `test_coreviewer_feedback_reaches_the_reviewer`.
+3. A list in review cannot be changed; abort makes it new and editable again (1.3, 1.4). Extend
+   `test_record_manager_adds_zaken_before_review`.
+4. A changed selectielijstklasse and resultaattype give the zaak a new resultaat and take it off the list (1.5).
+5. A zaak whose archiefactiedatum is still to come is not destroyed (1.1, 1.7).
+6. The audit log lists a reviewer change with user, time and reason (1.8).
+
+Not testable here: a user with both record manager and reviewer roles (needs another Keycloak user), list filters and
+confirmations in the UI, the real 7-day wait.

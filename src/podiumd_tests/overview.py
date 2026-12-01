@@ -49,6 +49,7 @@ LINKS = (
     ("docs/research/zac-scenario-gaps.md", "per scenario of the ZAC team, gap, partial or covered"),
     ("MIGRATION.md", "per test of the merged suites, ported, merged or dropped"),
     ("docs/research/upstream-tests.md", "what the components' own tests could still add"),
+    ("docs/research/flow-sources.md", "per statement of the flow descriptions and manuals, which test covers it"),
     ("results/README.md", "what a run's outcomes mean; each run's summary.md and report.html"),
 )
 HEADER = """# Test overview

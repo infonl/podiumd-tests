@@ -12,14 +12,14 @@ component and integration, without and with the destructive tests; the test suit
 | Tier | Tests | Scenarios | Expected failures |
 | --- | --- | --- | --- |
 | smoke | 247 | 45 | 12 |
-| component | 1042 | 607 | 73 |
-| integration | 258 | 155 | 33 |
+| component | 1043 | 608 | 73 |
+| integration | 259 | 156 | 33 |
 | perf | 80 | 9 | 0 |
-| **full tier** | **1439** | **746** | **92** |
+| **full tier** | **1441** | **748** | **92** |
 | **chaos tier** | **108** | **61** | **26** |
-| **test suite** | **1627** | **816** | **118** |
+| **test suite** | **1629** | **818** | **118** |
 
-Unit tests (`unit_tests/`, functions): 1125. Perf endpoints (`perf/runs.py`): 32.
+Unit tests (`unit_tests/`, functions): 1126. Perf endpoints (`perf/runs.py`): 32.
 
 ## Per area
 
@@ -39,7 +39,7 @@ Unit tests (`unit_tests/`, functions): 1125. Perf endpoints (`perf/runs.py`): 32
 | smoke | zgw_auth | 4 | 2 |
 | component | basisregistraties | 74 | 24 |
 | component | frankgateway | 8 | 2 |
-| component | ita | 45 | 30 |
+| component | ita | 46 | 31 |
 | component | keycloak | 28 | 17 |
 | component | kiss | 66 | 22 |
 | component | objecten | 18 | 8 |
@@ -92,7 +92,7 @@ Unit tests (`unit_tests/`, functions): 1125. Perf endpoints (`perf/runs.py`): 32
 | integration | portaal_openklant | 6 | 6 |
 | integration | portaal_samenwerken | 2 | 1 |
 | integration | portaal_zaken | 18 | 13 |
-| integration | productaanvraag | 8 | 8 |
+| integration | productaanvraag | 9 | 9 |
 | integration | productaanvraag_bevestiging | 6 | 5 |
 | integration | productaanvraag_fouten | 6 | 5 |
 | integration | productaanvraag_inbox | 4 | 4 |
@@ -115,16 +115,16 @@ The origin of each test's first source marker (`sources.ORIGINS`).
 | MK | 45 |
 | PC | 3 |
 | PCP | 1 |
-| PI | 54 |
+| PI | 53 |
 | POO | 10 |
 | PZW | 50 |
 | TA | 295 |
 | ZAC | 13 |
-| draaiboek | 88 |
+| draaiboek | 86 |
 | external | 216 |
 | hosting | 40 |
-| podiumd-tests | 535 |
-| upstream | 240 |
+| podiumd-tests | 534 |
+| upstream | 246 |
 
 ## Expected failures per known issue
 
@@ -236,4 +236,5 @@ Tests without a scenario: 0.
 - [docs/research/zac-scenario-gaps.md](research/zac-scenario-gaps.md): per scenario of the ZAC team, gap, partial or covered.
 - [MIGRATION.md](../MIGRATION.md): per test of the merged suites, ported, merged or dropped.
 - [docs/research/upstream-tests.md](research/upstream-tests.md): what the components' own tests could still add.
+- [docs/research/flow-sources.md](research/flow-sources.md): per statement of the flow descriptions and manuals, which test covers it.
 - [results/README.md](../results/README.md): what a run's outcomes mean; each run's summary.md and report.html.

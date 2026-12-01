@@ -16,7 +16,7 @@ Scenarios: test functions; Tests: the runs pytest collects.
 | Open Formulieren mails a submission and asks a co-signer | `formulier-mail` | 3 | 3 |
 | Open Formulieren prefills a form from the BRP, KvK or Objecten | `formulier-prefill` | 3 | 6 |
 | Open Formulieren's klantprofiel reads and writes Open Klant | `klantprofiel` | 1 | 1 |
-| A productaanvraag becomes a zaak in ZAC | `productaanvraag` | 17 | 18 |
+| A productaanvraag becomes a zaak in ZAC | `productaanvraag` | 18 | 19 |
 | ZAC mails an ontvangstbevestiging for a productaanvraag | `ontvangstbevestiging` | 5 | 6 |
 | A zaak shows in Open Inwoner's Mijn zaken | `mijn-zaken` | 13 | 18 |
 | A question asked in Open Inwoner reaches the KCC | `portaal-vragen` | 6 | 6 |
@@ -287,9 +287,10 @@ Steps, the scenario of `tests/integration/test_productaanvraag.py::test_new_form
 
 | Test | Checks | Tier | Known issue |
 | --- | --- | --- | --- |
-| [test_productaanvraag.py::test_aanvraagspecifieke_contactgegevens_are_on_the_zaak](../tests/integration/test_productaanvraag.py) | ZAC shows the aanvraag's own e-mail address and telefoonnummer on the zaak, which has no initiator. | core |  |
+| [test_productaanvraag.py::test_aanvraagspecifieke_contactgegevens_are_on_the_zaak](../tests/integration/test_productaanvraag.py) | ZAC shows the aanvraag's own e-mail address and telefoonnummer and links its klantcontact; no initiator. | core |  |
 | [test_productaanvraag.py::test_betrokkenen_of_a_productaanvraag_become_rollen](../tests/integration/test_productaanvraag.py) | ZAC adds the first initiator and a BSN and KvK belanghebbende; not a second initiator or a behandelaar. | core |  |
 | [test_productaanvraag.py::test_company_betrokkene_at_vestiging_level_becomes_a_rol](../tests/integration/test_productaanvraag.py) | Objecten stores a betrokkene with kvkNummer and vestigingsNummer; ZAC adds a rol with the vestigingsnummer. | core |  |
+| [test_productaanvraag.py::test_form_pdf_and_bijlage_become_documents_of_the_zaak](../tests/integration/test_productaanvraag.py) | Open Formulieren's PDF and upload are the productaanvraag's pdf and bijlagen, and the zaak's two documents. | core |  |
 | [test_productaanvraag.py::test_new_form_becomes_a_zac_zaak](../tests/integration/test_productaanvraag.py) | A new form registered as a productaanvraag in Objecten, as the gemeente sets it up, makes ZAC start a zaak. | core |  |
 | [test_productaanvraag.py::test_productaanvraag_becomes_a_zaak](../tests/integration/test_productaanvraag.py) | ZAC starts a zaak for a new productaanvraag object and names its kenmerk in the toelichting. | core |  |
 | [test_productaanvraag.py::test_productaanvraag_zaak_takes_the_details_and_documents](../tests/integration/test_productaanvraag.py) | The zaak has the aanvraag's omschrijving, toelichting, point and documents, kanaal E-formulier and the link's assignment. | core |  |
