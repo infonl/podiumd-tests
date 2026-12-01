@@ -50,6 +50,15 @@ def productaanvraag_rollen(openzaak: ApiClient, zaak: JsonObject) -> set[tuple[s
     return found
 
 
+def added_rollen(openzaak: ApiClient, zaak: JsonObject) -> set[tuple[str, str, str]]:
+    """Return productaanvraag_rollen once ZAC has added one: for a CMMN zaak it does so after starting the case."""
+    return wait_until(
+        lambda: productaanvraag_rollen(openzaak, zaak) or None,
+        timeout=PRODUCTAANVRAAG_TIMEOUT,
+        description=f"rollen of zaak {zaak['identificatie']} from its productaanvraag",
+    )
+
+
 def productaanvraag_zaken(openzaak: ApiClient, kenmerk: str) -> list[JsonObject]:
     """Return the zaken started since yesterday with the productaanvraag's kenmerk in the toelichting."""
     # ZAC quotes it ("met kenmerk '<kenmerk>'"), so a kenmerk that is a prefix of another one does not match it.

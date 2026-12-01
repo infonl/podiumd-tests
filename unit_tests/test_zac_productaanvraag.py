@@ -116,3 +116,11 @@ def test_productaanvraag_rollen_names_only_the_rollen_taken_from_the_aanvraag(fa
         ("initiator", "niet_natuurlijk_persoon", "68750110"),
     }
     assert f"zaak={API}" in unquote(sent[0].url)
+
+
+@pytest.mark.parametrize("added", [set(), {("initiator", "natuurlijk_persoon", "1")}])
+def test_added_rollen_waits_for_a_rol(monkeypatch, added):
+    monkeypatch.setattr(zac_productaanvraag, "productaanvraag_rollen", lambda *_args: added)
+    monkeypatch.setattr(zac_productaanvraag, "wait_until", lambda probe, **_kw: probe())
+    result = zac_productaanvraag.added_rollen(ApiClient(requests.Session(), API, {}), {"identificatie": "Z1"})
+    assert result == (added or None)

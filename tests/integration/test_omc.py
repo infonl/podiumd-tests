@@ -44,7 +44,7 @@ from podiumd_tests.wait import wait_until
 from podiumd_tests.zac import afhandelen
 from podiumd_tests.zac import afronden_intake
 from podiumd_tests.zac import read_zaak
-from podiumd_tests.zac_productaanvraag import productaanvraag_rollen
+from podiumd_tests.zac_productaanvraag import added_rollen
 from podiumd_tests.zac_productaanvraag import productaanvraag_zaak
 from podiumd_tests.zac_productaanvraag import productaanvraag_zaaktype
 from podiumd_tests.zac_productaanvraag import submit_digid_aanvraag
@@ -135,7 +135,7 @@ def test_productaanvraag_zaak_informs_the_inwoner_at_the_voorkeursadres(  # the 
     )
     assert [betrokkene.get("inpBsn") for betrokkene in entries(aanvraag.get("betrokkenen"))] == [DE_JAGER]
     zaak = productaanvraag_zaak(openzaak, registry, str(section(aanvraag, "bron")["kenmerk"]))
-    assert productaanvraag_rollen(openzaak, zaak) == {("initiator", "natuurlijk_persoon", DE_JAGER)}
+    assert added_rollen(openzaak, zaak) == {("initiator", "natuurlijk_persoon", DE_JAGER)}
     notify_request(podiumd_env, EMAIL, email, "NOTIFY_TEMPLATEID_EMAIL_ZAAKCREATE")
     set_voorkeursadres(openklant, DE_JAGER, phone)
     afronden_intake(zac, zac_url, zaak)
