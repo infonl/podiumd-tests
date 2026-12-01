@@ -7,20 +7,66 @@ from typing import TYPE_CHECKING
 import pytest
 
 from podiumd_tests.bootstrap.names import KANALEN
+from podiumd_tests.bootstrap.oi_notifications import WEBHOOK
+from podiumd_tests.bootstrap.omc import LISTEN_PATH
 from podiumd_tests.json_data import entries
 from podiumd_tests.json_data import strings
+from podiumd_tests.openinwoner import OI_MANUAL
+from podiumd_tests.pytest_plugin import requiring
 from podiumd_tests.seed.opennotificaties import CALLBACK_AUTH
 from podiumd_tests.seed.opennotificaties import abonnement_body
+from podiumd_tests.seed.opennotificaties import abonnementen
 from podiumd_tests.seed.opennotificaties import make_abonnement
+from podiumd_tests.seed.opennotificaties import subscribed_kanalen
+from podiumd_tests.zac import NOTIFICATIES_PATH
 
 if TYPE_CHECKING:
     from collections.abc import Callable
 
     from podiumd_tests.clients.api import ApiClient
+    from podiumd_tests.environment import Environment
     from podiumd_tests.mock_server import Callback
     from podiumd_tests.seed.registry import ResourceRegistry
 
 pytestmark = [pytest.mark.component, pytest.mark.flow("notificaties"), pytest.mark.requires("opennotificaties")]
+
+# Per subscriber: its callback path and the kanalen it acts on. ZAC: its NotificationReceiver (zaken, zaaktypen,
+# documenten; objecten for a productaanvraag). OMC: the zaak scenarios; its taak and bericht (objecten) and besluit
+# scenarios are not used in PodiumD, whose estates subscribe it to zaken only.
+SUBSCRIBERS = {
+    "zac": (NOTIFICATIES_PATH, ("documenten", "objecten", "zaaktypen", "zaken")),
+    "openinwoner": (WEBHOOK, ("zaken",)),
+    "omc": (LISTEN_PATH, ("zaken",)),
+}
+
+
+@pytest.mark.requires("cluster")
+@pytest.mark.parametrize(("callback", "kanalen"), [requiring(c, *needs) for c, needs in SUBSCRIBERS.items()])
+@pytest.mark.source(
+    "upstream infonl/dimpact-zaakafhandelcomponent src/main/kotlin/nl/info/zac/notification/NotificationReceiver.kt",
+    "ZAC indexes zaken and documenten, follows zaaktype changes and starts a zaak from a productaanvraag object.",
+)
+@pytest.mark.source(
+    "upstream Worth-NL/NotifyNL-OMC docs/aan-de-slag/stap-4-abonneren-op-events.md",
+    "OMC needs an abonnement on kanaal zaken for its zaak scenarios, with callback /Events/Listen.",
+)
+@pytest.mark.source(
+    OI_MANUAL,
+    "14.10: the portal mails the inwoner about a status or document of a zaak it learns of on kanaal zaken.",
+)
+@pytest.mark.scenario("""
+    Given ZAC, Open Inwoner or OMC is deployed
+    When Open Notificaties' abonnementen are read
+    Then an abonnement sends every kanaal the component acts on to the component's callback
+""")
+@pytest.mark.check_env(
+    "wiring", "subscribe the component's callback to the missing kanalen in Open Notificaties (abonnementen)"
+)
+def test_component_is_subscribed_to_the_kanalen_it_acts_on(
+    podiumd_env: Environment, callback: str, kanalen: tuple[str, ...]
+) -> None:
+    """Each subscriber has abonnementen on its callback path covering the kanalen it acts on."""
+    assert sorted(set(kanalen) - subscribed_kanalen(abonnementen(podiumd_env), callback)) == []
 
 
 @pytest.mark.parametrize("naam", sorted(KANALEN))

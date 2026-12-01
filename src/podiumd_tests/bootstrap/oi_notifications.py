@@ -19,9 +19,9 @@ from podiumd_tests.auth.zgw_jwt import zgw_jwt
 from podiumd_tests.bootstrap.names import PREFIX
 from podiumd_tests.clients.platform import opennotificaties_client
 from podiumd_tests.django_snippets import run_snippet
-from podiumd_tests.json_data import entries
 from podiumd_tests.seed.opennotificaties import abonnement_body
 from podiumd_tests.seed.opennotificaties import delete_abonnement
+from podiumd_tests.seed.opennotificaties import subscribed_kanalen
 
 if TYPE_CHECKING:
     from podiumd_tests.bootstrap.runner import Context
@@ -35,12 +35,7 @@ WEBHOOK = "/api/openzaak/notifications/webhook/zaken"
 
 def oi_notifications_missing(env: Environment) -> str | None:
     """Skip reason when Open Notificaties does not call Open Inwoner's webhook on kanaal zaken, else None."""
-    abonnementen = opennotificaties_client(env).list("abonnement", {})
-    calls_oi = any(
-        str(abonnement.get("callbackUrl", "")).endswith(WEBHOOK)
-        and any(kanaal.get("naam") == "zaken" for kanaal in entries(abonnement.get("kanalen")))
-        for abonnement in abonnementen
-    )
+    calls_oi = "zaken" in subscribed_kanalen(opennotificaties_client(env).list("abonnement", {}), WEBHOOK)
     if calls_oi and _is_wired(env):
         return None
     return (

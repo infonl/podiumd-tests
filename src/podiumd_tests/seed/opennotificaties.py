@@ -6,9 +6,12 @@ from typing import TYPE_CHECKING
 from typing import cast
 
 from podiumd_tests.django_snippets import run_snippet
+from podiumd_tests.json_data import entries
 from podiumd_tests.wait import wait_until
 
 if TYPE_CHECKING:
+    from collections.abc import Sequence
+
     from podiumd_tests.clients.api import ApiClient
     from podiumd_tests.environment import Environment
     from podiumd_tests.json_data import JsonObject
@@ -60,6 +63,22 @@ def delivery_attempts(env: Environment) -> int:
     """Return how often Open Notificaties sends a notificatie to an abonnement that refuses it: 1 plus its retries."""
     retries = run_snippet(env.kube, env.deployment_for("opennotificaties"), "opennotificaties_max_retries", {})
     return 1 + int(str(retries))
+
+
+def abonnementen(env: Environment) -> list[JsonObject]:
+    """Return Open Notificaties' abonnementen as its API lists them, read in the cluster without the suite's client."""
+    found = run_snippet(env.kube, env.deployment_for("opennotificaties"), "opennotificaties_abonnementen", {})
+    return cast("list[JsonObject]", found)
+
+
+def subscribed_kanalen(listed: Sequence[JsonObject], callback_path: str) -> set[str]:
+    """Return the kanalen of the listed abonnementen whose callback URL ends with callback_path."""
+    return {
+        str(kanaal.get("naam"))
+        for abonnement in listed
+        if str(abonnement.get("callbackUrl", "")).endswith(callback_path)
+        for kanaal in entries(abonnement.get("kanalen"))
+    }
 
 
 def delete_abonnement(opennotificaties: ApiClient, url: str) -> None:

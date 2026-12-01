@@ -26,7 +26,7 @@ Scenarios: test functions; Tests: the runs pytest collects.
 | A contactverzoek registered in KISS reaches ITA | `kiss-contactverzoek` | 4 | 8 |
 | A klantcontact about a zaak, in Open Klant and through KISS | `kiss-zaak` | 3 | 3 |
 | KISS finds kennisartikelen, VAC's and websites | `kiss-zoeken` | 5 | 10 |
-| Changes reach subscribers through Open Notificaties | `notificaties` | 15 | 17 |
+| Changes reach subscribers through Open Notificaties | `notificaties` | 16 | 20 |
 | Notifications and queued work survive an outage | `wachtrij` | 8 | 14 |
 | Open Archiefbeheer destroys a zaak | `archiefvernietiging` | 10 | 10 |
 
@@ -677,6 +677,7 @@ Steps, the scenario of `tests/integration/test_notificaties.py::test_every_subsc
 | [test_kanalen_abonnementen.py::test_abonnement_on_an_unknown_kanaal_is_refused](../tests/component/opennotificaties/test_kanalen_abonnementen.py) | An abonnement on a kanaal that does not exist answers 400 (TA reg-53b). | full |  |
 | [test_kanalen_abonnementen.py::test_abonnement_with_an_unknown_filter_is_refused](../tests/component/opennotificaties/test_kanalen_abonnementen.py) | An abonnement filtering on an attribute the kanaal lacks answers 400 (TA reg-53d). | full |  |
 | [test_kanalen_abonnementen.py::test_abonnement_with_an_unreachable_callback_is_refused](../tests/component/opennotificaties/test_kanalen_abonnementen.py) | A callback that cannot be reached is a validation error. | full | open-notificaties-1 |
+| [test_kanalen_abonnementen.py::test_component_is_subscribed_to_the_kanalen_it_acts_on](../tests/component/opennotificaties/test_kanalen_abonnementen.py) | Each subscriber has abonnementen on its callback path covering the kanalen it acts on. | full |  |
 | [test_kanalen_abonnementen.py::test_kanaal_has_the_filters_tests_use](../tests/component/opennotificaties/test_kanalen_abonnementen.py) | Each kanaal the tests publish on exists with its filters (bootstrap wiring opennotificaties-kanalen). | full |  |
 | [test_kanalen_abonnementen.py::test_kanaal_name_is_unique](../tests/component/opennotificaties/test_kanalen_abonnementen.py) | A second kanaal named zaken is refused (TA reg-53a). | full |  |
 | [test_notificaties.py::test_document_is_notified_on_kanaal_documenten](../tests/integration/test_notificaties.py) | A new document reaches kanaal documenten, apart from the zaken (TA reg-34). | full |  |
@@ -773,8 +774,6 @@ Steps of the flows above that no test follows; the work list for new tests.
 
 - A productaanvraag becomes a zaak in ZAC:
   - ZAC's KvK lookup of a productaanvraag's company betrokkene: the tests check the rol's vestigingsnummer, and only a person's name and address from the BRP.
-- Changes reach subscribers through Open Notificaties:
-  - Which kanaal each component subscribes to (ZAC, Open Inwoner, OMC): the tests subscribe callbacks of their own; only the productaanvraag, portal and OMC flows show a component receiving its kanaal.
 - Notifications and queued work survive an outage:
   - A lost Celery task message of Open Zaak's notificatie or Open Formulieren's registration: only Open Notificaties' delivery task is tested.
 - Open Archiefbeheer destroys a zaak:

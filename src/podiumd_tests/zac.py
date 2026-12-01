@@ -57,6 +57,8 @@ NO_ROLE = f"{LOGGED_IN_USER} HTTP 403, no ZAC role"
 AFGEROND = "AFGEROND"
 # ZAC's own address inside its pod.
 IN_POD = "http://localhost:8080"
+# ZAC's callback for Open Notificaties.
+NOTIFICATIES_PATH = "/rest/notificaties"
 # ZAC reindexes in the request, page by page; tens of thousands of zaken take minutes.
 REINDEX_TIMEOUT = 1800
 # Objecten notifies, Open Notificaties delivers to ZAC, and ZAC starts the zaak and its case.
@@ -912,7 +914,7 @@ def deliver_notificatie(env: Environment, message: JsonObject, times: int) -> li
     """
     post = (
         f"curl -sS -o /dev/null -w '%{{http_code}}\\n' -X POST -H 'Content-Type: application/json'"
-        f' -H "Authorization: $OPEN_NOTIFICATIONS_API_SECRET_KEY" --data "$1" {IN_POD}/rest/notificaties'
+        f' -H "Authorization: $OPEN_NOTIFICATIONS_API_SECRET_KEY" --data "$1" {IN_POD}{NOTIFICATIES_PATH}'
     )
     command = f"for i in {' '.join(map(str, range(times)))}; do {post} & done; wait"
     output = env.kube.exec(env.deployment_for("zac"), "sh", "-c", command, "sh", json.dumps(message))

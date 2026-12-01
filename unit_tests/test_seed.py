@@ -29,6 +29,7 @@ from podiumd_tests.seed.opennotificaties import dispatch_deliveries
 from podiumd_tests.seed.opennotificaties import make_abonnement
 from podiumd_tests.seed.opennotificaties import make_cloudevent_abonnement
 from podiumd_tests.seed.opennotificaties import scheduled_deliveries
+from podiumd_tests.seed.opennotificaties import subscribed_kanalen
 from podiumd_tests.seed.registry import ResourceRegistry
 
 API = "https://api.example.test/v1"
@@ -604,3 +605,15 @@ def test_kvk_vestiging_is_an_xfail_only_where_the_schema_has_one_of(
     request = SimpleNamespace(applymarker=markers.append)
     objecten_module.expect_kvk_vestiging_refused(request, api(), url, betrokkenen)  # pyright: ignore[reportArgumentType]
     assert len(markers) == marked
+
+
+def test_subscribed_kanalen_of_the_callback_path():
+    listed = [
+        {
+            "callbackUrl": "https://zac.example.test/rest/notificaties",
+            "kanalen": [{"naam": "zaken"}, {"naam": "objecten"}],
+        },
+        {"callbackUrl": "http://zac.podiumd/rest/notificaties", "kanalen": [{"naam": "documenten"}]},
+        {"callbackUrl": "https://omc.example.test/Events/Listen", "kanalen": [{"naam": "besluiten"}]},
+    ]
+    assert subscribed_kanalen(listed, "/rest/notificaties") == {"zaken", "objecten", "documenten"}

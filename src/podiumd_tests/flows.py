@@ -244,12 +244,6 @@ FLOWS = {
             ("opennotificaties", "abonnee"),
         ),
         "tests/integration/test_notificaties.py::test_every_subscriber_gets_the_notification",
-        missing=(
-            (
-                "Which kanaal each component subscribes to (ZAC, Open Inwoner, OMC): the tests subscribe callbacks of "
-                "their own; only the productaanvraag, portal and OMC flows show a component receiving its kanaal"
-            ),
-        ),
     ),
     "wachtrij": Flow(
         "Notifications and queued work survive an outage",
