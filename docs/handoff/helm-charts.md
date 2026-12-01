@@ -105,3 +105,20 @@ Verification by podiumd-tests: `test_no_other_container_restarts_when_redis_rest
 the Redis restart) no longer lists these four workers.
 
 Tell podiumd-tests the PR; it runs the test on minikube.
+
+## Warn about a required objecttype whose published schema differs from the chart's (podiumd-chart-42; Kees, 2026-12-01)
+
+#729 gives Productaanvraag-Dimpact `anyOf`, but only a new install gets it: an upgraded estate keeps its published
+version with `oneOf` unless it lists the type in `objecten.create_required_objecttypen_job.updateExistingVersions`
+(4.10.3-to-4.11.0 guide, step C2, optional). Without it, Objecten keeps refusing a productaanvraag for a vestiging.
+minikube and kees00 showed this on 2026-12-01; podiumd-minikube's opt-in published version 2 ("schema changed").
+Helm cannot see Objecten's published versions, but the `create-required-objecttypen` Job can, and it runs on every
+deploy.
+
+1. In the Job: for each required objecttype whose latest published version's schema differs from the chart's and that
+   is not in `updateExistingVersions`, log one WARNING line naming the type, its UUID and the fix ("add it to
+   objecten.create_required_objecttypen_job.updateExistingVersions; upgrade guide C2"). The Job stays green.
+2. Mention the warning in step C2 of the upgrade guide.
+
+podiumd-tests adds an optional `check-env` check for the same mismatch. Tell podiumd-tests the PR; it verifies the
+warning on kees00, which has no opt-in.
