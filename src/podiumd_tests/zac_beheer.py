@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING
 from typing import cast
 
 from podiumd_tests.json_data import entries
+from podiumd_tests.json_data import strings
 from podiumd_tests.responses import expect_status
 from podiumd_tests.responses import get_entries
 from podiumd_tests.zac import change_zaakafhandelparameters
@@ -44,8 +45,13 @@ def communicatiekanalen(http: requests.Session, zac_url: str, *, inbox: bool = F
 
     inbox: for a zaak started from the Inbox productaanvragen.
     """
-    response = http.get(f"{zac_url}{REFERENTIETABELLEN}/communicatiekanaal/{str(inbox).lower()}")
-    return [str(kanaal) for kanaal in expect_status(response, HTTPStatus.OK).json()]
+    return listed_values(http, zac_url, f"communicatiekanaal/{str(inbox).lower()}")
+
+
+def listed_values(http: requests.Session, zac_url: str, lijst: str) -> list[str]:
+    """Return the values ZAC offers from a referentietabel on one of its lists (brp-doelbinding-zoek-waarde)."""
+    response = http.get(f"{zac_url}{REFERENTIETABELLEN}/{lijst}")
+    return strings(expect_status(response, HTTPStatus.OK).json())
 
 
 def has_same_values(tabel: JsonObject, other: JsonObject) -> bool:

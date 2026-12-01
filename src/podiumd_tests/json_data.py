@@ -6,6 +6,8 @@ another shape, so callers read optional fields in one expression.
 
 from __future__ import annotations
 
+import json
+
 from typing import TYPE_CHECKING
 from typing import cast
 
@@ -33,6 +35,18 @@ def strings(value: object) -> list[str]:
     if not isinstance(value, list):
         return []
     return [entry for entry in cast("list[object]", value) if isinstance(entry, str)]
+
+
+def json_lines(text: str) -> list[JsonObject]:
+    """Return the JSON objects of a text with one per line; other lines, such as one cut short, are left out."""
+    return entries([_parsed(line) for line in text.splitlines()])
+
+
+def _parsed(line: str) -> object:
+    try:
+        return json.loads(line)
+    except ValueError:
+        return None
 
 
 def differences(wanted: object, found: object, path: str = "") -> list[str]:

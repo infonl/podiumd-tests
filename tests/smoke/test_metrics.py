@@ -34,8 +34,8 @@ from podiumd_tests.json_data import section
 from podiumd_tests.kube import metadata_name
 from podiumd_tests.responses import REFUSED
 from podiumd_tests.responses import expect_status
+from podiumd_tests.workloads import component_variables
 from podiumd_tests.workloads import is_chart_older_than
-from podiumd_tests.workloads import variable_values
 
 if TYPE_CHECKING:
     import requests
@@ -200,7 +200,9 @@ def test_every_component_reports_metrics(grafana: Grafana, podiumd_env: Environm
     otel_apps = [c for c in deployed if COMPONENTS[c].otel_services]
     otel = grafana.proxy("prometheus", "/api/v1/query", {"query": otel_jobs_query(otel_apps)}) if otel_apps else {}
     no_monitor, no_otel = without_metrics(deployed, grafana.proxy("prometheus", "/api/v1/targets"), otel)
-    switches = {c: {v.lower() for v in variable_values(podiumd_env, c, OTEL_SDK_DISABLED)} for c in otel_apps}
+    switches = {
+        c: {v.lower() for v in component_variables(podiumd_env, c).get(OTEL_SDK_DISABLED, set())} for c in otel_apps
+    }
     otel_off = sorted(c for c, values in switches.items() if values != {"false"})
     missing = no_monitor + [c for c in no_otel if c not in otel_off]
     gaps = METRICS_GAPS_BEFORE_4_10 if is_chart_older_than(podiumd_env, (4, 10, 0)) else {}

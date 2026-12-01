@@ -31,8 +31,8 @@ from podiumd_tests.responses import expect_status
 from podiumd_tests.seed.objecten import make_object
 from podiumd_tests.seed.objecten import objecttype_url
 from podiumd_tests.wait import wait_until
+from podiumd_tests.workloads import component_variables
 from podiumd_tests.workloads import run_cronjob
-from podiumd_tests.workloads import variable_values
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -218,7 +218,7 @@ def test_feedback_is_mailed_to_the_feedback_mailbox(  # fixtures
     data: Callable[[str], dict[str, object]],
 ) -> None:
     """Feedback posted to KISS's /api/feedback on a found hit is mailed to FEEDBACK_EMAIL_TO."""
-    mailboxes = variable_values(podiumd_env, "kiss", FEEDBACK_MAILBOX) - {""}
+    mailboxes = component_variables(podiumd_env, "kiss").get(FEEDBACK_MAILBOX, set()) - {""}
     if not mailboxes:
         pytest.skip(f"KISS has no feedback mailbox: set {FEEDBACK_MAILBOX} (kiss chart settings.feedback.emailTo)")
     need_bootstrap(KCC.name, "objecten-token")

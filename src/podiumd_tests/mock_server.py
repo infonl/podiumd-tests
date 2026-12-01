@@ -20,6 +20,7 @@ from typing import cast
 import yaml
 
 from podiumd_tests.config import REPO_ROOT
+from podiumd_tests.json_data import json_lines
 from podiumd_tests.json_data import section
 from podiumd_tests.wait import WaitTimeoutError
 from podiumd_tests.wait import wait_until
@@ -90,15 +91,6 @@ def _image(env: Environment) -> str:
     return env.profile.settings.get("mock_server_image", "")
 
 
-def _entry(line: str) -> JsonObject | None:
-    """One recorded request; None for a line cut short by a failed or ongoing write."""
-    try:
-        found: object = json.loads(line)
-    except ValueError:
-        return None
-    return cast("JsonObject", found) if isinstance(found, dict) else None
-
-
 def mock_server_root(env: Environment) -> str:
     """Return the root URL the platform reaches the mock server on from inside the cluster."""
     return f"http://{NAME}.{env.profile.kube.namespace}"
@@ -139,8 +131,7 @@ class Callback:
     def received(self) -> list[JsonObject]:
         """Everything the mock server got on this path, oldest first."""
         out = self.env.kube.exec(NAME, "sh", "-c", f"cat {RECEIVED_FILE} 2>/dev/null || true")
-        parsed = map(_entry, out.splitlines())
-        return [entry for entry in parsed if entry is not None and entry.get("path") == self.path]
+        return [entry for entry in json_lines(out) if entry.get("path") == self.path]
 
     def notified(self, kanaal: str, resource: str, actie: str) -> Counter[object]:
         """Return how many notifications of this kind the path received, per hoofdObject."""
