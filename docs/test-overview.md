@@ -13,13 +13,13 @@ component and integration, without and with the destructive tests; the test suit
 | --- | --- | --- | --- |
 | smoke | 247 | 45 | 12 |
 | component | 1039 | 605 | 71 |
-| integration | 257 | 154 | 33 |
+| integration | 258 | 155 | 33 |
 | perf | 80 | 9 | 0 |
 | **full tier** | **1436** | **744** | **90** |
-| **chaos tier** | **107** | **60** | **26** |
-| **test suite** | **1623** | **813** | **116** |
+| **chaos tier** | **108** | **61** | **26** |
+| **test suite** | **1624** | **814** | **116** |
 
-Unit tests (`unit_tests/`, functions): 1104. Perf endpoints (`perf/runs.py`): 32.
+Unit tests (`unit_tests/`, functions): 1111. Perf endpoints (`perf/runs.py`): 32.
 
 ## Per area
 
@@ -62,6 +62,7 @@ Unit tests (`unit_tests/`, functions): 1104. Perf endpoints (`perf/runs.py`): 32
 | integration | continuiteit_belasting | 8 | 7 |
 | integration | continuiteit_herstart | 34 | 2 |
 | integration | continuiteit_opslag | 12 | 12 |
+| integration | continuiteit_taakbericht | 1 | 1 |
 | integration | continuiteit_zoekindex | 6 | 3 |
 | integration | formulier_betaling | 19 | 6 |
 | integration | formulier_klantprofiel | 1 | 1 |
@@ -122,7 +123,7 @@ The origin of each test's first source marker (`sources.ORIGINS`).
 | draaiboek | 88 |
 | external | 216 |
 | hosting | 40 |
-| podiumd-tests | 531 |
+| podiumd-tests | 532 |
 | upstream | 240 |
 
 ## Expected failures per known issue

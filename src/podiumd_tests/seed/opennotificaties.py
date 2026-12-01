@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from typing import TYPE_CHECKING
+from typing import cast
 
 from podiumd_tests.django_snippets import run_snippet
 from podiumd_tests.wait import wait_until
@@ -75,12 +76,22 @@ def delete_abonnement(opennotificaties: ApiClient, url: str) -> None:
     wait_until(is_deleted, timeout=DELETE_TIMEOUT, description=f"DELETE {url}")
 
 
-def scheduled_deliveries(env: Environment, resource_suffix: str) -> int:
-    """Return how many deliveries about the resource (URL ending in resource_suffix) Open Notificaties has scheduled."""
-    found = run_snippet(
-        env.kube,
-        env.deployment_for("opennotificaties"),
-        "opennotificaties_scheduled",
-        {"resource_suffix": resource_suffix},
-    )
-    return int(str(found))
+def scheduled_deliveries(env: Environment, resource_suffix: str, callback_url: str = "") -> int:
+    """Return how many deliveries about the resource (URL ending in resource_suffix) Open Notificaties has scheduled.
+
+    With callback_url, only those to that abonnement.
+    """
+    return len(_scheduled(env, {"resource_suffix": resource_suffix, "callback_url": callback_url}))
+
+
+def dispatch_deliveries(env: Environment, resource_suffix: str, callback_url: str) -> list[int]:
+    """Have Open Notificaties queue its due deliveries now; return the ids of those about the resource to callback_url.
+
+    The ids are the first argument of the send_to_sub tasks queued for them.
+    """
+    return _scheduled(env, {"resource_suffix": resource_suffix, "callback_url": callback_url, "dispatch": True})
+
+
+def _scheduled(env: Environment, params: dict[str, object]) -> list[int]:
+    found = run_snippet(env.kube, env.deployment_for("opennotificaties"), "opennotificaties_scheduled", params)
+    return [int(str(number)) for number in cast("list[object]", found)]

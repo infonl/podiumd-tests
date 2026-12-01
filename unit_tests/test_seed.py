@@ -25,8 +25,10 @@ from podiumd_tests.seed.objecten import make_productaanvraag
 from podiumd_tests.seed.objecten import objecttype_url
 from podiumd_tests.seed.opennotificaties import CALLBACK_AUTH
 from podiumd_tests.seed.opennotificaties import delivery_attempts
+from podiumd_tests.seed.opennotificaties import dispatch_deliveries
 from podiumd_tests.seed.opennotificaties import make_abonnement
 from podiumd_tests.seed.opennotificaties import make_cloudevent_abonnement
+from podiumd_tests.seed.opennotificaties import scheduled_deliveries
 from podiumd_tests.seed.registry import ResourceRegistry
 
 API = "https://api.example.test/v1"
@@ -314,6 +316,14 @@ def test_delivery_attempts_are_the_first_one_plus_the_retries(env_factory, fake_
     fake_runner.answers["get deployments"] = (0, json.dumps({"items": [{"metadata": {"name": "opennotificaties"}}]}))
     fake_runner.answers["exec -i deploy/opennotificaties"] = (0, "PTEST_VALUE=5\n")
     assert delivery_attempts(env_factory()) == 6
+
+
+def test_scheduled_deliveries_count_and_dispatch_return_the_ids(env_factory, fake_runner):
+    fake_runner.answers["get deployments"] = (0, json.dumps({"items": [{"metadata": {"name": "opennotificaties"}}]}))
+    fake_runner.answers["exec -i deploy/opennotificaties"] = (0, "PTEST_VALUE=[7, 9]\n")
+    assert scheduled_deliveries(env_factory(), "uuid1") == 2
+    assert dispatch_deliveries(env_factory(), "uuid1", "https://mock/cb") == [7, 9]
+    assert '"dispatch": true' in fake_runner.stdins[-1]
 
 
 def test_zaak_maker_makes_zaken_with_a_client_per_thread(monkeypatch, env_factory):
