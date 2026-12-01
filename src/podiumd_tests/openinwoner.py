@@ -251,6 +251,12 @@ def kvk_api_root(env: Environment) -> str:
     return str(run_snippet(env.kube, env.deployment_for("openinwoner"), "oi_kvk_api_root", {}))
 
 
+def openklant_settings(env: Environment, *fields: str) -> dict[str, str]:
+    """Return fields of Open Inwoner's Open Klant 2 configuration, such as mijn_vragen_kanaal, as text."""
+    params: dict[str, object] = {"action": "read", "fields": list(fields)}
+    return cast("dict[str, str]", run_snippet(env.kube, env.deployment_for("openinwoner"), "oi_openklant", params))
+
+
 def forget_questions(env: Environment, partij_uuid: str) -> None:
     """Drop the partij's cached Mijn vragen, which hide an answer registered outside the portal for up to 5 minutes."""
     run_snippet(env.kube, env.deployment_for("openinwoner"), "oi_questions_cache", {"partij": partij_uuid})

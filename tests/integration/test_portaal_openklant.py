@@ -27,10 +27,14 @@ from podiumd_tests.json_data import entries
 from podiumd_tests.json_data import section
 from podiumd_tests.kcc import ita_detail_text
 from podiumd_tests.kcc import kcc_login
+from podiumd_tests.kcc import kiss_contactverzoeken
+from podiumd_tests.kcc import kiss_partijen
 from podiumd_tests.mailpit import forget_mails
 from podiumd_tests.mailpit import quoted
+from podiumd_tests.openinwoner import OI_MANUAL
 from podiumd_tests.openinwoner import ask_anonymously
 from podiumd_tests.openinwoner import forget_questions
+from podiumd_tests.openinwoner import openklant_settings
 from podiumd_tests.openinwoner import portal_login
 from podiumd_tests.responses import expect_status
 from podiumd_tests.seed.objecten import clean_up_logboek
@@ -44,6 +48,7 @@ from podiumd_tests.seed.openklant import make_betrokkene
 from podiumd_tests.seed.openklant import make_klantcontact
 from podiumd_tests.seed.openklant import partijen_of
 from podiumd_tests.wait import wait_until
+from podiumd_tests.workloads import is_older_than
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -73,6 +78,8 @@ SUBJECT = "Algemene vraag"
 # Open Inwoner's logins (W1), pages (W5) and Open Klant with the contact flow (W6, W8).
 PORTAL_WIRING = ("openinwoner-oidc-mock", "openinwoner-cms-pages", "openinwoner-openklant")
 MIJN_VRAGEN = "/mijn-zaken/contactmomenten/"
+# The kanaal of the KCC's answer, another than the question's.
+ANSWER_KANAAL = "telefoon"
 # PodiumD 3.3.0 showed at most 25 questions.
 MANY_QUESTIONS = 26
 
@@ -120,11 +127,17 @@ def ask_in_mijn_vragen(page: Page, podiumd_env: Environment, vraag: str) -> Loca
     "TA interaction/182-keten-contactformulier-mijn-vragen.spec.ts",
     "An inwoner asks a question through the portal's contact form and sees it in Mijn vragen.",
 )
+@pytest.mark.source(
+    OI_MANUAL,
+    "9.1.2: a question becomes a klantcontact on the Mijn vragen kanaal, with an interne taak for the Mijn vragen"
+    " actor.",
+)
 @pytest.mark.scenario("""
     Given an inwoner is logged in to Open Inwoner with DigiD
     When the inwoner asks a question in Mijn vragen
     Then Mijn vragen lists the question as unanswered
-    And Open Klant has the question as a klantcontact of the inwoner
+    And Open Klant has the question as a klantcontact of the inwoner, on the portal's kanaal for questions
+    And its interne taak is assigned to the actor the portal gives questions to
 """)
 def test_question_shows_in_mijn_vragen(
     page: Page,
@@ -133,7 +146,7 @@ def test_question_shows_in_mijn_vragen(
     registry: ResourceRegistry,
     need_bootstrap: Callable[..., None],
 ) -> None:
-    """A question asked in Mijn vragen becomes a klantcontact in Open Klant and is listed, unanswered (TA int-182)."""
+    """A question asked in Mijn vragen becomes a klantcontact with a taak in Open Klant, listed unanswered (TA int-182)."""
     need_bootstrap(INWONER.name, *PORTAL_WIRING)
     vraag = registry.tagged("vraag")
     clean_up_question(podiumd_env, openklant, registry, vraag)
@@ -141,6 +154,12 @@ def test_question_shows_in_mijn_vragen(
     expect(card).to_contain_text("Onbeantwoord")
     bsn = INWONER.attributes["bsn"][0]
     assert asked_by(openklant, vraag) & set(partijen_of(openklant, bsn)), "the question is not the inwoner's"
+    settings = openklant_settings(podiumd_env, "mijn_vragen_kanaal", "mijn_vragen_actor")
+    question = question_in_open_klant(openklant, vraag)
+    assert question["kanaal"] == settings["mijn_vragen_kanaal"]
+    taken = expanded(openklant, str(question["url"]), "leiddeTotInterneTaken")
+    actoren = [[str(actor.get("uuid")) for actor in entries(taak.get("toegewezenAanActoren"))] for taak in taken]
+    assert actoren == [[settings["mijn_vragen_actor"]]]
 
 
 @pytest.mark.source(
@@ -278,12 +297,10 @@ def _close_with_answer(
     question: JsonObject,
     taak: JsonObject,
     antwoord: str,
+    kanaal: str,
 ) -> str:
-    """Answer the question in ITA and close its taak; the uuid of the inwoner's partij."""
-    # The answer goes on the question's kanaal: Mijn vragen shows answers of that kanaal only.
-    antwoord_body = klantcontact_body(
-        registry, kanaal=question["kanaal"], onderwerp=antwoord, inhoud=f"Antwoord {antwoord}"
-    )
+    """Answer the question in ITA on a kanaal and close its taak; the uuid of the inwoner's partij."""
+    antwoord_body = klantcontact_body(registry, kanaal=kanaal, onderwerp=antwoord, inhoud=f"Antwoord {antwoord}")
     partij = str(section(expanded(openklant, str(question["url"]), "hadBetrokkenen")[0], "wasPartij")["uuid"])
     # ITA links the answer to this partij; Mijn vragen lists only klantcontacten of the inwoner's partij.
     close_with_klantcontact(ita, ita_url, answer_body(taak, antwoord_body, partij))
@@ -302,7 +319,7 @@ def _expect_answered(page: Page, podiumd_env: Environment, vraag: str, antwoord:
 
 
 @pytest.mark.tc("ITA-030")
-@pytest.mark.requires("ita", "objecten")
+@pytest.mark.requires("ita", "objecten", "kiss")
 @pytest.mark.source(
     "draaiboek ITA-030",
     "A contact request submitted through the portal shows all recorded information on its detail page in ITA.",
@@ -311,12 +328,21 @@ def _expect_answered(page: Page, podiumd_env: Environment, vraag: str, antwoord:
     "TA interaction/181-keten-ita-contactmoment-portaal-beantwoord.spec.ts",
     "A contactmoment the KCC registers in ITA shows the inwoner's question as answered, with the answer, in Mijn vragen.",
 )
+@pytest.mark.source(
+    OI_MANUAL, "9.1.2: Mijn vragen fetches questions and answers of every kanaal, not only the Mijn vragen kanaal."
+)
+@pytest.mark.source(
+    "upstream klantinteractie-servicesysteem/KISS-frontend docs/decision-record/contactverzoeken.md",
+    "A klantcontact with an interne taak is a contactverzoek, listed on the klant's Contactverzoeken tab.",
+)
 @pytest.mark.scenario("""
     Given an inwoner asked a question in Mijn vragen
     And the question's taak is assigned to the KCC medewerker's groep
+    When the KCC medewerker looks the inwoner up by BSN in KISS
+    Then KISS lists the question among the inwoner's contactverzoeken
     When the KCC medewerker opens it in ITA
     Then its detail page shows the question's text
-    When the KCC medewerker answers it in ITA and closes the taak
+    When the KCC medewerker answers it by telephone in ITA and closes the taak
     Then Mijn vragen shows the question as answered or afgehandeld
     And its detail shows the answer
 """)
@@ -328,7 +354,7 @@ def test_question_answered_in_ita_shows_as_answered(
     registry: ResourceRegistry,
     need_bootstrap: Callable[..., None],
 ) -> None:
-    """The KCC user sees an inwoner's question in ITA and answers it; Mijn vragen shows the answer."""
+    """KISS lists an inwoner's question; the KCC user sees it in ITA and answers it; Mijn vragen shows the answer."""
     need_bootstrap(INWONER.name, KCC.name, "openklant-actor-kcc", "objecten-medewerker-kcc", *PORTAL_WIRING)
     vraag = registry.tagged("ita-vraag")
     clean_up_question(podiumd_env, openklant, registry, vraag)
@@ -338,10 +364,16 @@ def test_question_answered_in_ita_shows_as_answered(
     antwoord = registry.tagged("ita-antwoord")
     clean_up_klantcontacten(openklant, registry, antwoord)
     page.context.clear_cookies()
+    kiss, kiss_url = kcc_login(page, podiumd_env, "kiss"), podiumd_env.profile.urls["kiss"]
+    klanten = kiss_partijen(kiss, kiss_url, {"bsn": INWONER.attributes["bsn"][0]})
+    assert [taak["uuid"] in kiss_contactverzoeken(kiss, kiss_url, klant) for klant in klanten] == [True]
+    page.context.clear_cookies()
     ita = kcc_login(page, podiumd_env, "ita")
     ita_url = podiumd_env.profile.urls["ita"]
     assert vraag in ita_detail_text(ita, ita_url, taak)
-    partij = _close_with_answer(ita, ita_url, openklant, registry, question, taak, antwoord)
+    # Open Inwoner before 2.5.0 lists only klantcontacten on its Mijn vragen kanaal.
+    kanaal = question["kanaal"] if is_older_than(podiumd_env, "openinwoner", (2, 5, 0)) else ANSWER_KANAAL
+    partij = _close_with_answer(ita, ita_url, openklant, registry, question, taak, antwoord, str(kanaal))
     forget_questions(podiumd_env, partij)
     _expect_answered(page, podiumd_env, vraag, antwoord)
 

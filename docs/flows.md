@@ -390,7 +390,7 @@ Steps, the scenario of `tests/integration/test_portaal_zaken.py::test_zaak_start
 
 ## A question asked in Open Inwoner reaches the KCC
 
-Marker `flow("portaal-vragen")`. Passes: Inwoner or company, Keycloak, Open Inwoner, Open Klant, ITA, ZAC.
+Marker `flow("portaal-vragen")`. Passes: Inwoner or company, Keycloak, Open Inwoner, Open Klant, KISS, ITA, ZAC.
 
 ```mermaid
 flowchart LR
@@ -398,11 +398,13 @@ flowchart LR
     keycloak["Keycloak"]
     openinwoner["Open Inwoner"]
     openklant["Open Klant"]
+    kiss["KISS"]
     ita["ITA"]
     zac["ZAC"]
     inwoner --> keycloak
     keycloak --> openinwoner
     openinwoner --> openklant
+    openklant --> kiss
     openklant --> ita
     openklant --> zac
     ita --> openklant
@@ -413,9 +415,11 @@ Steps, the scenario of `tests/integration/test_portaal_openklant.py::test_questi
 
 - Given an inwoner asked a question in Mijn vragen
 - And the question's taak is assigned to the KCC medewerker's groep
+- When the KCC medewerker looks the inwoner up by BSN in KISS
+- Then KISS lists the question among the inwoner's contactverzoeken
 - When the KCC medewerker opens it in ITA
 - Then its detail page shows the question's text
-- When the KCC medewerker answers it in ITA and closes the taak
+- When the KCC medewerker answers it by telephone in ITA and closes the taak
 - Then Mijn vragen shows the question as answered or afgehandeld
 - And its detail shows the answer
 
@@ -424,9 +428,9 @@ Steps, the scenario of `tests/integration/test_portaal_openklant.py::test_questi
 | [test_portaal_openklant.py::test_anonymous_question_reaches_open_klant](../tests/integration/test_portaal_openklant.py) | Without a login, the contact form sends the question to Open Klant with the name and e-mail address, no partij. | core |  |
 | [test_portaal_openklant.py::test_company_question_reaches_open_klant](../tests/integration/test_portaal_openklant.py) | After an eHerkenning login, the contact form sends the question to Open Klant as the vestiging's (TA reg-108, reg-109). | core |  |
 | [test_portaal_openklant.py::test_mijn_vragen_shows_more_than_one_page_of_questions](../tests/integration/test_portaal_openklant.py) | Mijn vragen lists every question of the inwoner, also beyond the 25th. | core |  |
-| [test_portaal_openklant.py::test_question_answered_in_ita_shows_as_answered](../tests/integration/test_portaal_openklant.py) | The KCC user sees an inwoner's question in ITA and answers it; Mijn vragen shows the answer. | core |  |
+| [test_portaal_openklant.py::test_question_answered_in_ita_shows_as_answered](../tests/integration/test_portaal_openklant.py) | KISS lists an inwoner's question; the KCC user sees it in ITA and answers it; Mijn vragen shows the answer. | core |  |
 | [test_portaal_openklant.py::test_question_from_the_portal_shows_in_zac](../tests/integration/test_portaal_openklant.py) | A question the inwoner asks in Mijn vragen is among the inwoner's contactmomenten in ZAC. | core |  |
-| [test_portaal_openklant.py::test_question_shows_in_mijn_vragen](../tests/integration/test_portaal_openklant.py) | A question asked in Mijn vragen becomes a klantcontact in Open Klant and is listed, unanswered (TA int-182). | core |  |
+| [test_portaal_openklant.py::test_question_shows_in_mijn_vragen](../tests/integration/test_portaal_openklant.py) | A question asked in Mijn vragen becomes a klantcontact with a taak in Open Klant, listed unanswered (TA int-182). | core |  |
 
 ## A zaak's status or document informs the inwoner through the portal and OMC
 
@@ -769,8 +773,6 @@ Steps of the flows above that no test follows; the work list for new tests.
 
 - A productaanvraag becomes a zaak in ZAC:
   - ZAC's KvK lookup of a productaanvraag's company betrokkene: the tests check the rol's vestigingsnummer, and only a person's name and address from the BRP.
-- A question asked in Open Inwoner reaches the KCC:
-  - KISS shows a question asked in Open Inwoner: no test; ITA and ZAC are tested.
 - Changes reach subscribers through Open Notificaties:
   - Which kanaal each component subscribes to (ZAC, Open Inwoner, OMC): the tests subscribe callbacks of their own; only the productaanvraag, portal and OMC flows show a component receiving its kanaal.
 - Notifications and queued work survive an outage:

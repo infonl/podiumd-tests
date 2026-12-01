@@ -15,14 +15,13 @@ from podiumd_tests.bootstrap.steps import ITA_GROEP
 from podiumd_tests.bootstrap.steps import KCC
 from podiumd_tests.json_data import entries
 from podiumd_tests.kcc import expect_ita_group_access_bug
-from podiumd_tests.kcc import internetaken_of
 from podiumd_tests.kcc import ita_detail_text
 from podiumd_tests.kcc import kcc_login
 from podiumd_tests.kcc import kiss_actor
 from podiumd_tests.kcc import kiss_contactverzoek
+from podiumd_tests.kcc import kiss_contactverzoeken
 from podiumd_tests.kcc import kiss_contactverzoeken_by_adres
 from podiumd_tests.kcc import kiss_klant
-from podiumd_tests.kcc import kiss_klantcontacten
 from podiumd_tests.kcc import kiss_medewerkers
 from podiumd_tests.kcc import kiss_partijen
 from podiumd_tests.kcc import kiss_sync_cronjob
@@ -163,10 +162,7 @@ def test_contactverzoek_for_a_klant_is_listed_for_that_klant(
     taak = kiss_contactverzoek(kiss, urls["kiss"], openklant, registry, [afdeling], _adres(registry, "email"), partij)
     found = kiss_partijen(kiss, urls["kiss"], nummers)
     assert [klant.get("url") for klant in found] == [partij["url"]]
-    listed = kiss_klantcontacten(
-        kiss, urls["kiss"], hadBetrokkene__wasPartij__url=str(partij["url"]), expand="leiddeTotInterneTaken"
-    )
-    assert internetaken_of(listed) == [taak["uuid"]]
+    assert kiss_contactverzoeken(kiss, urls["kiss"], partij) == [taak["uuid"]]
 
 
 @pytest.mark.requires("kiss", "openklant", "keycloak", "objecten", "ita", "cluster")

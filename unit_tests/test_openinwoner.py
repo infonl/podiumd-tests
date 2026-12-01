@@ -239,3 +239,9 @@ def test_configure_zaaktype_sends_the_fields_of_each_configuration(env):
 
 def test_action_deadline_is_fifteen_days_on_in_dutch():
     assert openinwoner.action_deadline(datetime(2026, 12, 20, 12, tzinfo=UTC)) == "4 januari 2027"
+
+
+def test_openklant_settings_reads_the_fields(env):
+    env.snippet_result = {"mijn_vragen_kanaal": "contactformulier"}
+    assert openinwoner.openklant_settings(env, "mijn_vragen_kanaal") == {"mijn_vragen_kanaal": "contactformulier"}
+    assert env.snippets[-1][1:] == ("oi_openklant", {"action": "read", "fields": ["mijn_vragen_kanaal"]})

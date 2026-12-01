@@ -323,6 +323,14 @@ def kiss_contactverzoek(  # noqa: PLR0913, PLR0917  # one flow
     return openklant.get(f"internetaken/{created.json()['uuid']}")
 
 
+def kiss_contactverzoeken(kiss: requests.Session, kiss_url: str, partij: JsonObject) -> list[str]:
+    """Return the uuids of the internetaken on a partij's Contactverzoeken tab: of the klantcontacten it is in."""
+    listed = kiss_klantcontacten(
+        kiss, kiss_url, hadBetrokkene__wasPartij__url=str(partij["url"]), expand="leiddeTotInterneTaken"
+    )
+    return internetaken_of(listed)
+
+
 def internetaken_of(klantcontacten: list[JsonObject]) -> list[str]:
     """Return the uuids of the internetaken the klantcontacten (expanded with leiddeTotInterneTaken) led to."""
     return [

@@ -1,6 +1,7 @@
 """Wiring W6 and W8 in Open Inwoner: Open Klant 2 as klantensysteem, and the contact flow on it.
 
-TA seed-oi-openklant2.sh and seed-oi-contactflow.sh. Actions: status, apply, remove. Params:
+TA seed-oi-openklant2.sh and seed-oi-contactflow.sh. Actions: status, apply, remove, and read (params
+fields: OpenKlant2Config field names; their values as text). Params:
 action, api_root, token (apply only), config (OpenKlant2Config fields: mijn_vragen_kanaal,
 mijn_vragen_actor, ...), subjects (ContactFormSubject names), group (the suite's
 ZGWApiGroupConfig, whose klant_backend takes a question about a zaak), record ({"service":
@@ -22,6 +23,8 @@ def run(params):
     config = OpenKlant2Config.objects.first()
     klanten = KlantenSysteemConfig.get_solo()
     group = ZGWApiGroupConfig.objects.filter(name=params.get("group")).first()
+    if params["action"] == "read":
+        return {field: str(getattr(config, field, "")) for field in params["fields"]}
     if params["action"] == "status":
         return {"present": _present(params, config, klanten, group)}
     record = params.get("record") or {}
