@@ -27,7 +27,13 @@ if TYPE_CHECKING:
     from podiumd_tests.bootstrap.keycloak import KeycloakUser
     from podiumd_tests.environment import Environment
 
-pytestmark = [pytest.mark.component, pytest.mark.ui, pytest.mark.core, pytest.mark.requires("openinwoner", "keycloak")]
+pytestmark = [
+    pytest.mark.component,
+    pytest.mark.flow("inwoner-login"),
+    pytest.mark.ui,
+    pytest.mark.core,
+    pytest.mark.requires("openinwoner", "keycloak"),
+]
 
 INWONER, _, BEDRIJF = IDENTITIES
 FAILED = re.compile(r"/(accounts/login|login/failure)/")

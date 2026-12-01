@@ -63,6 +63,7 @@ if TYPE_CHECKING:
 
 pytestmark = [
     pytest.mark.component,
+    pytest.mark.flow("archiefvernietiging"),
     pytest.mark.cluster,
     pytest.mark.requires("openarchiefbeheer", "openzaak", "cluster"),
 ]

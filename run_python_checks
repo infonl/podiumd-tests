@@ -10,8 +10,8 @@ Usage: run_python_checks [-h|--help]
 Runs ruff check, shellcheck, actionlint, ruff format --check, flake8
 (wemake-python-styleguide and plugins), yamllint, jscpd, pymarkdown, vulture,
 deptry, bandit, pylint, basedpyright, pytest (unit_tests/ only, with coverage
-threshold from pyproject.toml), the test overview's freshness and pip-audit (only warns), all at the same
-time; prints each step's log in that order and lists every failed step.
+threshold from pyproject.toml), the freshness of docs/test-overview.md and docs/flows.md and pip-audit (only
+warns), all at the same time; prints each step's log in that order and lists every failed step.
 Upgrades the dev tools in .venv first when last upgraded over a day ago.
 EOF
 }
@@ -170,7 +170,7 @@ step_basedpyright() { basedpyright "$SRC" "${TEST_DIRS[@]}"; }
 # Coverage source and threshold: [tool.coverage] in pyproject.toml. More than 8 workers start slower than they gain.
 step_pytest() { python3 -m pytest -q -n auto --maxprocesses "$PYTEST_PROCESSES" --cov --cov-report=term-missing:skip-covered unit_tests; }
 
-# docs/test-overview.md matches the tests' markers.
+# docs/test-overview.md and docs/flows.md match the tests' markers.
 step_test_overview() { python3 -m podiumd_tests.overview --check; }
 
 # Known vulnerabilities in the packages of .venv, as a warning: a new advisory appears without a code change and must

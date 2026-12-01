@@ -48,6 +48,7 @@ if TYPE_CHECKING:
 
 pytestmark = [
     pytest.mark.integration,
+    pytest.mark.flow("kiss-zoeken"),
     pytest.mark.ui,
     pytest.mark.requires("kiss", "objecten", "keycloak", "cluster"),
     # Each sync rewrites its whole index.

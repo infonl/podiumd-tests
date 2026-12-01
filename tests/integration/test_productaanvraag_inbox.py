@@ -42,6 +42,7 @@ if TYPE_CHECKING:
 
 pytestmark = [
     pytest.mark.integration,
+    pytest.mark.flow("productaanvraag"),
     pytest.mark.core,
     pytest.mark.requires("cluster", "objecten", "opennotificaties", "zac", "openzaak"),
 ]

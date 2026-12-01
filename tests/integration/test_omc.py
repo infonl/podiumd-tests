@@ -62,6 +62,7 @@ if TYPE_CHECKING:
 
 pytestmark = [
     pytest.mark.integration,
+    pytest.mark.flow("omc-zaak"),
     pytest.mark.requires("omc", "openzaak", "openklant", "opennotificaties"),
     pytest.mark.xdist_group(OMC_LISTEN),
     pytest.mark.source(

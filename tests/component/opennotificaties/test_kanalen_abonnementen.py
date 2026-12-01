@@ -20,7 +20,7 @@ if TYPE_CHECKING:
     from podiumd_tests.mock_server import Callback
     from podiumd_tests.seed.registry import ResourceRegistry
 
-pytestmark = [pytest.mark.component, pytest.mark.requires("opennotificaties")]
+pytestmark = [pytest.mark.component, pytest.mark.flow("notificaties"), pytest.mark.requires("opennotificaties")]
 
 
 @pytest.mark.parametrize("naam", sorted(KANALEN))

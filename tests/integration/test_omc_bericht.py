@@ -56,6 +56,7 @@ if TYPE_CHECKING:
 
 pytestmark = [
     pytest.mark.integration,
+    pytest.mark.flow("omc-bericht"),
     pytest.mark.requires("omc", "openvtb", "cluster"),
     pytest.mark.xdist_group(OMC_LISTEN),
     pytest.mark.source(

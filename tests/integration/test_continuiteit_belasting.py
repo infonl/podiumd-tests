@@ -86,6 +86,7 @@ ZAC_RECOVERY = 600
 REFRESH_MARGIN = 60
 
 
+@pytest.mark.flow("wachtrij")
 @pytest.mark.requires("openzaak", "opennotificaties")
 @pytest.mark.source(
     "upstream open-zaak/open-zaak docs/development/performance/notifications.rst",
@@ -142,6 +143,7 @@ def test_no_notificatie_is_lost_while_the_notifier_is_down(  # fixtures
     assert workloads.disruptions(before, workloads.cluster_state(podiumd_env), {deployment}) == []
 
 
+@pytest.mark.flow("wachtrij")
 @pytest.mark.requires("openzaak", "opennotificaties")
 @pytest.mark.source(
     "external maykinmedia/open-object#534",
@@ -217,6 +219,7 @@ def test_a_refusing_subscriber_does_not_slow_down_open_zaak(  # fixtures
     assert unretried == {}, f"fewer than {deliveries} deliveries of a refused notificatie in {DELIVERY_TIMEOUT} s"
 
 
+@pytest.mark.flow("wachtrij")
 @pytest.mark.requires("openzaak", "opennotificaties", "zac")
 @pytest.mark.source(
     "podiumd-tests",
@@ -319,6 +322,7 @@ def forget_preregistered_zaak(
         forms.registered_zaak(env, openzaak, registry, {"submission": submission, "publicReference": reference})
 
 
+@pytest.mark.flow("wachtrij")
 @pytest.mark.requires("openformulieren", "openzaak")
 @pytest.mark.source(
     "upstream open-formulieren/open-forms #2198",
@@ -359,6 +363,7 @@ def test_no_submission_is_lost_while_the_open_formulieren_worker_is_down(
     assert workloads.disruptions(before, workloads.cluster_state(podiumd_env), {worker}) == []
 
 
+@pytest.mark.flow("wachtrij")
 @pytest.mark.requires("openformulieren", "openzaak")
 @pytest.mark.source(
     "podiumd-tests",

@@ -46,6 +46,7 @@ if TYPE_CHECKING:
 
 pytestmark = [
     pytest.mark.integration,
+    pytest.mark.flow("klantprofiel"),
     pytest.mark.requires("openformulieren", "openklant", "keycloak", "zac", "mailpit", "cluster"),
 ]
 

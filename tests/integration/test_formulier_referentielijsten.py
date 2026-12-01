@@ -37,6 +37,7 @@ if TYPE_CHECKING:
 
 pytestmark = [
     pytest.mark.integration,
+    pytest.mark.flow("formulier-zaak"),
     pytest.mark.requires("openformulieren", "referentielijsten", "openzaak", "cluster"),
 ]
 

@@ -33,6 +33,7 @@ if TYPE_CHECKING:
 
 pytestmark = [
     pytest.mark.integration,
+    pytest.mark.flow("formulier-prefill"),
     pytest.mark.requires("openformulieren", "keycloak", "cluster"),
 ]
 

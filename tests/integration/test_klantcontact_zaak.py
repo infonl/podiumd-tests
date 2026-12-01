@@ -39,6 +39,7 @@ KISS_REQUIRES = ("kiss", "keycloak", "openzaak", "openklant")
 
 pytestmark = [
     pytest.mark.integration,
+    pytest.mark.flow("kiss-zaak"),
     pytest.mark.requires("openzaak", "openklant"),
     pytest.mark.source(
         "TA regression/18-klantcontact-zaak-koppeling.spec.ts",

@@ -60,6 +60,7 @@ if TYPE_CHECKING:
 
 pytestmark = [
     pytest.mark.integration,
+    pytest.mark.flow("portaal-vragen"),
     pytest.mark.ui,
     pytest.mark.core,
     pytest.mark.requires("openinwoner", "openklant", "keycloak"),

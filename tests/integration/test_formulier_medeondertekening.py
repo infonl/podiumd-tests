@@ -36,6 +36,7 @@ if TYPE_CHECKING:
 
 pytestmark = [
     pytest.mark.integration,
+    pytest.mark.flow("formulier-mail"),
     pytest.mark.ui,
     pytest.mark.requires("openformulieren", "mailpit", "keycloak", "cluster"),
     pytest.mark.source("draaiboek OF-011, OF-043", "A co-signer can be appointed."),

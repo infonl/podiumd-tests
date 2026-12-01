@@ -40,7 +40,11 @@ if TYPE_CHECKING:
     from podiumd_tests.seed.openzaak import ZaaktypeParts
     from podiumd_tests.seed.registry import ResourceRegistry
 
-pytestmark = [pytest.mark.integration, pytest.mark.requires("openzaak", "opennotificaties")]
+pytestmark = [
+    pytest.mark.integration,
+    pytest.mark.flow("notificaties"),
+    pytest.mark.requires("openzaak", "opennotificaties"),
+]
 
 # Open Zaak and Open Klant send through a Celery task, and Open Notificaties delivers through another.
 DELIVERY_TIMEOUT = 90

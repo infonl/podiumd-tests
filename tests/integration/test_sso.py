@@ -38,7 +38,12 @@ if TYPE_CHECKING:
 
     from podiumd_tests.environment import Environment
 
-pytestmark = [pytest.mark.integration, pytest.mark.ui, pytest.mark.requires("keycloak")]
+pytestmark = [
+    pytest.mark.integration,
+    pytest.mark.flow("medewerker-sso"),
+    pytest.mark.ui,
+    pytest.mark.requires("keycloak"),
+]
 
 BUSY_APP_TIMEOUT = 240
 # The logout control of the Django admins, in Dutch or English.

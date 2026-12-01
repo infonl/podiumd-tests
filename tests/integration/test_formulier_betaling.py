@@ -53,7 +53,11 @@ if TYPE_CHECKING:
     from podiumd_tests.json_data import JsonObject
     from podiumd_tests.seed.registry import ResourceRegistry
 
-pytestmark = [pytest.mark.integration, pytest.mark.requires("openformulieren", "openzaak")]
+pytestmark = [
+    pytest.mark.integration,
+    pytest.mark.flow("formulier-betaling"),
+    pytest.mark.requires("openformulieren", "openzaak"),
+]
 
 REGISTRATION_TIMEOUT = 90
 PRICE = "12.50"

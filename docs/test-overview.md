@@ -19,7 +19,7 @@ component and integration, without and with the destructive tests; the test suit
 | **chaos tier** | **108** | **61** | **26** |
 | **test suite** | **1624** | **814** | **116** |
 
-Unit tests (`unit_tests/`, functions): 1112. Perf endpoints (`perf/runs.py`): 32.
+Unit tests (`unit_tests/`, functions): 1121. Perf endpoints (`perf/runs.py`): 32.
 
 ## Per area
 
@@ -230,6 +230,7 @@ Tests without a scenario: 0.
 
 ## Coverage elsewhere
 
+- [docs/flows.md](flows.md): per chain across components, its steps and the tests that follow it.
 - [docs/draaiboek-coverage.md](draaiboek-coverage.md): per case of the PodiumD test draaiboek, which test covers it.
 - [docs/research/zac-scenario-gaps.md](research/zac-scenario-gaps.md): per scenario of the ZAC team, gap, partial or covered.
 - [MIGRATION.md](../MIGRATION.md): per test of the merged suites, ported, merged or dropped.

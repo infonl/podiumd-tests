@@ -246,7 +246,7 @@ rights (SCC Twente), run the container image from a machine that has access.
 ## Development
 
 ```bash
-./run_python_checks   # ruff, shellcheck, actionlint, flake8 (wemake, plugins), yamllint, jscpd, pymarkdown, vulture, deptry, bandit, pylint, basedpyright, pytest, test overview, pip-audit
+./run_python_checks   # ruff, shellcheck, actionlint, flake8 (wemake, plugins), yamllint, jscpd, pymarkdown, vulture, deptry, bandit, pylint, basedpyright, pytest, test overview and flows, pip-audit
 git config core.hooksPath .githooks   # once per clone: commits run the checks first
 ```
 
@@ -264,6 +264,7 @@ the mock server's manifests.
 - [docs/release-gate.md](docs/release-gate.md): estate profiles, the upgrade actions an estate needs, and the
   release gate on a test environment.
 - [docs/test-overview.md](docs/test-overview.md): how many tests per tier, area, source and known issue.
+- [docs/flows.md](docs/flows.md): the chains across components, their steps and the tests that follow each.
 - [docs/draaiboek-coverage.md](docs/draaiboek-coverage.md): which draaiboek case which test covers.
 - [docs/handoff/notices/README.md](docs/handoff/notices/README.md): freeze notices for the older suites' owners.
 - `docs/handoff/`: open requests to other repositories; `docs/research/`: background research.

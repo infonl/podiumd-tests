@@ -41,6 +41,7 @@ if TYPE_CHECKING:
 
 pytestmark = [
     pytest.mark.integration,
+    pytest.mark.flow("inwoner-login"),
     pytest.mark.ui,
     pytest.mark.core,
     pytest.mark.requires("openformulieren", "openzaak", "keycloak"),

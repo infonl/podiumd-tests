@@ -46,6 +46,7 @@ if TYPE_CHECKING:
 
 pytestmark = [
     pytest.mark.integration,
+    pytest.mark.flow("portaal-notificaties"),
     pytest.mark.requires("openinwoner", "omc", "openzaak", "openklant", "opennotificaties", "mailpit"),
 ]
 

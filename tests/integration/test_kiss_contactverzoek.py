@@ -50,6 +50,7 @@ KISS_E2E = "upstream KISS-frontend Kiss.Bff.EndToEndTest"
 
 pytestmark = [
     pytest.mark.integration,
+    pytest.mark.flow("kiss-contactverzoek"),
     pytest.mark.ui,
     pytest.mark.core,
     pytest.mark.requires("kiss", "openklant", "keycloak"),

@@ -34,6 +34,7 @@ if TYPE_CHECKING:
 
 pytestmark = [
     pytest.mark.integration,
+    pytest.mark.flow("formulier-zaak"),
     pytest.mark.requires("openformulieren", "openzaak", "cluster"),
     pytest.mark.source(
         "draaiboek OF-073", "An existing form can be changed and still results in zaken in ZAC when submitted again."

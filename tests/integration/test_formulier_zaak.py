@@ -47,6 +47,7 @@ if TYPE_CHECKING:
 
 pytestmark = [
     pytest.mark.integration,
+    pytest.mark.flow("formulier-zaak"),
     pytest.mark.requires("openformulieren", "openzaak"),
     pytest.mark.source(
         "TA interaction/76-of-submission-end-to-end.spec.ts",

@@ -35,6 +35,7 @@ if TYPE_CHECKING:
 
 pytestmark = [
     pytest.mark.integration,
+    pytest.mark.flow("wachtrij"),
     pytest.mark.destructive,
     pytest.mark.slow,
     pytest.mark.requires("cluster"),

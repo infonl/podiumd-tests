@@ -248,6 +248,7 @@ REDIS_SOURCE = pytest.mark.source(
 )
 
 
+@pytest.mark.flow("wachtrij")
 @REDIS_REQUIRES
 @REDIS_SOURCE
 @pytest.mark.scenario("""
@@ -493,6 +494,7 @@ POSTGRES_SOURCE = pytest.mark.source(
 )
 
 
+@pytest.mark.flow("wachtrij")
 @POSTGRES_REQUIRES
 @POSTGRES_SOURCE
 @pytest.mark.xfail(

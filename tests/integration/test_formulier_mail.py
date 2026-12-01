@@ -17,7 +17,11 @@ if TYPE_CHECKING:
     from podiumd_tests.environment import Environment
     from podiumd_tests.seed.registry import ResourceRegistry
 
-pytestmark = [pytest.mark.integration, pytest.mark.requires("openformulieren", "mailpit", "cluster")]
+pytestmark = [
+    pytest.mark.integration,
+    pytest.mark.flow("formulier-mail"),
+    pytest.mark.requires("openformulieren", "mailpit", "cluster"),
+]
 
 # Open Formulieren registers and mails in Celery tasks after _complete.
 TIMEOUT = 90

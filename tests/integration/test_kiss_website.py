@@ -29,6 +29,7 @@ if TYPE_CHECKING:
 
 pytestmark = [
     pytest.mark.integration,
+    pytest.mark.flow("kiss-zoeken"),
     pytest.mark.ui,
     pytest.mark.requires("kiss", "keycloak", "cluster"),
     pytest.mark.source("podiumd-tests", "Checks that KISS's search finds pages of a website its crawler indexed."),
