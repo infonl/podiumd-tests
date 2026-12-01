@@ -76,7 +76,7 @@ Not tested: the first page of 100 internetaken per actor (needs over 100 contact
 kanalen a contactverzoek cannot be handled (needs every kanaal deleted on a shared environment); the kanalen order
 in the detail screen (UI).
 
-The two ITA documents disagree with the code of 3.3.4. The decision record says every assigned actor with a known
+The two ITA documents disagree with the code of 3.3.4 (ita-6). The decision record says every assigned actor with a known
 e-mail address gets the mail; `ActorEmailResolutionService` mails the medewerkers, and the afdelingen and groepen
 only when no medewerker has an address (one party, as on forwarding; the test asserts that). It says the poller
 runs once a minute and tracks the creation time; `TECH.md` and the chart say every 15 minutes, and `NieuweInternetakenNotifier` tracks
@@ -96,7 +96,7 @@ section in the reason. Gaps closed:
 | Zoeken | `bbq + park` finds only results with both words | `test_zac_zoeken.py::test_text_search_for_two_words_finds_the_zaak_with_both` (new) |
 | Zaakspecifieke autorisatie opheffen | Lifting removes the medewerkers with the reden in the historie; marking again does not restore them | `test_zac_zaakspecifiek.py::test_marked_zaak_is_reached_only_by_its_behandelaar` (extended) |
 | Werken met een zaakspecifiek geautoriseerde zaak | A CMMN taak toegekend to a colleague gives access; that colleague cannot be detached while the taak is open, and can be after | `test_zac_zaakspecifiek.py::test_taak_of_a_marked_zaak_is_read_only_by_its_behandelaar` (extended) |
-| Taakgegevens | A taak switched off in the zaakafhandelparameters is not offered | `test_zac_taken.py::test_open_advies_intern_holds_off_afhandelen` (extended) |
+| Taakgegevens | A taak switched off in the zaakafhandelparameters is not offered | `test_zac_taken.py::test_switched_off_taak_is_not_offered_or_started` (new) |
 | Intake afronden | Not offered while an Aanvullende informatie taak is open | `test_zac_taken.py::test_aanvullende_informatie_with_opschorten_suspends_once_until_hervatten` (extended) |
 | Werk verdelen, vrijgeven | The reden is the toelichting in the zaak's historie | `test_zac_toekennen.py::test_zaken_from_the_list_are_assigned_and_released` (extended) |
 
@@ -105,14 +105,16 @@ ruimte and woonplaats; procesmodel fixed after the first zaak; besluit refuses a
 waarschuwingsvenster above 31 days (`test_zac_beheer.py`, `test_zac_catalogus.py`, `test_zac_bag.py`,
 `test_zac_zaakafhandelparameters.py`, `test_zac_besluiten.py`).
 
-ZAC 5.13.0's API differs from the manual where only the UI holds the rule; no test asserts these, they wait for
-triage:
+ZAC 5.13.0's API differs from the manual where only the UI holds the rule; each is a known issue with a strict xfail:
 
-- Zoeken: ZAC escapes the search text (`ClientUtils.escapeQueryChars`), so `OR`, `NOT`, `!`, `*` and `?` are plain
-  text; `AND` finds nothing, `+`, `&&`, `||` and `-` are dropped and the words joined with AND.
-- Zaak verlengen and opschorten: ZAC extends and suspends a zaak of a zaaktype without verlenging or opschorting
-  (`verlengingMogelijk`, `opschortingMogelijk` false); only the UI hides the actions.
-- Taakgegevens: ZAC starts a switched-off taak at a plan item id read before it was switched off.
+- Zoeken (zac-58): ZAC escapes the search text (`ClientUtils.escapeQueryChars`), so `OR`, `NOT`, `!`, `*` and `?`
+  are plain text; `AND` finds nothing, `+`, `&&`, `||` and `-` are dropped and the words joined with AND
+  (`test_text_search_for_two_words_finds_the_zaak_with_both`).
+- Zaak verlengen and opschorten (zac-56): ZAC extends and suspends a zaak of a zaaktype without verlenging or
+  opschorting (`verlengingMogelijk`, `opschortingEnAanhoudingMogelijk` false); only the UI hides the actions
+  (`test_zaaktype_without_servicenorm_gives_no_streefdatum`).
+- Taakgegevens (zac-57): ZAC starts a switched-off taak at a plan item id read before it was switched off
+  (`test_switched_off_taak_is_not_offered_or_started`).
 
 Not testable here: SmartDocuments document creation, the BRP proxy's own protocollering, the PABC role
 `zaakspecifiek_geautoriseerd` (not in PodiumD's PABC dataset), verdelen continuing after an Open Zaak error for one
@@ -120,7 +122,8 @@ zaak.
 
 Two statements conflict with what the suite finds: "a document added to a beëindigde zaak becomes definitief" (no
 role may add a document to a closed zaak, `test_closed_zaak_rights_follow_the_role`), and "taken can be repeated"
-(ZAC refuses a second Aanvullende informatie after an opschorting). Both are manual mismatches, not test gaps.
+(ZAC refuses a second Aanvullende informatie after an opschorting). Both are manual mismatches, not test gaps
+(zac-59).
 
 ## Open Inwoner beheerhandleiding
 
@@ -177,12 +180,12 @@ the short procedure, the waiting period and abort, destruction with its report, 
 | 1.1, 1.7 | A zaak whose archiefactiedatum is still to come is not destroyed | `test_zaak_not_yet_due_is_not_destroyed` (new) |
 | 1.8 | The audit log lists a reviewer change with user, time and reason | `test_record_manager_assigns_another_reviewer` (extended) |
 
-Remaining:
+The report zaak's archiefnominatie blijvend bewaren (3.4) is open-archiefbeheer-13, a strict xfail in
+`test_destruction_deletes_the_zaak_and_leaves_a_report`: Open Archiefbeheer creates the zaak with it, but Open Zaak
+1.31.1 takes the archiefnominatie of the resultaattype when the eindstatus is set, and the test zaaktype's only
+resultaattype is vernietigen.
 
-1. The report zaak's archiefnominatie blijvend bewaren (3.4). Open Archiefbeheer creates the zaak with it, but Open
-   Zaak 1.31.1 takes the archiefnominatie of the resultaattype when the eindstatus is set; the test zaaktype's only
-   resultaattype is vernietigen, so the report zaak ends vernietigen. Needs a resultaattype blijvend bewaren.
-2. The new resultaat of the chosen resultaattype when the selectielijstklasse changes (1.5): Open Archiefbeheer 2.2.0;
+Remaining: the new resultaat of the chosen resultaattype when the selectielijstklasse changes (1.5): Open Archiefbeheer 2.2.0;
    minikube runs 2.0.0, which accepts only selectielijstklasse and archiefactiedatum.
 
 Not testable here: a user with both record manager and reviewer roles (needs another Keycloak user), list filters and

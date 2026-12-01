@@ -16,12 +16,13 @@ from typing import cast
 
 import pytest
 
+from podiumd_tests import defects
 from podiumd_tests import workloads
 from podiumd_tests import zac as zac_app
 from podiumd_tests import zac_beheer
 from podiumd_tests import zac_documents
+from podiumd_tests import zac_taken
 from podiumd_tests.bootstrap.steps import ADMIN
-from podiumd_tests.defects import symptom
 from podiumd_tests.json_data import entries
 from podiumd_tests.json_data import section
 from podiumd_tests.json_data import strings
@@ -50,7 +51,6 @@ from podiumd_tests.zac_taken import doorlooptijd_end
 from podiumd_tests.zac_taken import human_tasks_offered
 from podiumd_tests.zac_taken import open_task
 from podiumd_tests.zac_taken import read_taak
-from podiumd_tests.zac_taken import start_human_task
 from podiumd_tests.zac_taken import started_taak
 from podiumd_tests.zac_taken import wijzig_taak
 from podiumd_tests.zac_taken import zaak_taken
@@ -171,7 +171,7 @@ def test_aanvullende_informatie_with_opschorten_suspends_once_until_hervatten(
     hervat = read_zaak(zac, zac_url, str(zaak["uuid"]))
     assert (hervat["isOpgeschort"], _dates(hervat)) == (False, _dates(zaak))
     assert "INTAKE_AFRONDEN" in _acties(zac, zac_url, zaak)
-    again = start_human_task(
+    again = zac_taken.start_human_task(
         zac, zac_url, zaak, AANVULLENDE_INFORMATIE, zac_group, fataledatum=fataledatum, taakdata=OPSCHORTEN
     )
     # ZAC 5.12 answers 409 msg.error.zaak.cannot.be.suspended.again.
@@ -277,7 +277,7 @@ def test_taak_needs_a_group(
 ) -> None:
     """RESTHumanTaskData's groep is the one field ZAC's backend requires; the forms' other required fields are UI only."""
     zaak = zac_taken_zaak()
-    refused = start_human_task(zac, urls["zac"], zaak, AANVULLENDE_INFORMATIE, None)
+    refused = zac_taken.start_human_task(zac, urls["zac"], zaak, AANVULLENDE_INFORMATIE, None)
     expect_status(refused, HTTPStatus.BAD_REQUEST)
     assert zaak_taken(zac, urls["zac"], str(zaak["uuid"])) == []
 
@@ -303,40 +303,19 @@ def _document(zac: requests.Session, zac_url: str, zaak: JsonObject, document: J
 @ZAC_TEAM
 @THROWAWAY
 @TAKEN_ZAAKTYPE
-@pytest.mark.source(zac_app.MANUAL, "Taakgegevens: a taak switched off in the zaakafhandelparameters is not offered.")
 @pytest.mark.scenario("""
     Given a zaak in behandeling in ZAC, of a zaaktype with every human task on
-    Then ZAC offers the taken Goedkeuren, Advies intern, Advies extern and Document verzenden
-    When the beheerder switches Document verzenden off for the zaaktype
-    Then ZAC no longer offers Document verzenden on the zaak
     When the behandelaar starts Advies intern with a vraag and a toelichting
     Then the taak keeps both and is in Mijn taken, and the zaak cannot be afgehandeld
     When the behandelaar completes the taak with an advies
     Then the taak is afgerond with that advies and leaves Mijn taken
     And the zaak can be afgehandeld
 """)
-def test_open_advies_intern_holds_off_afhandelen(  # the zaak, its zaaktype and the cleanup
-    zac: requests.Session,
-    urls: dict[str, str],
-    zac_taken_zaaktype: JsonObject,
-    behandeling: JsonObject,
-    zac_group: str,
-    registry: ResourceRegistry,
+def test_open_advies_intern_holds_off_afhandelen(
+    zac: requests.Session, urls: dict[str, str], behandeling: JsonObject, zac_group: str
 ) -> None:
-    """The stage In behandeling offers the active human tasks; ZAAK_AFHANDELEN waits until the open one is afgerond."""
+    """ZAAK_AFHANDELEN waits until the open Advies intern is afgerond."""
     zac_url = urls["zac"]
-
-    def offered() -> set[str]:
-        return {str(item.get("naam")) for item in human_tasks_offered(zac, zac_url, behandeling)}
-
-    every = wait_until(
-        lambda: offered() or None, timeout=LIST_TIMEOUT, description=f"human tasks on {behandeling['identificatie']}"
-    )
-    assert every == {GOEDKEUREN, ADVIES_INTERN, ADVIES_EXTERN, DOCUMENT_VERZENDEN}
-    uuid = str(section(zac_taken_zaaktype, "zaaktype")["uuid"])
-    registry.add(f"human tasks of {uuid}", lambda: activate_human_tasks(zac, zac_url, uuid))
-    activate_human_tasks(zac, zac_url, uuid, DOCUMENT_VERZENDEN_POST={"actief": False})
-    assert offered() == {GOEDKEUREN, ADVIES_INTERN, ADVIES_EXTERN}
     taak = started_taak(
         zac,
         zac_url,
@@ -364,6 +343,50 @@ def test_open_advies_intern_holds_off_afhandelen(  # the zaak, its zaaktype and 
     assert "ZAAK_AFHANDELEN" in _acties(zac, zac_url, behandeling)
 
 
+@pytest.mark.xfail(
+    strict=True,
+    raises=defects.DefectSymptomError,
+    reason="[zac-57] ZAC 5.13.0 starts a human task switched off in the zaakafhandelparameters at a plan item id read"
+    " before; only the list of plan items checks actief; not yet reported upstream",
+)
+@ZAC_TEAM
+@THROWAWAY
+@TAKEN_ZAAKTYPE
+@pytest.mark.source(zac_app.MANUAL, "Taakgegevens: a taak switched off in the zaakafhandelparameters is not offered.")
+@pytest.mark.scenario("""
+    Given a zaak in behandeling in ZAC, of a zaaktype with every human task on
+    Then ZAC offers the taken Goedkeuren, Advies intern, Advies extern and Document verzenden
+    When the beheerder switches Document verzenden off for the zaaktype
+    Then ZAC no longer offers Document verzenden on the zaak
+    And ZAC refuses to start it from the offer the behandelaar read before
+""")
+def test_switched_off_taak_is_not_offered_or_started(  # the zaak, its zaaktype and the cleanup
+    zac: requests.Session,
+    urls: dict[str, str],
+    zac_taken_zaaktype: JsonObject,
+    behandeling: JsonObject,
+    zac_group: str,
+    registry: ResourceRegistry,
+) -> None:
+    """The stage In behandeling offers the active human tasks; a switched-off one is not started at its plan item."""
+    zac_url = urls["zac"]
+
+    def offered() -> dict[str, JsonObject]:
+        return {str(item.get("naam")): item for item in human_tasks_offered(zac, zac_url, behandeling)}
+
+    every = wait_until(
+        lambda: offered() or None, timeout=LIST_TIMEOUT, description=f"human tasks on {behandeling['identificatie']}"
+    )
+    assert set(every) == {GOEDKEUREN, ADVIES_INTERN, ADVIES_EXTERN, DOCUMENT_VERZENDEN}
+    uuid = str(section(zac_taken_zaaktype, "zaaktype")["uuid"])
+    registry.add(f"human tasks of {uuid}", lambda: activate_human_tasks(zac, zac_url, uuid))
+    activate_human_tasks(zac, zac_url, uuid, DOCUMENT_VERZENDEN_POST={"actief": False})
+    assert set(offered()) == {GOEDKEUREN, ADVIES_INTERN, ADVIES_EXTERN}
+    response = zac_taken.start_plan_item(zac, zac_url, every[DOCUMENT_VERZENDEN], zac_group)
+    with defects.symptom():
+        expect_status(response, HTTPStatus.BAD_REQUEST, HTTPStatus.FORBIDDEN, HTTPStatus.CONFLICT)
+
+
 @pytest.mark.source(zac_app.POLICIES, "A raadpleger reads a zaak's taken but starts none.")
 @THROWAWAY
 @TAKEN_ZAAKTYPE
@@ -377,7 +400,7 @@ def test_raadpleger_cannot_start_a_taak(
     zac_as: Callable[[str], requests.Session], urls: dict[str, str], behandeling: JsonObject, zac_group: str
 ) -> None:
     """ZAC answers 403 when the raadpleger starts a human task it offers on the zaak."""
-    refused = start_human_task(zac_as("raadpleger"), urls["zac"], behandeling, ADVIES_INTERN, zac_group)
+    refused = zac_taken.start_human_task(zac_as("raadpleger"), urls["zac"], behandeling, ADVIES_INTERN, zac_group)
     assert refused.status_code == HTTPStatus.FORBIDDEN, describe(refused)
 
 
@@ -418,7 +441,7 @@ def test_advies_intern_offers_the_advies_referentietabel(  # fixtures
         zac, zac_url, behandeling, ADVIES_INTERN, (zac_group, ADMIN.username), taakdata={"vraag": VRAAG}
     )
     wanted = zac_beheer.referentietabel_values(zac_beheer.referentietabel(zac, zac_url, "ADVIES"))
-    with symptom():
+    with defects.symptom():
         assert sorted(strings(section(taak, "tabellen").get("ADVIES"))) == sorted(wanted)
 
 
@@ -511,7 +534,7 @@ def test_taak_fatale_datum_stays_within_the_zaaks(
     goedkeuren = _human_task_parameters(zac_taken_zaaktype, "GOEDKEUREN")
     assert date.today() + timedelta(days=int(str(goedkeuren["doorlooptijd"]))) > einde  # noqa: DTZ011  # a local date
     later = (einde + timedelta(days=1)).isoformat()
-    refused = start_human_task(zac, zac_url, behandeling, GOEDKEUREN, zac_group, fataledatum=later)
+    refused = zac_taken.start_human_task(zac, zac_url, behandeling, GOEDKEUREN, zac_group, fataledatum=later)
     expect_status(refused, HTTPStatus.BAD_REQUEST)
     taak = started_taak(zac, zac_url, behandeling, GOEDKEUREN, (zac_group, ADMIN.username), taakdata={"vraag": VRAAG})
     assert taak.get("fataledatum") == einde.isoformat()
@@ -547,14 +570,9 @@ def test_zaaktype_gives_aanvullende_informatie_its_groep_and_doorlooptijd(
     activate_human_tasks(zac, zac_url, uuid, AANVULLENDE_INFORMATIE=taakgegevens)
     zaak = zac_taken_zaak()
     fataal = doorlooptijd_end(DOORLOOPTIJD)
-
-    def offered() -> JsonObject | None:
-        items = human_tasks_offered(zac, zac_url, zaak)
-        return next((item for item in items if item.get("naam") == AANVULLENDE_INFORMATIE), None)
-
-    plan_item = wait_until(offered, timeout=LIST_TIMEOUT, description=f"plan items of {zaak['identificatie']}")
+    plan_item = zac_taken.offered_plan_item(zac, zac_url, zaak, AANVULLENDE_INFORMATIE)
     assert (plan_item.get("groepId"), plan_item.get("fataleDatum")) == (zac_group, fataal)
-    response = start_human_task(zac, zac_url, zaak, AANVULLENDE_INFORMATIE, str(plan_item["groepId"]))
+    response = zac_taken.start_plan_item(zac, zac_url, plan_item, str(plan_item["groepId"]))
     expect_status(response, HTTPStatus.OK, HTTPStatus.NO_CONTENT)
     taak = open_task(zac, zac_url, str(zaak["uuid"]), AANVULLENDE_INFORMATIE)
     assert (section(taak, "groep").get("id"), taak.get("fataledatum")) == (zac_group, fataal)

@@ -13,13 +13,18 @@ from typing import TYPE_CHECKING
 
 import pytest
 
+from podiumd_tests.defects import DefectSymptomError
+from podiumd_tests.defects import symptom
 from podiumd_tests.json_data import section
 from podiumd_tests.responses import describe
 from podiumd_tests.responses import expect_status
 from podiumd_tests.seed.openzaak import CATALOGI
 from podiumd_tests.seed.openzaak import after_period
+from podiumd_tests.zac import MANUAL
 from podiumd_tests.zac import attempt_zaak
+from podiumd_tests.zac import opschorten
 from podiumd_tests.zac import read_zaak
+from podiumd_tests.zac import verlengen
 from podiumd_tests.zac import wijzig_zaak
 from podiumd_tests.zac import zaak_body
 from podiumd_tests.zac_beheer import communicatiekanalen
@@ -48,6 +53,8 @@ TOO_LONG_TOELICHTING = "t" * 1001
 TOO_LONG_GROEP_NAAM = "g" * 256
 # The communicatiekanaal of ZAC's referentietabel that ZAC never offers on a zaak.
 E_FORMULIER = "E-formulier"
+DAYS = 5
+REFUSED_ACTIE = frozenset((HTTPStatus.BAD_REQUEST, HTTPStatus.FORBIDDEN, HTTPStatus.CONFLICT))
 
 
 @pytest.mark.parametrize(
@@ -99,13 +106,21 @@ def test_toelichting_over_1000_characters_is_refused_on_edit(
     assert read_zaak(zac, urls["zac"], str(zaak["uuid"]))["toelichting"] == toelichting
 
 
+@pytest.mark.xfail(
+    strict=True,
+    raises=DefectSymptomError,
+    reason="[zac-56] ZAC 5.13.0 suspends and extends a zaak whose zaaktype allows neither opschorting nor verlenging;"
+    " only its UI hides the actions; not yet reported upstream",
+)
 @pytest.mark.requires("pabc", "cluster")
 @pytest.mark.xdist_group("zac-eigen-zaaktype")
+@pytest.mark.source(MANUAL, "Zaak verlengen: verlengen must be set in the zaaktype.")
 @pytest.mark.scenario("""
-    Given a zaaktype without servicenorm, with a doorlooptijd
+    Given a zaaktype without servicenorm, with a doorlooptijd, that allows no opschorting or verlenging
     When the behandelaar starts a zaak of it in ZAC
     Then the zaak has no streefdatum, and its fatale datum is the startdatum plus the doorlooptijd
     And ZAC refuses a streefdatum when a zaak of it is started or changed
+    And ZAC refuses to opschorten or verlengen a zaak of it
 """)
 def test_zaaktype_without_servicenorm_gives_no_streefdatum(
     zac: requests.Session,
@@ -115,9 +130,13 @@ def test_zaaktype_without_servicenorm_gives_no_streefdatum(
     zac_eigen_zaak: Callable[[], JsonObject],
     registry: ResourceRegistry,
 ) -> None:
-    """einddatumGepland stays empty and is refused with 400 on create and edit; the fatale datum follows doorlooptijd."""
+    """einddatumGepland stays empty and is refused with 400 on create and edit; the fatale datum follows doorlooptijd.
+
+    Opschorten and verlengen are refused.
+    """
     zaaktype = openzaak.get(f"{CATALOGI}/zaaktypen/{section(zac_eigen_zaaktype, 'zaaktype')['uuid']}")
     assert zaaktype.get("servicenorm") is None
+    assert (zaaktype.get("opschortingEnAanhoudingMogelijk"), zaaktype.get("verlengingMogelijk")) == (False, False)
     zaak = zac_eigen_zaak()
     assert zaak.get("einddatumGepland") is None
     assert zaak["uiterlijkeEinddatumAfdoening"] == after_period(str(zaak["startdatum"]), str(zaaktype["doorlooptijd"]))
@@ -130,6 +149,12 @@ def test_zaaktype_without_servicenorm_gives_no_streefdatum(
     refused = wijzig_zaak(zac, urls["zac"], zaak, einddatumGepland=streefdatum)
     assert refused.status_code == HTTPStatus.BAD_REQUEST, describe(refused)
     assert read_zaak(zac, urls["zac"], str(zaak["uuid"])).get("einddatumGepland") is None
+
+    answers = {
+        send.__name__: send(zac, urls["zac"], zac_eigen_zaak(), DAYS).status_code for send in (opschorten, verlengen)
+    }
+    with symptom():
+        assert set(answers.values()) <= REFUSED_ACTIE, answers
 
 
 @pytest.mark.scenario("""

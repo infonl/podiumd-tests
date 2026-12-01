@@ -128,13 +128,21 @@ def fixture_destruction_fails_before_1_31(request: pytest.FixtureRequest, podium
 REPORT_COLUMNS = ("Zaak Identificatie", "Zaaktype Identificatie", "Resultaat", "Zaak Startdatum", "Zaak Einddatum")
 
 
+@pytest.mark.xfail(
+    strict=True,
+    raises=DefectSymptomError,
+    reason="[open-archiefbeheer-13] Open Archiefbeheer 2.0.0 creates the report zaak blijvend_bewaren, but Open Zaak"
+    " 1.31.1 takes the configured resultaattype's archiefnominatie when the eindstatus is set (vernietigen here); not"
+    " yet reported upstream",
+)
 @pytest.mark.destructive
 @pytest.mark.usefixtures("destruction_fails_before_1_31")
 @pytest.mark.tc("ABC-032", "ABC-033")
 @REG_170
 @pytest.mark.source(
     f"{MANUAL}/3-administrator/3.4-vernietigingsrapport-configureren.rst",
-    "The destruction report is a zaak with the configured resultaat, status and informatieobjecttype.",
+    "The destruction report is a zaak with the configured resultaat, status and informatieobjecttype, always kept"
+    " (archiefnominatie blijvend bewaren).",
 )
 @pytest.mark.scenario("""
     Given a vernietigingslijst of one closed zaak that the reviewer and the archivist accepted
@@ -144,6 +152,7 @@ REPORT_COLUMNS = ("Zaak Identificatie", "Zaaktype Identificatie", "Resultaat", "
     And the zaak is gone from Open Zaak
     And the destruction report names the zaak with its metadata columns
     And the report is a zaak with the configured resultaat, status and document type
+    And the report zaak is to be kept forever
 """)
 def test_destruction_deletes_the_zaak_and_leaves_a_report(
     podiumd_env: Environment,
@@ -155,7 +164,10 @@ def test_destruction_deletes_the_zaak_and_leaves_a_report(
     registry: ResourceRegistry,
     oab_config: Callable[..., None],
 ) -> None:
-    """The destruction deletes the zaak in Open Zaak; the report keeps its metadata in a zaak of the configured types."""
+    """The destruction deletes the zaak in Open Zaak; the report keeps its metadata in a zaak of the configured types.
+
+    The report zaak has archiefnominatie blijvend_bewaren.
+    """
     config = report_config(parts)
     oab_config("ArchiveConfig", **config)
     lijst = ready_to_delete(oab, api, zaak, registry)
@@ -171,6 +183,8 @@ def test_destruction_deletes_the_zaak_and_leaves_a_report(
         "informatieobjecttypen": [config["informatieobjecttype"]],
     }
     assert [_report_types(openzaak, rapport) for rapport in rapporten] == [expected]
+    with symptom():
+        assert [rapport.get("archiefnominatie") for rapport in rapporten] == ["blijvend_bewaren"]
 
 
 def _report_types(openzaak: ApiClient, rapport: JsonObject) -> dict[str, object]:
@@ -228,11 +242,23 @@ def _is_in(client: ApiClient, url: str) -> bool:
     return client.request("GET", url, HTTPStatus.OK, HTTPStatus.NOT_FOUND).status_code == HTTPStatus.OK
 
 
+@pytest.mark.xfail(
+    strict=True,
+    raises=DefectSymptomError,
+    reason="[open-archiefbeheer-12] Open Archiefbeheer 2.0.0 deletes only onderwerpobjecten a zaakobject points to;"
+    " Open Zaak 1.31.1 in PodiumD refuses such a zaakobject (no credentials for Open Klant), so the onderwerpobject"
+    " of a destroyed zaak stays; not yet reported upstream",
+)
 @pytest.mark.destructive
 @pytest.mark.requires("openklant")
 @pytest.mark.source(
     "podiumd-tests",
     "A klantcontact about a zaak is a record of the KCC; destroying the zaak in Open Archiefbeheer must not delete it.",
+)
+@pytest.mark.source(
+    "upstream maykinmedia/open-archiefbeheer"
+    " backend/src/openarchiefbeheer/external_registers/contrib/openklant/plugin.py",
+    "Destroying a zaak deletes the onderwerpobjecten in Open Klant that point to it, not their klantcontact.",
 )
 @pytest.mark.scenario("""
     Given a closed zaak with a klantcontact about it in Open Klant, as KISS records it
@@ -240,6 +266,7 @@ def _is_in(client: ApiClient, url: str) -> bool:
     When the destruction runs
     Then the zaak is gone from Open Zaak
     And the klantcontact is still in Open Klant
+    And the onderwerpobject that linked it to the zaak is gone
 """)
 def test_destruction_keeps_the_klantcontact_about_the_zaak(
     podiumd_env: Environment,
@@ -250,11 +277,13 @@ def test_destruction_keeps_the_klantcontact_about_the_zaak(
     zaak: JsonObject,
     registry: ResourceRegistry,
 ) -> None:
-    """Open Archiefbeheer deletes the zaak and leaves its klantcontact in Open Klant."""
+    """Open Archiefbeheer deletes the zaak and its onderwerpobject, and leaves the klantcontact in Open Klant."""
     klantcontact = klanten.make_klantcontact(openklant, registry)
-    klanten.make_onderwerpobject(openklant, registry, klantcontact, str(zaak["uuid"]))
+    onderwerpobject = klanten.make_onderwerpobject(openklant, registry, klantcontact, str(zaak["uuid"]))
     run_destruction(podiumd_env, oab, api, ready_to_delete(oab, api, zaak, registry))
     assert (_is_in(openzaak, str(zaak["url"])), _is_in(openklant, str(klantcontact["url"]))) == (False, True)
+    with symptom():
+        assert not _is_in(openklant, str(onderwerpobject["url"]))
 
 
 @pytest.mark.destructive

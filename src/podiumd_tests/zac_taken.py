@@ -134,12 +134,24 @@ def start_human_task(
     From ZAC 5.12 a MAIL_TASKS task always mails: it goes to TAAK_MAIL_TO unless taakdata names an emailadres.
     """
 
+    return start_plan_item(http, zac_url, offered_plan_item(http, zac_url, zaak, name), groep, **fields)
+
+
+def offered_plan_item(http: requests.Session, zac_url: str, zaak: JsonObject, name: str) -> JsonObject:
+    """Wait until ZAC offers the zaak's human task of this name; its plan item."""
+
     def offered() -> JsonObject | None:
         return next((item for item in human_tasks_offered(http, zac_url, zaak) if item.get("naam") == name), None)
 
-    plan_item = wait_until(offered, timeout=INDEX_TIMEOUT, description=f"{name!r} offered on {zaak['identificatie']}")
+    return wait_until(offered, timeout=INDEX_TIMEOUT, description=f"{name!r} offered on {zaak['identificatie']}")
+
+
+def start_plan_item(
+    http: requests.Session, zac_url: str, plan_item: JsonObject, groep: str | None, **fields: object
+) -> requests.Response:
+    """Start the plan item's human task as start_human_task does, also when ZAC no longer offers it; ZAC's answer."""
     taakdata = cast("dict[str, object]", fields.pop("taakdata", None) or {})
-    if name in MAIL_TASKS and has_process_definitions(http, zac_url):
+    if plan_item.get("naam") in MAIL_TASKS and has_process_definitions(http, zac_url):
         taakdata = {"emailadres": TAAK_MAIL_TO, "body": "podiumd-tests", **taakdata}
     body = {
         "planItemInstanceId": plan_item["id"],

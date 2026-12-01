@@ -96,20 +96,26 @@ def test_text_search_finds_the_zaak_by_the_kenmerk_in_its_toelichting(
         wait_until(partial(is_found_by, veld), timeout=INDEX_TIMEOUT, description=f"{kenmerk} found by {veld}")
 
 
-@pytest.mark.source(MANUAL, "Zoeken op zaken: bbq + park finds only the results that hold both words.")
+@pytest.mark.xfail(
+    strict=True,
+    raises=DefectSymptomError,
+    reason="[zac-58] ZAC 5.13.0 escapes the search text, so AND, OR, NOT, ! and the wildcards * and ? are plain text,"
+    " unlike its manual says; not yet reported upstream",
+)
+@pytest.mark.source(
+    MANUAL, "Zoeken op zaken: operators AND (&& or +), OR and NOT (!); bbq + park finds only the results with both."
+)
 @pytest.mark.scenario("""
     Given two zaken in ZAC whose toelichting holds two words, and only the first of them
     When the behandelaar searches for both words, without an operator, with + and with &&
     Then each search finds only the zaak with both words
     And a search for the first word finds both zaken
+    And a search for the second word OR the first finds both zaken
 """)
 def test_text_search_for_two_words_finds_the_zaak_with_both(
     zac: requests.Session, urls: dict[str, str], zac_zaak: Callable[..., JsonObject]
 ) -> None:
-    """ZAC joins the words of a search with AND; it escapes the text, so + and && are no operators but do no harm.
-
-    The escaping also makes OR, NOT, ! and the wildcards * and ? plain text, unlike the manual says.
-    """
+    """ZAC joins the words of a search with AND; + and && do no harm, and OR finds either word."""
     eerste, tweede = (f"ptest{secrets.token_hex(4)}" for _ in range(2))
     beide = zac_zaak(toelichting=f"{eerste} en {tweede}")
     alleen = zac_zaak(toelichting=f"{eerste} alleen")
@@ -125,6 +131,8 @@ def test_text_search_for_two_words_finds_the_zaak_with_both(
     )
     texts = (f"{eerste} {tweede}", f"{eerste} + {tweede}", f"{eerste} && {tweede}")
     assert {text: found(text) for text in texts} == {text: {beide["uuid"]} for text in texts}
+    with symptom():
+        assert found(f"{tweede} OR {eerste}") == {beide["uuid"], alleen["uuid"]}
 
 
 @pytest.mark.scenario("""

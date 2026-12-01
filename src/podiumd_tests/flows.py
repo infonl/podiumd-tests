@@ -263,15 +263,9 @@ FLOWS = {
             ("medewerker", "openarchiefbeheer"),
             ("openarchiefbeheer", "openzaak"),
             ("openarchiefbeheer", "objecten"),
+            ("openarchiefbeheer", "openklant"),
             ("openarchiefbeheer", "mailpit"),
         ),
         "tests/component/openarchiefbeheer/test_vernietiging.py::test_destruction_deletes_the_zaak_and_leaves_a_report",
-        missing=(
-            (
-                "The onderwerpobject that links a klantcontact in Open Klant to a destroyed zaak: Open Archiefbeheer "
-                "deletes only one a zaakobject points to, which Open Zaak refuses for Open Klant (401); the test "
-                "checks only that the klantcontact stays"
-            ),
-        ),
     ),
 }
