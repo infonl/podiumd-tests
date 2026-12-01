@@ -105,21 +105,3 @@ Verification by podiumd-tests: `test_no_other_container_restarts_when_redis_rest
 the Redis restart) no longer lists these four workers.
 
 Tell podiumd-tests the PR; it runs the test on minikube.
-
-## redis-ha.md: the loss window of asynchronous replication (podiumd-chart-24, #754 requirement 5; Kees, 2026-12-01)
-
-On kees00 (combined c541e109, chaos run 20261201-101203) a failover with the master pod and one Sentinel deleted lost 1
-of 275 writes acknowledged through `redis-ha-master`: the replicas were 327 and 4,929 bytes behind the master. Redis
-acknowledges a write before any replica has it, so writes from the last moment before an unannounced master loss
-(node failure, OOM kill, forced pod deletion) can be gone after the takeover. A drain or a planned restart stops the
-master cleanly first. `docs/redis-ha.md` at c6c66370 does not say this.
-
-1. In `redis-ha.md` (Failover safeguards, or a section of its own): state the window, which failures it applies to,
-   and what a loss means for the apps (cache: refetched; sessions: log in again; Celery broker: a task message can be
-   lost). `min-replicas-to-write` does not close it; only a client that waits for the replicas (Redis `WAIT`) or a
-   durable broker would.
-2. Mention it where the upgrade guide describes the Sentinel change.
-
-podiumd-tests changes `test_a_replica_takes_over_when_the_master_and_a_sentinel_go` to accept a loss of writes from
-just before the stop and adds chaos tests that check per app whether a lost Celery task message is recovered.
-Tell podiumd-tests the PR or commit.
