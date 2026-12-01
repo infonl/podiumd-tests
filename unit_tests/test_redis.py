@@ -5,6 +5,8 @@ import json
 from typing import TYPE_CHECKING
 from typing import cast
 
+import pytest
+
 from podiumd_tests import redis
 from podiumd_tests import workloads
 from podiumd_tests.capabilities import Capabilities
@@ -175,8 +177,38 @@ class FakeWriter:
 
 
 def test_acknowledged_writes_are_the_numbers_answered_ok():
-    out = "1 OK\n2 Could not connect to Redis at redis-ha-master:6379\n3 READONLY You can't write\n4 OK\n"
-    assert redis.acknowledged_writes(cast("subprocess.Popen[str]", FakeWriter(out))) == [1, 4]
+    out = (
+        "1 10.00 OK\n2 10.20 Could not connect to Redis at redis-ha-master:6379\nTerminated\n3 12.40 \n"
+        "4 12.60 READONLY You can't write\n5 12.80 OK\n"
+    )
+    writes = redis.writer_writes(cast("subprocess.Popen[str]", FakeWriter(out)))
+    assert [(write.number, write.uptime) for write in writes] == [(1, 10.0), (2, 10.2), (3, 12.4), (4, 12.6), (5, 12.8)]
+    assert redis.acknowledged_writes(writes) == [1, 5]
+
+
+def writes(*lines):
+    return [redis.Write(number, uptime, acknowledged=ok) for number, (uptime, ok) in enumerate(lines, 1)]
+
+
+def test_loss_window_is_the_old_masters_last_second_before_the_first_failure_after_the_stop():
+    # A failure before the stop, OKs until 13.0 (also after the stop at 12.5), the failover gap, the new master.
+    found = writes(
+        (10.0, True), (10.2, False), (11.8, True), (12.0, True), (12.6, True), (13.0, True), (15.0, False), (17.0, True)
+    )
+    assert redis.loss_window(found, stopped_at=12.5) == [4, 5, 6]
+    assert redis.loss_window(found, stopped_at=20.0) == []
+    assert redis.loss_window(writes((12.0, True), (13.0, False)), stopped_at=11.0) == [1]
+    assert redis.loss_window(writes((12.0, False), (13.0, False)), stopped_at=11.0) == []
+
+
+def test_uptime_reads_the_pods_clock():
+    fake = FakeEnv({}, "107149.26\n")
+    replica = pod("redis-ha-2", {"app": "redis-ha"}, ["true"])
+    assert redis.uptime(cast("Environment", fake), replica) == pytest.approx(107149.26)
+    args, kwargs = fake.kube.calls[0]
+    assert args[:4] == ("exec", "pod/redis-ha-2", "-c", "redis-ha")
+    assert "/proc/uptime" in str(args[-1])
+    assert kwargs == {"namespace": "ns"}
 
 
 def test_missing_writes_are_the_keys_the_master_lacks():

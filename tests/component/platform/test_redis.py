@@ -13,6 +13,7 @@ from podiumd_tests.defects import symptom
 from podiumd_tests.json_data import section
 from podiumd_tests.kube import metadata_name
 from podiumd_tests.process import start_process
+from podiumd_tests.redis import LOSS_WINDOW_SECONDS
 from podiumd_tests.redis import MASTER_LABEL
 from podiumd_tests.redis import MASTER_SERVICE
 from podiumd_tests.redis import TAKEOVER_SECONDS
@@ -20,6 +21,7 @@ from podiumd_tests.redis import acknowledged_writes
 from podiumd_tests.redis import delete_writes
 from podiumd_tests.redis import is_master_role_checked
 from podiumd_tests.redis import labeller_logs
+from podiumd_tests.redis import loss_window
 from podiumd_tests.redis import master_changes
 from podiumd_tests.redis import master_pod
 from podiumd_tests.redis import missing_writes
@@ -30,7 +32,9 @@ from podiumd_tests.redis import replication_state
 from podiumd_tests.redis import reported_role
 from podiumd_tests.redis import sentinel_pods
 from podiumd_tests.redis import start_writer
+from podiumd_tests.redis import uptime
 from podiumd_tests.redis import wait_for_takeover
+from podiumd_tests.redis import writer_writes
 from podiumd_tests.wait import wait_until
 from podiumd_tests.workloads import ready_endpoints
 from podiumd_tests.workloads import unhealthy_pods
@@ -104,14 +108,15 @@ def current_master(env: Environment) -> JsonObject:
 def fail_over(
     env: Environment,
     registry: ResourceRegistry,
+    record_property: Callable[[str, object], None],
     stop: Callable[[JsonObject], object],
     settle: Callable[[], object] | None = None,
 ) -> tuple[str, Takeover]:
     """Store a key on the master, stop it, and wait until a master that kept the key and all redis-ha pods are back.
 
     Returns the stopped master's name and the takeover. redis-ha-master never points at two pods or a replica, and
-    every write it acknowledged during the failover is on the new master. settle runs after the takeover, before
-    the wait for the pods.
+    every write it acknowledged is on the new master, apart from those of the old master's last LOSS_WINDOW_SECONDS,
+    which are reported. settle runs after the takeover, before the wait for the pods.
     """
     pods = redis_pods(env)
     if len(pods) < 2:
@@ -129,6 +134,7 @@ def fail_over(
     writer = start_writer(env, replicas[0], prefix)
     registry.add(f"redis keys {prefix}*", lambda: delete_writes(env, current_master(env), prefix))
     before = replication_state(env)
+    stopped_at = uptime(env, replicas[0])
     stop(master)
     with symptom():
         takeover = wait_for_takeover(env, str(section(master, "metadata").get("uid")), RECOVERY_SECONDS)
@@ -141,13 +147,18 @@ def fail_over(
         timeout=RECOVERY_SECONDS,
         description=f"{len(pods)} ready redis-ha pods",
     )
-    acknowledged = acknowledged_writes(writer)
+    writes = writer_writes(writer)
+    acknowledged = acknowledged_writes(writes)
     assert acknowledged, "redis-ha-master acknowledged no write during the failover"
     lost = missing_writes(env, master_pod(env) or takeover.master, prefix, acknowledged)
-    assert lost == [], (
-        f"{len(lost)} of {len(acknowledged)} writes acknowledged through {MASTER_SERVICE} lost: {lost}; replication"
-        f" before the failover: {before}"
+    window = loss_window(writes, stopped_at)
+    lost_text = (
+        f"{len(lost)} of {len(acknowledged)} writes acknowledged through {MASTER_SERVICE} lost: {lost}; the old"
+        f" master's last {LOSS_WINDOW_SECONDS:g} s: {window}; replication before the failover: {before}"
     )
+    assert [number for number in lost if number not in window] == [], lost_text
+    if lost:
+        record_property("report", f"Asynchronous replication: {lost_text}.")
     return metadata_name(master), takeover
 
 
@@ -175,19 +186,19 @@ def expect_takeover(env: Environment, stopped: str, takeover: Takeover) -> None:
 @FAILOVER_SOURCE
 @NO_FAILOVER
 @pytest.mark.scenario("""
-    Given Redis HA runs several replicas
-    And a key is stored on the master
+    Given Redis HA runs several replicas and a key is stored on the master
     When the master pod is deleted
     Then a replica becomes master within 30 seconds and still holds the key
+    And it holds every confirmed write, except ones the old master confirmed in its last second
     And redis-ha-master never points at two pods or at a replica
     And the deleted pod comes back as a replica
 """)
 def test_a_replica_takes_over_when_the_master_pod_is_deleted(
-    podiumd_env: Environment, registry: ResourceRegistry
+    podiumd_env: Environment, registry: ResourceRegistry, record_property: Callable[[str, object], None]
 ) -> None:
     """After the master pod is deleted, a replica that kept the data is master, and all pods are ready again."""
     stopped, takeover = fail_over(
-        podiumd_env, registry, lambda master: podiumd_env.kube.delete("pod", metadata_name(master))
+        podiumd_env, registry, record_property, lambda master: podiumd_env.kube.delete("pod", metadata_name(master))
     )
     expect_takeover(podiumd_env, stopped, takeover)
 
@@ -196,10 +207,10 @@ def test_a_replica_takes_over_when_the_master_pod_is_deleted(
 @FAILOVER_SOURCE
 @NO_FAILOVER
 @pytest.mark.scenario("""
-    Given Redis HA runs on several nodes
-    And a key is stored on the master
+    Given Redis HA runs on several nodes and a key is stored on the master
     When the master's node is drained
     Then a replica becomes master within 30 seconds and still holds the key
+    And it holds every confirmed write, except ones the old master confirmed in its last second
     And redis-ha-master never points at two pods or at a replica
     And once the node is back the old master returns as a replica
     And the labellers name only the new master, without relabelling in a loop
@@ -229,7 +240,7 @@ def test_a_replica_takes_over_when_the_master_node_is_drained(
             assert process.returncode == 0, f"kubectl drain {node} failed: {out[-2000:]}"
             podiumd_env.kube.run("uncordon", node)
 
-    stopped, takeover = fail_over(podiumd_env, registry, drain, uncordon)
+    stopped, takeover = fail_over(podiumd_env, registry, record_property, drain, uncordon)
     new = metadata_name(takeover.master)
     on_node = [name for name, node in before.items() if node in drains]
     record_property(
@@ -253,10 +264,11 @@ def test_a_replica_takes_over_when_the_master_node_is_drained(
     And a key is stored on the master
     When the master pod and one Sentinel are deleted together
     Then a replica becomes master within 30 seconds and still holds the key
+    And it holds every confirmed write, except ones the old master confirmed in its last second
     And redis-ha-master never points at two pods or at a replica
 """)
 def test_a_replica_takes_over_when_the_master_and_a_sentinel_go(
-    podiumd_env: Environment, registry: ResourceRegistry
+    podiumd_env: Environment, registry: ResourceRegistry, record_property: Callable[[str, object], None]
 ) -> None:
     """With the master pod and one Sentinel deleted, the remaining Sentinels let a replica take over."""
     sentinels = sentinel_pods(podiumd_env)
@@ -267,5 +279,5 @@ def test_a_replica_takes_over_when_the_master_and_a_sentinel_go(
         podiumd_env.kube.delete("pod", metadata_name(sentinels[0]))
         podiumd_env.kube.delete("pod", metadata_name(master))
 
-    stopped, takeover = fail_over(podiumd_env, registry, stop)
+    stopped, takeover = fail_over(podiumd_env, registry, record_property, stop)
     expect_takeover(podiumd_env, stopped, takeover)

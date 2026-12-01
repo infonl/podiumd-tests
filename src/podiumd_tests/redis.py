@@ -16,6 +16,7 @@ from podiumd_tests.json_data import section
 from podiumd_tests.kube import KubeError
 from podiumd_tests.kube import metadata_labels
 from podiumd_tests.kube import metadata_name
+from podiumd_tests.kube import metadata_namespace
 from podiumd_tests.kube import pods_by_ip
 from podiumd_tests.process import start_process
 from podiumd_tests.wait import wait_until
@@ -48,6 +49,9 @@ LABELLER = "redis-ha-labeller"
 TAKEOVER_SECONDS = 30
 # Seconds the writer writes through redis-ha-master: longer than a takeover; its writes come every 0.2 s.
 WRITE_SECONDS = 60
+# Redis replicates asynchronously: writes the master acknowledged this shortly before it stopped can miss the replica
+# that takes over (redis-ha.md, helm-charts #754).
+LOSS_WINDOW_SECONDS = 1.0
 # REDISCLI_AUTH is the pods' own password variable, set only when Redis has one.
 REDIS_CLI = "redis-cli -h $(hostname) -p ${REDIS_PORT:-6379}"
 
@@ -109,9 +113,8 @@ def labeller_logs(env: Environment, since_time: str) -> dict[str, str]:
     """Return what each labeller pod logged since the RFC 3339 time since_time."""
     logs: dict[str, str] = {}
     for pod in labeller_pods(env):
-        namespace = str(section(pod, "metadata").get("namespace"))
         logs[metadata_name(pod)] = env.kube.run(
-            "logs", f"pod/{metadata_name(pod)}", f"--since-time={since_time}", namespace=namespace
+            "logs", f"pod/{metadata_name(pod)}", f"--since-time={since_time}", namespace=metadata_namespace(pod)
         )
     return logs
 
@@ -121,21 +124,15 @@ def master_changes(log: str) -> list[str]:
     return re.findall(r"master change: (\S+) is master", log)
 
 
+def _shell_args(pod: JsonObject, script: str, *args: str) -> list[str]:
+    """Return the kubectl arguments that run the shell script with args in the pod's Redis container."""
+    return ["exec", f"pod/{metadata_name(pod)}", "-c", REDIS_HA, "--", "sh", "-c", script, *args]
+
+
 def redis_cli(env: Environment, pod: JsonObject, *args: str) -> str:
     """stdout of redis-cli with args against the pod's own Redis."""
-    metadata = section(pod, "metadata")
-    command = f"{REDIS_CLI} {shlex.join(args)}"
-    return env.kube.run(
-        "exec",
-        f"pod/{metadata_name(pod)}",
-        "-c",
-        REDIS_HA,
-        "--",
-        "sh",
-        "-c",
-        command,
-        namespace=str(metadata.get("namespace")),
-    )
+    script = f"{REDIS_CLI} {shlex.join(args)}"
+    return env.kube.run(*_shell_args(pod, script), namespace=metadata_namespace(pod))
 
 
 def reported_role(env: Environment, pod: JsonObject) -> str:
@@ -246,13 +243,16 @@ def replica_app_connections(env: Environment) -> dict[str, list[str]]:
     return {name: [named(address) for address in clients] for name, clients in connected.items() if clients}
 
 
+# The node's seconds since boot, in 10 ms steps: the writer's clock, as busybox date has no fractions.
+_UPTIME = "read -r up _ < /proc/uptime; echo $up"
 # Run in a Redis pod (the NetworkPolicy admits redis-ha's own pods): SET <prefix><n> <n> through redis-ha-master,
-# one line "<n> <reply>" per write.
-_WRITER = """
+# one line "<n> <uptime when the reply came> <reply>" per write.
+_WRITER = f"""
 end=$(( $(date +%s) + $1 )); n=0
 while [ "$(date +%s)" -lt "$end" ]; do
   n=$((n + 1))
-  echo "$n $(timeout 2 redis-cli -h redis-ha-master -p "${REDIS_PORT:-6379}" SET "$2$n" "$n" 2>&1)"
+  reply=$(timeout 2 redis-cli -h redis-ha-master -p "${{REDIS_PORT:-6379}}" SET "$2$n" "$n" 2>&1)
+  echo "$n $({_UPTIME}) $reply"
   sleep 0.2
 done
 """
@@ -260,29 +260,51 @@ done
 
 def start_writer(env: Environment, pod: JsonObject, prefix: str) -> subprocess.Popen[str]:
     """Start writing <prefix><n> through redis-ha-master from the pod for WRITE_SECONDS; it stops by itself."""
-    namespace = str(section(pod, "metadata").get("namespace"))
-    command = env.kube.command(
-        "exec",
-        f"pod/{metadata_name(pod)}",
-        "-c",
-        REDIS_HA,
-        "--",
-        "sh",
-        "-c",
-        _WRITER,
-        "writer",
-        str(WRITE_SECONDS),
-        prefix,
-        namespace=namespace,
-    )
-    return start_process(command)
+    command = _shell_args(pod, _WRITER, "writer", str(WRITE_SECONDS), prefix)
+    return start_process(env.kube.command(*command, namespace=metadata_namespace(pod)))
 
 
-def acknowledged_writes(writer: subprocess.Popen[str]) -> list[int]:
-    """Wait for the writer to end; return the numbers of the writes Redis answered OK."""
+def uptime(env: Environment, pod: JsonObject) -> float:
+    """Return the writer's clock in the pod now."""
+    return float(env.kube.run(*_shell_args(pod, _UPTIME), namespace=metadata_namespace(pod)))
+
+
+@dataclass(frozen=True)
+class Write:
+    """A write of the writer: its number, its uptime when the reply came, and whether Redis answered OK."""
+
+    number: int
+    uptime: float
+    acknowledged: bool
+
+
+def writer_writes(writer: subprocess.Popen[str]) -> list[Write]:
+    """Wait for the writer to end; return its writes in order."""
     out, _ = writer.communicate(timeout=WRITE_SECONDS + 60)
-    found = (re.fullmatch(r"(\d+) OK", line) for line in out.splitlines())
-    return [int(match.group(1)) for match in found if match]
+    found = (re.fullmatch(r"(\d+) ([\d.]+) ?(.*)", line) for line in out.splitlines())
+    groups = [match.groups() for match in found if match]
+    return [Write(int(number), float(seconds), reply == "OK") for number, seconds, reply in groups]
+
+
+def acknowledged_writes(all_writes: list[Write]) -> list[int]:
+    """Return the numbers of the writes Redis answered OK."""
+    return [write.number for write in all_writes if write.acknowledged]
+
+
+def loss_window(writes: list[Write], stopped_at: float) -> list[int]:
+    """Return the writes the old master acknowledged in its last LOSS_WINDOW_SECONDS.
+
+    Its last acknowledgment is the last OK before the first write that failed after stopped_at, the writer's uptime
+    when the stop began; without such a failure, none.
+    """
+    acknowledged: list[Write] = []
+    for write in writes:
+        if write.acknowledged:
+            acknowledged.append(write)
+        elif write.uptime >= stopped_at:
+            last = acknowledged[-1].uptime if acknowledged else 0
+            return [old.number for old in acknowledged if old.uptime >= last - LOSS_WINDOW_SECONDS]
+    return []
 
 
 def missing_writes(env: Environment, master: JsonObject, prefix: str, numbers: list[int]) -> list[int]:
