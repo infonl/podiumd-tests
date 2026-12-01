@@ -19,6 +19,7 @@ import pytest
 from podiumd_tests.auth.keycloak_admin import user_email
 from podiumd_tests.bootstrap.bpmn import INTAKE
 from podiumd_tests.bootstrap.steps import ADMIN
+from podiumd_tests.defects import symptom
 from podiumd_tests.mailpit import quoted
 from podiumd_tests.mailpit import received_mails
 from podiumd_tests.seed.openzaak import today
@@ -27,6 +28,7 @@ from podiumd_tests.seed.zac_zaaktype import make_role_group
 from podiumd_tests.seed.zac_zaaktype import make_zac_zaaktype
 from podiumd_tests.seed.zac_zaaktype import zac_as_admin
 from podiumd_tests.workloads import cronjob_ending
+from podiumd_tests.workloads import expect_defect
 from podiumd_tests.workloads import run_cronjob
 from podiumd_tests.zac import create_zaak
 from podiumd_tests.zac import forget_zaak_at_cleanup
@@ -111,11 +113,10 @@ VENSTERS = {
 }
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="[zac-35] ZAC 5.9.1's signaleringen job searches Solr as the functionele gebruiker, whom PABC grants no "
-    "zaaktype, so it finds no zaak and sends no zaak verloopt bijna mail; not yet reported upstream",
-)
+# ZAC searches without the zaaktypen filter for the system user from this release on (#7477).
+SYSTEM_USER_SEARCHES_ALL_ZAAKTYPEN = (5, 11, 0)
+
+
 @pytest.mark.requires("pabc")
 @pytest.mark.scenario("""
     Given a zaaktype in ZAC's own catalogus with a servicenorm and a doorlooptijd
@@ -125,6 +126,7 @@ VENSTERS = {
     Then the behandelaar gets a mail naming the streefdatum and one naming the fatale datum of the zaak
 """)
 def test_zaak_verloopt_bijna_gives_a_mail(
+    request: pytest.FixtureRequest,
     podiumd_env: Environment,
     openzaak: ApiClient,
     test_zaaktype: JsonObject,
@@ -136,6 +138,14 @@ def test_zaak_verloopt_bijna_gives_a_mail(
     need_bootstrap: Callable[..., None],
 ) -> None:
     """ZAAK_VERLOPEND mails the behandelaar of an open zaak once per date inside the zaaktype's venster."""
+    expect_defect(
+        request,
+        podiumd_env,
+        "zac",
+        lambda version: version < SYSTEM_USER_SEARCHES_ALL_ZAAKTYPEN,
+        reason="[zac-35] ZAC before 5.11.0: the signaleringen job searches Solr as the functionele gebruiker, whom PABC"
+        " grants no zaaktype, so it finds no zaak and sends no zaak verloopt bijna mail; fixed in ZAC 5.11.0 (#7477)",
+    )
     need_bootstrap("zac-bpmn-process")
     parameters = make_zac_zaaktype(
         podiumd_env, openzaak, registry, test_zaaktype, catalogus=eigen_catalogus["url"], servicenorm="P10D"
@@ -167,7 +177,8 @@ def test_zaak_verloopt_bijna_gives_a_mail(
 
     signaleren()
     query = f"to:{quoted(user_email(username))} {quoted(str(zaak['identificatie']))}"
-    mails = received_mails(mailpit, registry, query, count=len(dates), timeout=MAIL_TIMEOUT)
+    with symptom():
+        mails = received_mails(mailpit, registry, query, count=len(dates), timeout=MAIL_TIMEOUT)
     subjects = [str(mail.get("Subject")) for mail in mails]
     for veld, datum in dates.items():
         assert any(datum.strftime("%d-%m-%Y") in subject for subject in subjects), (veld, subjects)
