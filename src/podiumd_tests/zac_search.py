@@ -20,6 +20,7 @@ from podiumd_tests.responses import expect_status
 from podiumd_tests.responses import get_entries
 from podiumd_tests.wait import wait_until
 from podiumd_tests.zac import INDEX_TIMEOUT
+from podiumd_tests.zac import LIST_TIMEOUT
 from podiumd_tests.zac import all_results
 
 if TYPE_CHECKING:
@@ -158,6 +159,15 @@ def wait_in_werkvoorraad(http: requests.Session, zac_url: str, zaak: JsonObject)
         lambda: is_zaak_listed(http, zac_url, zaak, alleenOpenstaandeZaken=True),
         timeout=INDEX_TIMEOUT,
         description=f"zaak {zaak['identificatie']} in the werkvoorraad",
+    )
+
+
+def wait_unlisted(http: requests.Session, zac_url: str, zaak: JsonObject) -> None:
+    """Wait until ZAC's search for zaken, as the session's user, no longer lists the zaak."""
+    wait_until(
+        lambda: not is_zaak_listed(http, zac_url, zaak),
+        timeout=LIST_TIMEOUT,
+        description=f"zaak {zaak['identificatie']} gone from ZAC's search",
     )
 
 

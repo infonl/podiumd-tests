@@ -29,6 +29,7 @@ from podiumd_tests.json_data import section
 from podiumd_tests.responses import REFUSED
 from podiumd_tests.responses import expect_status
 from podiumd_tests.responses import get_entries
+from podiumd_tests.seed.zac_zaaktype import ZAAKSPECIFIEK_ROLTYPE
 from podiumd_tests.seed.zac_zaaktype import ZAAKSPECIFIEK_TYPES
 from podiumd_tests.seed.zac_zaaktype import email_informatieobjecttype
 from podiumd_tests.seed.zac_zaaktype import make_group_member
@@ -184,11 +185,7 @@ def _detach(  # who detaches whom, and who reads the historie
     expect_status(_ontkoppel(by, zac_url, zaak, naam, reden), HTTPStatus.OK, HTTPStatus.NO_CONTENT)
     assert not zac_app.can_open_zaak(session, zac_url, zaak)
     assert reden in {line.get("toelichting") for line in zac_app.zaak_historie(reader, zac_url, zaak)}
-    wait_until(
-        lambda: not zac_search.is_zaak_listed(session, zac_url, zaak),
-        timeout=zac_app.LIST_TIMEOUT,
-        description=f"the detached {naam} no longer finds the marked zaak",
-    )
+    zac_search.wait_unlisted(session, zac_url, zaak)
 
 
 def _add_colleague(
@@ -212,6 +209,11 @@ def _add_colleague(
 @pytest.mark.source("ZAC ZaakRestServiceTest", "Activating zaakspecifieke autorisatie on a zaak.")
 @pytest.mark.source("PZW Sprint 82 PZ-12022", "Lifting the zaakspecifieke autorisatie of a zaak (ZAC 5.11).")
 @pytest.mark.source(
+    zac_app.MANUAL,
+    "Zaakspecifieke autorisatie opheffen: ZAC removes the medewerkers with the reden in the historie; marking the zaak "
+    "again does not restore them.",
+)
+@pytest.mark.source(
     "PZW Sprint 82 PZ-12078",
     "ZAC's lists show a lock at a zaakspecifiek geautoriseerde zaak and its taken and documents.",
 )
@@ -222,7 +224,11 @@ def _add_colleague(
     And a colleague in the same group, a recordmanager, a raadpleger and a beheerder cannot open them
     And the colleague no longer finds the zaak, until the behandelaar adds the colleague to it (from ZAC 5.10)
     And after the behandelaar detaches the colleague again, the colleague neither opens nor finds it (from ZAC 5.11)
-    And before ZAC 5.11 the marking cannot be lifted; from 5.11 the behandelaar lifts it and the colleague opens the zaak
+    And before ZAC 5.11 the marking cannot be lifted
+    When the behandelaar adds the colleague again and lifts the marking (from ZAC 5.11)
+    Then the colleague opens the zaak, and the historie shows the colleague removed with the reden of the lifting
+    When the behandelaar marks the zaak again
+    Then the colleague cannot open it, and only the behandelaar is listed with it
 """)
 def test_marked_zaak_is_reached_only_by_its_behandelaar(  # the zaak, its document and five users
     podiumd_env: Environment,
@@ -263,12 +269,27 @@ def test_marked_zaak_is_reached_only_by_its_behandelaar(  # the zaak, its docume
         _add_colleague(behandelaar, collega, zac_url, team, team_zaak)
     if not is_older_than(podiumd_env, "zac", DETACHES_MEDEWERKERS):
         _detach(behandelaar, (team.names[1], collega), behandelaar, zac_url, team_zaak, registry.tagged("ontkoppeld"))
-    lift = _mark(behandelaar, zac_url, team_zaak, marked=False)
     if is_older_than(podiumd_env, "zac", LIFTABLE):
-        _refused_with(lift, CANNOT_BE_LIFTED)
+        _refused_with(_mark(behandelaar, zac_url, team_zaak, marked=False), CANNOT_BE_LIFTED)
     else:
-        assert expect_status(lift, HTTPStatus.OK).json()["isZaakspecifiekGeautoriseerd"] is False
-        assert zac_app.can_open_zaak(collega, zac_url, team_zaak)
+        _lift_and_mark_again(behandelaar, collega, zac_url, team, team_zaak)
+
+
+def _lift_and_mark_again(
+    behandelaar: requests.Session, collega: requests.Session, zac_url: str, team: Team, zaak: JsonObject
+) -> None:
+    """The behandelaar adds the colleague again and lifts the marking, which removes the colleague with the lift's
+    reden in the historie; marking the zaak again does not restore the colleague.
+    """
+    _add_colleague(behandelaar, collega, zac_url, team, zaak)
+    lifted = expect_status(_mark(behandelaar, zac_url, zaak, marked=False), HTTPStatus.OK).json()
+    assert lifted["isZaakspecifiekGeautoriseerd"] is False
+    assert zac_app.can_open_zaak(collega, zac_url, zaak)
+    newest = zac_app.attribuut_historie(behandelaar, zac_url, zaak, ZAAKSPECIFIEK_ROLTYPE)[0]
+    assert (bool(newest[0]), newest[1:]) == (True, (None, "podiumd-tests")), newest
+    expect_status(_mark(behandelaar, zac_url, zaak), HTTPStatus.OK)
+    assert not zac_app.can_open_zaak(collega, zac_url, zaak)
+    assert _medewerkers(behandelaar, zac_url, zaak) == {team.names[0]: False}
 
 
 @pytest.mark.source("ZAC ZaakspecifiekeAutorisatieService", "Who may mark a zaak, and when it is refused.")
@@ -487,12 +508,20 @@ def _complete_and_reindex(
     "PZW Sprint 82 PZ-13176",
     "A completed taak of a zaakspecifiek geautoriseerde zaak leaves Aan mij toegewezen taken and Mijn taken (ZAC 5.11).",
 )
+@pytest.mark.source(
+    zac_app.MANUAL,
+    "Werken met een zaakspecifiek geautoriseerde zaak: a taak toegekend to a medewerker gives access; the behandelaar "
+    "of an open taak cannot be detached, a former one keeps access and can be.",
+)
 @pytest.mark.scenario("""
     Given a zaak with a taak Aanvullende informatie, which its behandelaar marks as zaakspecifiek geautoriseerd
     When the behandelaar, a colleague in the same group and a beheerder open the taak
     Then only the behandelaar may read it and finds it marked with a lock (from ZAC 5.11); the colleague does not find it
+    When the behandelaar assigns the taak to the colleague (from ZAC 5.11)
+    Then the colleague opens the zaak, and cannot be detached from it
     When the behandelaar assigns the taak to themselves, completes it and assigns themselves a second taak
     Then the second taak is in the behandelaar's Mijn taken and the completed one is not
+    And the colleague still opens the zaak, and can now be detached
 """)
 def test_taak_of_a_marked_zaak_is_read_only_by_its_behandelaar(  # the zaak, its taken and three users
     podiumd_env: Environment,
@@ -526,10 +555,16 @@ def test_taak_of_a_marked_zaak_is_read_only_by_its_behandelaar(  # the zaak, its
     )
     if is_older_than(podiumd_env, "zac", DROPS_COMPLETED_TAKEN):
         return
+    zac_taken.toekennen_taak(behandelaar, zac_url, taak, team.group, team.names[1])
+    assert zac_app.can_open_zaak(collega, zac_url, team_zaak)
+    assert _medewerkers(behandelaar, zac_url, team_zaak) == {team.names[0]: False, team.names[1]: False}
+    _refused_with(_ontkoppel(behandelaar, zac_url, team_zaak, team.names[1], "ptest"), CANNOT_BE_DETACHED)
     _complete_and_reindex(behandelaar, zac_url, team, team_zaak, taak)
     assert not zac_search.is_taak_listed(behandelaar, zac_url, taak, alleenMijnTaken=True), (
         "the completed taak is in Mijn taken"
     )
+    assert zac_app.can_open_zaak(collega, zac_url, team_zaak)
+    assert _medewerkers(behandelaar, zac_url, team_zaak)[team.names[1]] is True
 
 
 # ZAC grants a BPMN user task's assignee the zaakspecifieke autorisatie of the zaak from this release on (#7693).

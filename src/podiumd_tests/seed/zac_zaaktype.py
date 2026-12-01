@@ -57,10 +57,12 @@ ZAC_TYPES = ZaaktypeTypes(
     ("Intake", "Wacht op aanvullende informatie", "In behandeling", "Afgerond"),
     (("Initiator", "initiator"), ("Behandelaar", "behandelaar")),
 )
+# The roltype of the medewerkers ZAC gives access to a zaakspecifiek geautoriseerde zaak; its historie label.
+ZAAKSPECIFIEK_ROLTYPE = "Zaakspecifiek geautoriseerde medewerker"
 # ZAC 5.9.1 offers zaakspecifieke autorisatie on a zaaktype with this eigenschap and this behandelaar roltype.
 ZAAKSPECIFIEK_TYPES = ZaaktypeTypes(
     ZAC_TYPES.statustypen,
-    (*ZAC_TYPES.roltypen, ("Zaakspecifiek geautoriseerde medewerker", "behandelaar")),
+    (*ZAC_TYPES.roltypen, (ZAAKSPECIFIEK_ROLTYPE, "behandelaar")),
     ("ZAAK_GEAUTORISEERD",),
 )
 
