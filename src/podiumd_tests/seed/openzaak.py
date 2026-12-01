@@ -44,6 +44,8 @@ if TYPE_CHECKING:
 
 ZAKEN = "zaken/api/v1"
 DELETE_TIMEOUT = 30
+# Open Zaak answers 204 to the DELETE of a zaak with a resultaat from this release on (open-zaak-1).
+DELETE_WITH_RESULTAAT_FIXED = (1, 31, 0)
 # Held by every create of a besluit without identificatie, across test workers: Open Zaak 1.29.3 gives besluiten
 # created at the same time the same identificatie and answers 500 (open-zaak-8).
 BESLUIT_CREATE_LOCK = Path(tempfile.gettempdir()) / "podiumd-tests-besluit-create.lock"

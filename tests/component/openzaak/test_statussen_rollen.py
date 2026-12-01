@@ -19,6 +19,7 @@ from podiumd_tests.seed.openklant import random_bsn
 from podiumd_tests.seed.openklant import random_kvk_nummer
 from podiumd_tests.seed.openklant import random_vestigingsnummer
 from podiumd_tests.seed.openzaak import BSN_FILTER
+from podiumd_tests.seed.openzaak import DELETE_WITH_RESULTAAT_FIXED
 from podiumd_tests.seed.openzaak import ZAKEN
 from podiumd_tests.seed.openzaak import make_rol
 from podiumd_tests.seed.openzaak import make_status
@@ -34,9 +35,6 @@ if TYPE_CHECKING:
     from podiumd_tests.seed.registry import ResourceRegistry
 
 pytestmark = [pytest.mark.component, pytest.mark.requires("openzaak")]
-
-# Open Zaak answers 204 to the DELETE of a zaak with a resultaat from this release on (open-zaak-1).
-DELETE_WITH_RESULTAAT_ANSWERS_204 = (1, 31, 0)
 
 
 def urls(objects: list[JsonObject]) -> set[str]:
@@ -89,7 +87,7 @@ def test_closed_zaak_delete_answers_204(
         request,
         podiumd_env,
         "openzaak",
-        lambda version: version < DELETE_WITH_RESULTAAT_ANSWERS_204,
+        lambda version: version < DELETE_WITH_RESULTAAT_FIXED,
         reason="[open-zaak-1] Open Zaak before 1.31.0: DELETE of a zaak with a resultaat answers 500 although it deletes"
         " the zaak (vng_api_common etag recalculated for the deleted resultaat); open-zaak#2484, fixed in 1.31.0",
     )

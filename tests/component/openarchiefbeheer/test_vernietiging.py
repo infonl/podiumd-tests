@@ -21,6 +21,7 @@ from podiumd_tests.bootstrap.names import PREFIX
 from podiumd_tests.bootstrap.names import PRODUCTAANVRAAG_OBJECTTYPE
 from podiumd_tests.bootstrap.names import TEST_ZAAKTYPE
 from podiumd_tests.bootstrap.steps import ADMIN
+from podiumd_tests.defects import symptom
 from podiumd_tests.mailpit import received
 from podiumd_tests.oab import cache_for_test
 from podiumd_tests.oab import destroy
@@ -36,12 +37,14 @@ from podiumd_tests.responses import REFUSED
 from podiumd_tests.responses import expect_status
 from podiumd_tests.seed.objecten import make_productaanvraag
 from podiumd_tests.seed.objecten import objecttype_url
+from podiumd_tests.seed.openzaak import DELETE_WITH_RESULTAAT_FIXED
 from podiumd_tests.seed.openzaak import DOCUMENTEN
 from podiumd_tests.seed.openzaak import ZAKEN
 from podiumd_tests.seed.openzaak import link_besluit_document
 from podiumd_tests.seed.openzaak import make_besluit
 from podiumd_tests.seed.openzaak import make_document
 from podiumd_tests.seed.openzaak import today
+from podiumd_tests.workloads import expect_defect
 from podiumd_tests.zac import heropenen
 from podiumd_tests.zac_documents import uploaded_document
 from podiumd_tests.zac_taken import complete_task
@@ -104,19 +107,26 @@ def test_destruction_waits_and_can_be_aborted(
     assert list_status(oab, api, lijst) == "new"
 
 
-# The destruction never completes on Open Zaak 1.29.3.
-DESTRUCTION_FAILS = pytest.mark.xfail(
-    strict=True,
-    reason="[open-archiefbeheer-4] Open Zaak 1.29.3 answers 500 on DELETE of a zaak with a resultaat although it deletes it"
-    " (test_closed_zaak_delete_answers_204); Open Archiefbeheer marks the item failed, so the list"
-    " never reaches deleted and files no report; open-zaak#2484",
-)
+@pytest.fixture(name="destruction_fails_before_1_31")
+def fixture_destruction_fails_before_1_31(request: pytest.FixtureRequest, podiumd_env: Environment) -> None:
+    """Expect the destruction to fail on Open Zaak before 1.31.0."""
+    expect_defect(
+        request,
+        podiumd_env,
+        "openzaak",
+        lambda version: version < DELETE_WITH_RESULTAAT_FIXED,
+        reason="[open-archiefbeheer-4] Open Zaak before 1.31.0 answers 500 on DELETE of a zaak with a resultaat although"
+        " it deletes it (test_closed_zaak_delete_answers_204); Open Archiefbeheer marks the item failed, so the list"
+        " never reaches deleted and files no report; open-zaak#2484, fixed in Open Zaak 1.31.0",
+    )
+
+
 # Columns of the report's sheet "Deleted zaken": the metadata OAB keeps of a destroyed zaak.
 REPORT_COLUMNS = ("Zaak Identificatie", "Zaaktype Identificatie", "Resultaat", "Zaak Startdatum", "Zaak Einddatum")
 
 
 @pytest.mark.destructive
-@DESTRUCTION_FAILS
+@pytest.mark.usefixtures("destruction_fails_before_1_31")
 @pytest.mark.tc("ABC-032", "ABC-033")
 @REG_170
 @pytest.mark.scenario("""
@@ -140,7 +150,8 @@ def test_destruction_deletes_the_zaak_and_leaves_a_report(
     """The destruction deletes the zaak in Open Zaak; the report keeps its metadata (TA reg-170)."""
     oab_config("ArchiveConfig", **report_config(parts))
     lijst = ready_to_delete(oab, api, zaak, registry)
-    report = destroy(podiumd_env, oab, api, lijst, openzaak=openzaak, parts=parts, registry=registry)
+    with symptom():
+        report = destroy(podiumd_env, oab, api, lijst, openzaak=openzaak, parts=parts, registry=registry)
     openzaak.request("GET", str(zaak["url"]), HTTPStatus.NOT_FOUND)
     assert str(zaak["identificatie"]) in report
     assert [c for c in REPORT_COLUMNS if c not in report] == []
@@ -283,7 +294,7 @@ def test_short_procedure_list_cannot_go_to_the_archivist(
 
 
 @pytest.mark.destructive
-@DESTRUCTION_FAILS
+@pytest.mark.usefixtures("destruction_fails_before_1_31")
 @pytest.mark.tc("ABC-039", "ABC-040", "ABC-041")
 @pytest.mark.source(
     "draaiboek ABC-039",
@@ -311,7 +322,8 @@ def test_short_procedure_destruction_leaves_a_report(
     oab_config("ArchiveConfig", zaaktypes_short_process=[TEST_ZAAKTYPE], **report_config(parts))
     lijst = new_list(oab, api, zaak, registry)
     review(oab, api, "reviewer", lijst, decision="accepted")
-    report = destroy(podiumd_env, oab, api, lijst, openzaak=openzaak, parts=parts, registry=registry)
+    with symptom():
+        report = destroy(podiumd_env, oab, api, lijst, openzaak=openzaak, parts=parts, registry=registry)
     assert str(zaak["identificatie"]) in report
     assert [c for c in REPORT_COLUMNS if c not in report] == []
 

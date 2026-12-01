@@ -12,12 +12,12 @@ component and integration, without and with the destructive tests; the test suit
 | Tier | Tests | Scenarios | Expected failures |
 | --- | --- | --- | --- |
 | smoke | 247 | 45 | 12 |
-| component | 1039 | 605 | 74 |
+| component | 1039 | 605 | 72 |
 | integration | 257 | 154 | 33 |
 | perf | 80 | 9 | 0 |
 | **full tier** | **1436** | **744** | **90** |
-| **chaos tier** | **107** | **60** | **29** |
-| **test suite** | **1623** | **813** | **119** |
+| **chaos tier** | **107** | **60** | **27** |
+| **test suite** | **1623** | **813** | **117** |
 
 Unit tests (`unit_tests/`, functions): 1102. Perf endpoints (`perf/runs.py`): 32.
 
@@ -147,7 +147,6 @@ Ids of infonl/podiumd-known-issues.
 | open-archiefbeheer-1 | 1 |
 | open-archiefbeheer-2 | 1 |
 | open-archiefbeheer-3 | 1 |
-| open-archiefbeheer-4 | 2 |
 | open-archiefbeheer-5 | 1 |
 | open-archiefbeheer-6 | 1 |
 | open-archiefbeheer-8 | 1 |
