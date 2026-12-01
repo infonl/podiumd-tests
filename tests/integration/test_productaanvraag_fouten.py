@@ -13,11 +13,13 @@ from typing import TYPE_CHECKING
 
 import pytest
 
+from podiumd_tests.basisregistraties import EREBOS
 from podiumd_tests.basisregistraties import KVK_TEST_NUMMER
 from podiumd_tests.defects import DefectSymptomError
 from podiumd_tests.defects import symptom
 from podiumd_tests.responses import UnexpectedStatusError
 from podiumd_tests.responses import invalid_reasons
+from podiumd_tests.seed.catalogi import ZaaktypeTypes
 from podiumd_tests.seed.objecten import make_productaanvraag
 from podiumd_tests.seed.opennotificaties import scheduled_deliveries
 from podiumd_tests.seed.openzaak import ZAKEN
@@ -28,7 +30,7 @@ from podiumd_tests.workloads import component_down
 from podiumd_tests.zac import NOTIFICATION_TIMEOUT
 from podiumd_tests.zac import user_events_offered
 from podiumd_tests.zac_documents import inbox_documenten
-from podiumd_tests.zac_productaanvraag import productaanvraag_rollen
+from podiumd_tests.zac_productaanvraag import added_rollen
 from podiumd_tests.zac_productaanvraag import productaanvraag_zaak
 from podiumd_tests.zac_productaanvraag import productaanvraag_zaaktype
 
@@ -63,12 +65,13 @@ def cmmn_aanvraagtype(
     kenmerk: str,
     *,
     kvk: bool = True,
+    types: ZaaktypeTypes = ZAC_TYPES,
 ) -> tuple[requests.Session, str]:
     """Configure a throwaway CMMN zaaktype for the productaanvraagtype kenmerk; a ZAC admin session and the aanvraagtype.
 
     One aanvraagtype per test: ZAC links a productaanvraagtype to one zaaktype only.
     """
-    zac = productaanvraag_zaaktype(env, openzaak, registry, template, aanvraagtype=kenmerk, types=ZAC_TYPES, kvk=kvk)
+    zac = productaanvraag_zaaktype(env, openzaak, registry, template, aanvraagtype=kenmerk, types=types, kvk=kvk)
     return zac, kenmerk
 
 
@@ -151,9 +154,9 @@ def test_objecten_refuses_an_invalid_vestigingsnummer(
 )
 @pytest.mark.scenario("""
     Given ZAC starts zaken of a CMMN zaaktype for a productaanvraagtype, with the BRP koppeling on and the KvK one off
-    When a productaanvraag names a company from the KvK as initiator
+    When a productaanvraag names a company from the KvK as initiator and a person from the BRP as belanghebbende
     Then ZAC starts the zaak and its process
-    And the zaak has no initiator from the productaanvraag
+    And the zaak gets the belanghebbende, but no initiator from the productaanvraag
 """)
 def test_kvk_betrokkene_without_kvk_koppeling_still_starts_the_zaak(
     podiumd_env: Environment,
@@ -165,14 +168,19 @@ def test_kvk_betrokkene_without_kvk_koppeling_still_starts_the_zaak(
 ) -> None:
     """ZAC skips a KvK betrokkene the zaaktype may not link, instead of refusing the whole productaanvraag."""
     kenmerk = registry.tagged("zonder-kvk")
-    zac, aanvraagtype = cmmn_aanvraagtype(podiumd_env, openzaak, registry, test_zaaktype, kenmerk, kvk=False)
-    betrokkene = {"kvkNummer": KVK_TEST_NUMMER, "rolOmschrijvingGeneriek": "initiator"}
-    make_productaanvraag(
-        objecten, registry, productaanvraag_objecttype, aanvraagtype, kenmerk, betrokkenen=[betrokkene]
+    # ZAC adds the belanghebbende after it decided on the initiator: its rol shows ZAC handled the betrokkenen.
+    types = ZaaktypeTypes(ZAC_TYPES.statustypen, (*ZAC_TYPES.roltypen, ("Belanghebbende", "belanghebbende")))
+    zac, aanvraagtype = cmmn_aanvraagtype(
+        podiumd_env, openzaak, registry, test_zaaktype, kenmerk, kvk=False, types=types
     )
+    betrokkenen = [
+        {"kvkNummer": KVK_TEST_NUMMER, "rolOmschrijvingGeneriek": "initiator"},
+        {"inpBsn": EREBOS, "rolOmschrijvingGeneriek": "belanghebbende"},
+    ]
+    make_productaanvraag(objecten, registry, productaanvraag_objecttype, aanvraagtype, kenmerk, betrokkenen=betrokkenen)
     zaak = productaanvraag_zaak(openzaak, registry, kenmerk)
     wait_for_process(zac, podiumd_env.profile.urls["zac"], zaak)
-    assert productaanvraag_rollen(openzaak, zaak) == set()
+    assert added_rollen(openzaak, zaak) == {("belanghebbende", "natuurlijk_persoon", EREBOS)}
 
 
 @pytest.mark.destructive
