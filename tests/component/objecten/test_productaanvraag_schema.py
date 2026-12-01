@@ -70,8 +70,8 @@ def _betrokkene_one_of(schema: JsonObject) -> JsonObject:
 """)
 @pytest.mark.check_env(
     "platform",
-    "add each objecttype named to objecten.create_required_objecttypen_job.updateExistingVersions"
-    " (upgrade guide 4.10.3-to-4.11.0, step C2)",
+    "follow upgrade guide 4.10.3-to-4.11.0, step C2, for each objecttype named: opt in with"
+    " objecten.create_required_objecttypen_job.updateExistingVersions, or publish the change by hand",
 )
 def test_required_objecttypen_have_the_charts_schema(podiumd_env: Environment) -> None:
     """The newest version of every objecttype the podiumd chart requires is published with the chart's schema."""
