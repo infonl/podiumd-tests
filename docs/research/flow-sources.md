@@ -58,7 +58,9 @@ Source marker for the decision records: `upstream interne-taak-afhandeling/ITA d
 KISS's statements (a contactverzoek is a klantcontact with an internetaak, contactgegevens on the betrokkene's
 digitale adressen, actoren of soort medewerker or organisatorische eenheid, afdeling and groep as objecttypen, a
 medewerker from the smoelenboek index) are covered by `test_kiss_contactverzoek.py` and
-`tests/component/ita/` (see [kiss-ita-scenario-gaps.md](kiss-ita-scenario-gaps.md)).
+`tests/component/ita/` (see [kiss-ita-scenario-gaps.md](kiss-ita-scenario-gaps.md)). A question asked in Open
+Inwoner is such a contactverzoek: KISS lists it on the inwoner's Contactverzoeken tab
+(`test_question_answered_in_ita_shows_as_answered`, extended).
 
 | ITA statement | Test |
 | --- | --- |
@@ -108,27 +110,37 @@ role may add a document to a closed zaak, `test_closed_zaak_rights_follow_the_ro
 
 ## Open Inwoner beheerhandleiding
 
+Source marker: `upstream maykinmedia/open-inwoner docs/beheerhandleiding` (`openinwoner.OI_MANUAL`), with the
+chapter in the reason.
+
 Covered: Mijn zaken by BSN, KvK and vestiging and for a gemachtigde (`test_portaal_zaken.py`), statuses and
 documents of a zaak, questions to Open Klant (DigiD, eHerkenning, anonymous) and Mijn vragen
 (`test_portaal_openklant.py`), status notifications through the portal and OMC (`test_portaal_notificaties.py`),
 the zaken webhook refusing unauthenticated calls, DigiD and eHerkenning through Keycloak and one account per BSN or
 KvK (`tests/component/openinwoner/`).
 
+| Chapter | Statement | Test |
+| --- | --- | --- |
+| 14.1.8, 14.3.1, 14.10.1 | A zaak without status, of an intern zaaktype, above the maximum vertrouwelijkheid or started before "Toon zaken vanaf" is not listed | `test_portaal_zichtbaarheid.py::test_mijn_zaken_lists_only_zaken_the_inwoner_may_see` (new) |
+| 14.3.1 | A document in bewerking or above openbaar is not shown, and its download is refused | `test_zaak_document_can_be_downloaded` (extended) |
+| 14.10.1 | Without the eSuite workaround, a statustype with informeren false gives no portal mail | `test_portal_does_not_mail_a_status_it_does_not_report[statustype]` (extended, renamed from `test_without_the_portal_only_omc_informs`) |
+| 14.10.2, 14.3.1 | "Actie nodig" sends the action mail with a deadline of today plus 15 days | `test_portal_and_omc_both_inform[actie-nodig]` (extended) |
+| 14.10.1, 14.10.2 | Contact form off per zaaktype; uploads off per informatieobjecttype or statustype | `test_portaal_zichtbaarheid.py::test_zaak_page_offers_only_what_the_zaaktype_switches_on` (new) |
+| 9.1.2 | A question's klantcontact has kanaal `mijn_vragen_kanaal`, its interne taak goes to `mijn_vragen_actor` | `test_question_shows_in_mijn_vragen` (extended) |
+| 9.1.2 | Mijn vragen shows answers of every kanaal | `test_question_answered_in_ita_shows_as_answered` (extended: the answer is on kanaal telefoon) |
+
+Settled: Mijn vragen fetches the klantcontacten of the partij on every kanaal from Open Inwoner 2.5.0
+(`klantcontacten_for_partij`, no kanaal filter); 2.4.3 listed only `mijn_vragen_kanaal`. The manual is right for
+2.5.x; the test's comment that only that kanaal shows was true up to 2.4.x, so the test answers on the question's
+kanaal below 2.5.0.
+
 Gaps, by value:
 
-1. Mijn zaken visibility: a zaak without status, of an intern zaaktype, above the maximum vertrouwelijkheid
-   (default openbaar) or older than "Toon zaken vanaf" is not listed (14.1.8, 14.3.1, 14.10.1). New test from
-   `portal_zaak`.
-2. Documents: one in bewerking or above openbaar is not shown (14.3.1). Extend
-   `test_zaak_document_can_be_downloaded`.
-3. Statustype informeren false gives no portal mail; "Actie nodig" sends the action mail with a deadline of today
-   plus 15 days (14.10). Extend `test_without_the_portal_only_omc_informs` and `test_portal_and_omc_both_inform`.
-4. Contact form and uploads switched off per zaaktype, informatieobjecttype or statustype (14.10).
-5. A question's klantcontact has kanaal `mijn_vragen_kanaal`, its interne taak goes to `mijn_vragen_actor` (9.1.2).
-   Extend `test_question_shows_in_mijn_vragen`. The manual says answers are fetched from every kanaal;
-   `test_question_answered_in_ita_shows_as_answered` says Mijn vragen shows answers of that kanaal only: verify.
-6. A login refreshes the klantgegevens from Open Klant (9.1); a Keycloak admin without BSN or KvK gets 403 on Mijn
+1. A login refreshes the klantgegevens from Open Klant (9.1); a Keycloak admin without BSN or KvK gets 403 on Mijn
    zaken (14.1.9).
+2. "Toon zaken die geen status hebben" and a raised maximum vertrouwelijkheid show the hidden zaken (14.3.1,
+   14.3.2): needs a change of the shared OpenZaakConfig, which hides or shows zaken for every parallel test.
+3. Uploads off after the zaak is closed (einddatum) and the external upload URL (14.10.1).
 
 Not testable here: eSuite settings, several klantensystemen, eIDAS and RSIN-type eHerkenning (need new mock claims),
 session renewal, notificatiebericht retry and retention.
