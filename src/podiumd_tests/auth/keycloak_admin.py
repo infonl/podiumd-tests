@@ -65,6 +65,11 @@ class KeycloakAdmin:  # noqa: PLR0904  # one method per Admin REST call
         url = f"{self.url}/admin/serverinfo"
         return cast("JsonObject", expect_status(self.http.get(url, headers=self.headers), HTTPStatus.OK).json())
 
+    def enabled_features(self) -> set[str]:
+        """Names of the features the server reports enabled, such as IMPERSONATION or DEVICE_FLOW."""
+        features = entries(self.server_info().get("features"))
+        return {str(feature.get("name")) for feature in features if feature.get("enabled")}
+
     def representation(self) -> JsonObject:
         """Return the realm's own settings, e.g. smtpServer."""
         return cast("JsonObject", self._get(""))
@@ -291,6 +296,19 @@ class KeycloakAdmin:  # noqa: PLR0904  # one method per Admin REST call
     def service_account_user_id(self, client_uuid: str) -> str:
         """Return the id of a client's service-account user."""
         return str(cast("JsonObject", self._get(f"/clients/{client_uuid}/service-account-user"))["id"])
+
+    def any_service_account_user_id(self) -> str | None:
+        """Id of the service-account user of the realm's first client that has one; None when no client has one."""
+        clients = cast("list[JsonObject]", self._get("/clients"))
+        uuid = next((str(client["id"]) for client in clients if client.get("serviceAccountsEnabled")), None)
+        return self.service_account_user_id(uuid) if uuid else None
+
+    def impersonation_status(self, user_id: str) -> int:
+        """Status of POST impersonation of a user: 501 when feature impersonation is off.
+
+        Keycloak checks the feature first, then answers 400 to a service-account user without starting a session.
+        """
+        return self.http.post(f"{self.base}/users/{user_id}/impersonation", headers=self.headers).status_code
 
     def flow_executions(self, flow_alias: str) -> list[JsonObject]:
         """Return the executions of an authentication flow and its sub-flows, in order."""

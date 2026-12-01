@@ -12,14 +12,14 @@ component and integration, without and with the destructive tests; the test suit
 | Tier | Tests | Scenarios | Expected failures |
 | --- | --- | --- | --- |
 | smoke | 247 | 45 | 12 |
-| component | 1039 | 605 | 71 |
+| component | 1042 | 607 | 73 |
 | integration | 258 | 155 | 33 |
 | perf | 80 | 9 | 0 |
-| **full tier** | **1436** | **744** | **90** |
+| **full tier** | **1439** | **746** | **92** |
 | **chaos tier** | **108** | **61** | **26** |
-| **test suite** | **1624** | **814** | **116** |
+| **test suite** | **1627** | **816** | **118** |
 
-Unit tests (`unit_tests/`, functions): 1121. Perf endpoints (`perf/runs.py`): 32.
+Unit tests (`unit_tests/`, functions): 1124. Perf endpoints (`perf/runs.py`): 32.
 
 ## Per area
 
@@ -40,7 +40,7 @@ Unit tests (`unit_tests/`, functions): 1121. Perf endpoints (`perf/runs.py`): 32
 | component | basisregistraties | 74 | 24 |
 | component | frankgateway | 8 | 2 |
 | component | ita | 45 | 30 |
-| component | keycloak | 25 | 15 |
+| component | keycloak | 28 | 17 |
 | component | kiss | 66 | 22 |
 | component | objecten | 18 | 8 |
 | component | omc | 3 | 2 |
@@ -123,7 +123,7 @@ The origin of each test's first source marker (`sources.ORIGINS`).
 | draaiboek | 88 |
 | external | 216 |
 | hosting | 40 |
-| podiumd-tests | 532 |
+| podiumd-tests | 535 |
 | upstream | 240 |
 
 ## Expected failures per known issue
@@ -189,6 +189,7 @@ Ids of infonl/podiumd-known-issues.
 | podiumd-chart-48 | 1 |
 | podiumd-chart-49 | 1 |
 | podiumd-chart-56 | 11 |
+| podiumd-chart-57 | 2 |
 | zaakbrug-5 | 2 |
 | zac-3 | 1 |
 | zac-7 | 1 |

@@ -180,6 +180,29 @@ def test_server_info_is_outside_the_realm(fake_http):
     assert sent[-1].url == f"{KC}/admin/serverinfo"
 
 
+def test_enabled_features_names_only_the_enabled_ones(fake_http):
+    features = [{"name": "IMPERSONATION", "enabled": True}, {"name": "CIBA", "enabled": False}]
+    fake_http({**TOKEN, "GET /admin/serverinfo": (200, {"features": features})})
+    assert KeycloakAdmin(requests.Session(), KC, "master", ("admin", "pw")).enabled_features() == {"IMPERSONATION"}
+
+
+@pytest.mark.parametrize(
+    ("clients", "expected"),
+    [([{"id": "c0"}, {"id": "c1", "serviceAccountsEnabled": True}], "sa1"), ([{"id": "c0"}], None)],
+)
+def test_any_service_account_user_id(admin, clients, expected):
+    keycloak, _ = admin(
+        {("GET", "/clients"): (200, clients), ("GET", "/clients/c1/service-account-user"): (200, {"id": "sa1"})}
+    )
+    assert keycloak.any_service_account_user_id() == expected
+
+
+def test_impersonation_status_is_the_answer_of_keycloak(admin):
+    keycloak, sent = admin({("POST", "/users/sa1/impersonation"): (501, {"error": "Feature not enabled"})})
+    assert keycloak.impersonation_status("sa1") == 501
+    assert calls(sent) == ["POST /users/sa1/impersonation"]
+
+
 def test_a_service_account_admin_logs_in_with_client_credentials(fake_http):
     sent = fake_http(TOKEN)
     KeycloakAdmin(requests.Session(), KC, "master", ("ptest-client", "secret"), is_client=True)

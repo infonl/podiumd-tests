@@ -1,7 +1,8 @@
-"""Keycloak realms of the environment: discovery, signing keys, grant types (TA regression 91) and security policy."""
+"""Keycloak realms: discovery, signing keys, grant types (TA regression 91), security policy and server features."""
 
 from __future__ import annotations
 
+from http import HTTPStatus
 from typing import TYPE_CHECKING
 from urllib.parse import urlencode
 
@@ -13,7 +14,10 @@ from podiumd_tests.auth.keycloak import form_login
 from podiumd_tests.auth.keycloak import realm_url
 from podiumd_tests.auth.keycloak_admin import for_environment
 from podiumd_tests.auth.keycloak_admin import realm_of
+from podiumd_tests.defects import DefectSymptomError
+from podiumd_tests.defects import symptom
 from podiumd_tests.json_data import entries
+from podiumd_tests.responses import expect_status
 from podiumd_tests.responses import url_host
 from podiumd_tests.security import policy_breaking_passwords
 from podiumd_tests.security import realm_policy_gaps
@@ -25,6 +29,12 @@ if TYPE_CHECKING:
     from podiumd_tests.seed.registry import ResourceRegistry
 
 pytestmark = [pytest.mark.component, pytest.mark.requires("keycloak")]
+
+ACCOUNT_CLIENTS = ("account", "account-console")
+# Server info names of the features podiumd turns off (keycloak.features.disabled).
+UNUSED_FEATURES = frozenset(("IMPERSONATION", "DEVICE_FLOW", "CIBA"))
+# Discovery keys of the device flow and CIBA.
+FLOW_ENDPOINTS = frozenset(("device_authorization_endpoint", "backchannel_authentication_endpoint"))
 
 
 @pytest.fixture(name="realm")
@@ -103,6 +113,76 @@ def test_realm_meets_the_security_policy(podiumd_env: Environment, which: str) -
     realm = realm_of(podiumd_env) if which == "login" else "master"
     gaps = realm_policy_gaps(for_environment(podiumd_env, realm).representation())
     assert not gaps, f"realm {realm}: {'; '.join(gaps)}"
+
+
+@pytest.mark.parametrize(
+    "which",
+    [
+        "login",
+        pytest.param(
+            "master",
+            marks=pytest.mark.xfail(
+                strict=True,
+                raises=DefectSymptomError,
+                reason="[podiumd-chart-57] podiumd 4.11.0 keeps clients account and account-console of realm master"
+                " enabled; helm-charts #792, unreleased",
+            ),
+        ),
+    ],
+)
+@pytest.mark.source("podiumd-tests", "Security baseline: no realm offers the Keycloak account console.")
+@pytest.mark.check_env("certificates", "disable clients account and account-console of the realm")
+@pytest.mark.scenario("""
+    Given the Keycloak realm the applications log in to, or the realm master
+    When an anonymous user opens the realm's account console
+    Then Keycloak answers 404 Not Found
+    And the realm's clients account and account-console are disabled
+""")
+def test_realm_has_no_account_console(
+    podiumd_env: Environment, http: requests.Session, urls: dict[str, str], which: str
+) -> None:
+    """The realm's account console answers 404 and its clients account and account-console are disabled."""
+    realm = realm_of(podiumd_env) if which == "login" else "master"
+    admin = for_environment(podiumd_env, realm)
+    with symptom():
+        expect_status(http.get(realm_url(urls["keycloak"], realm, "/account/")), HTTPStatus.NOT_FOUND)
+        enabled = [name for name in ACCOUNT_CLIENTS if (admin.client(name) or {}).get("enabled")]
+        assert not enabled, f"realm {realm}: clients {enabled} are enabled"
+
+
+@pytest.mark.xfail(
+    strict=True,
+    raises=DefectSymptomError,
+    reason="[podiumd-chart-57] podiumd 4.11.0 runs Keycloak with features impersonation, device-flow and ciba on;"
+    " helm-charts #792, unreleased",
+)
+@pytest.mark.source(
+    "podiumd-tests", "Security baseline: Keycloak runs without the features no PodiumD client uses (podiumd-chart-57)."
+)
+@pytest.mark.check_env("certificates", "set keycloak.features.disabled to impersonation, device-flow and ciba")
+@pytest.mark.scenario("""
+    When Keycloak's server info is read
+    Then the features impersonation, device flow and CIBA are off
+    And the realm the applications log in to advertises no device or CIBA endpoint
+    And Keycloak refuses to impersonate a user of that realm, as the feature is off
+""")
+def test_unused_keycloak_features_are_off(
+    podiumd_env: Environment, http: requests.Session, urls: dict[str, str], realm: str
+) -> None:
+    """Keycloak reports impersonation, device flow and CIBA off; the realm advertises and allows none of them."""
+    admin = for_environment(podiumd_env, realm)
+    # Keycloak never impersonates a service account: no session starts, with or without the feature.
+    user_id = admin.any_service_account_user_id()
+    if user_id is None:
+        pytest.skip(f"realm {realm} has no client with a service account")
+    config = http.get(discovery_url(urls["keycloak"], realm)).json()
+    with symptom():
+        enabled = sorted(admin.enabled_features() & UNUSED_FEATURES)
+        assert not enabled, f"Keycloak has features {enabled} enabled"
+        advertised = sorted(set(config) & FLOW_ENDPOINTS)
+        assert not advertised, f"realm {realm} advertises {advertised}"
+        status = admin.impersonation_status(user_id)
+        assert status == HTTPStatus.NOT_IMPLEMENTED, f"impersonation in realm {realm} answered {status}, expected 501"
 
 
 @pytest.mark.source(
