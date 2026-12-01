@@ -13,6 +13,8 @@ from typing import TYPE_CHECKING
 import pytest
 
 from podiumd_tests.bootstrap.steps import KCC
+from podiumd_tests.defects import DefectSymptomError
+from podiumd_tests.defects import symptom
 from podiumd_tests.json_data import entries
 from podiumd_tests.kcc import hit_afdeling
 from podiumd_tests.kcc import kcc_login
@@ -187,6 +189,13 @@ MAIL_TIMEOUT = 60
     "Feedback of a KCC medewerker on a kennisartikel or VAC is mailed to the gemeente's feedback mailbox.",
 )
 @pytest.mark.requires("mailpit")
+# Fails only when the KISS pod's last mail is older than the mail server's idle timeout (Mailpit: 5 minutes).
+@pytest.mark.xfail(
+    strict=False,
+    raises=DefectSymptomError,
+    reason="[kiss-7] KISS 3.2.2 answers 500 to feedback once the mail server closed its idle SMTP connection;"
+    " not yet reported upstream",
+)
 @pytest.mark.parametrize(
     ("objecttype", "source", "data"),
     [("Kennisartikel", "kennisbank", kennisartikel_data), ("VAC", "vac", vac_data)],
@@ -222,7 +231,8 @@ def test_feedback_is_mailed_to_the_feedback_mailbox(  # fixtures
     # The sections of KISS's feedback form (mapModel).
     sections = [["De tekst waar het om gaat", titel], ["Feedback", opmerking], ["Aanleiding", "podiumd-tests"]]
     body = {"topic": None, "name": titel, "sections": sections}
-    expect_status(kiss.post(f"{kiss_url}/api/feedback", json=body), HTTPStatus.OK)
+    with symptom():
+        expect_status(kiss.post(f"{kiss_url}/api/feedback", json=body), HTTPStatus.OK)
     query = f"subject:{quoted(f'KISS feedback: {titel}')}"
     mail = full_message(mailpit, received_mails(mailpit, registry, query, timeout=MAIL_TIMEOUT)[0])
     assert {str(to.get("Address")) for to in entries(mail.get("To"))} <= mailboxes

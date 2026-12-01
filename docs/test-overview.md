@@ -13,11 +13,11 @@ component and integration, without and with the destructive tests; the test suit
 | --- | --- | --- | --- |
 | smoke | 247 | 45 | 12 |
 | component | 1035 | 602 | 73 |
-| integration | 257 | 154 | 31 |
+| integration | 257 | 154 | 33 |
 | perf | 80 | 9 | 0 |
-| **full tier** | **1432** | **741** | **87** |
+| **full tier** | **1432** | **741** | **89** |
 | **chaos tier** | **107** | **60** | **29** |
-| **test suite** | **1619** | **810** | **116** |
+| **test suite** | **1619** | **810** | **118** |
 
 Unit tests (`unit_tests/`, functions): 1094. Perf endpoints (`perf/runs.py`): 32.
 
@@ -139,6 +139,7 @@ Ids of infonl/podiumd-known-issues.
 | kiss-2 | 1 |
 | kiss-4 | 1 |
 | kiss-5 | 1 |
+| kiss-7 | 2 |
 | maykin-common-1 | 1 |
 | omc-1 | 1 |
 | omc-3 | 1 |
