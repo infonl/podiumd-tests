@@ -105,3 +105,23 @@ Verification by podiumd-tests: `test_no_other_container_restarts_when_redis_rest
 the Redis restart) no longer lists these four workers.
 
 Tell podiumd-tests the PR; it runs the test on minikube.
+
+## Upgrade guide 4.10.3-to-4.11.0, step C2: the default, with a check first (podiumd-chart-42; Kees, 2026-12-01)
+
+No ExternalsPodiumD estate sets `updateExistingVersions`, and every estate checked still publishes Productaanvraag-Dimpact
+with `oneOf`, so after the upgrade each keeps refusing productaanvragen with a betrokkene at vestiging level (eHerkenning
+forms) until it does C2. Most estates never changed the schema (only version 1, or a copy of Dimpact's); one estate
+published its own versions (other `maxLength` values, two extra `oneOf` branches), which an opt-in would replace.
+
+Rewrite C2 as a default step with a check:
+
+1. Check whether the estate's published Productaanvraag-Dimpact differs from the schema of the chart it upgrades from
+   (the Job's #793 WARNING, or podiumd-tests `check-env`).
+2. No own changes: add `Productaanvraag-Dimpact` to `objecten.create_required_objecttypen_job.updateExistingVersions`,
+   deploy, then remove the entry again: it is a one-time step, and a lasting entry overwrites the published version on
+   every later chart schema change.
+3. Own changes: do not opt in; change `oneOf` to `anyOf` in `$defs.betrokkene` of the estate's own version and publish
+   it by hand.
+4. Say why: without it, Objecten refuses every productaanvraag with a company betrokkene at vestiging level.
+
+Tell podiumd-tests the PR (or the commit on #793).
