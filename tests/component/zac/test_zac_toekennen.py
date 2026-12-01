@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 
+from podiumd_tests import zac as zac_app
 from podiumd_tests.bootstrap.bpmn import INTAKE
 from podiumd_tests.bootstrap.steps import ADMIN
 from podiumd_tests.defects import symptom
@@ -126,26 +127,42 @@ def test_zaak_is_assigned_to_a_group_and_behandelaar(
     "ZAC features/6-zaken-verdelen-vrijgeven.feature",
     "Bob assigns selected zaken from the werkvoorraad to a group and user, and releases them.",
 )
+@pytest.mark.source(zac_app.MANUAL, "Werk verdelen and vrijgeven: the reden is the toelichting in the zaak's historie.")
 @pytest.mark.scenario("""
     Given two zaken in ZAC
-    When the behandelaar assigns both from the werkvoorraad to a group and a behandelaar
+    When the behandelaar assigns both from the werkvoorraad to a group and a behandelaar, with a reden
     Then both zaken have that group and behandelaar
-    When the behandelaar releases both zaken
+    When the behandelaar releases both zaken with another reden
     Then both zaken keep the group but have no behandelaar
+    And the historie of each zaak shows both redenen at the behandelaar
 """)
 def test_zaken_from_the_list_are_assigned_and_released(
-    zac: requests.Session, urls: dict[str, str], zac_zaak: Callable[..., JsonObject], zac_group: str
+    zac: requests.Session,
+    urls: dict[str, str],
+    zac_zaak: Callable[..., JsonObject],
+    zac_group: str,
+    registry: ResourceRegistry,
 ) -> None:
-    """Verdelen gives the selected zaken the group and behandelaar; vrijgeven takes the behandelaar away again."""
-    uuids = [str(zac_zaak()["uuid"]), str(zac_zaak()["uuid"])]
+    """Verdelen gives the selected zaken the group and behandelaar; vrijgeven takes the behandelaar away again.
+
+    Each reden is the toelichting of the zaak's historie line of the behandelaar.
+    """
+    zac_url = urls["zac"]
+    zaken = [zac_zaak(), zac_zaak()]
+    uuids = [str(zaak["uuid"]) for zaak in zaken]
+    redenen = (registry.tagged("verdeeld"), registry.tagged("vrijgegeven"))
 
     def are_all(wanted: tuple[object, object]) -> bool:
-        return all(assignment(read_zaak(zac, urls["zac"], u)) == wanted for u in uuids)
+        return all(assignment(read_zaak(zac, zac_url, u)) == wanted for u in uuids)
 
-    expect_status(verdelen(zac, urls["zac"], uuids, zac_group, ADMIN.username), HTTPStatus.NO_CONTENT)
+    verdeeld = verdelen(zac, zac_url, uuids, zac_group, ADMIN.username, reden=redenen[0])
+    expect_status(verdeeld, HTTPStatus.NO_CONTENT)
     wait_until(lambda: are_all((zac_group, ADMIN.username)), timeout=LIST_TIMEOUT, description="zaken verdeeld")
-    expect_status(vrijgeven(zac, urls["zac"], uuids), HTTPStatus.NO_CONTENT)
+    expect_status(vrijgeven(zac, zac_url, uuids, reden=redenen[1]), HTTPStatus.NO_CONTENT)
     wait_until(lambda: are_all((zac_group, None)), timeout=LIST_TIMEOUT, description="zaken vrijgegeven")
+    for zaak in zaken:
+        toelichtingen = {line[2] for line in zac_app.attribuut_historie(zac, zac_url, zaak, "Behandelaar")}
+        assert set(redenen) <= toelichtingen, toelichtingen
 
 
 @ZAC_TEAM

@@ -69,6 +69,8 @@ PRODUCTAANVRAAG_SOURCE = "upstream infonl/dimpact-zaakafhandelcomponent src/main
 PRODUCTAANVRAAG_FLOW = (
     "upstream infonl/dimpact-zaakafhandelcomponent docs/solution-architecture/productRequestSupport.md"
 )
+# ZAC's user manual; a test names the section in the reason.
+MANUAL = "upstream infonl/dimpact-zaakafhandelcomponent docs/manuals/ZAC-gebruikershandleiding"
 # The communicatiekanaal of a zaak from a productaanvraag.
 E_FORMULIER = "E-formulier"
 # ZAC indexes a zaak in Solr after Open Notificaties tells it about the change.
@@ -669,16 +671,21 @@ def listed_assignment(item: JsonObject) -> tuple[object, object]:
 
 
 def verdelen(
-    http: requests.Session, zac_url: str, uuids: list[str], groep: str, behandelaar: str | None
+    http: requests.Session, zac_url: str, uuids: list[str], groep: str, behandelaar: str | None, **fields: object
 ) -> requests.Response:
-    """Assign the zaken from the werkvoorraad to the group and behandelaar; ZAC's answer, before its background job."""
+    """Assign the zaken from the werkvoorraad to the group and behandelaar; ZAC's answer, before its background job.
+
+    fields: more of ZAC's request, such as the reden.
+    """
     body = {"uuids": uuids, "groepId": groep, "behandelaarGebruikersnaam": behandelaar, "reden": "podiumd-tests"}
-    return http.put(f"{zac_url}/rest/zaken/lijst/verdelen", json=body)
+    return http.put(f"{zac_url}/rest/zaken/lijst/verdelen", json={**body, **fields})
 
 
-def vrijgeven(http: requests.Session, zac_url: str, uuids: list[str]) -> requests.Response:
-    """Release the zaken from the werkvoorraad; ZAC's answer, before its background job."""
-    return http.put(f"{zac_url}/rest/zaken/lijst/vrijgeven", json={"uuids": uuids, "reden": "podiumd-tests"})
+def vrijgeven(
+    http: requests.Session, zac_url: str, uuids: list[str], *, reden: str = "podiumd-tests"
+) -> requests.Response:
+    """Release the zaken from the werkvoorraad with the reden; ZAC's answer, before its background job."""
+    return http.put(f"{zac_url}/rest/zaken/lijst/vrijgeven", json={"uuids": uuids, "reden": reden})
 
 
 def toekennen_mij(http: requests.Session, zac_url: str, zaak: JsonObject, groep: str) -> requests.Response:
