@@ -25,6 +25,7 @@ from podiumd_tests.seed.zac_zaaktype import make_other_domain_group
 from podiumd_tests.wait import wait_until
 from podiumd_tests.zac import GERELATEERD
 from podiumd_tests.zac import INDEX_TIMEOUT
+from podiumd_tests.zac import MANUAL
 from podiumd_tests.zac import NOTIFICATION_TIMEOUT
 from podiumd_tests.zac import afhandelen
 from podiumd_tests.zac import afronden_intake
@@ -93,6 +94,37 @@ def test_text_search_finds_the_zaak_by_the_kenmerk_in_its_toelichting(
 
     for veld in ("ALLE", "ZAAK_TOELICHTING"):
         wait_until(partial(is_found_by, veld), timeout=INDEX_TIMEOUT, description=f"{kenmerk} found by {veld}")
+
+
+@pytest.mark.source(MANUAL, "Zoeken op zaken: bbq + park finds only the results that hold both words.")
+@pytest.mark.scenario("""
+    Given two zaken in ZAC whose toelichting holds two words, and only the first of them
+    When the behandelaar searches for both words, without an operator, with + and with &&
+    Then each search finds only the zaak with both words
+    And a search for the first word finds both zaken
+""")
+def test_text_search_for_two_words_finds_the_zaak_with_both(
+    zac: requests.Session, urls: dict[str, str], zac_zaak: Callable[..., JsonObject]
+) -> None:
+    """ZAC joins the words of a search with AND; it escapes the text, so + and && are no operators but do no harm.
+
+    The escaping also makes OR, NOT, ! and the wildcards * and ? plain text, unlike the manual says.
+    """
+    eerste, tweede = (f"ptest{secrets.token_hex(4)}" for _ in range(2))
+    beide = zac_zaak(toelichting=f"{eerste} en {tweede}")
+    alleen = zac_zaak(toelichting=f"{eerste} alleen")
+
+    def found(text: str) -> set[object]:
+        resultaten = entries(search(zac, urls["zac"], type="ZAAK", rows=50, zoeken={"ALLE": text})["resultaten"])
+        return {item.get("id") for item in resultaten} & {beide["uuid"], alleen["uuid"]}
+
+    wait_until(
+        lambda: found(eerste) == {beide["uuid"], alleen["uuid"]},
+        timeout=INDEX_TIMEOUT,
+        description=f"both zaken found by {eerste}",
+    )
+    texts = (f"{eerste} {tweede}", f"{eerste} + {tweede}", f"{eerste} && {tweede}")
+    assert {text: found(text) for text in texts} == {text: {beide["uuid"]} for text in texts}
 
 
 @pytest.mark.scenario("""
