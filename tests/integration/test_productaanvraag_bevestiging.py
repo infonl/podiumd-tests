@@ -34,6 +34,7 @@ from podiumd_tests.seed.openklant import make_partij
 from podiumd_tests.seed.openklant import make_partij_identificator
 from podiumd_tests.seed.openklant import make_submission_contact
 from podiumd_tests.seed.openklant import partijen_of
+from podiumd_tests.seed.zac_zaaktype import email_informatieobjecttype
 from podiumd_tests.seed.zac_zaaktype import make_zac_zaaktype
 from podiumd_tests.seed.zac_zaaktype import zac_as_admin
 from podiumd_tests.wait import is_never
@@ -54,6 +55,8 @@ from podiumd_tests.zac_documents import OPENBAAR_MAIL
 from podiumd_tests.zac_documents import kept_mail
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+
     import requests
 
     from podiumd_tests.clients.api import ApiClient
@@ -92,11 +95,14 @@ VESTIGING_INITIATOR = {
             "openzaak",
             [VESTIGING_INITIATOR],
             id="vestiging",
-            marks=pytest.mark.source(
-                "PZW Sprint 71 PZ-11235",
-                "A vestiging's productaanvraag with an aanvraagspecifiek e-mail address: ZAC shows it as zaakspecifiek "
-                "contactgegeven and sends the ontvangstbevestiging there.",
-            ),
+            marks=[
+                pytest.mark.source(
+                    "PZW Sprint 71 PZ-11235",
+                    "A vestiging's productaanvraag with an aanvraagspecifiek e-mail address: ZAC shows it as "
+                    "zaakspecifiek contactgegeven and sends the ontvangstbevestiging there.",
+                ),
+                pytest.mark.requires("pabc"),
+            ],
         ),
     ],
 )
@@ -111,7 +117,6 @@ VESTIGING_INITIATOR = {
 def test_zac_mails_the_initiator_an_ontvangstbevestiging(  # fixtures and parameters
     request: pytest.FixtureRequest,
     podiumd_env: Environment,
-    zac: requests.Session,
     objecten: ApiClient,
     objecttypen: ApiClient,
     openklant: ApiClient,
@@ -126,7 +131,8 @@ def test_zac_mails_the_initiator_an_ontvangstbevestiging(  # fixtures and parame
 
     The anonymous productaanvraag has no betrokkenen, as Open Formulieren sends it for a form without login.
     """
-    kenmerk = registry.tagged("bevestigd")
+    # One kenmerk per case: the other case's teardown deletes the klantcontacten of its kenmerk.
+    kenmerk = registry.tagged(f"bevestigd-{request.node.callspec.id}")
     adres = f"{kenmerk}@example.invalid"
     make_submission_contact(openklant, registry, kenmerk, adres)
     expect_kvk_vestiging_refused(request, objecttypen, productaanvraag_objecttype, betrokkenen)
@@ -136,7 +142,8 @@ def test_zac_mails_the_initiator_an_ontvangstbevestiging(  # fixtures and parame
             objecten, registry, productaanvraag_objecttype, request.getfixturevalue(aanvraagtype), kenmerk, **fields
         )
     zaak = aanvraag.productaanvraag_zaak(request.getfixturevalue(zaken), registry, kenmerk)
-    zac_url = podiumd_env.profile.urls["zac"]
+    # ZAC reads a user's zaaktypen at login: log in after the aanvraagtype's zaaktype was granted.
+    zac, zac_url = zac_as_admin(podiumd_env), podiumd_env.profile.urls["zac"]
     shown = aanvraag.zaak_with_contactgegevens(zac, zac_url, str(zaak["uuid"]))
     assert section(shown, "zaakSpecificContactDetails").get("emailAddress") == adres
     vestigingen = [(str(found["kvkNummer"]), str(found["vestigingsNummer"])) for found in betrokkenen]
@@ -154,6 +161,8 @@ def test_zac_mails_the_initiator_an_ontvangstbevestiging(  # fixtures and parame
     assert reply_to == [adres for adres in (antwoord,) if adres != afzender]
     # {ZAAK_INITIATOR} is the bedrijf's naam, empty for a zaak without initiator.
     naam = "".join(str(read_bedrijf(zac, zac_url, *vestiging).get("naam")) for vestiging in vestigingen)
+    # ZAC shows the naam with non-breaking spaces; the mail has the KvK naam.
+    naam = naam.replace("\xa0", " ")
     template = mailtemplate_named(zac, zac_url, str(bevestiging["templateName"]))
     aanhef = next(regel for regel in re.findall(r"<p>.*?</p>", str(template["body"])) if "{ZAAK_INITIATOR}" in regel)
     assert aanhef.replace("{ZAAK_INITIATOR}", naam) in str(message.get("HTML"))
@@ -168,11 +177,17 @@ def own_productaanvraagtype(
     openzaak: ApiClient,
     registry: ResourceRegistry,
     test_zaaktype: JsonObject,
+    need_bootstrap: Callable[..., None],
     **wanted: JsonObject,
 ) -> str:
-    """Return a run-tagged productaanvraagtype of a throwaway zaaktype whose zaakafhandelparameters get wanted."""
+    """Return a run-tagged productaanvraagtype of a throwaway zaaktype whose zaakafhandelparameters get wanted.
+
+    The zaaktype has the e-mail informatieobjecttype, which ZAC keeps the ontvangstbevestiging as.
+    """
     zac_url = podiumd_env.profile.urls["zac"]
-    parameters = make_zac_zaaktype(podiumd_env, openzaak, registry, test_zaaktype)
+    need_bootstrap("openzaak-iot-email")
+    email = email_informatieobjecttype(openzaak, str(test_zaaktype["catalogus"]))
+    parameters = make_zac_zaaktype(podiumd_env, openzaak, registry, test_zaaktype, informatieobjecttypen=(email,))
     # ZAC refuses a productaanvraagtype that the zaakafhandelparameters of another zaaktype have.
     productaanvraagtype = registry.tagged(f"aanvraag-{secrets.token_hex(3)}")
     merged = {name: {**section(parameters, name), **value} for name, value in wanted.items()}
@@ -194,6 +209,7 @@ def fixture_initiator_productaanvraagtype(
     openzaak: ApiClient,
     registry: ResourceRegistry,
     test_zaaktype: JsonObject,
+    need_bootstrap: Callable[..., None],
 ) -> str:
     """Return the productaanvraagtype of a throwaway zaaktype with BRP and KvK koppeling and ontvangstbevestiging."""
     return own_productaanvraagtype(
@@ -202,6 +218,7 @@ def fixture_initiator_productaanvraagtype(
         openzaak,
         registry,
         test_zaaktype,
+        need_bootstrap,
         betrokkeneKoppelingen={"brpKoppelen": True, "kvkKoppelen": True},
         automaticEmailConfirmation=dict(EMAIL_CONFIRMATION.wanted),
     )
@@ -214,11 +231,12 @@ def fixture_stil_productaanvraagtype(
     openzaak: ApiClient,
     registry: ResourceRegistry,
     test_zaaktype: JsonObject,
+    need_bootstrap: Callable[..., None],
 ) -> str:
     """Return the productaanvraagtype of a throwaway zaaktype whose ontvangstbevestiging is off."""
     bevestiging = {**EMAIL_CONFIRMATION.wanted, "enabled": False}
     return own_productaanvraagtype(
-        podiumd_env, zac, openzaak, registry, test_zaaktype, automaticEmailConfirmation=bevestiging
+        podiumd_env, zac, openzaak, registry, test_zaaktype, need_bootstrap, automaticEmailConfirmation=bevestiging
     )
 
 
