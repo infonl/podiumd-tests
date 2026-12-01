@@ -196,6 +196,17 @@ def test_user_looks_up_a_zaak(
 @pytest.mark.parametrize(
     ("titel", "formaat"),
     [
+        pytest.param(
+            "{}.docx",
+            "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+            id="word",
+            marks=pytest.mark.xfail(
+                strict=True,
+                raises=DefectSymptomError,
+                reason="[zgw-office-addin-4] zgw-office-addin 0.12.0 stores a .docx with formaat application/msword,"
+                " the type of .doc; not yet reported upstream",
+            ),
+        ),
         pytest.param("{}.xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", id="excel"),
         # Outlook stores the mail itself under this name, and each attachment under its own.
         pytest.param("E-mail: {}.eml", "message/rfc822", id="outlook-mail"),
@@ -204,7 +215,7 @@ def test_user_looks_up_a_zaak(
 )
 @pytest.mark.scenario("""
     Given a zaak in Open Zaak
-    When a user stores a document from Excel or Outlook on the zaak through the ZGW Office add-in
+    When a user stores a document from Word, Excel or Outlook on the zaak through the ZGW Office add-in
     Then Open Zaak links the document with its content to the zaak
     And keeps the titel, informatieobjecttype, vertrouwelijkheid, status, creatiedatum and auteur the user gave
     And the file's format and gebruiksrechten
@@ -238,11 +249,13 @@ def test_user_stores_a_document_on_a_zaak(
     document = openzaak.get(str(stored_url))
     kept = ("titel", "informatieobjecttype", "vertrouwelijkheidaanduiding", "status", "auteur")
     assert {field: document.get(field) for field in kept} == {field: body[field] for field in kept}
-    derived = {field: document.get(field) for field in ("bestandsnaam", "formaat", "creatiedatum")}
-    assert derived == {"bestandsnaam": name, "formaat": formaat, "creatiedatum": CREATIEDATUM.isoformat()}
+    derived = {field: document.get(field) for field in ("bestandsnaam", "creatiedatum")}
+    assert derived == {"bestandsnaam": name, "creatiedatum": CREATIEDATUM.isoformat()}
     assert document.get("indicatieGebruiksrecht") is True
     assert expect_status(download(openzaak, document), HTTPStatus.OK).content == name.encode()
     assert audittrail(podiumd_env, str(stored_url)) == [
         ("enkelvoudiginformatieobject", "create", USERNAME, USER_NAME),
         ("gebruiksrechten", "create", USERNAME, USER_NAME),
     ]
+    with symptom():
+        assert document.get("formaat") == formaat
