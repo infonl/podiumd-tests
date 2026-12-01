@@ -1,38 +1,56 @@
-"""ZGW Office add-in: the manifests point to the public host, and the backend refuses a forged token."""
+"""ZGW Office add-in: the manifests, zaak lookup and document upload, and the backend's token check.
+
+The backend reads the user from the token without checking its signature, so a test token stands in for Entra's.
+"""
 
 from __future__ import annotations
-
-import base64
 
 from http import HTTPStatus
 from typing import TYPE_CHECKING
 
 import pytest
 
-from podiumd_tests.auth.zgw_jwt import unsigned_jwt
 from podiumd_tests.defects import DefectSymptomError
 from podiumd_tests.defects import symptom
+from podiumd_tests.json_data import entries
+from podiumd_tests.json_data import section
+from podiumd_tests.json_data import strings
 from podiumd_tests.office_addin import BACKEND
+from podiumd_tests.office_addin import CREATIEDATUM
 from podiumd_tests.office_addin import MANIFESTS
 from podiumd_tests.office_addin import UNREPLACED_URL
+from podiumd_tests.office_addin import upload_body
+from podiumd_tests.office_addin import user_headers
 from podiumd_tests.responses import REFUSED
 from podiumd_tests.responses import describe
 from podiumd_tests.responses import expect_status
-from podiumd_tests.seed.openzaak import delete_documents_of
+from podiumd_tests.seed.openzaak import ZAKEN
+from podiumd_tests.seed.openzaak import audittrail
+from podiumd_tests.seed.openzaak import clean_up_new_documents
+from podiumd_tests.seed.openzaak import download
+from podiumd_tests.seed.openzaak import make_status
 from podiumd_tests.seed.openzaak import make_zaak
-from podiumd_tests.seed.openzaak import zaaktype_parts
 
 if TYPE_CHECKING:
     import requests
 
     from podiumd_tests.clients.api import ApiClient
+    from podiumd_tests.environment import Environment
     from podiumd_tests.json_data import JsonObject
+    from podiumd_tests.seed.openzaak import ZaaktypeParts
     from podiumd_tests.seed.registry import ResourceRegistry
 
 pytestmark = [pytest.mark.component, pytest.mark.requires("zgw-office-addin")]
 
 # Above the 1 MiB request body limit of nginx and Fastify; a document of about 1.5 MB as base64 in JSON.
 LARGE_BODY = 2 * 1024 * 1024
+# The user the test token names: its preferred_username and name.
+USERNAME = "ptest-office-user"
+USER_NAME = "ptest Office-gebruiker"
+PZ_8370 = (
+    "PZW Acc testen Groningen PZ-8370",
+    "Documents from Word, Excel and Outlook are stored on a zaak through the ZGW Office add-in.",
+)
 
 
 @pytest.mark.source(
@@ -66,8 +84,7 @@ def test_manifest_points_to_an_https_host(http: requests.Session, urls: dict[str
 def test_backend_refuses_an_unsigned_token(http: requests.Session, urls: dict[str, str]) -> None:
     """A token without signature gets no zaak lookup: 401 or 403, not 404 (looked up) or 5xx."""
     response = http.get(
-        f"{urls['zgw-office-addin']}{BACKEND}/zaken/ptest-unknown",
-        headers={"Authorization": f"Bearer {unsigned_jwt({'preferred_username': 'ptest-forged', 'name': 'ptest'})}"},
+        f"{urls['zgw-office-addin']}{BACKEND}/zaken/ptest-unknown", headers=user_headers("ptest-forged", "ptest")
     )
     with symptom():
         assert response.status_code in REFUSED, describe(response)
@@ -89,35 +106,23 @@ def test_backend_refuses_a_document_upload_with_an_unsigned_token(
     urls: dict[str, str],
     openzaak: ApiClient,
     test_zaaktype: JsonObject,
+    parts: ZaaktypeParts,
     registry: ResourceRegistry,
 ) -> None:
     """A document upload with an unsigned token should be refused; the add-in accepts it (write path of the finding)."""
     zaak = make_zaak(openzaak, registry, str(test_zaaktype["url"]))
-    iot = zaaktype_parts(openzaak, test_zaaktype).informatieobjecttype
-    body = {
-        "titel": "ptest.txt",
-        "inhoud": base64.b64encode(b"ptest").decode(),
-        "informatieobjecttype": iot,
-        "vertrouwelijkheidaanduiding": "openbaar",
-        "status": "definitief",
-        "creatiedatum": "2026-01-10",
-        "auteur": "ptest",
-    }
-    token = unsigned_jwt({"preferred_username": "ptest-forged", "name": "ptest"})
+    clean_up_new_documents(openzaak, registry, zaak)
+    identificatie = str(zaak["identificatie"])
     response = http.post(
-        f"{urls['zgw-office-addin']}{BACKEND}/zaken/{zaak['identificatie']}/documenten",
-        json=body,
-        headers={"Authorization": f"Bearer {token}"},
+        f"{urls['zgw-office-addin']}{BACKEND}/zaken/{identificatie}/documenten",
+        json=upload_body(identificatie, "ptest.txt", b"ptest", parts.informatieobjecttype, "ptest"),
+        headers=user_headers("ptest-forged", "ptest"),
     )
-    registry.add(f"documents of {zaak['identificatie']}", lambda: delete_documents_of(openzaak, str(zaak["url"])))
     with symptom():
         assert response.status_code in REFUSED, describe(response)
 
 
-@pytest.mark.source(
-    "PZW Acc testen Groningen PZ-8370",
-    "Documents from Word, Excel and Outlook are stored on a zaak through the ZGW Office add-in.",
-)
+@pytest.mark.source(*PZ_8370)
 @pytest.mark.xfail(
     strict=True,
     raises=DefectSymptomError,
@@ -139,3 +144,105 @@ def test_backend_refuses_a_large_upload_without_a_token_as_a_small_one(
     expect_status(small, *REFUSED)
     with symptom():
         assert large.status_code == small.status_code, describe(large)
+
+
+def _offered(informatieobjecttypen: list[JsonObject]) -> dict[str, tuple[object, object]]:
+    """Return omschrijving and vertrouwelijkheidaanduiding by URL of each informatieobjecttype."""
+    return {
+        str(iot["url"]): (iot.get("omschrijving"), iot.get("vertrouwelijkheidaanduiding"))
+        for iot in informatieobjecttypen
+    }
+
+
+@pytest.mark.source(*PZ_8370)
+@pytest.mark.requires("openzaak")
+@pytest.mark.scenario("""
+    Given a zaak with a status in Open Zaak
+    When a user looks up its zaaknummer in the ZGW Office add-in
+    Then the add-in shows the zaak's omschrijving, zaaktype and status
+    And offers the zaaktype's informatieobjecttypen with their vertrouwelijkheid
+    When the user looks up a zaaknummer no zaak has
+    Then the add-in answers that it found no zaak
+""")
+def test_user_looks_up_a_zaak(
+    http: requests.Session,
+    urls: dict[str, str],
+    openzaak: ApiClient,
+    test_zaaktype: JsonObject,
+    parts: ZaaktypeParts,
+    registry: ResourceRegistry,
+) -> None:
+    """GET /zaken/{identificatie} returns the zaak with its zaaktype, status and informatieobjecttypen; unknown: 404."""
+    zaak = make_zaak(openzaak, registry, str(test_zaaktype["url"]))
+    toelichting = registry.tagged("status")
+    make_status(openzaak, zaak, str(parts.statustypen[0]["url"]), toelichting)
+    lookup = f"{urls['zgw-office-addin']}{BACKEND}/zaken"
+    headers = user_headers(USERNAME, USER_NAME)
+    found = expect_status(http.get(f"{lookup}/{zaak['identificatie']}", headers=headers), HTTPStatus.OK).json()
+    shown = (
+        found.get("identificatie"),
+        found.get("omschrijving"),
+        section(found, "zaaktype").get("omschrijving"),
+        section(found, "status").get("statustoelichting"),
+    )
+    assert shown == (zaak["identificatie"], zaak["omschrijving"], test_zaaktype["omschrijving"], toelichting)
+    configured = [openzaak.get(url) for url in strings(test_zaaktype.get("informatieobjecttypen"))]
+    assert _offered(entries(found.get("zaakinformatieobjecten"))) == _offered(configured)
+    expect_status(http.get(f"{lookup}/{registry.tagged('onbekend')}", headers=headers), HTTPStatus.NOT_FOUND)
+
+
+@pytest.mark.source(*PZ_8370)
+@pytest.mark.requires("openzaak", "cluster")
+@pytest.mark.parametrize(
+    ("titel", "formaat"),
+    [
+        pytest.param("{}.xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", id="excel"),
+        # Outlook stores the mail itself under this name, and each attachment under its own.
+        pytest.param("E-mail: {}.eml", "message/rfc822", id="outlook-mail"),
+        pytest.param("{}.pdf", "application/pdf", id="outlook-attachment"),
+    ],
+)
+@pytest.mark.scenario("""
+    Given a zaak in Open Zaak
+    When a user stores a document from Excel or Outlook on the zaak through the ZGW Office add-in
+    Then Open Zaak links the document with its content to the zaak
+    And keeps the titel, informatieobjecttype, vertrouwelijkheid, status, creatiedatum and auteur the user gave
+    And the file's format and gebruiksrechten
+    And records the user as the one who created the document
+""")
+def test_user_stores_a_document_on_a_zaak(
+    http: requests.Session,
+    urls: dict[str, str],
+    podiumd_env: Environment,
+    openzaak: ApiClient,
+    test_zaaktype: JsonObject,
+    parts: ZaaktypeParts,
+    registry: ResourceRegistry,
+    titel: str,
+    formaat: str,
+) -> None:
+    """POST /zaken/{identificatie}/documenten stores the document in Open Zaak on that zaak, as the token's user."""
+    zaak = make_zaak(openzaak, registry, str(test_zaaktype["url"]))
+    clean_up_new_documents(openzaak, registry, zaak)
+    identificatie = str(zaak["identificatie"])
+    name = titel.format(registry.tagged("office"))
+    body = upload_body(identificatie, name, name.encode(), parts.informatieobjecttype, USER_NAME)
+    upload = http.post(
+        f"{urls['zgw-office-addin']}{BACKEND}/zaken/{identificatie}/documenten",
+        json=body,
+        headers=user_headers(USERNAME, USER_NAME),
+    )
+    stored_url = expect_status(upload, HTTPStatus.OK).json()["url"]
+    links = openzaak.list(f"{ZAKEN}/zaakinformatieobjecten", {"zaak": str(zaak["url"])})
+    assert [link["informatieobject"] for link in links] == [stored_url]
+    document = openzaak.get(str(stored_url))
+    kept = ("titel", "informatieobjecttype", "vertrouwelijkheidaanduiding", "status", "auteur")
+    assert {field: document.get(field) for field in kept} == {field: body[field] for field in kept}
+    derived = {field: document.get(field) for field in ("bestandsnaam", "formaat", "creatiedatum")}
+    assert derived == {"bestandsnaam": name, "formaat": formaat, "creatiedatum": CREATIEDATUM.isoformat()}
+    assert document.get("indicatieGebruiksrecht") is True
+    assert expect_status(download(openzaak, document), HTTPStatus.OK).content == name.encode()
+    assert audittrail(podiumd_env, str(stored_url)) == [
+        ("enkelvoudiginformatieobject", "create", USERNAME, USER_NAME),
+        ("gebruiksrechten", "create", USERNAME, USER_NAME),
+    ]
