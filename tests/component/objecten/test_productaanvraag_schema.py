@@ -12,7 +12,7 @@ from podiumd_tests.django_snippets import run_snippet
 from podiumd_tests.json_data import differences
 from podiumd_tests.json_data import section
 from podiumd_tests.seed.objecten import CHART_SCHEMAS
-from podiumd_tests.seed.objecten import chart_objecttype_schema
+from podiumd_tests.seed.objecten import chart_objecttype_schemas
 from podiumd_tests.seed.objecten import dimpact_productaanvraag_schema
 from podiumd_tests.seed.objecten import named_objecttypes
 from podiumd_tests.seed.objecten import newest_version
@@ -61,28 +61,33 @@ def _betrokkene_one_of(schema: JsonObject) -> JsonObject:
 @pytest.mark.requires("cluster")
 @pytest.mark.source(
     "podiumd-tests",
-    "An upgraded estate keeps its published Productaanvraag-Dimpact version unless it opts in (podiumd-chart-42).",
+    "An upgraded estate keeps the published versions of the required objecttypen unless it opts in (podiumd-chart-42).",
 )
 @pytest.mark.scenario("""
-    Given the Productaanvraag-Dimpact schema the podiumd chart ships
-    When the newest version of the Productaanvraag-Dimpact objecttype is read in Objecttypen
-    Then that version is published with the chart's schema
+    Given the schemas of the objecttypen the podiumd chart requires
+    When the newest version of each of those objecttypen is read in Objecttypen
+    Then each is published with the chart's schema
 """)
 @pytest.mark.check_env(
     "platform",
-    f"add {PRODUCTAANVRAAG_OBJECTTYPE} to objecten.create_required_objecttypen_job.updateExistingVersions"
+    "add each objecttype named to objecten.create_required_objecttypen_job.updateExistingVersions"
     " (upgrade guide 4.10.3-to-4.11.0, step C2)",
 )
-def test_productaanvraag_schema_is_the_charts(podiumd_env: Environment) -> None:
-    """The newest Productaanvraag-Dimpact version is published with the schema the podiumd chart ships."""
-    schema = chart_objecttype_schema(podiumd_env, PRODUCTAANVRAAG_OBJECTTYPE)
-    if schema is None:
-        pytest.skip(f"the podiumd chart ships no {PRODUCTAANVRAAG_OBJECTTYPE} schema (ConfigMap {CHART_SCHEMAS})")
-    params: dict[str, object] = {"action": "status", "name": PRODUCTAANVRAAG_OBJECTTYPE, "schema": schema}
-    found = run_snippet(podiumd_env.kube, podiumd_env.deployment_for("objecttypen"), "objecttypen_published", params)
-    status = cast("dict[str, object]", found)
-    assert status["uuid"], f"Objecttypen has no objecttype {PRODUCTAANVRAAG_OBJECTTYPE}"
-    assert status["present"], (
-        f"{PRODUCTAANVRAAG_OBJECTTYPE} (objecttype {status['uuid']}): its newest version in Objecttypen differs from"
-        " the podiumd chart's schema or is not published"
+def test_required_objecttypen_have_the_charts_schema(podiumd_env: Environment) -> None:
+    """The newest version of every objecttype the podiumd chart requires is published with the chart's schema."""
+    schemas = chart_objecttype_schemas(podiumd_env)
+    if not schemas:
+        pytest.skip(f"the podiumd chart ships no objecttype schemas (ConfigMap {CHART_SCHEMAS})")
+    deployment = podiumd_env.deployment_for("objecttypen")
+    missing, different = [], []
+    for name, schema in sorted(schemas.items()):
+        params: dict[str, object] = {"action": "status", "name": name, "schema": schema}
+        status = cast("dict[str, object]", run_snippet(podiumd_env.kube, deployment, "objecttypen_published", params))
+        if not status["uuid"]:
+            missing.append(name)
+        elif not status["present"]:
+            different.append(f"{name} ({status['uuid']})")
+    assert (missing, different) == ([], []), (
+        f"objecttypen missing in Objecttypen: {missing}; newest version differs from the podiumd chart's schema or"
+        f" is not published: {different}"
     )

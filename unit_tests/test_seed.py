@@ -180,14 +180,15 @@ def test_dimpact_productaanvraag_schema_is_the_vendored_copy():
 @pytest.mark.parametrize(
     ("answer", "expected"),
     [
-        ({"data": {"P.json": '{"type": "object"}'}}, {"type": "object"}),
-        ({"data": {"Q.json": "{}"}}, None),
-        (None, None),
+        ({"data": {"P.json": '{"type": "object"}', "Q.json": "{}", "notes": "x"}}, {"P": {"type": "object"}, "Q": {}}),
+        (None, {}),
     ],
 )
-def test_chart_objecttype_schema_is_its_file_in_the_charts_configmap(env_factory, fake_runner, answer, expected):
+def test_chart_objecttype_schemas_are_the_json_files_of_the_charts_configmap(
+    env_factory, fake_runner, answer, expected
+):
     fake_runner.answers[f"get configmap {objecten_module.CHART_SCHEMAS}"] = (0, json.dumps(answer) if answer else "")
-    assert objecten_module.chart_objecttype_schema(env_factory(), "P") == expected
+    assert objecten_module.chart_objecttype_schemas(env_factory()) == expected
 
 
 def test_digitaal_adres_of_a_partij_is_its_standard_address_unless_told_otherwise(fake_http):

@@ -110,10 +110,14 @@ def dimpact_productaanvraag_schema() -> JsonObject:
 CHART_SCHEMAS = "create-required-objecttypen-schemas"
 
 
-def chart_objecttype_schema(env: Environment, name: str) -> JsonObject | None:
-    """Return the JSON schema the podiumd chart publishes for the objecttype; None when it ships none."""
-    text = section(env.kube.get_optional("configmap", CHART_SCHEMAS) or {}, "data").get(f"{name}.json")
-    return cast("JsonObject", json.loads(text)) if isinstance(text, str) else None
+def chart_objecttype_schemas(env: Environment) -> dict[str, JsonObject]:
+    """Return the JSON schema the podiumd chart publishes per objecttype name; empty when it ships none."""
+    data = section(env.kube.get_optional("configmap", CHART_SCHEMAS) or {}, "data")
+    return {
+        key.removesuffix(".json"): cast("JsonObject", json.loads(text))
+        for key, text in data.items()
+        if key.endswith(".json") and isinstance(text, str)
+    }
 
 
 OBJECTTYPES = TaggedTypes("objecttype", "objecttypen", "objecttypen_tagged")
