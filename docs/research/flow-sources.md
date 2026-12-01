@@ -31,7 +31,7 @@ Source marker: `upstream infonl/dimpact-zaakafhandelcomponent docs/solution-arch
 | 1.3.1 | The DigiD BSN is stored in the productaanvraag | `test_omc.py` (`submit_digid_aanvraag`) |
 | 2.1, claim | Of notifications at the same time one wins the claim; one zaak | `test_repeated_notifications_start_one_zaak` |
 | 2.2 to 2.6 | ZAC links the productaanvraag, its PDF and its bijlagen to the new zaak | `test_productaanvraag_zaak_takes_the_details_and_documents`, `test_form_pdf_and_bijlage_become_documents_of_the_zaak` |
-| 2.7 | BSN or KvK-nummer (and vestigingsnummer) become a rol | `test_betrokkenen_of_a_productaanvraag_become_rollen`, `test_company_betrokkene_at_vestiging_level_becomes_a_rol` |
+| 2.7 | BSN or KvK-nummer (and vestigingsnummer) become a rol; ZAC stores only the number and shows the company's naam from the KvK | `test_betrokkenen_of_a_productaanvraag_become_rollen` (extended: the KvK lookup), `test_company_betrokkene_at_vestiging_level_becomes_a_rol` |
 | 2.8.1, 2.8.2 | A CMMN case or BPMN process is started | `test_productaanvraag_fouten.py` (CMMN), `handled_zaak` in `test_productaanvraag.py` (BPMN) |
 | 2.8.3 | CMMN wins when both are mapped | `test_productaanvraagtype_is_unique_and_can_be_cleared` (extended): ZAC refuses to give a CMMN zaaktype the BPMN zaaktype's productaanvraagtype, so the case cannot be configured |
 | 2.8 | ZAC finds the form's klantcontact in Open Klant and links it to the zaak | `test_aanvraagspecifieke_contactgegevens_are_on_the_zaak` (extended: the onderwerpobject in Open Klant) |
@@ -85,20 +85,34 @@ address got no mail share an xdist group with the tests that run the poller (`it
 
 ## ZAC manuals
 
-About 115 statements; most are covered by `tests/component/zac/`. Gaps that ZAC's REST API can reach, with the test
-to extend:
+About 115 statements; most are covered by `tests/component/zac/`. Source marker for the user manual:
+`upstream infonl/dimpact-zaakafhandelcomponent docs/manuals/ZAC-gebruikershandleiding` (`zac.MANUAL`), with the
+section in the reason. Gaps closed:
 
-| Manual section | Gap | Extend |
+| Manual section | Statement | Test |
 | --- | --- | --- |
-| Document verzenden | Only a definitief PDF without ontvangstdatum, not confidentieel or higher, is offered and accepted | `test_zac_zaak.py::test_sent_document_is_marked_verzonden` |
-| Heropenen | A heropende zaak offers no taken, no opschorten or verlengen; documents can still be added | `test_zac_afhandelen.py::test_heropend_zaak_loses_its_resultaat_and_can_be_closed_again` |
-| Zoeken | AND, OR, NOT and the wildcard `*` in the text search | `test_zac_zoeken.py` (ZAC escapes the text; may show a mismatch) |
-| Zaakspecifiek opheffen | Lifting removes the medewerkers with a historie line; marking again does not restore them | `test_zac_zaakspecifiek.py::test_handed_over_zaak_stays_open_to_the_former_behandelaar` |
-| Zaakspecifiek, CMMN taak | A CMMN taak toegekend to a colleague gives access; that colleague cannot be detached | `test_zac_zaakspecifiek.py::test_taak_of_a_marked_zaak_is_read_only_by_its_behandelaar` |
-| Taakgegevens | A taak switched off in the zaakafhandelparameters is not offered | `test_zac_taken.py::test_open_advies_intern_holds_off_afhandelen` |
-| Intake afronden | Not offered while an Aanvullende informatie taak is open | `test_zac_taken.py::test_aanvullende_informatie_with_opschorten_suspends_once_until_hervatten` |
-| Verlengen, verdelen | Refused when the zaaktype has no verlenging; the reden of verdelen and vrijgeven in the historie | `test_zac_zaak.py`, `test_zac_toekennen.py` |
-| Others | Mailtemplate in use cannot be deleted; inrichtingscheck failure cases; zip download; BAG pand, openbare ruimte and woonplaats; procesmodel fixed after the first zaak; besluit refuses a document of another type; waarschuwingsvenster above 31 days | `test_zac_beheer.py`, `test_zac_catalogus.py`, `test_zac_bag.py`, `test_zac_zaakafhandelparameters.py`, `test_zac_besluiten.py` |
+| Document verzenden | Only a definitief PDF without ontvangstdatum, not confidentieel or higher, is offered and accepted | `test_zac_zaak.py::test_sent_document_is_marked_verzonden` (extended) |
+| Zaak heropenen | A heropende zaak offers no taken, no opschorten or verlengen; documents can still be added | `test_zac_afhandelen.py::test_heropend_zaak_loses_its_resultaat_and_can_be_closed_again` (extended) |
+| Zoeken | `bbq + park` finds only results with both words | `test_zac_zoeken.py::test_text_search_for_two_words_finds_the_zaak_with_both` (new) |
+| Zaakspecifieke autorisatie opheffen | Lifting removes the medewerkers with the reden in the historie; marking again does not restore them | `test_zac_zaakspecifiek.py::test_marked_zaak_is_reached_only_by_its_behandelaar` (extended) |
+| Werken met een zaakspecifiek geautoriseerde zaak | A CMMN taak toegekend to a colleague gives access; that colleague cannot be detached while the taak is open, and can be after | `test_zac_zaakspecifiek.py::test_taak_of_a_marked_zaak_is_read_only_by_its_behandelaar` (extended) |
+| Taakgegevens | A taak switched off in the zaakafhandelparameters is not offered | `test_zac_taken.py::test_open_advies_intern_holds_off_afhandelen` (extended) |
+| Intake afronden | Not offered while an Aanvullende informatie taak is open | `test_zac_taken.py::test_aanvullende_informatie_with_opschorten_suspends_once_until_hervatten` (extended) |
+| Werk verdelen, vrijgeven | The reden is the toelichting in the zaak's historie | `test_zac_toekennen.py::test_zaken_from_the_list_are_assigned_and_released` (extended) |
+
+Gaps left: mailtemplate in use cannot be deleted; inrichtingscheck failure cases; zip download; BAG pand, openbare
+ruimte and woonplaats; procesmodel fixed after the first zaak; besluit refuses a document of another type;
+waarschuwingsvenster above 31 days (`test_zac_beheer.py`, `test_zac_catalogus.py`, `test_zac_bag.py`,
+`test_zac_zaakafhandelparameters.py`, `test_zac_besluiten.py`).
+
+ZAC 5.13.0's API differs from the manual where only the UI holds the rule; no test asserts these, they wait for
+triage:
+
+- Zoeken: ZAC escapes the search text (`ClientUtils.escapeQueryChars`), so `OR`, `NOT`, `!`, `*` and `?` are plain
+  text; `AND` finds nothing, `+`, `&&`, `||` and `-` are dropped and the words joined with AND.
+- Zaak verlengen and opschorten: ZAC extends and suspends a zaak of a zaaktype without verlenging or opschorting
+  (`verlengingMogelijk`, `opschortingMogelijk` false); only the UI hides the actions.
+- Taakgegevens: ZAC starts a switched-off taak at a plan item id read before it was switched off.
 
 Not testable here: SmartDocuments document creation, the BRP proxy's own protocollering, the PABC role
 `zaakspecifiek_geautoriseerd` (not in PodiumD's PABC dataset), verdelen continuing after an Open Zaak error for one
