@@ -22,6 +22,7 @@ from podiumd_tests.responses import expect_status
 from podiumd_tests.seed.openklant import ZAAK
 from podiumd_tests.seed.openklant import klantcontact_body
 from podiumd_tests.seed.openklant import make_actor
+from podiumd_tests.seed.openklant import make_onderwerpobject
 from podiumd_tests.seed.openzaak import make_zaak
 
 if TYPE_CHECKING:
@@ -37,6 +38,8 @@ if TYPE_CHECKING:
 
 pytestmark = [pytest.mark.component, pytest.mark.ui, pytest.mark.requires("ita", "openklant", "openzaak", "keycloak")]
 
+# ITA's refusal to link a zaak to a klantcontact that is about two or more zaken already.
+MEERDERE_ZAKEN = "er al meerdere zaken gekoppeld zijn"
 ITA_E2E = "upstream interne-taak-afhandeling/ITA InterneTaakAfhandeling.EndToEndTest/Contactverzoek"
 
 
@@ -78,6 +81,10 @@ def _zaken_of(openklant: ApiClient, taak: JsonObject) -> list[str]:
     f"{ITA_E2E}/ContactverzoekScenarios.cs",
     "A zaak is linked to a contactverzoek by its zaaknummer; an unknown one is refused; a second zaak replaces the first.",
 )
+@pytest.mark.source(
+    "upstream interne-taak-afhandeling/ITA docs/decision-record/index.rst",
+    "Koppelen van zaken: ITA links one zaak, replaces it, and refuses a link when two or more zaken are linked.",
+)
 @pytest.mark.scenario("""
     Given the KCC medewerker is logged in to ITA
     And a contactverzoek and two zaken
@@ -86,6 +93,8 @@ def _zaken_of(openklant: ApiClient, taak: JsonObject) -> list[str]:
     When the medewerker links the second zaak
     Then the second zaak replaces the first
     And an unknown zaaknummer is refused and changes nothing
+    When another application links the first zaak to the klantcontact as well
+    Then ITA refuses a new link because several zaken are linked, and changes nothing
 """)
 def test_zaak_is_linked_and_replaced_by_zaaknummer(  # fixtures
     ita: requests.Session,
@@ -96,7 +105,7 @@ def test_zaak_is_linked_and_replaced_by_zaaknummer(  # fixtures
     parts: ZaaktypeParts,
     groep_taak: JsonObject,
 ) -> None:
-    """koppel-zaak creates the zgw-Zaak onderwerpobject, then updates it to the second zaak; 404 for an unknown one."""
+    """koppel-zaak creates the zgw-Zaak onderwerpobject, then updates it; 404 for an unknown zaak, 409 with two."""
     taak = groep_taak
     eerste, tweede = (make_zaak(openzaak, registry, parts.zaaktype) for _ in range(2))
     expect_status(koppel_zaak(ita, urls["ita"], taak, str(eerste["identificatie"])), HTTPStatus.OK)
@@ -107,6 +116,10 @@ def test_zaak_is_linked_and_replaced_by_zaaknummer(  # fixtures
     unknown = koppel_zaak(ita, urls["ita"], taak, registry.tagged("zaak-bestaat-niet"))
     expect_status(unknown, HTTPStatus.NOT_FOUND)
     assert _zaken_of(openklant, taak) == [tweede["uuid"]]
+    make_onderwerpobject(openklant, registry, section(taak, "aanleidinggevendKlantcontact"), str(eerste["uuid"]))
+    meerdere = koppel_zaak(ita, urls["ita"], taak, str(tweede["identificatie"]))
+    assert MEERDERE_ZAKEN in expect_status(meerdere, HTTPStatus.CONFLICT).text
+    assert sorted(_zaken_of(openklant, taak)) == sorted([str(eerste["uuid"]), str(tweede["uuid"])])
 
 
 @pytest.mark.source(

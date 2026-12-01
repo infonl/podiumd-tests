@@ -38,6 +38,7 @@ from podiumd_tests.seed.openklant import klantcontacten_about
 from podiumd_tests.seed.openklant import make_actor
 from podiumd_tests.seed.openklant import make_internetaak
 from podiumd_tests.seed.openklant import make_klantcontact
+from podiumd_tests.seed.openklant import onderwerpobjecten_about
 from podiumd_tests.wait import wait_until
 
 if TYPE_CHECKING:
@@ -89,11 +90,16 @@ def test_afdelingen_and_groepen_are_seeded_together(ita: requests.Session, urls:
     f"{ITA_E2E}/Contactverzoek/ContactverzoekScenarios.cs",
     "A contactmoment, gelukt or not, is registered without closing the contactverzoek.",
 )
+@pytest.mark.source(
+    "upstream interne-taak-afhandeling/ITA docs/decision-record/index.rst",
+    "Koppelen van contactmomenten: each contactmoment is about the previous one, a chain from the contactverzoek.",
+)
 @pytest.mark.scenario("""
     Given the KCC medewerker is logged in to ITA
     And an unassigned contactverzoek in Open Klant
-    When the medewerker registers a contact in ITA that did or did not succeed, without closing
-    Then that klantcontact is in Open Klant with its kanaal, marked gelukt or not gelukt
+    When the medewerker registers two contacts in ITA that did or did not succeed, without closing
+    Then both klantcontacten are in Open Klant with their kanaal, marked gelukt or not gelukt
+    And the first is about the contactverzoek's klantcontact, the second about the first
     And the contactverzoek stays te_verwerken
 """)
 def test_answering_an_internetaak_registers_a_klantcontact(
@@ -104,14 +110,25 @@ def test_answering_an_internetaak_registers_a_klantcontact(
     internetaak: JsonObject,
     gelukt: bool,  # noqa: FBT001  # a parameter
 ) -> None:
-    """A contactmoment on an internetaak is a klantcontact in Open Klant; the internetaak stays open (TA int-180)."""
+    """Contactmomenten on an internetaak are a chain of klantcontacten in Open Klant; it stays open (TA int-180)."""
     # Each case its own onderwerp: both cases run in the same run, at the same time.
     onderwerp = registry.tagged(f"ita-antwoord-{'gelukt' if gelukt else 'niet-gelukt'}")
     clean_up_klantcontacten(openklant, registry, onderwerp)
-    antwoord = klantcontact_body(registry, onderwerp=onderwerp, indicatieContactGelukt=gelukt)
-    add_klantcontact(ita, urls["ita"], answer_body(internetaak, antwoord))
+    antwoorden = [
+        klantcontact_body(registry, onderwerp=onderwerp, inhoud=inhoud, indicatieContactGelukt=gelukt)
+        for inhoud in ("eerste contact", "tweede contact")
+    ]
+    for antwoord in antwoorden:
+        add_klantcontact(ita, urls["ita"], answer_body(internetaak, antwoord))
     registered = [(k["indicatieContactGelukt"], k["kanaal"]) for k in klantcontacten_about(openklant, onderwerp)]
-    assert registered == [(gelukt, antwoord["kanaal"])]
+    assert registered == [(gelukt, antwoord["kanaal"]) for antwoord in antwoorden]
+    eerste, tweede = (str(klantcontacten_about(openklant, onderwerp, str(a["inhoud"]))[0]["uuid"]) for a in antwoorden)
+    aanleiding = str(section(internetaak, "aanleidinggevendKlantcontact")["uuid"])
+    about = [
+        [str(section(link, "klantcontact")["uuid"]) for link in onderwerpobjecten_about(openklant, earlier)]
+        for earlier in (aanleiding, eerste)
+    ]
+    assert about == [[eerste], [tweede]]
     assert openklant.get(f"internetaken/{internetaak['uuid']}")["status"] == "te_verwerken"
 
 

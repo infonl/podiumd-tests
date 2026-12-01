@@ -1,11 +1,11 @@
-"""ITA's daily reminder mail for overdue contactverzoeken, per afdeling.
+"""ITA's poller mails: a new contactverzoek to its actoren, and the daily reminder for overdue ones, per afdeling.
 
 ITA's poller (POLLER_MODE verlopen-contactverzoek-herinnering-notificatie) mails every actor with contactverzoeken
 whose klantcontact took place more than ITA's afhandeltermijn of weekday hours ago and that are still
 te_verwerken. podiumd 4.10 leaves its CronJob off (ita.verlopenContactverzoekHerinneringNotificatie.enabled,
 DRT-726), so the test runs ITA's poller once in that mode from the CronJob of new contactverzoeken where the reminder
-CronJob is missing. The run mails every overdue actor of the environment: destructive, and only where Mailpit
-catches the mail.
+CronJob is missing. That run mails every overdue actor of the environment: destructive. A run of the poller of new
+contactverzoeken does what its schedule does. Both run only where Mailpit catches the mail.
 """
 
 from __future__ import annotations
@@ -20,6 +20,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 
+from podiumd_tests.ita import POLLER_GROUP
 from podiumd_tests.ita import mailbox
 from podiumd_tests.ita import make_eenheid
 from podiumd_tests.ita import make_medewerker
@@ -45,8 +46,8 @@ if TYPE_CHECKING:
 
 pytestmark = [
     pytest.mark.component,
-    pytest.mark.destructive,
     pytest.mark.requires("ita", "openklant", "objecten", "mailpit", "cluster"),
+    pytest.mark.xdist_group(POLLER_GROUP),
 ]
 
 E2E = "upstream interne-taak-afhandeling/ITA InterneTaakAfhandeling.EndToEndTest/DagelijkseHerinnering"
@@ -63,19 +64,28 @@ INSTRUCTIE = "Neem contact op en handel deze contactverzoeken af."
 AFDELING = "/afdelings-contacten"
 
 
+def _cronjob(env: Environment, suffix: str) -> str | None:
+    """Return the name of the environment's CronJob that ends with suffix; None without one."""
+    return next((name for name in map(metadata_name, env.items("cronjobs")) if name.endswith(suffix)), None)
+
+
+def poller_job(env: Environment) -> str:
+    """Return ITA's CronJob of new contactverzoeken; skips without one."""
+    poller = _cronjob(env, POLLER)
+    if poller is None:
+        pytest.skip(f"ITA has no poller CronJob *{POLLER} here")
+    return poller
+
+
 def reminder_job(env: Environment) -> tuple[str, dict[str, str]]:
     """Return the CronJob that runs ITA's reminder, and the env that puts its poller in reminder mode if needed.
 
     The reminder's own CronJob where the environment turns it on, else ITA's CronJob of new contactverzoeken.
     """
-    names = [metadata_name(c) for c in env.items("cronjobs")]
-    reminder = [n for n in names if n.endswith(REMINDER)]
-    if reminder:
-        return reminder[0], {}
-    poller = [n for n in names if n.endswith(POLLER)]
-    if not poller:
-        pytest.skip(f"ITA has no poller CronJob (*{REMINDER} or *{POLLER}) here")
-    return poller[0], {"POLLER_MODE": "verlopen-contactverzoek-herinnering-notificatie"}
+    reminder = _cronjob(env, REMINDER)
+    if reminder is not None:
+        return reminder, {}
+    return poller_job(env), {"POLLER_MODE": "verlopen-contactverzoek-herinnering-notificatie"}
 
 
 def overdue_age(env: Environment) -> timedelta:
@@ -111,6 +121,7 @@ def _assert_reminder(  # the mail and what it must and must not show
     assert [text for text in hidden if text in body] == [], f"the reminder to {address} shows personal data"
 
 
+@pytest.mark.destructive
 @pytest.mark.source(
     f"{E2E}/DagelijkseHerinneringScenarios.cs",
     "An afdeling gets one aggregated reminder for its overdue contactverzoeken, without personal data in the body.",
@@ -182,3 +193,45 @@ def test_afdeling_gets_one_reminder_for_its_overdue_contactverzoeken(
     assert search(mailpit, f"to:{quoted(quiet_address)}") == [], f"a reminder to {quiet_address}"
     for address, link in ((mailbox(medewerker), "/"), (gedeeld_address, AFDELING)):
         _assert_reminder(mailpit, registry, address, "1 contactverzoek wacht op jou", link, [KLANTNAAM])
+
+
+@pytest.mark.source(
+    "upstream interne-taak-afhandeling/ITA docs/decision-record/index.rst",
+    "Notificeren van nieuwe Contactverzoeken: the poller mails each new contactverzoek to its actoren.",
+)
+@pytest.mark.scenario("""
+    Given a new contactverzoek assigned to an afdeling with an e-mail address and one without
+    And a new contactverzoek assigned to a medewerker and that afdeling, both with an e-mail address
+    When ITA's poller of new contactverzoeken runs
+    Then the afdeling gets the mail "Nieuw contactverzoek" with the first one's klantcontact nummer
+    And the medewerker gets it for the second one, and the afdeling does not
+""")
+def test_new_contactverzoek_is_mailed_to_its_actor(
+    podiumd_env: Environment,
+    openklant: ApiClient,
+    objecten: ApiClient,
+    mailpit: ApiClient,
+    registry: ResourceRegistry,
+) -> None:
+    """The poller mails "Nieuw contactverzoek - <nummer>" to the medewerker, else the afdelingen with an address."""
+    cronjob = poller_job(podiumd_env)
+    met, zonder = (
+        make_eenheid(podiumd_env, objecten, openklant, registry, "Afdeling", with_mailbox=with_mailbox)
+        for with_mailbox in (True, False)
+    )
+    medewerker = make_medewerker(podiumd_env, objecten, openklant, registry, with_email=True)
+    afdeling = make_actor(openklant, registry, "organisatorische_eenheid", met, "afd")
+    subjects = []
+    for actoren in (
+        [afdeling, make_actor(openklant, registry, "organisatorische_eenheid", zonder, "afd")],
+        [make_actor(openklant, registry, "medewerker", medewerker, "mdw"), afdeling],
+    ):
+        klantcontact = make_klantcontact(openklant, registry)
+        make_betrokkene(openklant, registry, klantcontact, None)
+        taak = make_internetaak(openklant, registry, klantcontact, actoren)
+        clean_up_logboek(objecten, registry, objecttype_url(podiumd_env, "Activiteitenlog"), str(taak["uuid"]))
+        subjects.append(f"Nieuw contactverzoek - {klantcontact['nummer']}")
+    run_cronjob(podiumd_env.kube, cronjob, registry.tagged("nieuw-cv"))
+    received(mailpit, registry, timeout=MAIL_TIMEOUT, to=mailbox(met), subject=subjects[0])
+    received(mailpit, registry, timeout=MAIL_TIMEOUT, to=mailbox(medewerker), subject=subjects[1])
+    assert search(mailpit, f"to:{quoted(mailbox(met))} subject:{quoted(subjects[1])}") == []

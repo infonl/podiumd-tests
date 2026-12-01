@@ -14,6 +14,7 @@ import pytest
 
 from podiumd_tests.bootstrap.steps import ITA_BEHEERDER
 from podiumd_tests.clients.platform import mailpit_client
+from podiumd_tests.ita import POLLER_GROUP
 from podiumd_tests.ita import forward
 from podiumd_tests.ita import mailbox
 from podiumd_tests.ita import make_contactverzoek
@@ -113,6 +114,7 @@ def test_forwarded_internetaak_is_assigned_to_the_afdeling_or_groep(  # fixtures
 
 
 @pytest.mark.parametrize("case", list(MEDEWERKER_CASES))
+@pytest.mark.xdist_group(POLLER_GROUP)
 @pytest.mark.source(
     f"{ITA_E2E}/ContactverzoekDoorsturenScenarios.cs",
     "A contactverzoek is forwarded to a medewerker with their afdeling or groep, also a medewerker without e-mail.",

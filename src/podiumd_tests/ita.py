@@ -38,6 +38,9 @@ if TYPE_CHECKING:
     from podiumd_tests.json_data import JsonObject
     from podiumd_tests.seed.registry import ResourceRegistry
 
+# xdist_group of the tests that run ITA's poller, which mails the actoren of every new internetaak, and of
+# the tests that assert that an actor got no mail.
+POLLER_GROUP = "ita-poller"
 # ITA accepts page and pageSize from 1 to 100 on its paged lists.
 MAX_PAGES = 100
 PAGE_SIZE = 100
