@@ -85,3 +85,19 @@ def read_bedrijf(http: requests.Session, zac_url: str, kvk_nummer: str, vestigin
     """Return the vestiging, or without vestigingsnummer the rechtspersoon, as ZAC shows a bedrijf betrokkene."""
     path = f"vestiging/{vestigingsnummer}/{kvk_nummer}" if vestigingsnummer else f"rechtspersoon/kvknummer/{kvk_nummer}"
     return expect_status(http.get(f"{zac_url}/rest/klanten/{path}"), HTTPStatus.OK).json()
+
+
+def bedrijf_betrokkenen(http: requests.Session, zac_url: str, zaak: JsonObject) -> list[JsonObject]:
+    """Return the zaak's betrokkenen with a KvK-nummer as ZAC shows them, read from the KvK."""
+    shown: list[JsonObject] = []
+    for found in betrokkenen(http, zac_url, zaak):
+        vestigingsnummer = found.get("vestigingsnummer")
+        if found.get("kvkNummer"):
+            kvk_nummer = str(found["kvkNummer"])
+            shown.append(read_bedrijf(http, zac_url, kvk_nummer, str(vestigingsnummer) if vestigingsnummer else None))
+    return shown
+
+
+def bedrijf_naam(bedrijf: JsonObject) -> str:
+    """Return the bedrijf's naam as the KvK has it; ZAC shows it with non-breaking spaces."""
+    return str(bedrijf.get("naam")).replace("\xa0", " ")

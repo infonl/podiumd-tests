@@ -129,15 +129,10 @@ FLOWS = {
             ("objecten", "opennotificaties"),
             ("opennotificaties", "zac"),
             ("brp", "zac"),
+            ("kvk", "zac"),
             ("zac", "openzaak"),
         ),
         "tests/integration/test_productaanvraag.py::test_new_form_becomes_a_zac_zaak",
-        missing=(
-            (
-                "ZAC's KvK lookup of a productaanvraag's company betrokkene: the tests check the rol's "
-                "vestigingsnummer, and only a person's name and address from the BRP"
-            ),
-        ),
     ),
     "ontvangstbevestiging": Flow(
         "ZAC mails an ontvangstbevestiging for a productaanvraag",

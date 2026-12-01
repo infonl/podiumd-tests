@@ -15,10 +15,11 @@ from typing import TYPE_CHECKING
 import pytest
 
 from podiumd_tests import openformulieren as formulier
+from podiumd_tests import zac_betrokkenen
 from podiumd_tests import zac_productaanvraag as aanvraag
 from podiumd_tests.basisregistraties import EREBOS
 from podiumd_tests.basisregistraties import KIERKEGAARD
-from podiumd_tests.basisregistraties import KVK_TEST_NUMMER
+from podiumd_tests.basisregistraties import KVK_RECHTSVORMEN
 from podiumd_tests.basisregistraties import KVK_TEST_VESTIGING
 from podiumd_tests.bootstrap import names
 from podiumd_tests.bootstrap.bpmn import bpmn_link
@@ -49,7 +50,6 @@ from podiumd_tests.zac import deliver_notificatie
 from podiumd_tests.zac import end_process_at_cleanup
 from podiumd_tests.zac import read_zaak
 from podiumd_tests.zac import zaak_historie
-from podiumd_tests.zac_betrokkenen import make_person_initiator
 from podiumd_tests.zac_documents import inbox_documenten
 from podiumd_tests.zac_search import wait_in_werkvoorraad
 from podiumd_tests.zac_taken import open_task
@@ -141,6 +141,8 @@ INTAKE = "Intake"
 TOELICHTING_MAX = 1000
 # The historie's name of the system user ZAC handles productaanvragen as (LoggedInUserProvider.PRODUCTAANVRAAG_GEBRUIKER).
 PRODUCTAANVRAAG_GEBRUIKER = "Productaanvraag"
+# The KvK test company a productaanvraag names as betrokkene.
+BEDRIJF = KVK_RECHTSVORMEN["bv"]
 
 
 @pytest.fixture(name="bpmn_productaanvraagtype")
@@ -171,6 +173,7 @@ def handled_zaak(
     And the person and the company as belanghebbenden
     And no behandelaar from the productaanvraag
     And ZAC shows the initiator with the name and address from the BRP
+    And the company as a rechtspersoon with its name from the KvK
 """)
 def test_betrokkenen_of_a_productaanvraag_become_rollen(
     zac: requests.Session,
@@ -183,27 +186,30 @@ def test_betrokkenen_of_a_productaanvraag_become_rollen(
 ) -> None:
     """ZAC adds the first initiator and a BSN and KvK belanghebbende; not a second initiator or a behandelaar."""
     kenmerk = registry.tagged("betrokkenen")
-    betrokkenen = [
+    genoemd = [
         {"inpBsn": EREBOS, "rolOmschrijvingGeneriek": "initiator"},
         {"inpBsn": KIERKEGAARD, "rolOmschrijvingGeneriek": "initiator"},
         {"inpBsn": KIERKEGAARD, "rolOmschrijvingGeneriek": "belanghebbende"},
-        {"kvkNummer": KVK_TEST_NUMMER, "roltypeOmschrijving": "Belanghebbende"},
+        {"kvkNummer": BEDRIJF.kvk_nummer, "roltypeOmschrijving": "Belanghebbende"},
         {"inpBsn": EREBOS, "rolOmschrijvingGeneriek": "behandelaar"},
     ]
     make_productaanvraag(
-        objecten, registry, productaanvraag_objecttype, bpmn_productaanvraagtype, kenmerk, betrokkenen=betrokkenen
+        objecten, registry, productaanvraag_objecttype, bpmn_productaanvraagtype, kenmerk, betrokkenen=genoemd
     )
     zaak = handled_zaak(zac, urls["zac"], openzaak, registry, kenmerk)
     assert aanvraag.productaanvraag_rollen(openzaak, zaak) == {
         ("initiator", "natuurlijk_persoon", EREBOS),
         ("belanghebbende", "natuurlijk_persoon", KIERKEGAARD),
-        ("belanghebbende", "niet_natuurlijk_persoon", KVK_TEST_NUMMER),
+        ("belanghebbende", "niet_natuurlijk_persoon", BEDRIJF.kvk_nummer),
     }
     initiator = section(read_zaak(zac, urls["zac"], str(zaak["uuid"])), "initiatorIdentificatie")
     persoon = zac.get(f"{urls['zac']}/rest/klanten/person/{initiator['temporaryPersonId']}")
     shown = expect_status(persoon, HTTPStatus.OK).json()
     assert (shown["bsn"], shown["naam"]) == (EREBOS, "Erebos Bultenaar")
     assert shown.get("verblijfplaats")
+    bedrijven = zac_betrokkenen.bedrijf_betrokkenen(zac, urls["zac"], zaak)
+    shown_bedrijven = [(bedrijf.get("type"), zac_betrokkenen.bedrijf_naam(bedrijf)) for bedrijf in bedrijven]
+    assert shown_bedrijven == [("RECHTSPERSOON", BEDRIJF.naam)]
 
 
 @pytest.mark.source(PRODUCTAANVRAAG_SOURCE, "ZAC adds a company betrokkene at vestiging level as a rol.")
@@ -226,7 +232,7 @@ def test_company_betrokkene_at_vestiging_level_becomes_a_rol(  # fixtures
     """Objecten stores a betrokkene with kvkNummer and vestigingsNummer; ZAC adds a rol with the vestigingsnummer."""
     kenmerk = registry.tagged("vestiging")
     betrokkene = {
-        "kvkNummer": KVK_TEST_NUMMER,
+        "kvkNummer": BEDRIJF.kvk_nummer,
         "vestigingsNummer": KVK_TEST_VESTIGING,
         "rolOmschrijvingGeneriek": "belanghebbende",
     }
@@ -437,7 +443,7 @@ def test_zaakspecifiek_e_mail_address_stays_when_the_initiator_changes(
     aanvraag.zaak_with_contactgegevens(zac, urls["zac"], uuid)
     # ZAC needs a toelichting to replace an initiator.
     for bsn, toelichting in ((EREBOS, None), (KIERKEGAARD, "podiumd-tests andere initiator")):
-        make_person_initiator(zac, urls["zac"], zaak, bsn, toelichting)
+        zac_betrokkenen.make_person_initiator(zac, urls["zac"], zaak, bsn, toelichting)
         shown = read_zaak(zac, urls["zac"], uuid)
         assert section(shown, "initiatorIdentificatie").get("bsn") == bsn
         assert section(shown, "zaakSpecificContactDetails").get("emailAddress") == adres

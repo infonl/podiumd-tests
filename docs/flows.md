@@ -259,7 +259,7 @@ Steps, the scenario of `tests/integration/test_formulier_klantprofiel.py::test_k
 
 ## A productaanvraag becomes a zaak in ZAC
 
-Marker `flow("productaanvraag")`. Passes: Inwoner or company, Open Formulieren, Objecten, Open Notificaties, ZAC, BRP, Open Zaak.
+Marker `flow("productaanvraag")`. Passes: Inwoner or company, Open Formulieren, Objecten, Open Notificaties, ZAC, BRP, KvK, Open Zaak.
 
 ```mermaid
 flowchart LR
@@ -269,12 +269,14 @@ flowchart LR
     opennotificaties["Open Notificaties"]
     zac["ZAC"]
     brp["BRP"]
+    kvk["KvK"]
     openzaak["Open Zaak"]
     inwoner --> openformulieren
     openformulieren --> objecten
     objecten --> opennotificaties
     opennotificaties --> zac
     brp --> zac
+    kvk --> zac
     zac --> openzaak
 ```
 
@@ -772,8 +774,6 @@ Steps, the scenario of `tests/component/openarchiefbeheer/test_vernietiging.py::
 
 Steps of the flows above that no test follows; the work list for new tests.
 
-- A productaanvraag becomes a zaak in ZAC:
-  - ZAC's KvK lookup of a productaanvraag's company betrokkene: the tests check the rol's vestigingsnummer, and only a person's name and address from the BRP.
 - Notifications and queued work survive an outage:
   - A lost Celery task message of Open Zaak's notificatie or Open Formulieren's registration: only Open Notificaties' delivery task is tested.
 - Open Archiefbeheer destroys a zaak:

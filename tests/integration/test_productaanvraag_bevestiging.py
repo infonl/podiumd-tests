@@ -49,6 +49,7 @@ from podiumd_tests.zac import save_zaakafhandelparameters
 from podiumd_tests.zac import start_zaak
 from podiumd_tests.zac import zaak_body
 from podiumd_tests.zac_beheer import mailtemplate_named
+from podiumd_tests.zac_betrokkenen import bedrijf_naam
 from podiumd_tests.zac_betrokkenen import read_bedrijf
 from podiumd_tests.zac_documents import OPENBAAR_MAIL
 from podiumd_tests.zac_documents import kept_mail
@@ -164,9 +165,7 @@ def test_zac_mails_the_initiator_an_ontvangstbevestiging(  # fixtures and parame
     antwoord = mail_address(podiumd_env, str(bevestiging["emailReply"]))
     assert reply_to == [adres for adres in (antwoord,) if adres != afzender]
     # {ZAAK_INITIATOR} is the bedrijf's naam, empty for a zaak without initiator.
-    naam = "".join(str(read_bedrijf(zac, zac_url, *vestiging).get("naam")) for vestiging in vestigingen)
-    # ZAC shows the naam with non-breaking spaces; the mail has the KvK naam.
-    naam = naam.replace("\xa0", " ")
+    naam = "".join(bedrijf_naam(read_bedrijf(zac, zac_url, *vestiging)) for vestiging in vestigingen)
     template = mailtemplate_named(zac, zac_url, str(bevestiging["templateName"]))
     aanhef = next(regel for regel in re.findall(r"<p>.*?</p>", str(template["body"])) if "{ZAAK_INITIATOR}" in regel)
     assert aanhef.replace("{ZAAK_INITIATOR}", naam) in str(message.get("HTML"))
