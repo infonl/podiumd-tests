@@ -74,7 +74,7 @@ podiumd-tests run --env <name> --tier smoke   # results in results/<YYYY-MM>/<ru
    through a mock) into the platform's configuration. All of it stays until
    `unbootstrap` (see [Bootstrap and cleanup](#bootstrap-and-cleanup)).
 4. **Run.** `podiumd-tests run --env <name> --tier <tier>`; start with `smoke`,
-   then `core` or `full` (see [Tiers](#tiers)). Extra pytest arguments go after
+   then `core` or `full` (see [run and its tiers](#run-and-its-tiers)). Extra pytest arguments go after
    `--`, e.g. one file:
    `podiumd-tests run --env <name> --tier full -- tests/integration/test_sso.py`.
 5. **Read the results.** Each run writes `summary.md`, `report.html`,
@@ -95,17 +95,19 @@ In the order of a first run against an environment:
 |---|---|---|
 | `env list`, `show`, `init` | Which profiles exist, what does one hold; `init` drafts a profile from the cluster's ingresses and HTTPRoutes. | no |
 | `doctor --env <name>` | Can podiumd-tests run here: kube access, every URL and secret, the bootstrapped test users? | no |
-| `check-env --env <name>` | Is the environment healthy and set up right? | no |
-| `standards --env <name>` | Does each workload meet the PodiumD hosting standards? | no |
-| `estate-profile export`, `check`, `report` | Does an estate have a setting that a known upgrade hazard needs? `report` does it for many environments. See [Release gate](docs/release-gate.md). | no |
+| `check-env --env <name>` | Is the environment healthy and set up right? See [check-env](#check-env). | no |
+| `standards --env <name>` | Does each workload meet the PodiumD hosting standards? See [standards](#standards). | no |
+| `estate-profile export`, `check`, `report` | Does an estate have a setting that a known upgrade hazard needs? See [estate-profile](#estate-profile). | no |
 | `estate-profile apply`, `restore` | Give a test environment an estate profile's Keycloak master settings, and undo it. | yes: Keycloak master realm |
-| `lock status`, `break` | Who holds the environment's lock; `break` removes a podiumd-tests hold. | `break`: the lock |
-| `bootstrap --env <name>` | Create the test users, clients and wiring the tests need, named `ptest-bootstrap-*`. | yes |
+| `lock status`, `break` | Who holds the environment's lock; `break` removes a podiumd-tests hold. See [lock](#lock). | `break`: the lock |
+| `bootstrap --env <name>` | Create the test users, clients and wiring the tests need. See [Bootstrap and cleanup](#bootstrap-and-cleanup). | yes |
 | `seed-volume --env <name>` | Top up the perf tier's volume data, tagged `ptest-volume`. | yes |
-| `run --env <name> --tier <tier>` | Run a tier; see [Tiers](#tiers). | yes, except `smoke` |
-| `sweep --env <name>` | Delete run-tagged objects that interrupted runs left behind. | yes |
+| `run --env <name> --tier <tier>` | Run a tier. See [run and its tiers](#run-and-its-tiers). | yes, except `smoke` |
+| `sweep --env <name>` | Delete run-tagged objects that interrupted runs left behind. See [Bootstrap and cleanup](#bootstrap-and-cleanup). | yes |
 | `unseed-volume --env <name>` | Delete all volume data. | yes |
-| `unbootstrap --env <name>` | Remove everything bootstrap created. | yes |
+| `unbootstrap --env <name>` | Remove everything bootstrap created. See [Bootstrap and cleanup](#bootstrap-and-cleanup). | yes |
+
+### check-env
 
 `check-env` runs the tests marked `@pytest.mark.check_env(group, fix)` and doctor's checks, in about five minutes.
 It needs no bootstrap and takes no lock, so it runs on every profile, smoke-only estates included; without kube access
@@ -123,7 +125,29 @@ by owner:
 The findings go to `findings.md` in the run's results folder, next to `summary.md`. A new check gets the marker with
 its group (`check_env.GROUPS`) and a fix; a check that needs bootstrap cannot have it.
 
-## Tiers
+### standards
+
+`standards --env <name>` prints a matrix of the environment's workloads against the hosting standard checks, each
+with its COMP number: no literal secrets, probes, a startup probe, memory limits, non-root, drop ALL, a read-only
+filesystem, 2 or more replicas, a PodDisruptionBudget, spread over nodes and an autoscaler. `--output <file>` writes
+it to a Markdown file. The standards and the results per component live in the private podiumd-known-issues
+repository, `hosting-standards/`.
+
+### estate-profile
+
+The release gate, before a PodiumD release goes to an estate: `export` reads an estate's settings read-only into a
+profile, `check` lists the actions a known upgrade hazard needs (exit 1 when any), and `report` does both for many
+estates into one folder. `apply` and `restore` set a profile's Keycloak master settings on your own test environment,
+so the upgrade path can be tried there, and undo it. Rules and steps: [Release gate](docs/release-gate.md).
+
+### lock
+
+`bootstrap`, `unbootstrap` and every tier except `smoke` hold the environment's lock while they run: a Lease in the
+cluster and, where the profile sets `lock_file`, a lock file; where it sets `env_ledger` they also book the env
+ledger. `lock --env <name>` shows the holders; `lock break --env <name>` removes the holds of podiumd-tests that a
+crashed run left, never another owner's.
+
+### run and its tiers
 
 A profile's `allowed_tiers` limits which tiers may run against that
 environment. `core`, `full` and `chaos` run on pytest-xdist workers, half the machine's CPUs and at most 8; profile
@@ -137,7 +161,7 @@ setting `pytest_workers` changes that (1 runs serially).
 | `perf` | `tests/perf`: Locust load (API reads and writes, searches, Keycloak logins and tokens, zaken and uploads in ZAC) and a hot zaak (documents linked to one zaak at the same time), with the response-time thresholds and availability limits (no restart, roots healthy, memory below its limit) of `perf.yaml`. `--perf-ramp 2,4,8,16` adds a ramp that reports the users at which a call first passes its threshold; `--perf-soak 60m` a soak that fails when a container's RSS keeps growing. | yes: load, and test data tagged with the run that it deletes |
 | `chaos` | only tests marked `destructive`: a component or SMTP stopped and recovery, changes to global settings (Open Archiefbeheer), and on a profile with setting `replicas_command` the tests that need several pods (fixture `several_replicas` switches them on once per run). Opt-in. | yes: disrupts other users meanwhile |
 
-## Bootstrap and cleanup
+### Bootstrap and cleanup
 
 `podiumd-tests bootstrap --env <name>` creates what the tests need and a PodiumD
 install lacks. Run it once after an install or reinstall, before `core`;
