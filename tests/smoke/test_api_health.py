@@ -97,8 +97,9 @@ def test_health_endpoint(http: requests.Session, urls: dict[str, str], component
 
 
 # The podiumd chart sets up no subscription of Open Notificaties on kanaal autorisaties (podiumd-chart-44).
+# Non-strict: most estates add it in their own values, and minikube and kees00 follow them.
 ON_WITHOUT_AC_SUBSCRIPTION = pytest.mark.xfail(
-    strict=True,
+    strict=False,
     reason="[podiumd-chart-44] the podiumd chart (4.10.1) gives Open Notificaties no subscription on kanaal "
     "autorisaties, so its cached applicaties never refresh (view-config: Listens to AC notifications? Nee)",
 )
