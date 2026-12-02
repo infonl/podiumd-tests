@@ -162,10 +162,12 @@ PHONES = {
     "TA interaction/10-cross-component-zaak-portaal.spec.ts",
     "A zaak with the inwoner's BSN as initiator is found by the rol filter the portal uses.",
 )
+@pytest.mark.source(PORTAAL, "Een burger kan in mobiele weergave filteren in zijn zakenoverzicht.")
 @pytest.mark.scenario("""
     Given an inwoner with a zaak in Open Zaak
     When the inwoner logs in to Open Inwoner with DigiD on a desktop or phone screen
     Then Mijn zaken lists the zaak
+    And it offers the status filter
     And the page fits the width of the screen
 """)
 def test_inwoners_zaak_is_in_mijn_zaken(
@@ -177,11 +179,14 @@ def test_inwoners_zaak_is_in_mijn_zaken(
     need_bootstrap: Callable[..., None],
     screen: str,
 ) -> None:
-    """Mijn zaken lists a zaak with the inwoner as initiator and fits the screen width (TA int-21, reg-95, 61)."""
+    """Mijn zaken lists the inwoner's zaak, offers the status filter and fits the screen width (TA int-21, reg-95, 61)."""
     need_bootstrap(INWONER.name, *oi.MIJN_ZAKEN_WIRING)
     zaak = oi.portal_zaak(openzaak, registry, parts)
     oi.mijn_zaken_login(page, podiumd_env)
     expect_listed(page, zaak)
+    # The status filter: a Filters button on a phone, the Status listbox on a desktop.
+    toggle = "#selectButton" if screen == "desktop" else ".filter-bar__mobile-button .show-modal"
+    expect(page.locator(toggle).first).to_be_visible()
     overflow = page.evaluate("document.documentElement.scrollWidth - document.documentElement.clientWidth")
     assert overflow <= 0, f"{screen}: page {overflow}px wider than the screen"
 
@@ -198,11 +203,14 @@ def test_inwoners_zaak_is_in_mijn_zaken(
     PORTAAL, "Na het inloggen kan de bedrijf alle zaken van de bedrijf inzien: lopende en afgeronde zaken"
 )
 @pytest.mark.source(oi.OI_TESTSCRIPT, "B8 Ga in de zakenlijst naar pagina 2 of hoger en herlaad de pagina.")
+@pytest.mark.source(PORTAAL, "Een burger kan met een PC filteren in zijn zakenoverzicht.")
+@pytest.mark.source(PORTAAL, "Een bedrijf kan met een PC filteren in zijn zakenoverzicht.")
 @pytest.mark.scenario("""
     Given an open and a closed zaak in Open Zaak of an inwoner or of a company's vestiging, and a second page of zaken
     When the inwoner or company logs in to Open Inwoner with DigiD or eHerkenning
     And searches Mijn zaken for each zaaknummer
     Then Mijn zaken lists both zaken
+    And the status filter Lopende zaken lists only the open zaak, Afgeronde zaken only the closed one
     When the inwoner or company goes to the second page of Mijn zaken and reloads it
     Then Mijn zaken still shows the second page
 """)
@@ -215,7 +223,7 @@ def test_open_and_closed_zaken_are_in_mijn_zaken(  # fixtures and a parameter
     need_bootstrap: Callable[..., None],
     who: str,
 ) -> None:
-    """Mijn zaken lists open and closed zaken, and a reload keeps its second page (TA int-141)."""
+    """Mijn zaken lists open and closed zaken, filters them on status, and a reload keeps its second page (TA int-141)."""
     identity = oi.LOGINS[who][0]
     need_bootstrap(identity.name, *oi.MIJN_ZAKEN_WIRING)
     lopend = oi.portal_zaak(openzaak, registry, parts, identity)
@@ -228,6 +236,12 @@ def test_open_and_closed_zaken_are_in_mijn_zaken(  # fixtures and a parameter
         str(zaak["identificatie"]) for zaak in (lopend, afgerond) if not oi.mijn_zaken_link(portal, podiumd_env, zaak)
     ]
     assert missing == [], "Mijn zaken does not list these zaken"
+    # The filter's values are its Dutch labels; another value is logged and ignored.
+    filtered = {
+        status: [zaak is lopend for zaak in (lopend, afgerond) if oi.mijn_zaken_link(portal, podiumd_env, zaak, status)]
+        for status in ("Lopende zaken", "Afgeronde zaken")
+    }
+    assert filtered == {"Lopende zaken": [True], "Afgeronde zaken": [False]}
     page.locator("a.pagination__link", has_text=re.compile(r"^\s*2\s*$")).first.click(timeout=oi.LIST_TIMEOUT_MS)
     expect(page).to_have_url(re.compile(r"[?&]page=2\b"))
     page.reload()
@@ -315,14 +329,14 @@ def test_zaak_shows_its_current_status(
 @pytest.mark.source(
     oi.OI_MANUAL,
     "14.3.1: documents show only with a visible status (definitief and gearchiveerd by default) and up to the"
-    " documents' maximum vertrouwelijkheid (openbaar by default).",
+    " documents' maximum vertrouwelijkheid (beperkt openbaar as on Dimpact's acceptance, 14.3.2).",
 )
 @pytest.mark.scenario("""
-    Given a zaak in Open Zaak of an inwoner or company with a definitief document
+    Given a zaak in Open Zaak of an inwoner or company with a definitief document and a beperkt openbaar one
     And a document in bewerking and a vertrouwelijk one
     When the inwoner or company opens the zaak in Mijn zaken
-    Then the zaak shows the definitief document
-    And the document downloads with its content
+    Then the zaak shows the definitief and the beperkt openbare document
+    And the definitief document downloads with its content
     And the zaak shows neither other document, and the portal refuses to download them
 """)
 def test_zaak_document_can_be_downloaded(  # fixtures and a parameter
@@ -334,12 +348,21 @@ def test_zaak_document_can_be_downloaded(  # fixtures and a parameter
     need_bootstrap: Callable[..., None],
     who: str,
 ) -> None:
-    """Only a definitief, openbaar document of the zaak is on its status page and downloads (TA int-31, reg-143)."""
+    """Definitief documents up to beperkt openbaar are on the zaak's status page and download (TA int-31, reg-143)."""
     need_bootstrap(oi.LOGINS[who][0].name, *oi.MIJN_ZAKEN_WIRING)
     zaak = oi.portal_zaak(openzaak, registry, parts, oi.LOGINS[who][0])
     inhoud = registry.tagged("documentinhoud")
     document = make_document(openzaak, registry, parts.informatieobjecttype, inhoud, status="definitief")
     link_document(openzaak, registry, zaak, document)
+    beperkt = make_document(
+        openzaak,
+        registry,
+        parts.informatieobjecttype,
+        titel=registry.tagged("beperkt-openbaar"),
+        status="definitief",
+        vertrouwelijkheidaanduiding="beperkt_openbaar",
+    )
+    link_document(openzaak, registry, zaak, beperkt)
     hidden = [
         make_document(openzaak, registry, parts.informatieobjecttype, titel=registry.tagged(titel), **fields)
         for titel, fields in (
@@ -352,6 +375,7 @@ def test_zaak_document_can_be_downloaded(  # fixtures and a parameter
     oi.open_zaak_status(page, podiumd_env, zaak, who)
     # The status page loads the zaak's documents after the page itself ("Gegevens laden...").
     expect(page.get_by_text(str(document["titel"])).first).to_be_visible(timeout=oi.LIST_TIMEOUT_MS)
+    expect(page.get_by_text(str(beperkt["titel"])).first).to_be_visible()
     for other in hidden:
         expect(page.get_by_text(str(other["titel"]))).to_have_count(0)
     document_uuid = str(document["url"]).rsplit("/", 1)[-1]

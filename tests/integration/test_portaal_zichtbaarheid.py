@@ -57,8 +57,9 @@ INWONER = IDENTITIES[0]
 @pytest.mark.parametrize("who", WHO)
 @pytest.mark.source(
     OI_MANUAL,
-    "14.1.8: Mijn zaken shows a zaak only with a status, of an extern zaaktype, up to the maximum vertrouwelijkheid"
-    " (openbaar by default, 14.3.1) and from its zaaktype's Toon zaken vanaf (14.10.1).",
+    "14.1.8: Mijn zaken shows a zaak of an extern zaaktype, up to the maximum vertrouwelijkheid and from its"
+    " zaaktype's Toon zaken vanaf (14.10.1); 14.3.1, 14.3.2: with Toon zaken die geen status hebben and the maximum"
+    " raised to beperkt openbaar, also a zaak without status and a beperkt openbare zaak.",
 )
 @pytest.mark.source(
     regressietestscript("Portaal"),
@@ -71,11 +72,11 @@ INWONER = IDENTITIES[0]
     " directe link naar een zaak van vóór die datum.",
 )
 @pytest.mark.scenario("""
-    Given an inwoner or company with a zaak that Mijn zaken shows
-    And zaken of the inwoner or company without status, of an intern zaaktype, geheim, and started before Toon zaken vanaf
+    Given Open Inwoner set up as on Dimpact's acceptance: zaken without status shown, up to beperkt openbaar
+    And zaken of an inwoner or company with a status, without status and beperkt openbaar
+    And zaken of the inwoner or company of an intern zaaktype, vertrouwelijk, and started before Toon zaken vanaf
     When the inwoner or company searches Mijn zaken for each zaaknummer
-    Then Mijn zaken lists the first zaak
-    And none of the others
+    Then Mijn zaken lists the first three zaken and none of the others
     And the portal refuses a direct link to each of the others
 """)
 def test_mijn_zaken_lists_only_zaken_the_inwoner_may_see(  # fixtures and a parameter
@@ -88,7 +89,7 @@ def test_mijn_zaken_lists_only_zaken_the_inwoner_may_see(  # fixtures and a para
     need_bootstrap: Callable[..., None],
     who: str,
 ) -> None:
-    """Mijn zaken and a direct link leave out a zaak without status, intern, above openbaar or before Toon zaken vanaf."""
+    """Mijn zaken lists zaken without status and up to beperkt openbaar; it leaves out intern, vertrouwelijk and early ones."""
     identity = LOGINS[who][0]
     need_bootstrap(identity.name, *MIJN_ZAKEN_WIRING)
     types = ZaaktypeTypes(informatieobjecttypen=(parts.informatieobjecttype,))
@@ -99,18 +100,24 @@ def test_mijn_zaken_lists_only_zaken_the_inwoner_may_see(  # fixtures and a para
     tomorrow = (datetime.now(tz=UTC).date() + timedelta(days=1)).isoformat()
     configure_zaaktype(podiumd_env, registry, str(later["identificatie"]), zaaktype={"zaken_visible_from": tomorrow})
     hidden = {
-        "without status": portal_zaak(openzaak, registry, parts, identity, first_status=False),
         "intern zaaktype": portal_zaak(openzaak, registry, zaaktype_parts(openzaak, intern), identity),
-        # Above openbaar, Open Inwoner's default maximum.
-        "geheim": portal_zaak(openzaak, registry, parts, identity, vertrouwelijkheidaanduiding="geheim"),
+        # Above beperkt_openbaar, the maximum bootstrap sets.
+        "vertrouwelijk": portal_zaak(openzaak, registry, parts, identity, vertrouwelijkheidaanduiding="vertrouwelijk"),
         "before Toon zaken vanaf": portal_zaak(openzaak, registry, zaaktype_parts(openzaak, later), identity),
     }
     shown = portal_zaak(openzaak, registry, parts, identity)
+    also_shown = {
+        "without status": portal_zaak(openzaak, registry, parts, identity, first_status=False),
+        "beperkt openbaar": portal_zaak(
+            openzaak, registry, parts, identity, vertrouwelijkheidaanduiding="beperkt_openbaar"
+        ),
+    }
     # A browser login: a first eHerkenning login completes a registration form.
     mijn_zaken_login(page, podiumd_env, who)
     portal = browser_session(page, podiumd_env)
     link = mijn_zaken_link(portal, podiumd_env, shown)
     assert link, f"Mijn zaken does not list zaak {shown['identificatie']}"
+    assert [reason for reason, zaak in also_shown.items() if not mijn_zaken_link(portal, podiumd_env, zaak)] == []
     assert [reason for reason, zaak in hidden.items() if mijn_zaken_link(portal, podiumd_env, zaak)] == []
     opened = {
         reason: portal.get(link.replace(str(shown["uuid"]), str(zaak["uuid"]))).status_code

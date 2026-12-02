@@ -146,8 +146,8 @@ KvK (`tests/component/openinwoner/`).
 
 | Chapter | Statement | Test |
 | --- | --- | --- |
-| 14.1.8, 14.3.1, 14.10.1 | A zaak without status, of an intern zaaktype, above the maximum vertrouwelijkheid or started before "Toon zaken vanaf" is not listed | `test_portaal_zichtbaarheid.py::test_mijn_zaken_lists_only_zaken_the_inwoner_may_see` (new) |
-| 14.3.1 | A document in bewerking or above openbaar is not shown, and its download is refused | `test_zaak_document_can_be_downloaded` (extended) |
+| 14.1.8, 14.3.1, 14.3.2, 14.10.1 | With bootstrap's settings of Dimpact's acceptance, a zaak without status and a beperkt openbare zaak are listed; one of an intern zaaktype, vertrouwelijk or started before "Toon zaken vanaf" is not | `test_portaal_zichtbaarheid.py::test_mijn_zaken_lists_only_zaken_the_inwoner_may_see` |
+| 14.3.1, 14.3.2 | A beperkt openbaar document is shown; one in bewerking or vertrouwelijk is not, and its download is refused | `test_zaak_document_can_be_downloaded` (extended) |
 | 14.10.1 | Without the eSuite workaround, a statustype with informeren false gives no portal mail | `test_portal_does_not_mail_a_status_it_does_not_report[statustype]` (extended, renamed from `test_without_the_portal_only_omc_informs`) |
 | 14.10.2, 14.3.1 | "Actie nodig" sends the action mail with a deadline of today plus 15 days | `test_portal_and_omc_both_inform[actie-nodig]` (extended) |
 | 14.10.1, 14.10.2 | Contact form off per zaaktype; uploads off per informatieobjecttype or statustype | `test_portaal_zichtbaarheid.py::test_zaak_page_offers_only_what_the_zaaktype_switches_on` (new) |
@@ -165,9 +165,9 @@ Gaps, by value:
    zaken (14.1.9).
 2. Uploads off after the zaak is closed (einddatum) and the external upload URL (14.10.1).
 
-Not testable here: "Toon zaken die geen status hebben" and a raised maximum vertrouwelijkheid (14.3.1, 14.3.2;
-the shared OpenZaakConfig hides or shows zaken for every parallel test), eSuite settings, several klantensystemen, eIDAS and RSIN-type eHerkenning (need new mock claims),
-session renewal, notificatiebericht retry and retention.
+Not testable here: eSuite settings, several klantensystemen, eIDAS and RSIN-type eHerkenning (need new mock claims),
+session renewal, notificatiebericht retry and retention. The defaults of 14.3.1 (zaken without status hidden, maximum
+openbaar) are not tested: bootstrap sets the values of Dimpact's acceptance (step openinwoner-settings).
 
 ## Open Archiefbeheer Processtappen
 

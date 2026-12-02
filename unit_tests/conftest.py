@@ -163,6 +163,9 @@ class FakeLocator:
     def inner_text(self):
         return self.page.texts[self.key]
 
+    def text_content(self):
+        return self.page.texts[self.key]
+
     def input_value(self):
         return self.page.texts[self.key]
 

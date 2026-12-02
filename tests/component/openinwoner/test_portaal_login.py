@@ -13,12 +13,18 @@ import pytest
 
 from playwright.sync_api import expect
 
+from podiumd_tests.auth.keycloak_admin import user_email
 from podiumd_tests.bootstrap.steps import IDENTITIES
 from podiumd_tests.browser import cancel_login
+from podiumd_tests.mailpit import received_message
+from podiumd_tests.openinwoner import OI_TESTSCRIPT
 from podiumd_tests.openinwoner import count_accounts
 from podiumd_tests.openinwoner import delete_account
+from podiumd_tests.openinwoner import follow_verification_link
 from podiumd_tests.openinwoner import portal_login
 from podiumd_tests.openinwoner import portal_login_url
+from podiumd_tests.openinwoner import set_site_configuration
+from podiumd_tests.openinwoner import sidenav_items
 from podiumd_tests.seed.openklant import partijen_of
 from podiumd_tests.sources import regressietestscript
 
@@ -30,6 +36,7 @@ if TYPE_CHECKING:
     from podiumd_tests.bootstrap.keycloak import KeycloakUser
     from podiumd_tests.clients.api import ApiClient
     from podiumd_tests.environment import Environment
+    from podiumd_tests.seed.registry import ResourceRegistry
 
 pytestmark = [
     pytest.mark.component,
@@ -40,6 +47,8 @@ pytestmark = [
 ]
 
 INWONER, INWONER2, BEDRIJF = IDENTITIES
+PORTAAL = regressietestscript("Portaal")
+NOTIFICATIES = "/mijn-profiel/notificaties/"
 FAILED = re.compile(r"/(accounts/login|login/failure)/")
 
 
@@ -110,7 +119,7 @@ def test_logout_ends_the_session(page: Page, podiumd_env: Environment, need_boot
     "Logging in again with DigiD or eHerkenning reuses the existing user instead of creating one.",
 )
 @pytest.mark.source(
-    regressietestscript("Portaal"),
+    PORTAAL,
     "Iemand die nog onbekend is in portaal kan een (nieuw) profiel krijgen: bekendgemaakt in OpenKlant",
 )
 @pytest.mark.scenario("""
@@ -145,6 +154,62 @@ def test_second_login_reuses_the_account(  # fixtures and parameters
     assert count_accounts(podiumd_env, **{lookup: number}) == 1
     if method == "digid":
         assert len(partijen_of(openklant, number)) == 1
+
+
+@pytest.fixture(name="new_inwoner2")
+def fixture_new_inwoner2(
+    podiumd_env: Environment, registry: ResourceRegistry, need_bootstrap: Callable[..., None]
+) -> None:
+    """The second inwoner without an account; e-mail verification and the notification channel choice switched on."""
+    need_bootstrap(INWONER2.name, "openinwoner-oidc-mock", "openinwoner-cms-pages")
+    old = set_site_configuration(podiumd_env, email_verification_required=True, enable_notification_channel_choice=True)
+    registry.add("Open Inwoner's SiteConfiguration", lambda: set_site_configuration(podiumd_env, **old))
+    delete_account(podiumd_env, INWONER2.attributes["bsn"][0])
+
+
+# Switches e-mail verification on for every account without a verified address.
+@pytest.mark.destructive
+@pytest.mark.requires("cluster", "mailpit")
+@pytest.mark.source(PORTAAL, "Iemand die onbekend is in portaal krijgt een email verificatie en kan dit bevestigen")
+@pytest.mark.source(
+    PORTAAL, "Notificatie voorkeur voor zaakgerelateerde notificaties kunnen worden aangegeven bij registratie"
+)
+@pytest.mark.source(
+    OI_TESTSCRIPT,
+    "F9 Bekijk ook de registratie afronden, e-mailadres verifiëren, het uitlogscherm en de keuze van een"
+    " KvK-vestiging.",
+)
+@pytest.mark.usefixtures("new_inwoner2")
+@pytest.mark.scenario("""
+    Given Open Inwoner asks a new account to verify its e-mail address and to choose how it gets zaak notifications
+    And an inwoner without an Open Inwoner account
+    When the inwoner logs in with DigiD and completes the registration, choosing digital only
+    Then the portal mails a verification link, and shows no side navigation on either page
+    When the inwoner follows the link
+    Then the notification preferences open and keep the choice digital only
+""")
+def test_new_inwoner_verifies_email_and_chooses_notifications(
+    page: Page,
+    podiumd_env: Environment,
+    mailpit: ApiClient,
+    registry: ResourceRegistry,
+) -> None:
+    """A new account chooses its notification channel at registration and verifies its e-mail address by mail."""
+    choice = 'input[name="case_notification_channel"][value="digital_only"]'
+
+    def register(form: Page) -> None:
+        assert not sidenav_items(form)
+        # The radio button is styled away; its label takes the click.
+        form.locator(choice).dispatch_event("click")
+
+    portal_login(page, podiumd_env, "digid", INWONER2, NOTIFICATIES, registration=register)
+    expect(page).to_have_url(re.compile(r"verif"))
+    assert not sidenav_items(page)
+    mail = received_message(mailpit, registry, timeout=60, to=user_email(INWONER2.username))
+    follow_verification_link(page, podiumd_env, str(mail["HTML"]))
+    page.goto(podiumd_env.profile.urls["openinwoner"] + NOTIFICATIES)
+    expect(page).to_have_url(re.compile(NOTIFICATIES))
+    expect(page.locator(choice)).to_be_checked()
 
 
 @pytest.mark.parametrize("method", ["digid", "eherkenning"])

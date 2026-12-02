@@ -16,15 +16,22 @@ import pytest
 from playwright.sync_api import expect
 
 from podiumd_tests.auth.keycloak_admin import user_email
+from podiumd_tests.basisregistraties import brp_persoon
 from podiumd_tests.basisregistraties import kvk_basisprofiel
 from podiumd_tests.basisregistraties import kvk_vestigingsprofiel
+from podiumd_tests.bootstrap.openinwoner import MIJN_VRAGEN
+from podiumd_tests.bootstrap.openinwoner import OI_PAGES
+from podiumd_tests.bootstrap.openinwoner import OI_SETTINGS
 from podiumd_tests.bootstrap.steps import IDENTITIES
+from podiumd_tests.json_data import section
 from podiumd_tests.openinwoner import OI_TESTSCRIPT
+from podiumd_tests.openinwoner import add_page
 from podiumd_tests.openinwoner import delete_phone_numbers
 from podiumd_tests.openinwoner import kvk_api_root
 from podiumd_tests.openinwoner import openklant_settings
 from podiumd_tests.openinwoner import portal_login
 from podiumd_tests.openinwoner import set_account
+from podiumd_tests.openinwoner import sidenav_items
 from podiumd_tests.responses import expect_status
 from podiumd_tests.seed.openklant import partijen_of
 from podiumd_tests.seed.openklant import random_phone_number
@@ -37,6 +44,7 @@ if TYPE_CHECKING:
 
     import requests
 
+    from playwright.sync_api import Locator
     from playwright.sync_api import Page
 
     from podiumd_tests.clients.api import ApiClient
@@ -52,6 +60,13 @@ pytestmark = [
 
 INWONER, INWONER2, BEDRIJF = IDENTITIES
 PORTAAL = regressietestscript("Portaal")
+INBOX = {
+    "slug": "berichten",
+    "title": "Berichten",
+    "template": "cms/fullwidth.html",
+    "apphook": "InboxApphook",
+    "namespace": "inbox",
+}
 
 
 @pytest.fixture(name="portal")
@@ -72,18 +87,88 @@ def heading(page: Page) -> str:
     "TA interaction/105-portaal-profiel-edit.spec.ts",
     "Contact details (e-mail, phone number) can be changed on the profile edit page after a DigiD login.",
 )
+@pytest.mark.source(PORTAAL, "NAW gegevens uit de BRP kunnen niet gewijzigd worden")
 @pytest.mark.scenario("""
     Given an inwoner logged in with DigiD
     When the inwoner opens the edit page of Mijn profiel
     Then the page Bewerk contactgegevens is shown
     And it offers e-mail addresses and phone numbers
+    And no field for the name or address, which come from the BRP
 """)
 def test_profile_can_be_edited(page: Page, portal: str) -> None:
-    """The profile edit form offers e-mail addresses and phone numbers (TA int-105, as formsets in this Open Inwoner)."""
+    """The profile edit form offers e-mail addresses and phone numbers, not the name or address (TA int-105)."""
     page.goto(f"{portal}/mijn-profiel/edit/")
     expect(page.get_by_role("heading", name="Bewerk contactgegevens")).to_be_visible()
     expect(page.locator('input[name="email_addresses-TOTAL_FORMS"]').first).to_be_attached()
     expect(page.locator('input[name="phone_addresses-TOTAL_FORMS"]').first).to_be_attached()
+    naw = ("first_name", "infix", "last_name", "street", "housenumber", "postcode", "city")
+    expect(page.locator(", ".join(f"main [name={field!r}]" for field in naw))).to_have_count(0)
+
+
+@pytest.mark.requires("api-proxy")
+@pytest.mark.source(PORTAAL, "in een dropdown kan een burger ook 'mijn profiel' raadplegen")
+@pytest.mark.scenario("""
+    Given Open Inwoner reads the BRP through the environment's BRP service
+    And an inwoner logged in with DigiD
+    When the inwoner opens Mijn profiel from the user menu
+    Then the profile shows the inwoner's name and address from the BRP
+""")
+def test_profile_shows_the_brp_data(
+    page: Page, portal: str, http: requests.Session, urls: dict[str, str], need_bootstrap: Callable[..., None]
+) -> None:
+    """Mijn profiel, opened from the user menu, shows the voornamen, geslachtsnaam and address the BRP has."""
+    need_bootstrap(OI_SETTINGS.name)
+    persoon = brp_persoon(http, urls["api-proxy"], INWONER.attributes["bsn"][0], ["naam", "verblijfplaats"])
+    naam, adres = section(persoon, "naam"), section(section(persoon, "verblijfplaats"), "verblijfadres")
+    page.goto(f"{portal}/mijn-zaken/")
+    open_user_menu(page).get_by_role("link", name="Mijn profiel").click()
+    expect(page).to_have_url(re.compile(r"/mijn-profiel/"))
+    main = page.locator("main")
+    for text in (naam["voornamen"], naam["geslachtsnaam"], f"{adres['officieleStraatnaam']} {adres['huisnummer']}"):
+        expect(main).to_contain_text(str(text))
+    expect(main).to_contain_text(str(adres["woonplaats"]))
+
+
+def open_user_menu(page: Page) -> Locator:
+    """Open the logged-in user's menu in the header; return it."""
+    menu = page.locator("nav.primary-navigation__authenticated")
+    menu.locator("button").first.click()
+    return menu
+
+
+@pytest.mark.source(
+    OI_TESTSCRIPT,
+    "D7 Open het gebruikersmenu als ingelogde inwoner. Controleer in de CMS-paginaboom of alle onderdelen die inwoners"
+    " moeten bereiken als gepubliceerde pagina bestaan, ook 'Mijn vragen'.",
+)
+@pytest.mark.source(
+    OI_TESTSCRIPT, "F6 Voeg in de CMS-pagina-configuratie een `mijn_vragen` redirect-pagina toe en publiceer die."
+)
+@pytest.mark.source(OI_TESTSCRIPT, "F9 Bekijk als ingelogde inwoner een aantal reguliere pagina's.")
+@pytest.mark.scenario("""
+    Given the portal's pages, with Mijn Contactmomenten redirecting to Mijn vragen
+    And an inwoner logged in with DigiD
+    When the inwoner opens the user menu
+    Then it offers Mijn profiel, and none of the portal's pages
+    And the side navigation of Mijn zaken, Onderwerpen and the contact form lists the portal's pages
+    When the inwoner follows Mijn Contactmomenten there
+    Then Mijn vragen opens, with Mijn Contactmomenten as the current item
+""")
+def test_user_menu_and_side_navigation(page: Page, portal: str) -> None:
+    """The user menu offers Mijn profiel only; the side navigation lists the pages, Mijn Contactmomenten too."""
+    page.goto(f"{portal}/mijn-zaken/")
+    menu = open_user_menu(page)
+    expect(menu.get_by_role("link", name="Mijn profiel")).to_be_visible()
+    pages = [str(wanted["title"]) for wanted in OI_PAGES[1:] if wanted.get("apphook") != "ProfileApphook"]
+    for title in pages:
+        expect(menu.get_by_role("link", name=title)).to_have_count(0)
+    for path in ("/mijn-zaken/", "/onderwerpen/", "/contactformulier/"):
+        page.goto(portal + path)
+        listed = [str(item["label"]) for item in sidenav_items(page)]
+        assert set(pages) <= set(listed), f"{path}: {listed}"
+    page.locator("side-navigation").get_by_role("link", name=str(MIJN_VRAGEN["title"])).click()
+    expect(page).to_have_url(re.compile(r"/mijn-zaken/contactmomenten/"))
+    assert [item["label"] for item in sidenav_items(page) if item["current"]] == [MIJN_VRAGEN["title"]]
 
 
 @pytest.mark.source(
@@ -177,8 +262,11 @@ def test_mijn_vragen_answers(page: Page, podiumd_env: Environment, portal: str) 
         # With test_search_can_be_switched_off, which turns the search off for the whole portal for a while.
         pytest.param("/search/", "zoek", marks=pytest.mark.xdist_group("openinwoner-search")),
         ("/contactformulier/", "contact|vraag"),
+        # Dimpact's acceptance has no inbox page: the test adds one.
+        pytest.param(INBOX["slug"], "bericht|inbox", id="inbox"),
     ],
 )
+@pytest.mark.source(OI_TESTSCRIPT, "B5 Open de inbox.")
 @pytest.mark.tc("OI-029")
 @pytest.mark.source(
     "TA regression/163-portaal-menu-kop-consistency.spec.ts",
@@ -194,13 +282,24 @@ def test_mijn_vragen_answers(page: Page, podiumd_env: Environment, portal: str) 
 )
 @pytest.mark.scenario("""
     Given an inwoner logged in with DigiD
-    When the inwoner opens a page from the menu
+    When the inwoner opens a page from the menu, or the inbox
     Then the page's heading names what the menu item promises
+    And the inbox has its breadcrumb at the top
 """)
-def test_page_heading_matches_its_menu_item(page: Page, portal: str, path: str, words: str) -> None:
-    """Each page's heading names what its menu item promises (TA reg-163, reg-96, int-108)."""
+def test_page_heading_matches_its_menu_item(  # fixtures and parameters
+    page: Page, podiumd_env: Environment, registry: ResourceRegistry, portal: str, path: str, words: str
+) -> None:
+    """Each page's heading names what its menu item promises; the inbox has its breadcrumb on top (TA reg-163, reg-96)."""
+    if path == INBOX["slug"]:
+        add_page(podiumd_env, registry, INBOX)
+        path = f"/{path}/"
     page.goto(portal + path)
     assert re.search(words, heading(page), re.IGNORECASE), heading(page)
+    if path == f"/{INBOX['slug']}/":
+        crumbs, title = page.locator("nav.breadcrumbs").bounding_box(), page.locator("h1, h2").first.bounding_box()
+        assert crumbs, "the inbox has no breadcrumb"
+        assert title
+        assert crumbs["y"] < title["y"], (crumbs, title)
 
 
 @pytest.mark.xdist_group("inwoner2")

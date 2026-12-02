@@ -298,3 +298,35 @@ def test_openklant_settings_reads_the_fields(env):
     env.snippet_result = {"mijn_vragen_kanaal": "contactformulier"}
     assert openinwoner.openklant_settings(env, "mijn_vragen_kanaal") == {"mijn_vragen_kanaal": "contactformulier"}
     assert env.snippets[-1][1:] == ("oi_openklant", {"action": "read", "fields": ["mijn_vragen_kanaal"]})
+
+
+def test_add_page_puts_it_under_the_home_page_and_registers_its_removal(env):
+    env.snippet_result = {"present": True, "record": {"app_configs": [["InboxApphook", 3]]}}
+    registry = ResourceRegistry("ptest-x", keep=True)
+    openinwoner.add_page(env, registry, {"slug": "berichten", "apphook": "InboxApphook"})
+    sent = env.snippets[0][2]
+    assert [wanted["slug"] for wanted in sent["pages"]] == ["welkom", "berichten"]
+    assert sent["author"].endswith("@example.invalid")
+    assert registry.cleanup() == ["Open Inwoner page berichten"]
+
+
+def test_sidenav_items_read_the_menu_data(fake_page):
+    data = '[{"label": "Mijn zaken", "href": "/mijn-zaken/", "current": true}]'
+    assert openinwoner.sidenav_items(fake_page(texts={"#sidenav-menu-data": data}))[0]["label"] == "Mijn zaken"
+    assert openinwoner.sidenav_items(fake_page()) == []
+
+
+def test_portal_login_hands_the_registration_form_over_first(fake_page, env):
+    user, method = LOGINS["inwoner"]
+    page = fake_page(landings=[f"{PORTAL}/register/necessary/", f"{PORTAL}/"], texts={BANNER: "Alles weigeren"})
+    seen = []
+    portal_login(page, env, method, user, "/zaken", registration=lambda form: seen.append(form.url))
+    assert seen == [f"{PORTAL}/register/necessary/"]
+
+
+def test_follow_verification_link_opens_the_mails_link(fake_page, env):
+    page = fake_page()
+    openinwoner.follow_verification_link(page, env, '<a href="/mail/verification/?token=a&amp;b=1">Bevestig</a>')
+    assert page.actions == [("goto", f"{PORTAL}/mail/verification/?token=a&b=1")]
+    with pytest.raises(AssertionError, match="no e-mail verification link"):
+        openinwoner.follow_verification_link(page, env, "<p>geen link</p>")

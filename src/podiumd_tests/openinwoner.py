@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+import json
 import re
 
 from datetime import UTC
 from datetime import datetime
 from datetime import timedelta
+from html import unescape
 from http import HTTPStatus
 from typing import TYPE_CHECKING
 from typing import cast
@@ -19,6 +21,9 @@ from playwright.sync_api import expect
 from podiumd_tests.auth.keycloak import form_login
 from podiumd_tests.auth.keycloak_admin import user_email
 from podiumd_tests.bootstrap.openinwoner import KVK_CONFIG
+from podiumd_tests.bootstrap.openinwoner import OI_CMS_PAGES
+from podiumd_tests.bootstrap.openinwoner import OI_PAGES
+from podiumd_tests.bootstrap.openinwoner import OI_SETTINGS
 from podiumd_tests.bootstrap.openinwoner import SITE_CONFIGURATION
 from podiumd_tests.bootstrap.steps import IDENTITIES
 from podiumd_tests.bootstrap.steps import OI_BEGELEIDER
@@ -27,6 +32,7 @@ from podiumd_tests.browser import keycloak_login
 from podiumd_tests.browser import leave_login_callback
 from podiumd_tests.browser import refuse_cookies
 from podiumd_tests.django_snippets import run_snippet
+from podiumd_tests.json_data import entries
 from podiumd_tests.responses import expect_status
 from podiumd_tests.seed.openzaak import make_rol
 from podiumd_tests.seed.openzaak import make_status
@@ -34,6 +40,7 @@ from podiumd_tests.seed.openzaak import make_zaak
 from podiumd_tests.sources import regressietestscript
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
     from collections.abc import Mapping
 
     import requests
@@ -67,8 +74,9 @@ WHO = [
 ]
 # The name a first login without BRP registers, as the test identities' accounts have it.
 REGISTRATION_NAME = {"first_name": "PodiumD", "last_name": "test"}
-# Bootstrap steps of Mijn zaken: the logins (wiring W1), pages (W5) and zaken (W4).
-MIJN_ZAKEN_WIRING = ("openinwoner-oidc-mock", "openinwoner-cms-pages", "openinwoner-zgw-group")
+# Bootstrap steps of Mijn zaken: the logins (wiring W1), pages (W5), zaken (W4) and settings as on Dimpact's
+# acceptance.
+MIJN_ZAKEN_WIRING = ("openinwoner-oidc-mock", "openinwoner-cms-pages", "openinwoner-zgw-group", OI_SETTINGS.name)
 MIJN_ZAKEN = "/mijn-zaken/"
 MIJN_VRAGEN = "/mijn-zaken/contactmomenten/"
 # Mijn zaken shows this many zaken a page.
@@ -105,14 +113,27 @@ def portal_login_url(env: Environment, method: str, next_path: str = "/") -> str
     return f"{env.profile.urls['openinwoner']}/{method}-oidc/authenticate/?next={next_path}"
 
 
-def portal_login(page: Page, env: Environment, method: str, user: KeycloakUser, next_path: str = "/") -> None:
-    """Log the test identity in with "digid" or "eherkenning"; the page ends on the portal, cookie banner closed."""
+def portal_login(  # noqa: PLR0913  # the login and an optional registration step
+    page: Page,
+    env: Environment,
+    method: str,
+    user: KeycloakUser,
+    next_path: str = "/",
+    *,
+    registration: Callable[[Page], None] | None = None,
+) -> None:
+    """Log the test identity in with "digid" or "eherkenning"; the page ends on the portal, cookie banner closed.
+
+    registration: called on the registration form of a first login, before it is completed.
+    """
     portal = env.profile.urls["openinwoner"]
     page.goto(portal_login_url(env, method, next_path))
     keycloak_login(page, user.username, env.credentials.get(user.store_key))
     leave_login_callback(page, portal, "-oidc/callback")
     refuse_cookies(page)
     if "/register/necessary/" in page.url:
+        if registration:
+            registration(page)
         _complete_registration(page, user)
         # Open Inwoner ignores `next` after the registration.
         page.goto(portal + next_path)
@@ -163,7 +184,7 @@ def portal_zaak(  # noqa: PLR0913, PLR0917  # the zaak's initiator
     first_status: bool = True,
     **fields: object,
 ) -> JsonObject:
-    """Create an openbaar zaak with its first status (Open Inwoner hides zaken without one) and the identity's rol.
+    """Create an openbaar zaak with its first status and the identity's rol.
 
     generiek and machtiging: the omschrijvingGeneriek of the identity's roltype and its indicatieMachtiging;
     fields override the zaak's, as in make_zaak.
@@ -194,10 +215,14 @@ def zaak_status_url(fragment: str, list_url: str, zaak: JsonObject) -> str:
     return urljoin(list_url, match[1])
 
 
-def mijn_zaken_link(portal: requests.Session, env: Environment, zaak: JsonObject) -> str | None:
-    """Return the zaak's status page URL in Mijn zaken searched on its identificatie; None when not listed."""
+def mijn_zaken_link(portal: requests.Session, env: Environment, zaak: JsonObject, status: str = "") -> str | None:
+    """Return the zaak's status page URL in Mijn zaken searched on its identificatie; None when not listed.
+
+    status: a value of the status filter (OpenZaakConfig.zaken_filter_enabled), such as "Lopende zaken".
+    """
     list_url = f"{env.profile.urls['openinwoner']}{MIJN_ZAKEN}content/"
-    found = portal.get(list_url, params={"search": str(zaak["identificatie"])}, headers=HTMX)
+    query = {"search": str(zaak["identificatie"]), **({"status": status} if status else {})}
+    found = portal.get(list_url, params=query, headers=HTMX)
     try:
         return zaak_status_url(expect_status(found, HTTPStatus.OK).text, list_url, zaak)
     except LookupError:
@@ -313,6 +338,34 @@ def openklant_settings(env: Environment, *fields: str) -> dict[str, str]:
 def forget_questions(env: Environment, partij_uuid: str) -> None:
     """Drop the partij's cached Mijn vragen, which hide an answer registered outside the portal for up to 5 minutes."""
     run_snippet(env.kube, env.deployment_for("openinwoner"), "oi_questions_cache", {"partij": partij_uuid})
+
+
+def add_page(env: Environment, registry: ResourceRegistry, wanted: Mapping[str, object]) -> None:
+    """Add a CMS page under the home page, as bootstrap's pages are (snippet oi_cms_pages); cleanup removes it."""
+    params: dict[str, object] = {
+        **OI_CMS_PAGES.params,
+        "pages": [OI_PAGES[0], wanted],
+        "author": f"{registry.tagged('cms')}@example.invalid",
+    }
+    deployment = env.deployment_for("openinwoner")
+    applied = cast("JsonObject", run_snippet(env.kube, deployment, "oi_cms_pages", {**params, "action": "apply"}))
+    undo = {**params, "action": "remove", "record": applied["record"]}
+    registry.add(f"Open Inwoner page {wanted['slug']}", lambda: run_snippet(env.kube, deployment, "oi_cms_pages", undo))
+
+
+def follow_verification_link(page: Page, env: Environment, html: str) -> None:
+    """Open the e-mail verification link of Open Inwoner's verification mail (its HTML) in the browser."""
+    link = re.search(r'href="([^"]*/verification/[^"]*)"', html)
+    if not link:
+        msg = "no e-mail verification link in Open Inwoner's mail"
+        raise AssertionError(msg)
+    page.goto(urljoin(env.profile.urls["openinwoner"], unescape(link.group(1))))
+
+
+def sidenav_items(page: Page) -> list[JsonObject]:
+    """Return the side navigation's items (label, href, current) on the page the browser shows; none without it."""
+    data = page.locator("#sidenav-menu-data")
+    return entries(json.loads(data.text_content() or "[]")) if data.count() else []
 
 
 def set_account(env: Environment, bsn: str, **fields: object) -> dict[str, object]:
