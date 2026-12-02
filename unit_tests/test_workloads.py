@@ -15,6 +15,7 @@ from podiumd_tests.json_data import section
 from podiumd_tests.kube import Kube
 from podiumd_tests.kube import KubeError
 from podiumd_tests.workloads import SCALED_FROM
+from podiumd_tests.workloads import SOLO_CHANGED
 from podiumd_tests.workloads import ClusterState
 from podiumd_tests.workloads import Operated
 from podiumd_tests.workloads import chart_version
@@ -35,6 +36,8 @@ from podiumd_tests.workloads import run_cronjob
 from podiumd_tests.workloads import scaled
 from podiumd_tests.workloads import scaled_leftovers
 from podiumd_tests.workloads import skip_older_than
+from podiumd_tests.workloads import solo_changed
+from podiumd_tests.workloads import solo_leftovers
 from podiumd_tests.workloads import unhealthy_pods
 from podiumd_tests.workloads import unready_workloads
 
@@ -150,6 +153,39 @@ def test_scaled_records_and_restores_the_replicas_also_when_the_block_fails(monk
         ["scale", "deployment/openzaak", "--replicas=2"],
         ["annotate", "deployment/openzaak", f"{SCALED_FROM}-"],
     ]
+
+
+MODEL = "app.models.Config"
+RECORD = {"old": {"timeout": 15}, "applied": {"timeout": 1}}
+
+
+def test_solo_changed_records_and_restores_the_fields_also_when_the_block_fails(monkeypatch, fake_runner):
+    monkeypatch.setattr(workloads, "new_run_id", lambda: "2610071230abcd")
+    snippets = []
+    monkeypatch.setattr(workloads, "run_snippet", lambda _kube, *call: snippets.append(call) or {"record": RECORD})
+    fake_runner.answers = {"annotate": (0, "")}
+    with pytest.raises(RuntimeError), solo_changed(Kube("ctx", "podiumd", fake_runner), "app", MODEL, {"timeout": 1}):
+        raise RuntimeError
+    key = f"{SOLO_CHANGED}config"
+    change = json.dumps({"model": MODEL, "record": RECORD})
+    assert [c[5:] for c in fake_runner.calls] == [
+        ["annotate", "--overwrite", "deployment/app", f"{key}=ptest-2610071230abcd {change}"],
+        ["annotate", "deployment/app", f"{key}-"],
+    ]
+    assert snippets == [
+        ("app", "solo_config", {"action": "apply", "configs": {MODEL: {"timeout": 1}}}),
+        ("app", "solo_config", {"action": "remove", "configs": {MODEL: {"timeout": 1}}, "record": RECORD}),
+    ]
+
+
+def test_solo_leftovers_reads_each_recorded_change(env_factory, fake_runner):
+    change = f"ptest-x {json.dumps({'model': MODEL, 'record': RECORD})}"
+    app = {"kind": "Deployment", "metadata": {"name": "app", "annotations": {f"{SOLO_CHANGED}config": change}}}
+    fake_runner.answers = {
+        "get deployments": (0, json.dumps({"items": [app, workload("Deployment", "other")]})),
+        "get statefulsets": (0, json.dumps({"items": []})),
+    }
+    assert solo_leftovers(env_factory()) == [("app", "ptest-x", MODEL, RECORD)]
 
 
 @pytest.mark.parametrize(

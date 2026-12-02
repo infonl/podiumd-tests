@@ -19,7 +19,7 @@ Scenarios: test functions; Tests: the runs pytest collects.
 | A productaanvraag becomes a zaak in ZAC | `productaanvraag` | 19 | 21 |
 | ZAC mails an ontvangstbevestiging for a productaanvraag | `ontvangstbevestiging` | 5 | 6 |
 | A zaak shows in Open Inwoner's Mijn zaken | `mijn-zaken` | 17 | 30 |
-| A question asked in Open Inwoner reaches the KCC | `portaal-vragen` | 6 | 9 |
+| A question asked in Open Inwoner reaches the KCC | `portaal-vragen` | 7 | 10 |
 | A zaak's status or document informs the inwoner through the portal and OMC | `portaal-notificaties` | 3 | 6 |
 | OMC informs the inwoner of a zaak through Notify | `omc-zaak` | 16 | 17 |
 | OMC delivers an Open VTB bericht to the Berichtenbox or by e-mail | `omc-bericht` | 5 | 5 |
@@ -440,6 +440,7 @@ Steps, the scenario of `tests/integration/test_portaal_openklant.py::test_questi
 | [test_portaal_openklant.py::test_anonymous_question_reaches_open_klant](../tests/integration/test_portaal_openklant.py) | Without a login, the contact form sends the question to Open Klant with the name and e-mail address, no partij. | core |  |
 | [test_portaal_openklant.py::test_company_question_reaches_open_klant](../tests/integration/test_portaal_openklant.py) | After an eHerkenning login, the contact form sends the question to Open Klant as the vestiging's (TA reg-108, reg-109). | core |  |
 | [test_portaal_openklant.py::test_mijn_vragen_shows_more_than_one_page_of_questions](../tests/integration/test_portaal_openklant.py) | Mijn vragen lists every question of the inwoner or vestiging, also beyond the 25th. | core |  |
+| [test_portaal_openklant.py::test_mijn_vragen_warns_when_replies_are_missing](../tests/integration/test_portaal_openklant.py) | Mijn vragen warns that the overview is incomplete when looking the replies up runs out of time. | chaos |  |
 | [test_portaal_openklant.py::test_question_answered_in_ita_shows_as_answered](../tests/integration/test_portaal_openklant.py) | KISS lists an inwoner's question; the KCC user sees it in ITA and answers it; Mijn vragen shows the answer. | core |  |
 | [test_portaal_openklant.py::test_question_from_the_portal_shows_in_zac](../tests/integration/test_portaal_openklant.py) | A question the inwoner asks in Mijn vragen or on a zaak is among the inwoner's contactmomenten in ZAC. | core |  |
 | [test_portaal_openklant.py::test_question_shows_in_mijn_vragen](../tests/integration/test_portaal_openklant.py) | A question asked in Mijn vragen becomes a klantcontact with a taak in Open Klant, listed unanswered (TA int-182). | core |  |

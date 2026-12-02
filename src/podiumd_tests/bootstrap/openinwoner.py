@@ -9,6 +9,7 @@ SITE_CONFIGURATION = "open_inwoner.configurations.models.SiteConfiguration"
 OPENZAAK_CONFIG = "open_inwoner.openzaak.models.OpenZaakConfig"
 HAALCENTRAAL_CONFIG = "open_inwoner.haalcentraal.models.HaalCentraalConfig"
 KVK_CONFIG = "open_inwoner.kvk.models.KvKConfig"
+OPENKLANT2_CONFIG = "open_inwoner.openklant.models.OpenKlant2Config"
 # The "Mijn vragen" page of Open Inwoner's setup_configuration (reverse_id mijn-vragen).
 MIJN_VRAGEN = {
     "slug": "contactmomenten",

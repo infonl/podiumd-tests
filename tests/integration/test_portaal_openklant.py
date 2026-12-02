@@ -17,7 +17,9 @@ import pytest
 
 from playwright.sync_api import expect
 
+from podiumd_tests import openinwoner as oi
 from podiumd_tests.auth.keycloak_admin import user_email
+from podiumd_tests.bootstrap.openinwoner import OPENKLANT2_CONFIG
 from podiumd_tests.bootstrap.steps import IDENTITIES
 from podiumd_tests.bootstrap.steps import ITA_GROEP
 from podiumd_tests.bootstrap.steps import KCC
@@ -31,18 +33,6 @@ from podiumd_tests.kcc import kiss_contactverzoeken
 from podiumd_tests.kcc import kiss_partijen
 from podiumd_tests.mailpit import forget_mails
 from podiumd_tests.mailpit import quoted
-from podiumd_tests.openinwoner import LOGINS
-from podiumd_tests.openinwoner import MIJN_VRAGEN
-from podiumd_tests.openinwoner import MIJN_ZAKEN_WIRING
-from podiumd_tests.openinwoner import OI_MANUAL
-from podiumd_tests.openinwoner import OI_TESTSCRIPT
-from podiumd_tests.openinwoner import ask_about_zaak
-from podiumd_tests.openinwoner import ask_anonymously
-from podiumd_tests.openinwoner import forget_questions
-from podiumd_tests.openinwoner import open_zaak_status
-from podiumd_tests.openinwoner import openklant_settings
-from podiumd_tests.openinwoner import portal_login
-from podiumd_tests.openinwoner import portal_zaak
 from podiumd_tests.responses import expect_status
 from podiumd_tests.seed import openklant as openklant_seed
 from podiumd_tests.seed.objecten import clean_up_logboek
@@ -50,6 +40,7 @@ from podiumd_tests.seed.objecten import objecttype_url
 from podiumd_tests.sources import regressietestscript
 from podiumd_tests.wait import wait_until
 from podiumd_tests.workloads import is_older_than
+from podiumd_tests.workloads import solo_changed
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -85,6 +76,8 @@ ANSWER_KANAAL = "telefoon"
 PARTIJ_KEY = {"inwoner": "bsn", "bedrijf": "vestigingsnummer"}
 # PodiumD 3.3.0 showed at most 25 questions.
 MANY_QUESTIONS = 26
+# Replies to this many questions take one worker about 3 s to look up, three times Open Inwoner's shortest budget.
+INCOMPLETE_QUESTIONS = 40
 
 
 def clean_up_question(podiumd_env: Environment, openklant: ApiClient, registry: ResourceRegistry, vraag: str) -> None:
@@ -113,8 +106,8 @@ def asked_by(openklant: ApiClient, vraag: str) -> set[str]:
 
 def ask_in_mijn_vragen(page: Page, podiumd_env: Environment, vraag: str) -> Locator:
     """Log the inwoner in, ask the question in Mijn vragen; its card in the reloaded list."""
-    mijn_vragen = podiumd_env.profile.urls["openinwoner"] + MIJN_VRAGEN
-    portal_login(page, podiumd_env, "digid", INWONER, MIJN_VRAGEN)
+    mijn_vragen = podiumd_env.profile.urls["openinwoner"] + oi.MIJN_VRAGEN
+    oi.portal_login(page, podiumd_env, "digid", INWONER, oi.MIJN_VRAGEN)
     page.locator('select[name="subject"]').select_option(label=SUBJECT)
     page.locator('textarea[name="question"]').fill(vraag)
     email = page.locator('form:has(textarea[name="question"]) input[name="email"]')
@@ -135,7 +128,7 @@ def ask_in_mijn_vragen(page: Page, podiumd_env: Environment, vraag: str) -> Loca
     "An inwoner asks a question through the portal's contact form and sees it in Mijn vragen.",
 )
 @pytest.mark.source(
-    OI_MANUAL,
+    oi.OI_MANUAL,
     "9.1.2: a question becomes a klantcontact on the Mijn vragen kanaal, with an interne taak for the Mijn vragen"
     " actor.",
 )
@@ -163,7 +156,7 @@ def test_question_shows_in_mijn_vragen(
     assert asked_by(openklant, vraag) & set(openklant_seed.partijen_of(openklant, bsn)), (
         "the question is not the inwoner's"
     )
-    settings = openklant_settings(podiumd_env, "mijn_vragen_kanaal", "mijn_vragen_actor")
+    settings = oi.openklant_settings(podiumd_env, "mijn_vragen_kanaal", "mijn_vragen_actor")
     question = question_in_open_klant(openklant, vraag)
     assert question["kanaal"] == settings["mijn_vragen_kanaal"]
     taken = openklant_seed.expanded(openklant, str(question["url"]), "leiddeTotInterneTaken")
@@ -195,7 +188,7 @@ def test_company_question_reaches_open_klant(
     vestiging = BEDRIJF.attributes["vestigingsnummer"][0]
     vraag = registry.tagged("bedrijfsvraag")
     clean_up_question(podiumd_env, openklant, registry, vraag)
-    portal_login(page, podiumd_env, "eherkenning", BEDRIJF, "/contactformulier/")
+    oi.portal_login(page, podiumd_env, "eherkenning", BEDRIJF, "/contactformulier/")
     form = page.locator("#contactmoment-form")
     form.locator('select[name="subject"]').select_option(label=SUBJECT)
     form.locator('textarea[name="question"]').fill(vraag)
@@ -228,7 +221,7 @@ def test_anonymous_question_reaches_open_klant(
     vraag = registry.tagged("anonieme-vraag")
     adres = f"{vraag}@example.invalid"
     clean_up_question(podiumd_env, openklant, registry, vraag)
-    ask_anonymously(page, podiumd_env, SUBJECT, vraag, adres)
+    oi.ask_anonymously(page, podiumd_env, SUBJECT, vraag, adres)
     betrokkene = openklant_seed.expanded(
         openklant, str(question_in_open_klant(openklant, vraag)["url"]), "hadBetrokkenen"
     )[0]
@@ -237,14 +230,37 @@ def test_anonymous_question_reaches_open_klant(
     assert [openklant.get(str(a["url"]))["adres"] for a in entries(betrokkene["digitaleAdressen"])] == [adres]
 
 
+def _logged_in_with_questions(
+    page: Page,
+    podiumd_env: Environment,
+    openklant: ApiClient,
+    registry: ResourceRegistry,
+    who: str,
+    tag: str,
+    count: int,
+) -> set[str]:
+    """Log the inwoner or company in and give its partij count questions in Open Klant; their texts."""
+    identity, method = oi.LOGINS[who]
+    oi.portal_login(page, podiumd_env, method, identity, oi.MIJN_VRAGEN)
+    partijen = openklant_seed.partijen_of(openklant, identity.attributes[PARTIJ_KEY[who]][0])
+    assert len(partijen) == 1, f"{who} has {len(partijen)} partijen in Open Klant"
+    partij = {"uuid": partijen[0].rsplit("/", 1)[-1]}
+    for number in range(count):
+        question = openklant_seed.make_klantcontact(
+            openklant, registry, kanaal="contactformulier", onderwerp=SUBJECT, inhoud=f"{tag}-{number}"
+        )
+        openklant_seed.make_betrokkene(openklant, registry, question, partij)
+    oi.forget_questions(podiumd_env, partij["uuid"])
+    return {f"{tag}-{number}" for number in range(count)}
+
+
 @pytest.mark.tc("OI-040", "OI-081")
-@pytest.mark.parametrize("who", sorted(LOGINS))
+@pytest.mark.parametrize("who", sorted(oi.LOGINS))
 @pytest.mark.source(
     "draaiboek OI-040, OI-081", "Since PodiumD 3.3.0: more than 25 contactmomenten are shown correctly."
 )
-# openinwoner.PORTAAL would be this module's 51st imported name (WPS203).
 @pytest.mark.source(
-    regressietestscript("Portaal"),
+    oi.PORTAAL,
     "nav PodiumD v3.3.0: meer dan 25 contactmomenten worden correct weergegeven (Contacten van bedrijf inzien)",
 )
 @pytest.mark.scenario("""
@@ -261,21 +277,10 @@ def test_mijn_vragen_shows_more_than_one_page_of_questions(  # fixtures and a pa
     who: str,
 ) -> None:
     """Mijn vragen lists every question of the inwoner or vestiging, also beyond the 25th."""
-    identity, method = LOGINS[who]
-    need_bootstrap(identity.name, *PORTAL_WIRING)
-    mijn_vragen = podiumd_env.profile.urls["openinwoner"] + MIJN_VRAGEN
-    portal_login(page, podiumd_env, method, identity, MIJN_VRAGEN)
-    partijen = openklant_seed.partijen_of(openklant, identity.attributes[PARTIJ_KEY[who]][0])
-    assert len(partijen) == 1, f"{who} has {len(partijen)} partijen in Open Klant"
-    partij = {"uuid": partijen[0].rsplit("/", 1)[-1]}
+    need_bootstrap(oi.LOGINS[who][0].name, *PORTAL_WIRING)
+    mijn_vragen = podiumd_env.profile.urls["openinwoner"] + oi.MIJN_VRAGEN
     tag = registry.tagged("veel-vragen")
-    for number in range(MANY_QUESTIONS):
-        question = openklant_seed.make_klantcontact(
-            openklant, registry, kanaal="contactformulier", onderwerp=SUBJECT, inhoud=f"{tag}-{number}"
-        )
-        openklant_seed.make_betrokkene(openklant, registry, question, partij)
-    expected = {f"{tag}-{number}" for number in range(MANY_QUESTIONS)}
-    forget_questions(podiumd_env, partij["uuid"])
+    expected = _logged_in_with_questions(page, podiumd_env, openklant, registry, who, tag, MANY_QUESTIONS)
 
     def walk() -> set[str]:
         """The tagged questions on all pages; 9 per page, and a page number past the last answers 404."""
@@ -291,6 +296,45 @@ def test_mijn_vragen_shows_more_than_one_page_of_questions(  # fixtures and a pa
 
     # Other tests add and delete questions of this inwoner meanwhile; that shifts the pages during a walk.
     wait_until(walk, timeout=60, description=f"every {tag} question in Mijn vragen")
+
+
+@pytest.mark.destructive
+@pytest.mark.requires("cluster")
+@pytest.mark.source(
+    oi.OI_TESTSCRIPT,
+    "F5 Laat het ophalen van een of meer reacties binnen een gesprek mislukken. Open 'Mijn vragen'. De lijst toont"
+    " een melding dat het overzicht onvolledig is.",
+)
+@pytest.mark.scenario("""
+    Given an inwoner with 40 questions in Open Klant
+    And Open Inwoner may look the replies to questions up for 1 second only
+    When the inwoner opens Mijn vragen
+    Then the page warns that not all questions could be fetched, and offers to try again
+""")
+def test_mijn_vragen_warns_when_replies_are_missing(
+    page: Page,
+    podiumd_env: Environment,
+    openklant: ApiClient,
+    registry: ResourceRegistry,
+    need_bootstrap: Callable[..., None],
+) -> None:
+    """Mijn vragen warns that the overview is incomplete when looking the replies up runs out of time."""
+    need_bootstrap(INWONER.name, *PORTAL_WIRING)
+    mijn_vragen = podiumd_env.profile.urls["openinwoner"] + oi.MIJN_VRAGEN
+    tag = registry.tagged("onvolledig")
+    _logged_in_with_questions(page, podiumd_env, openklant, registry, "inwoner", tag, INCOMPLETE_QUESTIONS)
+    warning = page.locator(".notification", has_text="Niet alle vragen konden worden opgehaald")
+
+    def is_warned() -> bool:
+        # Each Open Inwoner process caches its configuration for 5 s; an incomplete overview is not cached.
+        page.goto(mijn_vragen)
+        return warning.count() > 0
+
+    # One worker for at most 1 s, where the replies of INCOMPLETE_QUESTIONS take about 3 s.
+    fields: dict[str, object] = {"vragen_fetch_timeout": 1, "vragen_num_workers": 1}
+    with solo_changed(podiumd_env.kube, podiumd_env.deployment_for("openinwoner"), OPENKLANT2_CONFIG, fields):
+        wait_until(is_warned, timeout=30, description="the incomplete-overview warning in Mijn vragen")
+        expect(warning.get_by_text("Opnieuw proberen")).to_be_visible()
 
 
 def _taak_of_kcc_groep(
@@ -339,7 +383,7 @@ def _answer(
 def _expect_answered(page: Page, podiumd_env: Environment, vraag: str, antwoorden: list[str], status: str) -> None:
     """Mijn vragen shows the question with the status (a regex), and its page every answer."""
     page.context.clear_cookies()
-    portal_login(page, podiumd_env, "digid", INWONER, MIJN_VRAGEN)
+    oi.portal_login(page, podiumd_env, "digid", INWONER, oi.MIJN_VRAGEN)
     card = page.locator(".card", has_text=vraag)
     expect(card).to_contain_text(re.compile(status))
     if "Afgehandeld" not in status:
@@ -376,7 +420,7 @@ def _kcc_finds_question(
     "A contactmoment the KCC registers in ITA shows the inwoner's question as answered, with the answer, in Mijn vragen.",
 )
 @pytest.mark.source(
-    OI_MANUAL, "9.1.2: Mijn vragen fetches questions and answers of every kanaal, not only the Mijn vragen kanaal."
+    oi.OI_MANUAL, "9.1.2: Mijn vragen fetches questions and answers of every kanaal, not only the Mijn vragen kanaal."
 )
 @pytest.mark.source(
     "upstream klantinteractie-servicesysteem/KISS-frontend docs/decision-record/contactverzoeken.md",
@@ -386,9 +430,9 @@ def _kcc_finds_question(
     regressietestscript("ITA"),
     "A contactmoment in ITA without closing answers the portal's contactverzoek: the portal shows it answered.",
 )
-@pytest.mark.source(OI_TESTSCRIPT, "F2 Open een vraag met meerdere antwoorden.")
+@pytest.mark.source(oi.OI_TESTSCRIPT, "F2 Open een vraag met meerdere antwoorden.")
 @pytest.mark.source(
-    OI_TESTSCRIPT, "F3 Verwerk alle interne taken van een vraag. Controleer de status vóór en na de laatste taak."
+    oi.OI_TESTSCRIPT, "F3 Verwerk alle interne taken van een vraag. Controleer de status vóór en na de laatste taak."
 )
 @pytest.mark.scenario("""
     Given an inwoner asked a question in Mijn vragen, with a second interne taak when it is to be closed
@@ -428,12 +472,12 @@ def test_question_answered_in_ita_shows_as_answered(  # fixtures and a parameter
     older = is_older_than(podiumd_env, "openinwoner", (2, 5, 0))
     kanaal = question["kanaal"] if older else ANSWER_KANAAL
     partij = _answer(ita, ita_url, openklant, registry, question, taak, antwoorden, str(kanaal), close=close)
-    forget_questions(podiumd_env, partij)
+    oi.forget_questions(podiumd_env, partij)
     _expect_answered(page, podiumd_env, vraag, antwoorden, "Beantwoord")
     assert openklant.get(str(taak["url"]))["status"] == status
     if tweede:
         openklant_seed.close_internetaak(openklant, tweede)
-        forget_questions(podiumd_env, partij)
+        oi.forget_questions(podiumd_env, partij)
         _expect_answered(page, podiumd_env, vraag, antwoorden, "Beantwoord|Afgehandeld" if older else "Afgehandeld")
 
 
@@ -447,10 +491,10 @@ def _ask_on_zaak(
     vraag: str,
 ) -> JsonObject:
     """Log the inwoner in, ask the question on a new zaak's status page; its klantcontact in Open Klant."""
-    zaak = portal_zaak(openzaak, registry, parts)
+    zaak = oi.portal_zaak(openzaak, registry, parts)
     openklant_seed.clean_up_object_klantcontacten(openklant, registry, str(zaak["uuid"]))
-    open_zaak_status(page, podiumd_env, zaak)
-    ask_about_zaak(page, vraag)
+    oi.open_zaak_status(page, podiumd_env, zaak)
+    oi.ask_about_zaak(page, vraag)
     found = wait_until(
         lambda: openklant_seed.object_klantcontacten(openklant, str(zaak["uuid"])),
         timeout=30,
@@ -464,7 +508,7 @@ def _ask_on_zaak(
 @pytest.mark.parametrize("where", ["mijn-vragen", "zaak"])
 @pytest.mark.source("draaiboek ZAC-067", "The portal can submit contact requests, and they arrive in ZAC.")
 @pytest.mark.source(
-    regressietestscript("Portaal"),
+    oi.PORTAAL,
     "Een burger kan een vraag stellen naar aanleiding van een zaak: contactverzoek in het bronsysteem (ZAC),"
     " gerelateerd aan de zaak",
 )
@@ -489,7 +533,7 @@ def test_question_from_the_portal_shows_in_zac(  # fixtures and a parameter
     ZAC shows a klantcontact's onderwerp as its text, and pages over partijen, not contactmomenten:
     the inwoner's one partij is page 0.
     """
-    need_bootstrap(INWONER.name, *PORTAL_WIRING, *MIJN_ZAKEN_WIRING, "openinwoner-zaaktype-config")
+    need_bootstrap(INWONER.name, *PORTAL_WIRING, *oi.MIJN_ZAKEN_WIRING, "openinwoner-zaaktype-config")
     vraag = registry.tagged(f"zac-vraag-{where}")
     if where == "zaak":
         question = _ask_on_zaak(page, podiumd_env, openklant, openzaak, registry, parts, vraag)

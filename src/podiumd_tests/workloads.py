@@ -28,6 +28,7 @@ import pytest
 import yaml
 
 from podiumd_tests.defects import DefectSymptomError
+from podiumd_tests.django_snippets import run_snippet
 from podiumd_tests.json_data import JsonObject
 from podiumd_tests.json_data import entries
 from podiumd_tests.json_data import section
@@ -303,6 +304,65 @@ def scaled_leftovers(env: Environment) -> list[tuple[str, str, int]]:
         workload = f"{str(item.get('kind')).lower()}/{metadata_name(item)}"
         if replicas.isdigit():
             found.append((workload, tag, int(replicas)))
+    return found
+
+
+# Set on a Django Deployment while a test has changed fields of a django-solo model, one key per model:
+# "<tag> <JSON {model, record of snippet solo_config}>"; sweep sets the fields back once the tag is stale.
+SOLO_CHANGED = "podiumd-tests/solo-"
+
+
+def _solo_key(model: str) -> str:
+    return f"{SOLO_CHANGED}{model.rsplit('.', 1)[-1].lower()}"
+
+
+@contextmanager
+def solo_changed(kube: Kube, deployment: str, model: str, fields: dict[str, object]) -> Generator[None]:
+    """Run the block with fields of a django-solo model set in the Deployment; afterwards set back what it changed.
+
+    Not for secret fields: anyone who may read the Deployment reads the record.
+    """
+    params: dict[str, object] = {"action": "apply", "configs": {model: fields}}
+    record = section(cast("JsonObject", run_snippet(kube, deployment, "solo_config", params)), "record")
+    with ExitStack() as stack:
+        stack.callback(restore_solo, kube, deployment, model, record)
+        change = json.dumps({"model": model, "record": record})
+        kube.run(
+            "annotate",
+            "--overwrite",
+            f"deployment/{deployment}",
+            f"{_solo_key(model)}={run_tag(new_run_id())} {change}",
+        )
+        yield
+
+
+def restore_solo(kube: Kube, deployment: str, model: str, record: JsonObject) -> None:
+    """Set back the recorded fields that still hold the value set, then remove the Deployment's SOLO_CHANGED key."""
+    params: dict[str, object] = {"action": "remove", "configs": {model: section(record, "applied")}, "record": record}
+    run_snippet(kube, deployment, "solo_config", params)
+    kube.run("annotate", f"deployment/{deployment}", f"{_solo_key(model)}-")
+
+
+class SoloChange(NamedTuple):
+    """A change of a django-solo model that a SOLO_CHANGED key records."""
+
+    deployment: str
+    tag: str
+    model: str
+    record: JsonObject
+
+
+def solo_leftovers(env: Environment) -> list[SoloChange]:
+    """Return each change a SOLO_CHANGED key records."""
+    found: list[SoloChange] = []
+    for item in env.workloads([env.profile.kube.namespace]):
+        annotations = section(section(item, "metadata"), "annotations")
+        for key, value in annotations.items():
+            if item.get("kind") == "Deployment" and key.startswith(SOLO_CHANGED):
+                tag, _, recorded = str(value).partition(" ")
+                change = cast("JsonObject", json.loads(recorded))
+                model, record = str(change["model"]), section(change, "record")
+                found.append(SoloChange(metadata_name(item), tag, model, record))
     return found
 
 
