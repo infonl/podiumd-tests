@@ -12,14 +12,14 @@ component and integration, without and with the destructive tests; the test suit
 | Tier | Tests | Scenarios | Expected failures |
 | --- | --- | --- | --- |
 | smoke | 247 | 45 | 12 |
-| component | 1062 | 616 | 85 |
+| component | 1095 | 622 | 85 |
 | integration | 287 | 159 | 45 |
 | perf | 80 | 9 | 0 |
-| **full tier** | **1481** | **757** | **109** |
-| **chaos tier** | **115** | **63** | **33** |
-| **test suite** | **1676** | **829** | **142** |
+| **full tier** | **1513** | **762** | **109** |
+| **chaos tier** | **116** | **64** | **33** |
+| **test suite** | **1709** | **835** | **142** |
 
-Unit tests (`unit_tests/`, functions): 1156. Perf endpoints (`perf/runs.py`): 32.
+Unit tests (`unit_tests/`, functions): 1162. Perf endpoints (`perf/runs.py`): 32.
 
 ## Per area
 
@@ -41,19 +41,19 @@ Unit tests (`unit_tests/`, functions): 1156. Perf endpoints (`perf/runs.py`): 32
 | component | frankgateway | 8 | 2 |
 | component | ita | 46 | 31 |
 | component | keycloak | 28 | 17 |
-| component | kiss | 66 | 22 |
+| component | kiss | 67 | 23 |
 | component | objecten | 18 | 8 |
 | component | omc | 3 | 2 |
 | component | openarchiefbeheer | 42 | 34 |
 | component | openbeheer | 4 | 4 |
 | component | openformulieren | 12 | 9 |
-| component | openinwoner | 37 | 25 |
+| component | openinwoner | 41 | 28 |
 | component | openklant | 15 | 11 |
 | component | opennotificaties | 12 | 8 |
 | component | openvtb | 16 | 9 |
 | component | openzaak | 178 | 78 |
 | component | pabc | 10 | 10 |
-| component | platform | 84 | 23 |
+| component | platform | 112 | 25 |
 | component | referentielijsten | 2 | 2 |
 | component | zaakbrug | 16 | 12 |
 | component | zac | 381 | 279 |
@@ -111,7 +111,7 @@ The origin of each test's first source marker (`sources.ORIGINS`).
 | Origin | Tests |
 | --- | --- |
 | DS | 11 |
-| Dimpact | 62 |
+| Dimpact | 98 |
 | EX | 18 |
 | Jira | 7 |
 | MK | 45 |
@@ -120,7 +120,7 @@ The origin of each test's first source marker (`sources.ORIGINS`).
 | PI | 53 |
 | POO | 10 |
 | PZW | 46 |
-| TA | 281 |
+| TA | 278 |
 | ZAC | 10 |
 | draaiboek | 73 |
 | external | 216 |
