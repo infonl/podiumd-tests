@@ -13,7 +13,7 @@ Classes: **covered** (a test checks it), **extend** (add a step to the named tes
 | Architectuurkaders | 20 | 5 | 1 | 0 | 14 |
 | Formulier | 70 | 52 | 0 | 0 | 18 |
 | Portaal | 98 | 71 | 0 | 4 | 23 |
-| Open Inwoner 2.5.0 | 37 | 15 | 0 | 12 | 10 |
+| Open Inwoner 2.5.0 | 37 | 26 | 0 | 1 | 10 |
 | Contact (KISS) | 62 | 32 | 4 | 0 | 26 |
 | ITA | 24 | 24 | 0 | 0 | 0 |
 | ZAC | 66 | 56 | 0 | 4 | 6 |
@@ -22,7 +22,7 @@ Classes: **covered** (a test checks it), **extend** (add a step to the named tes
 | FB (functioneel beheer) | 17 | 12 | 0 | 0 | 5 |
 | Continuïteit - Connectiviteit | 58 | 24 | 14 | 2 | 18 |
 | Integratieteam | 18 | 12 | 0 | 5 | 1 |
-| **Total** | **521** | **350** | **21** | **28** | **122** |
+| **Total** | **521** | **361** | **21** | **17** | **122** |
 
 Three scenario headings in the export have no body (rules without scenarios); they are left out.
 
@@ -35,9 +35,8 @@ Work in this order; each batch is one or a few commits, each test gets `@pytest.
 3. **Portaal extends, inwoner and bedrijf** (27 + 10 of Open Inwoner 2.5.0, done; 742, 747, 789, 1022, 1027 and 1333 followed once bootstrap set Open Inwoner as on Dimpact's acceptance, see 9): mostly a bedrijf parameter on `test_portaal_zaken.py` tests (strict xfail open-inwoner-2 where the detail page is involved), closed zaken and the status filter in Mijn zaken, question click-through and listing on the zaak page, two answers and Afgehandeld after the last interne taak, phone number in the profile, vestigingsnummer, onderwerp search, page 2 after reload.
 4. **Formulier productaanvraag route** (10 extend, 2 new, done): DigiD and eHerkenning variants that register through Objecten to ZAC, zaakdata, toelichting, dates and vertrouwelijkheid, co-signing and unpaid forms on that route, PDF text content (needs a PDF text helper), point/line/polygon locations (line and polygon: strict xfail if the chain carries one point).
 5. **Continuïteit extends** (14, 2 new): Prometheus shows a stopped component (available replicas 0, one assertion for four scenarios), KISS zaak lookup and ZAC writes while Open Zaak is down, a form completes without Open Klant or Open Notificaties or Objecten, ZAC finds zaken made while Open Notificaties was down, BAG through a stopped outway; new: a form submitted while Open Zaak is down becomes a zaak afterwards, portal login and pages while Open Klant is down.
-6. **Open Inwoner admin and deployment** (new modules `tests/component/openinwoner/test_portaal_beheer.py` and `test_portaal_deployment.py`): admin menu groups, CMS draft delete, config checks incl. fetch_cases, zaaktypeconfig search on statustype, beat sentinel, upgrade-check, uwsgi lazy-apps, setup_configuration from YAML, user menu and side navigation (needs the mijn_vragen redirect page in bootstrap).
+6. **Open Inwoner admin and deployment** (done): `tests/component/openinwoner/test_portaal_beheer.py` (admin menu groups, CMS draft discard, configuration checks incl. fetch_cases, zaaktypeconfig search on a statustype; the Keycloak test admin is made superuser for the test and back at cleanup) and `test_portaal_deployment.py` (setup_configuration from YAML, beat sentinel, upgrade-check, uWSGI lazy-apps and segfaults); B2 and B12 in `test_portaal_zaken.py`. User menu and side navigation were done with 9. Left: F5 (plan 7).
 7. **Larger new work, needs a decision or setup first**:
-   - F11 BRP check (1271): the BRP wiring is in place (step openinwoner-settings).
    - Partial Open Klant failure message (F5): Cilium L7 deny, serial.
    - Metrics RED and Loki error-log check (3184-3201) in `tests/smoke/test_metrics.py`.
    - Open Inwoner version check (620), Open Archiefbeheer zaak link to ZAC (2573).
@@ -183,9 +182,9 @@ Work in this order; each batch is one or a few commits, each test gets `@pytest.
 
 | line | scenario | class | test or target | note |
 | --- | --- | --- | --- | --- |
-| 1184 | D1 admin menu groups | new | `oi/test_portaal_beheer.py` | staff login |
+| 1184 | D1 admin menu groups | covered | `oi/test_portaal_beheer.py::test_admin_menu_has_the_groups` | the six groups in order; subgroups under Gebruikers & Authenticatie, Modules and Beheer; "all known parts" not checked |
 | 1189 | D2 notification records with UUID | covered | `int/test_portaal_notificaties.py::test_portal_and_omc_both_inform` | |
-| 1194 | D3 setup_configuration from YAML | new | `oi/test_portaal_deployment.py` | read-only kubectl |
+| 1194 | D3 setup_configuration from YAML | covered | `oi/test_portaal_deployment.py::test_setup_configuration_takes_the_yaml_and_ignores_old_variables` | `--validate-only` in the web pod with SITE_CONFIG_ENABLE and ZGW_CONFIG_ENABLE set |
 | 1199 | D4 Open Klant api_key | covered | `oi/test_portaal_inwoner.py::test_mijn_vragen_answers` | auth_type and header_key via snippet |
 | 1204 | D5 javascript:/ftp: links removed by migration | not feasible | - | needs pre-upgrade data |
 | 1209 | D6 contrast | covered | `platform/test_toegankelijkheid.py::test_page_has_no_critical_wcag_violation[openinwoner]` | |
@@ -195,19 +194,19 @@ Work in this order; each batch is one or a few commits, each test gets `@pytest.
 | 1236 | F4 answer on question and zaak shown once | covered | `int/test_portaal_zaken.py::test_question_about_a_zaak_reaches_open_klant` | |
 | 1241 | F5 message on partly failed answers | new | `int/test_portaal_openklant.py` | Cilium L7 deny, serial |
 | 1251 | F7 show cases from date everywhere | covered | `int/test_portaal_zichtbaarheid.py::test_mijn_zaken_lists_only_zaken_the_inwoner_may_see` | search and direct link; notifications not checked |
-| 1256 | F8 delete unpublished CMS version | new | `oi/test_portaal_beheer.py` | throwaway page |
-| 1271, 1358 | F11 config checks, B10 fetch_cases | new | `oi/test_portaal_beheer.py::test_configuration_checks_pass` | |
-| 1281 | F13 zaaktypeconfig search on statustype | new | `oi/test_portaal_beheer.py` | |
+| 1256 | F8 delete unpublished CMS version | covered | `oi/test_portaal_beheer.py::test_unpublished_page_version_can_be_discarded` | throwaway page; the draft is discarded through the admin's discard form |
+| 1271, 1358 | F11 config checks, B10 fetch_cases | covered | `oi/test_portaal_beheer.py::test_configuration_checks_pass` | run in a Django shell as the admin runs them: podiumd leaves `settings.enableInteractiveChecks` (ENABLE_INTERACTIVE_CHECKS) off, so the admin lists no checks; the userfeed check from the user admin not checked |
+| 1281 | F13 zaaktypeconfig search on statustype | covered | `oi/test_portaal_beheer.py::test_zaaktype_configurations_are_found_by_a_statustype` | |
 | 1286 | F14 notification record outcome | covered | `int/test_portaal_notificaties.py::test_portal_and_omc_both_inform` | outcome only; payload search, is_valid and retention are admin checks (plan 6) |
-| 1291 | F15 beat sentinel | new | `oi/test_portaal_deployment.py` | |
-| 1301 | F17 upgrade-check | new | `oi/test_portaal_deployment.py` | |
-| 1313 | B1 uwsgi lazy-apps, no segfaults | new | `oi/test_portaal_deployment.py` | |
-| 1318 | B2 loading indicator on timeout | new | `int/test_portaal_zaken.py` | Playwright `page.route` |
+| 1291 | F15 beat sentinel | covered | `oi/test_portaal_deployment.py::test_beat_publishes_the_sentinel_every_minute` | crontab every minute and beat's liveness file under 90 s old; the Docker Compose healthcheck does not apply (podiumd's `beat.livenessProbe` is off by default) |
+| 1301 | F17 upgrade-check | covered | `oi/test_portaal_deployment.py::test_upgrade_check_records_the_running_version` | the image tag's version, recorded for each running web pod |
+| 1313 | B1 uwsgi lazy-apps, no segfaults | covered | `oi/test_portaal_deployment.py::test_web_server_has_no_segfaults`, `::test_web_server_runs_with_lazy_apps` | lazy-apps skips on minikube: podiumd-minikube starts /start.sh without `--lazy-apps` (`fork_open_inwoner_workers`) |
+| 1318 | B2 loading indicator on timeout | covered | `int/test_portaal_zaken.py::test_stalled_zaken_list_ends_with_an_error` | the Mijn zaken list request stalls (`page.route`); the page's 90 s XHR timeout is shortened to 3 s |
 | 1323 | B3 pdf/docx/png in samenwerking | covered | `int/test_portaal_samenwerken.py::test_begeleider_starts_a_samenwerking` | |
 | 1328 | B4 upload choice without catalogus URL | covered | `int/test_portaal_zaken.py::test_uploaded_document_reaches_the_zaak` | |
 | 1333 | B5 inbox breadcrumb | covered | `oi/test_portaal_inwoner.py::test_page_heading_matches_its_menu_item[inbox]` | Dimpact's acceptance has no inbox page: the test adds one and removes it |
 | 1348 | B8 page 2 after reload | covered | `int/test_portaal_zaken.py::test_open_and_closed_zaken_are_in_mijn_zaken` | |
-| 1368 | B12 upload API error in the log | new | `int/test_portaal_zaken.py` | |
+| 1368 | B12 upload API error in the log | covered | `int/test_portaal_zaken.py::test_refused_upload_logs_the_api_error` | a file name over 200 characters: the Documenten API refuses the titel with 400 |
 | 1266, 1276, 1296, 1306, 1338, 1343, 1353, 1363 | F10, F12, F16, F18, B6, B7, B9, B11 | not feasible | - | see table above |
 
 ## Contact (KISS) (lines 1373-1781)
