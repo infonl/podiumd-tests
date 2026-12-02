@@ -27,6 +27,7 @@ from podiumd_tests.defects import symptom
 from podiumd_tests.json_data import entries
 from podiumd_tests.json_data import section
 from podiumd_tests.oab import assign_coreviewer
+from podiumd_tests.oab import expect_review_queue_race
 from podiumd_tests.oab import forget_zaken
 from podiumd_tests.oab import is_review_queued_after_commit
 from podiumd_tests.oab import list_detail
@@ -254,12 +255,6 @@ def test_rejected_list_goes_back_to_the_record_manager(
     )
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="[open-archiefbeheer-1] Open Archiefbeheer 2.0.0 queues process_review_response inside the request's transaction"
-    " (destruction/api/serializers.py: .delay without on_commit); a quick worker finds no ReviewResponse (DoesNotExist)"
-    " and the list stays changes_requested; open-archiefbeheer#1103",
-)
 @pytest.mark.source(
     "podiumd-tests", "OAB queues the review response task before its commit, so the worker can miss the response."
 )
@@ -268,9 +263,11 @@ def test_rejected_list_goes_back_to_the_record_manager(
     When Open Archiefbeheer stores the answer
     Then it hands the answer to its worker only once the answer is stored
 """)
-def test_review_response_is_queued_after_its_commit(podiumd_env: Environment) -> None:
+def test_review_response_is_queued_after_its_commit(request: pytest.FixtureRequest, podiumd_env: Environment) -> None:
     """ReviewResponseSerializer.create queues its task with transaction.on_commit, so the worker finds the response."""
-    assert is_review_queued_after_commit(podiumd_env)
+    expect_review_queue_race(request, podiumd_env)
+    with symptom():
+        assert is_review_queued_after_commit(podiumd_env)
 
 
 @pytest.mark.tc("ABC-015")
@@ -548,6 +545,13 @@ def main_reviewer(oab: Callable[[str], requests.Session], api: str, lijst: str) 
     return section(reviewers[0], "user").get("username") if reviewers else None
 
 
+def reviewer_of(extra: JsonObject) -> object:
+    """The username of the reviewer a reassignment log entry names."""
+    assignee = section(extra, "assignee")
+    # Open Archiefbeheer 2.0 nests the user under "user"; 2.2 logs the user itself.
+    return (section(assignee, "user") or assignee).get("username")
+
+
 @pytest.mark.source(
     f"{UPSTREAM_E2E}/features/test_feature_list_reassign.py", "The record manager changes the reviewer of a list."
 )
@@ -595,7 +599,7 @@ def test_record_manager_assigns_another_reviewer(
                 "user": section(log, "user").get("username"),
                 "logged after the change began": datetime.fromisoformat(str(log["timestamp"])) >= before,
                 "reason": section(log, "extraData").get("comment"),
-                "reviewer": section(section(section(log, "extraData"), "assignee"), "user").get("username"),
+                "reviewer": reviewer_of(section(log, "extraData")),
             }
             for log in logged
         ] == [
