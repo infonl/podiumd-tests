@@ -717,9 +717,23 @@ def _compose_list(page: Page, identificatie: str, naam: str) -> None:
     dialog.get_by_role("button", name="Vernietigingslijst opstellen").click()
 
 
+def _expect_link_to_zac(page: Page, zac_url: str, zac: requests.Session, identificatie: str) -> None:
+    """The zaaknummer links to ZAC's route /zaken/<identificatie>, and ZAC finds the zaak by it.
+
+    ZAC answers 404 for an unknown identificatie; the test admin may lack rights on the test zaaktype (403).
+    """
+    expect(page.get_by_role("link", name=identificatie)).to_have_attribute("href", f"{zac_url}/zaken/{identificatie}")
+    expect_status(zac.get(f"{zac_url}/rest/zaken/zaak/id/{identificatie}"), HTTPStatus.OK, *REFUSED)
+
+
 @pytest.mark.ui
 @pytest.mark.tc("ABC-002")
+@pytest.mark.requires("zac")
 @REG_143
+@pytest.mark.source(
+    regressietestscript("ABC"),
+    "Vanuit een vernietigingslijst kan op een zaaknummer geklikt worden: het zaaksysteem opent die zaak (ZAC).",
+)
 @pytest.mark.scenario("""
     Given the record manager is logged in to Open Archiefbeheer
     When the record manager selects a closed zaak and makes a vernietigingslijst of it for the reviewer
@@ -727,16 +741,18 @@ def _compose_list(page: Page, identificatie: str, naam: str) -> None:
     And the list holds only that zaak
     When the record manager opens the list
     Then the page shows the list's name and the zaak
+    And the zaaknummer links to that zaak in ZAC
 """)
-def test_record_manager_creates_a_list_in_the_ui(
+def test_record_manager_creates_a_list_in_the_ui(  # fixtures
     page: Page,
     podiumd_env: Environment,
     oab: Callable[[str], requests.Session],
     api: str,
     zaak: JsonObject,
+    zac: requests.Session,
     registry: ResourceRegistry,
 ) -> None:
-    """The record manager selects the test's zaak in the UI and makes a list of it, which opens for editing (TA 143 ABC-001-003)."""
+    """The record manager makes a list of the test's zaak in the UI; its zaaknummer opens the zaak in ZAC (TA 143 ABC-001-003)."""
     oab("recordmanager")  # bootstraps the test user
     naam = registry.tagged(f"ui-lijst-{secrets.token_hex(3)}")
     ui_login(page, podiumd_env, "recordmanager")
@@ -751,7 +767,8 @@ def test_record_manager_creates_a_list_in_the_ui(
     assert zaken_on(oab, api, lijst) == [zaak["url"]]
     page.get_by_text(naam).click()
     expect(page.get_by_role("heading", name=naam)).to_be_visible()
-    expect(page.get_by_text(identificatie).first).to_be_visible()
+    # The zaak shows as its zaaknummer, a link.
+    _expect_link_to_zac(page, podiumd_env.profile.urls["zac"], zac, identificatie)
 
 
 @pytest.mark.ui

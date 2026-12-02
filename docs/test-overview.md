@@ -111,7 +111,7 @@ The origin of each test's first source marker (`sources.ORIGINS`).
 | Origin | Tests |
 | --- | --- |
 | DS | 11 |
-| Dimpact | 128 |
+| Dimpact | 129 |
 | EX | 18 |
 | Jira | 7 |
 | MK | 45 |
@@ -120,7 +120,7 @@ The origin of each test's first source marker (`sources.ORIGINS`).
 | PI | 53 |
 | POO | 10 |
 | PZW | 46 |
-| TA | 269 |
+| TA | 268 |
 | ZAC | 10 |
 | draaiboek | 69 |
 | external | 216 |
