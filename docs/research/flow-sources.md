@@ -97,10 +97,11 @@ section in the reason. Gaps closed:
 | Zaakspecifieke autorisatie opheffen | Lifting removes the medewerkers with the reden in the historie; marking again does not restore them | `test_zac_zaakspecifiek.py::test_marked_zaak_is_reached_only_by_its_behandelaar` (extended) |
 | Werken met een zaakspecifiek geautoriseerde zaak | A CMMN taak toegekend to a colleague gives access; that colleague cannot be detached while the taak is open, and can be after | `test_zac_zaakspecifiek.py::test_taak_of_a_marked_zaak_is_read_only_by_its_behandelaar` (extended) |
 | Taakgegevens | A taak switched off in the zaakafhandelparameters is not offered | `test_zac_taken.py::test_switched_off_taak_is_not_offered_or_started` (new) |
+| Inrichtingscheck | Reports two roltypen Initiator, Afgerond before the last statustype, only one part of zaakspecifieke autorisatie | `test_zac_catalogus.py::test_inrichtingscheck_reports_what_a_broken_zaaktype_lacks` (extended) |
 | Intake afronden | Not offered while an Aanvullende informatie taak is open | `test_zac_taken.py::test_aanvullende_informatie_with_opschorten_suspends_once_until_hervatten` (extended) |
 | Werk verdelen, vrijgeven | The reden is the toelichting in the zaak's historie | `test_zac_toekennen.py::test_zaken_from_the_list_are_assigned_and_released` (extended) |
 
-Gaps left: mailtemplate in use cannot be deleted; inrichtingscheck failure cases; zip download; BAG pand, openbare
+Gaps left: mailtemplate in use cannot be deleted; zip download; BAG pand, openbare
 ruimte and woonplaats; procesmodel fixed after the first zaak; besluit refuses a document of another type;
 waarschuwingsvenster above 31 days (`test_zac_beheer.py`, `test_zac_catalogus.py`, `test_zac_bag.py`,
 `test_zac_zaakafhandelparameters.py`, `test_zac_besluiten.py`).

@@ -158,18 +158,27 @@ BROKEN = {
     "statustypeAanvullendeInformatieVereist": dataclasses.replace(
         ZAC_TYPES, statustypen=("Intake", "In behandeling", "Afgerond")
     ),
+    "aantalInitiatorroltypen=2": dataclasses.replace(
+        ZAC_TYPES, roltypen=(*ZAC_TYPES.roltypen, ("Aanvrager", "initiator"))
+    ),
+    "statustypeAfgerondLaatsteVolgnummer": dataclasses.replace(
+        ZAC_TYPES, statustypen=("Intake", "Wacht op aanvullende informatie", "Afgerond", "In behandeling")
+    ),
+    # Only one of the two parts of zaakspecifieke autorisatie.
+    "heeftWaarschuwingen": dataclasses.replace(ZAC_TYPES, eigenschappen=("ZAAK_GEAUTORISEERD",)),
 }
 
 
 @pytest.mark.scenario("""
     Given ZAC's own catalogus has a zaaktype with every statustype and roltype ZAC needs
-    And one without roltype Behandelaar, one without roltype Initiator
-    And one without statustype Wacht op aanvullende informatie
+    And broken ones without roltype Behandelaar, without or with two roltypen Initiator
+    And one without statustype Wacht op aanvullende informatie, one with Afgerond before the last statustype
+    And one with only the eigenschap of zaakspecifieke autorisatie
     When the beheerder runs ZAC's inrichtingscheck
     Then it reports each broken zaaktype for what it lacks, besides what the complete one lacks
     And it finds the communicatiekanaal E-formulier, which it checks once, not per zaaktype
 """)
-def test_inrichtingscheck_rejects_a_zaaktype_without_behandelaar_initiator_or_aanvullende_informatie(
+def test_inrichtingscheck_reports_what_a_broken_zaaktype_lacks(
     podiumd_env: Environment,
     zac: requests.Session,
     urls: dict[str, str],
@@ -178,7 +187,10 @@ def test_inrichtingscheck_rejects_a_zaaktype_without_behandelaar_initiator_or_aa
     eigen_catalogus: JsonObject,
     registry: ResourceRegistry,
 ) -> None:
-    """ZAC's inrichtingscheck finds a missing Behandelaar, Initiator or Wacht op aanvullende informatie."""
+    """ZAC's inrichtingscheck reports each broken zaaktype for its roltypen, statustypen or zaakspecifieke autorisatie.
+
+    Two roltypen Behandelaar cannot be made: Open Zaak keeps a roltype omschrijving unique per zaaktype.
+    """
     zaaktypen = {
         lacks: publish_zac_zaaktype(
             podiumd_env, openzaak, registry, test_zaaktype, types=types, catalogus=eigen_catalogus["url"]
