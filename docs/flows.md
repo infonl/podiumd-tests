@@ -23,7 +23,7 @@ Scenarios: test functions; Tests: the runs pytest collects.
 | A zaak's status or document informs the inwoner through the portal and OMC | `portaal-notificaties` | 3 | 6 |
 | OMC informs the inwoner of a zaak through Notify | `omc-zaak` | 16 | 17 |
 | OMC delivers an Open VTB bericht to the Berichtenbox or by e-mail | `omc-bericht` | 5 | 5 |
-| A contactverzoek registered in KISS reaches ITA | `kiss-contactverzoek` | 4 | 8 |
+| A contactverzoek registered in KISS reaches ITA | `kiss-contactverzoek` | 4 | 9 |
 | A klantcontact about a zaak, in Open Klant and through KISS | `kiss-zaak` | 3 | 3 |
 | KISS finds kennisartikelen, VAC's and websites | `kiss-zoeken` | 5 | 10 |
 | Changes reach subscribers through Open Notificaties | `notificaties` | 17 | 21 |
@@ -592,15 +592,17 @@ flowchart LR
 Steps, the scenario of `tests/integration/test_kiss_contactverzoek.py::test_contactverzoek_from_kiss_shows_in_full_in_ita`:
 
 - Given the KCC medewerker is logged in to KISS and ITA
-- When the medewerker registers a contactverzoek for their groep in KISS
-- Then ITA's detail page shows its onderwerp, vraag, toelichting and the klant's name
+- And a zaak in Open Zaak
+- When the medewerker registers a contactverzoek about the zaak for their groep in KISS
+- Then ITA's detail page shows its onderwerp, vraag, toelichting, the klant's name and the zaak
+- And KISS lists the contactverzoek with the zaak
 
 | Test | Checks | Tier | Known issue |
 | --- | --- | --- | --- |
 | [test_kiss_contactverzoek.py::test_contactverzoek_for_a_klant_is_listed_for_that_klant](../tests/integration/test_kiss_contactverzoek.py) | KISS lists the klant's internetaak, then ITA's answers among the klant's klantcontacten with its status. | core |  |
 | [test_kiss_contactverzoek.py::test_contactverzoek_from_kiss_is_found_by_the_klants_adres](../tests/integration/test_kiss_contactverzoek.py) | postklantcontacten and postinternetaak with an actor; KISS's search by digitaal adres finds the internetaak. | core |  |
-| [test_kiss_contactverzoek.py::test_contactverzoek_from_kiss_shows_in_full_in_ita](../tests/integration/test_kiss_contactverzoek.py) | A contactverzoek registered through KISS for ITA_GROEP shows in full in ITA. | core |  |
-| [test_kiss_contactverzoek.py::test_contactverzoek_to_a_medewerker_from_the_smoelenboek](../tests/integration/test_kiss_contactverzoek.py) | KISS's medewerker search finds a smoelenboek entry by afdeling and groep; the internetaak goes to it and ITA_GROEP. | core |  |
+| [test_kiss_contactverzoek.py::test_contactverzoek_from_kiss_shows_in_full_in_ita](../tests/integration/test_kiss_contactverzoek.py) | A contactverzoek about a zaak registered through KISS for ITA_GROEP shows in full in ITA and with the zaak in KISS. | core |  |
+| [test_kiss_contactverzoek.py::test_contactverzoek_to_a_medewerker_from_the_smoelenboek](../tests/integration/test_kiss_contactverzoek.py) | KISS finds a smoelenboek entry by groep and each afdeling; the internetaak goes to it and the eenheid. | core |  |
 
 ## A klantcontact about a zaak, in Open Klant and through KISS
 
