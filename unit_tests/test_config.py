@@ -108,3 +108,9 @@ def test_main_checkout_of_a_worktree_is_the_repository_holding_its_git_dir(tmp_p
     (main / ".git").mkdir()
     (worktree / ".git").write_text(f"gitdir: {main}/.git/worktrees/agent-x\n", encoding="utf-8")
     assert (main_checkout(worktree), main_checkout(main)) == (main, main)
+
+
+def test_setting_list_splits_on_commas(profile_factory):
+    profile = profile_factory(settings={"admin_allowlist": "openzaak, objecten,"})
+    assert profile.setting_list("admin_allowlist") == ("openzaak", "objecten")
+    assert profile.setting_list("unset") == ()

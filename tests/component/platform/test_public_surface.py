@@ -17,11 +17,16 @@ import pytest
 from podiumd_tests.auth.keycloak import admin_realm_url
 from podiumd_tests.auth.keycloak_admin import realm_of
 from podiumd_tests.components import DJANGO_APPS
+from podiumd_tests.gateway import ADMIN_PATHS
+from podiumd_tests.gateway import has_snippets_filter
+from podiumd_tests.gateway import serving_rule
 from podiumd_tests.pytest_plugin import requiring
 from podiumd_tests.responses import REFUSED
 from podiumd_tests.responses import describe
 from podiumd_tests.responses import is_server_error
+from podiumd_tests.responses import url_host
 from podiumd_tests.seed.openzaak import ZAKEN
+from podiumd_tests.sources import regressietestscript
 
 if TYPE_CHECKING:
     import requests
@@ -56,6 +61,55 @@ def test_django_admin_is_not_public(http: requests.Session, urls: dict[str, str]
         assert LOGIN.search(response.url), f"{[r.url for r in response.history]} -> {response.url}"
         return
     assert response.status_code in REFUSED, describe(response)
+
+
+ADMIN_NOT_PUBLIC = pytest.mark.source(
+    regressietestscript("tests", "Integratieteam"),
+    "admin beheerfunctionaliteit is niet beschikbaar vanuit publiek internet",
+)
+
+
+@ADMIN_NOT_PUBLIC
+@pytest.mark.requires("cluster")
+@pytest.mark.parametrize("component", [requiring(c, c) for c in ADMIN_PATHS])
+@pytest.mark.scenario("""
+    Given an environment whose edge guards the admins with an IP allowlist
+    When the edge's routes are read
+    Then the route that serves each Django and Keycloak /admin, keycloak-admin and Grafana applies the allowlist
+""")
+def test_admin_route_applies_the_ip_allowlist(podiumd_env: Environment, urls: dict[str, str], component: str) -> None:
+    """The HTTPRoute rule serving the admin applies the profile's SnippetsFilter (settings.admin_allowlist_filter)."""
+    settings = podiumd_env.profile.settings
+    name = settings.get("admin_allowlist_filter")
+    if not name:
+        pytest.skip(
+            f"{podiumd_env.profile.name} declares no admin IP allowlist (profile setting admin_allowlist_filter)"
+        )
+    namespace = settings.get("edge_namespace", "ingress-basic")
+    host, path = url_host(urls[component]), ADMIN_PATHS[component]
+    rule = serving_rule(podiumd_env.kube.items("httproutes", namespace=namespace), host, path)
+    assert rule, f"no HTTPRoute in {namespace} serves {host}{path}"
+    assert has_snippets_filter(rule, name), f"the rule serving {host}{path} does not apply SnippetsFilter {name}"
+
+
+@ADMIN_NOT_PUBLIC
+@pytest.mark.parametrize("component", [requiring(c, c) for c in ADMIN_PATHS])
+@pytest.mark.scenario("""
+    Given an address outside the edge's admin IP allowlist
+    When it opens each Django and Keycloak /admin, keycloak-admin and Grafana
+    Then the edge refuses the request
+""")
+def test_admin_refuses_an_address_outside_the_allowlist(
+    podiumd_env: Environment, urls: dict[str, str], component: str
+) -> None:
+    """Through a proxy outside the allowlist (settings.admin_probe_proxy) the admin answers 403."""
+    proxy = podiumd_env.profile.settings.get("admin_probe_proxy")
+    if not proxy:
+        pytest.skip(f"{podiumd_env.profile.name} names no address outside the admin IP allowlist (admin_probe_proxy)")
+    http = podiumd_env.session()
+    http.proxies = {"http": proxy, "https": proxy}
+    response = http.get(f"{urls[component]}{ADMIN_PATHS[component]}", allow_redirects=False)
+    assert response.status_code == HTTPStatus.FORBIDDEN, describe(response)
 
 
 @pytest.mark.source(

@@ -157,6 +157,11 @@ class Profile:  # pylint: disable=too-many-instance-attributes  # mirrors the YA
         value = self.settings.get(name)
         return SHARED_ROOT / value if value else None
 
+    def setting_list(self, name: str) -> tuple[str, ...]:
+        """Return a comma-separated setting as its items; empty when unset."""
+        items = (item.strip() for item in self.settings.get(name, "").split(","))
+        return tuple(item for item in items if item)
+
     def is_allowed(self, setting: str) -> bool:
         """Whether an opt-in setting that changes the owner's configuration is "true"."""
         return self.settings.get(setting, "").lower() == "true"  # settings are strings

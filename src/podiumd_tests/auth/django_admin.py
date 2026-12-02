@@ -97,7 +97,7 @@ def superuser_login(
 
     Skips where the admin logs in through Keycloak only (settings.django_admin_sso_only).
     """
-    if component in env.profile.settings.get("django_admin_sso_only", "").split(","):
+    if component in env.profile.setting_list("django_admin_sso_only"):
         pytest.skip(f"{component}'s admin logs in through Keycloak only (settings.django_admin_sso_only)")
     step = DJANGO_ADMINS[component]
     need_bootstrap(step.name)

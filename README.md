@@ -241,6 +241,16 @@ without cluster access), set `PODIUMD_TESTS_SECRET_<NAME>`.
 `podiumd-tests env show <name>` prints a profile, with the source of each
 secret (never its value).
 
+### Settings
+
+`settings` holds non-secret values per environment. Those for the admin IP allowlist:
+
+| Setting | Effect | Default |
+| --- | --- | --- |
+| `admin_allowlist_filter` | Name of the NGF SnippetsFilter that limits the admins to an IP allowlist; the route test checks that every Django and Keycloak `/admin`, keycloak-admin and Grafana route applies it. | none: the test skips |
+| `edge_namespace` | Namespace of the edge's HTTPRoutes. | `ingress-basic` |
+| `admin_probe_proxy` | HTTP proxy at an address outside the allowlist; through it each admin must answer 403. | none: the test skips |
+
 ## PodiumD versions
 
 There is no list of supported versions and no test branches on a version
