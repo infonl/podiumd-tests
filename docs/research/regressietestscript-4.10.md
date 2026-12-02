@@ -11,7 +11,7 @@ Classes: **covered** (a test checks it), **extend** (add a step to the named tes
 | Feature | Scenarios | covered | extend | new | not feasible |
 | --- | --- | --- | --- | --- | --- |
 | Architectuurkaders | 20 | 5 | 1 | 0 | 14 |
-| Formulier | 70 | 40 | 10 | 2 | 18 |
+| Formulier | 70 | 52 | 0 | 0 | 18 |
 | Portaal | 98 | 63 | 5 | 10 | 20 |
 | Open Inwoner 2.5.0 | 37 | 11 | 1 | 15 | 10 |
 | Contact (KISS) | 62 | 31 | 4 | 1 | 26 |
@@ -22,7 +22,7 @@ Classes: **covered** (a test checks it), **extend** (add a step to the named tes
 | FB (functioneel beheer) | 17 | 12 | 0 | 0 | 5 |
 | Continuïteit - Connectiviteit | 58 | 24 | 14 | 2 | 18 |
 | Integratieteam | 18 | 11 | 1 | 5 | 1 |
-| **Total** | **521** | **324** | **38** | **40** | **119** |
+| **Total** | **521** | **336** | **28** | **38** | **119** |
 
 Three scenario headings in the export have no body (rules without scenarios); they are left out.
 
@@ -33,7 +33,7 @@ Work in this order; each batch is one or a few commits, each test gets `@pytest.
 1. **ITA logboek and answers** (8 extend, no new setup, done): `test_ita_zaak.py::test_logboek_lists_each_action` (empty logboek, contactmoment without closing, forward, notitie); `test_ita_herinnering.py::test_new_contactverzoek_is_mailed_to_its_actor` (toewijzen aan jezelf sends no mail); `test_portaal_openklant.py::test_question_answered_in_ita_shows_as_answered` (close no); `test_kiss_contactverzoek.py::test_contactverzoek_for_a_klant_is_listed_for_that_klant` (ITA answer shows in KISS, closed and not closed).
 2. **ZAC and Open Archiefbeheer extends** (12, done): refusals without groep or reden, vertrouwelijkheid from the zaaktype, omschrijving required, status Intake, second locatie, Excel and PowerPoint edits, closed zaak in the afgehandelde zaken search; co-reviewer mail, partial and full agreement with proposals.
 3. **Portaal extends, inwoner and bedrijf** (27 + 10 of Open Inwoner 2.5.0, done but 742, 747, 1022, 1027 (status filter off, shared OpenZaakConfig), 789 (BRP wiring, plan 7) and 1333 (no inbox page)): mostly a bedrijf parameter on `test_portaal_zaken.py` tests (strict xfail open-inwoner-2 where the detail page is involved), closed zaken and the status filter in Mijn zaken, question click-through and listing on the zaak page, two answers and Afgehandeld after the last interne taak, phone number in the profile, vestigingsnummer, onderwerp search, page 2 after reload.
-4. **Formulier productaanvraag route** (10 extend, 2 new): DigiD and eHerkenning variants that register through Objecten to ZAC, zaakdata, toelichting, dates and vertrouwelijkheid, co-signing and unpaid forms on that route, PDF text content (needs a PDF text helper), point/line/polygon locations (line and polygon: strict xfail if the chain carries one point).
+4. **Formulier productaanvraag route** (10 extend, 2 new, done): DigiD and eHerkenning variants that register through Objecten to ZAC, zaakdata, toelichting, dates and vertrouwelijkheid, co-signing and unpaid forms on that route, PDF text content (needs a PDF text helper), point/line/polygon locations (line and polygon: strict xfail if the chain carries one point).
 5. **Continuïteit extends** (14, 2 new): Prometheus shows a stopped component (available replicas 0, one assertion for four scenarios), KISS zaak lookup and ZAC writes while Open Zaak is down, a form completes without Open Klant or Open Notificaties or Objecten, ZAC finds zaken made while Open Notificaties was down, BAG through a stopped outway; new: a form submitted while Open Zaak is down becomes a zaak afterwards, portal login and pages while Open Klant is down.
 6. **Open Inwoner admin and deployment** (new modules `tests/component/openinwoner/test_portaal_beheer.py` and `test_portaal_deployment.py`): admin menu groups, CMS draft delete, config checks incl. fetch_cases, zaaktypeconfig search on statustype, beat sentinel, upgrade-check, uwsgi lazy-apps, setup_configuration from YAML, user menu and side navigation (needs the mijn_vragen redirect page in bootstrap).
 7. **Larger new work, needs a decision or setup first**:
@@ -88,34 +88,34 @@ Work in this order; each batch is one or a few commits, each test gets `@pytest.
 
 | line | scenario | class | test or target | note |
 | --- | --- | --- | --- | --- |
-| 127 | Form becomes a ZAC zaak, formulierdata in zaakdata | extend | `int/test_productaanvraag.py::test_new_form_becomes_a_zac_zaak` | assert zaakdata holds the submitted values |
+| 127 | Form becomes a ZAC zaak, formulierdata in zaakdata | covered | `int/test_productaanvraag.py::test_new_form_becomes_a_zac_zaak` | zaakdata holds the submitted values |
 | 133 | ZAC ontvangstbevestiging with zaaknummer | covered | `int/test_productaanvraag_bevestiging.py::test_zac_mails_the_initiator_an_ontvangstbevestiging` | |
-| 140 | DigiD: initiator in ZAC | extend | `int/test_formulier_login.py::test_digid_submission_has_the_inwoner_as_initiator` | productaanvraag-route variant (`auth_initiator=True`) |
-| 145 | On behalf of a company (KvK, vestiging, RSIN) | extend | `int/test_formulier_login.py::test_eherkenning_submission_has_the_vestiging_as_initiator` | productaanvraag-route variant; RSIN not checked |
+| 140 | DigiD: initiator in ZAC | covered | `int/test_formulier_login.py::test_digid_submission_has_the_inwoner_as_initiator` | route zgw and productaanvraag |
+| 145 | On behalf of a company (KvK, vestiging, RSIN) | covered | `int/test_formulier_login.py::test_eherkenning_submission_has_the_vestiging_as_initiator` | route zgw and productaanvraag (strict xfail podiumd-chart-42 where Objecten's schema has oneOf); RSIN not checked |
 | 151 | Zaaktype matches the form | covered | `int/test_formulier_zaak.py::test_submission_creates_a_zaak_with_the_form_pdf` | |
-| 156 | Toelichting from form data | extend | `int/test_productaanvraag.py::test_new_form_becomes_a_zac_zaak` | form variable into toelichting |
+| 156 | Toelichting from form data | covered | `int/test_productaanvraag.py::test_new_form_becomes_a_zac_zaak` | form variable into toelichting |
 | 161 | Anonymous zaak with NAW | covered | `int/test_formulier_zaak.py::test_submission_creates_a_zaak_with_the_form_pdf` | |
 | 168 | PDF download | covered | same | |
 | 174 | E-mail registration | covered | `int/test_formulier_mail.py::test_email_registration_mails_the_submission` | |
-| 182 | Data passed to ZAC | extend | `int/test_productaanvraag.py::test_productaanvraag_zaak_takes_the_details_and_documents` | add status, registratie-, start-, streef-, fatale datum, vertrouwelijkheid |
+| 182 | Data passed to ZAC | covered | `int/test_productaanvraag.py::test_productaanvraag_zaak_takes_the_details_and_documents`, `::test_new_form_becomes_a_zac_zaak` | dates and vertrouwelijkheid on the BPMN zaak; status on the CMMN zaak (the BPMN test process sets none) |
 | 191, 197 | Co-signer named, mailed | covered | `int/test_formulier_medeondertekening.py::test_cosigned_form_is_registered` | |
-| 203 | ZAC zaak only after co-signing | extend | same | productaanvraag-route variant |
+| 203 | ZAC zaak only after co-signing | covered | same | route e-mail and productaanvraag |
 | 211 | Form PDF on the ZAC zaak | covered | `int/test_productaanvraag.py::test_form_pdf_and_bijlage_become_documents_of_the_zaak` | |
 | 217 | Form PDF for the burger | covered | `int/test_formulier_zaak.py::test_submission_creates_a_zaak_with_the_form_pdf` | |
-| 223 | PDF content correct | extend | same | filled-in values in the PDF text (new PDF text helper); readability is visual |
+| 223 | PDF content correct | covered | same | filled-in values in the PDF text (`pdf.pdf_text`); readability is visual |
 | 231 | Upload becomes a ZAC document | covered | `int/test_productaanvraag.py::test_form_pdf_and_bijlage_become_documents_of_the_zaak` | |
 | 239, 246 | Assignment flow, corrected in ZAC | covered | `test_productaanvraag_zaak_takes_the_details_and_documents`, `zac/test_zac_toekennen.py::test_zaak_is_assigned_to_a_group_and_behandelaar` | |
 | 254 | Form without payment | covered | `int/test_formulier_zaak.py::test_submission_creates_a_zaak_with_the_form_pdf` | |
 | 259 | Payment option | covered | `int/test_formulier_betaling.py::test_form_asks_for_a_payment` | mock provider |
-| 264 | Unpaid form not in ZAC | extend | `int/test_formulier_betaling.py::test_unpaid_form_leaves_no_zaak` | productaanvraag-route variant |
+| 264 | Unpaid form not in ZAC | covered | `int/test_formulier_betaling.py::test_unpaid_form_leaves_no_zaak` | route productaanvraag passes; route zgw strict xfail open-formulieren-5 |
 | 270-317 | Cancelled, status visible, Ogone statuses | covered | `int/test_formulier_betaling.py` (`test_unpaid_form_tells_the_inwoner_and_registers_nothing`, `test_zaak_of_a_paid_form_is_marked_paid`, `test_uncertain_payment_registers_once_the_provider_confirms_it`, `test_paid_form_registers_a_zaak`) | mock; the sheet drops the Ogone statuses |
-| 326, 339 | Location as line, polygon | new | `int/test_productaanvraag.py` | one parametrized test; strict xfail if the chain carries one point |
-| 333 | Location as point | extend | `int/test_productaanvraag.py::test_new_form_becomes_a_zac_zaak` | map component mapped to the geometry |
+| 326, 339 | Location as line, polygon | covered | `int/test_productaanvraag.py::test_line_or_polygon_from_a_form_becomes_the_zaak_location` | strict xfail podiumd-chart-59: the objecttype allows only a Point (Objecten 400), ZAC takes only a Point |
+| 333 | Location as point | covered | `int/test_productaanvraag.py::test_new_form_becomes_a_zac_zaak` | map component mapped to the geometry |
 | 346 | Location in the ZAC zaak | covered | `int/test_productaanvraag.py::test_productaanvraag_zaak_takes_the_details_and_documents` | |
 | 387, 393 | OF mails an overview; e-mail registration | covered | `int/test_formulier_mail.py` | |
 | 410-431 | Co-signing (eSuite tab, OF behaviour) | covered | `int/test_formulier_medeondertekening.py::test_cosigned_form_is_registered` | |
 | 452 | PDF for the burger | covered | `int/test_formulier_zaak.py::test_submission_creates_a_zaak_with_the_form_pdf` | |
-| 458 | PDF content | extend | same as 223 | |
+| 458 | PDF content | covered | same as 223 | |
 | 488, 500, 518-545 | Worldline | covered | `int/test_formulier_betaling.py` | mock |
 | 576 | Form data deleted after registration | covered | `int/test_formulier_opschonen.py::test_registered_submission_is_removed_after_the_limit` | |
 | 584 | Variabelenkoppelingen | covered | `int/test_formulier_wijzigen.py::test_changed_form_registers_the_new_field` | |
