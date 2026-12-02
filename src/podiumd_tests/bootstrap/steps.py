@@ -24,6 +24,10 @@ from podiumd_tests.bootstrap.oidc_mock import oidc_params
 from podiumd_tests.bootstrap.omc import OMC_BERICHT_OBJECTTYPE
 from podiumd_tests.bootstrap.omc import OMC_TAAK_OBJECTTYPE
 from podiumd_tests.bootstrap.omc import OmcAbonnement
+from podiumd_tests.bootstrap.openinwoner import BRP_SERVICE
+from podiumd_tests.bootstrap.openinwoner import OI_CMS_PAGES
+from podiumd_tests.bootstrap.openinwoner import OI_SETTINGS
+from podiumd_tests.bootstrap.openinwoner import OI_VIRUS_SCAN
 from podiumd_tests.bootstrap.snippet_step import SnippetStep
 from podiumd_tests.bootstrap.zac import EMAIL_CONFIRMATION
 from podiumd_tests.bootstrap.zac import ZacCatalogusStep
@@ -371,55 +375,6 @@ IDENTITIES = (
     KeycloakUser("bedrijf", attributes={"kvk": [KVK_TEST_NUMMER], "vestigingsnummer": [KVK_TEST_VESTIGING]}),
 )
 DIGID_IDENTITIES = tuple(user for user in IDENTITIES if "bsn" in user.attributes)
-# Open Inwoner's portal pages; the contact form is a plugin on a page with its template.
-OI_PAGES = [
-    {"slug": "welkom", "title": "Welkom bij PodiumD", "template": "cms/fullwidth.html", "home": True},
-    {
-        "slug": "mijn-zaken",
-        "title": "Mijn zaken",
-        "template": "cms/fullwidth.html",
-        "apphook": "CasesApphook",
-        "namespace": "cases",
-    },
-    {
-        "slug": "mijn-profiel",
-        "title": "Mijn profiel",
-        "template": "cms/fullwidth.html",
-        "apphook": "ProfileApphook",
-        "namespace": "profile",
-    },
-    {
-        "slug": "berichten",
-        "title": "Berichten",
-        "template": "cms/fullwidth.html",
-        "apphook": "InboxApphook",
-        "namespace": "inbox",
-    },
-    {
-        "slug": "onderwerpen",
-        "title": "Onderwerpen",
-        "template": "cms/fullwidth.html",
-        # Search results link to product pages through this namespace; without it every search with hits fails.
-        "apphook": "ProductsApphook",
-        "namespace": "products",
-    },
-    {
-        "slug": "samenwerken",
-        "title": "Samenwerken",
-        "template": "cms/fullwidth.html",
-        "apphook": "CollaborateApphook",
-        "namespace": "collaborate",
-    },
-    {
-        "slug": "contactformulier",
-        "title": "Contactformulier",
-        "template": "cms/contactform/form_outer.html",
-        # The apphook's view puts the form in the context; without it the plugin renders empty fields.
-        "apphook": "OpenklantApphook",
-        "namespace": "openklant",
-        "plugin": {"slot": "contact_form", "type": "ContactFormPlugin"},
-    },
-]
 # A gemeente employee in Open Inwoner who starts a samenwerking (plan) with an inwoner or company.
 OI_BEGELEIDER = django_user_step(
     "openinwoner",
@@ -455,9 +410,16 @@ OF_REDACTEUR = django_user_step("openformulieren", "redacteur", ("Redacteurs",),
 OF_PREFILL = SnippetStep(
     "openformulieren-prefill",
     ("openformulieren",),
-    "openformulieren_service_links",
+    "solo_config",
     "ptest_bootstrap_of_prefill_record",
-    {"links": {"brp_personen_service": "brp-api", "profile_service": "kvk-api"}},
+    {
+        "configs": {
+            "openforms.contrib.haal_centraal.models.HaalCentraalConfig": {
+                "brp_personen_service": {"service": BRP_SERVICE}
+            },
+            "openforms.contrib.kvk.models.KVKConfig": {"profile_service": {"service": "kvk-api"}},
+        }
+    },
     record=True,
     wiring=True,
     opt_in="of_prefill",
@@ -466,9 +428,9 @@ OF_PREFILL = SnippetStep(
 OF_BAG = SnippetStep(
     "openformulieren-bag",
     ("openformulieren",),
-    "openformulieren_service_links",
+    "solo_config",
     "ptest_bootstrap_of_bag_record",
-    {"links": {"bag_service": "bag-api"}},
+    {"configs": {"openforms.contrib.kadaster.models.KadasterApiConfig": {"bag_service": {"service": "bag-api"}}}},
     record=True,
     wiring=True,
     opt_in="of_bag",
@@ -927,22 +889,8 @@ STEPS: tuple[Step, ...] = (
         context_params=oidc_params("openformulieren"),
     ),
     # Wiring W5: Open Inwoner's portal pages (TA seed-oi-cms-pages.sh).
-    SnippetStep(
-        "openinwoner-cms-pages",
-        ("openinwoner",),
-        "oi_cms_pages",
-        "ptest_bootstrap_openinwoner_cms_pages_record",
-        {
-            "pages": OI_PAGES,
-            "author": f"{names.PREFIX}-cms@example.invalid",
-            "contact_email": "noreply@example.invalid",
-        },
-        record=True,
-        wiring=True,
-        # Open Inwoner's Celery workers load the pages' apphook URLs (cases, ...) only at start; without a restart
-        # their mails fail with NoReverseMatch "'cases' is not a registered namespace".
-        restart=("openinwoner-worker", "openinwoner-low-latency-worker"),
-    ),
+    OI_CMS_PAGES,
+    OI_SETTINGS,
     OI_BEGELEIDER,
     # Wiring W4: Open Inwoner shows zaken through an API group (TA seed-oi-bedrading.sh).
     SnippetStep(
@@ -955,17 +903,7 @@ STEPS: tuple[Step, ...] = (
         wiring=True,
         context_params=lambda ctx: {"zaken_url": f"{ctx.env.profile.urls['openzaak']}/zaken/api/v1/"},
     ),
-    # Open Inwoner scans uploads with the environment's ClamAV (profile setting clamav), for TA 123.
-    SnippetStep(
-        "openinwoner-virus-scan",
-        ("openinwoner",),
-        "oi_virus_scan",
-        "ptest_bootstrap_openinwoner_virus_scan_record",
-        {},
-        record=True,
-        wiring=True,
-        context_params=lambda ctx: {"clamav": ctx.env.profile.settings.get("clamav", "")},
-    ),
+    OI_VIRUS_SCAN,
     OI_ZAAKTYPE_CONFIG,
     OiNotifications(),
     # Wiring W6 and W8: Open Inwoner's klantensysteem is Open Klant 2, with the contact flow

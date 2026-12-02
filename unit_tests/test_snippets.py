@@ -2,8 +2,11 @@
 
 import ast
 import json
+import sys
+import types
 
 from importlib import resources
+from typing import final
 
 import pytest
 
@@ -68,3 +71,66 @@ def test_action_ensure_wraps_the_snippets_run(fake_runner):
     ensure, status = fake_runner.stdins
     assert ensure.index("def run(params)") < ensure.index("_step_run = run")
     assert "_step_run" not in status
+
+
+@final
+class _Config:
+    """A django-solo model's one row."""
+
+    def __init__(self, **fields: object) -> None:
+        self.__dict__.update(fields)
+        self.saved = 0
+
+    def save(self) -> None:
+        self.saved += 1
+
+
+def _services(**pks: int) -> types.SimpleNamespace:
+    """zgw_consumers' Service.objects, with these slugs."""
+
+    def found(slug: str) -> types.SimpleNamespace:
+        pk = pks.get(slug)
+        return types.SimpleNamespace(first=lambda: None if pk is None else types.SimpleNamespace(pk=pk))
+
+    return types.SimpleNamespace(filter=found)
+
+
+@pytest.fixture(name="solo_config")
+def fixture_solo_config(monkeypatch):
+    """Snippet solo_config's run, over a fake model fake.models.Config and Service brp-api (pk 7)."""
+    config = _Config(flag=False, level="openbaar", service_id=None)
+    models = types.SimpleNamespace(Config=types.SimpleNamespace(get_solo=lambda: config))
+    consumers = types.SimpleNamespace(Service=types.SimpleNamespace(objects=_services(brp_api=7)))
+    monkeypatch.setitem(sys.modules, "fake.models", models)
+    monkeypatch.setitem(sys.modules, "zgw_consumers.models", consumers)
+    namespace: dict[str, object] = {}
+    exec(compile(snippet_source("solo_config"), "solo_config", "exec"), namespace)  # noqa: S102  # pylint: disable=exec-used  # as the Django shell runs it
+    return namespace["run"], config
+
+
+WANTED = {"fake.models.Config": {"flag": True, "level": "beperkt_openbaar", "service": {"service": "brp_api"}}}
+
+
+def test_solo_config_records_old_values_and_restores_them(solo_config):
+    run, config = solo_config
+    assert run({"action": "status", "configs": WANTED}) == {"present": False}
+    applied = run({"action": "apply", "configs": WANTED})
+    assert applied["record"] == {"flag": False, "level": "openbaar", "service": None}
+    assert (config.flag, config.level, config.service_id) == (True, "beperkt_openbaar", 7)
+    assert run({"action": "status", "configs": WANTED}) == {"present": True}
+    # A second apply keeps the first old values.
+    assert run({"action": "apply", "configs": WANTED, "record": applied["record"]})["record"] == applied["record"]
+    config.level = "geheim"  # changed by someone else since: remove leaves it
+    run({"action": "remove", "configs": WANTED, "record": applied["record"]})
+    assert (config.flag, config.level, config.service_id) == (False, "geheim", None)
+
+
+def test_solo_config_reads_fields_and_notes_a_missing_service(solo_config):
+    run, config = solo_config
+    assert run({"action": "read", "configs": {"fake.models.Config": {"level": None}}}) == {"level": "openbaar"}
+    missing = {"fake.models.Config": {"service": {"service": "kvk-api"}}}
+    applied = run({"action": "apply", "configs": missing})
+    assert applied["notes"] == ["no zgw_consumers Service kvk-api: service stays unlinked"]
+    assert applied["record"] == {}
+    assert run({"action": "status", "configs": missing}) == {"present": False}
+    assert config.service_id is None

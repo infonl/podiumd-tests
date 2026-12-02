@@ -18,6 +18,8 @@ from playwright.sync_api import expect
 
 from podiumd_tests.auth.keycloak import form_login
 from podiumd_tests.auth.keycloak_admin import user_email
+from podiumd_tests.bootstrap.openinwoner import KVK_CONFIG
+from podiumd_tests.bootstrap.openinwoner import SITE_CONFIGURATION
 from podiumd_tests.bootstrap.steps import IDENTITIES
 from podiumd_tests.bootstrap.steps import OI_BEGELEIDER
 from podiumd_tests.bootstrap.steps import OI_ZAAKTYPE_CONFIG
@@ -286,14 +288,20 @@ def upload_document(page: Page, name: str, content: bytes) -> None:
         button.click()
 
 
+def solo_config(env: Environment, action: str, model: str, fields: dict[str, object]) -> dict[str, object]:
+    """Run snippet solo_config on one of Open Inwoner's configuration models (bootstrap.openinwoner)."""
+    params: dict[str, object] = {"action": action, "configs": {model: fields}}
+    return cast("dict[str, object]", run_snippet(env.kube, env.deployment_for("openinwoner"), "solo_config", params))
+
+
 def is_virus_scan_enabled(env: Environment) -> bool:
     """Return True when Open Inwoner scans uploads with ClamAV."""
-    return bool(run_snippet(env.kube, env.deployment_for("openinwoner"), "oi_virus_scan", {"action": "read"}))
+    return bool(solo_config(env, "read", SITE_CONFIGURATION, {"enable_virus_scan": None})["enable_virus_scan"])
 
 
 def kvk_api_root(env: Environment) -> str:
     """Open Inwoner's KvK API root; empty when unset (podiumd before 4.10.0 leaves it to the admin)."""
-    return str(run_snippet(env.kube, env.deployment_for("openinwoner"), "oi_kvk_api_root", {}))
+    return str(solo_config(env, "read", KVK_CONFIG, {"api_root": None})["api_root"] or "")
 
 
 def openklant_settings(env: Environment, *fields: str) -> dict[str, str]:
@@ -393,9 +401,8 @@ def notification_outcome(env: Environment, resource_url: str) -> JsonObject | No
 
 
 def set_site_configuration(env: Environment, **fields: object) -> dict[str, object]:
-    """Set fields of Open Inwoner's SiteConfiguration; their old values, to set back."""
-    deployment = env.deployment_for("openinwoner")
-    return cast("dict[str, object]", run_snippet(env.kube, deployment, "oi_site_configuration", {"fields": fields}))
+    """Set fields of Open Inwoner's SiteConfiguration; the old values of those it changed, to set back."""
+    return cast("dict[str, object]", solo_config(env, "apply", SITE_CONFIGURATION, fields)["record"])
 
 
 def search_data(env: Environment, action: str, tag: str, products: list[dict[str, object]] | None = None) -> JsonObject:

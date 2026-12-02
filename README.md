@@ -196,8 +196,10 @@ credentials.
 - **Wiring** (only with `bootstrap.wiring: true` in the profile: minikube and
   podiumd-infra): changes to the platform's own configuration, such as
   DigiD and eHerkenning through Keycloak's mock in Open Inwoner and Open
-  Formulieren, Open Inwoner's CMS pages and connections, Open Notificaties and
-  KISS kanalen. Each step stores the old state first.
+  Formulieren, Open Inwoner's CMS pages, connections and admin settings (as on
+  Dimpact's acceptance: status filter, zaken without status and up to beperkt
+  openbaar, registration, BRP), Open Notificaties and KISS kanalen. Each step
+  stores the old state first.
 
 Credentials go to the Secret `podiumd-tests-credentials` in the environment's
 namespace.

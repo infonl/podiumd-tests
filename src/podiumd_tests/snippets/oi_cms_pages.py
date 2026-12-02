@@ -2,8 +2,10 @@
 
 TA seed-oi-cms-pages.sh. CMS 4 with djangocms-versioning: a page is published through its
 Version. An apphook with an app_config (ProfileApphook) answers 404 until a config with its
-namespace exists. Actions: status, apply, remove. Params: action, pages ([{slug, title, apphook,
-namespace, template, home, plugin}]), author (email of the inactive user that creates the
+namespace exists. A redirect page (redirect: a URL name, reverse_id) is a side navigation entry for
+a view of another page's apphook, as Open Inwoner's setup_configuration makes it. Actions: status,
+apply, remove. Params: action, pages ([{slug, title, apphook, namespace, template, home, plugin,
+redirect, reverse_id}]), author (email of the inactive user that creates the
 pages; Version.created_by needs a user and a fresh Open Inwoner has none; remove deletes the
 pages it authored), contact_email (KlantenSysteemConfig.register_contact_email when empty), record
 ({"app_configs": [[apphook, config pk]], "contact_email": old value}), which remove undoes.
@@ -73,10 +75,14 @@ def _find(page_model, wanted):
     if wanted.get("apphook"):
         return page_model.objects.filter(application_urls=wanted["apphook"]).first()
     found = page_model.objects.filter(urls__slug=wanted["slug"]).first()
-    if found is None and wanted.get("home"):
-        # The environment's own home page under another slug: a second page with this reverse_id is refused.
-        return page_model.objects.filter(reverse_id=HOME).first()
+    if found is None and _reverse_id(wanted):
+        # The environment's own page under another slug: a second page with this reverse_id is refused.
+        return page_model.objects.filter(reverse_id=_reverse_id(wanted)).first()
     return found
+
+
+def _reverse_id(wanted):
+    return HOME if wanted.get("home") else wanted.get("reverse_id")
 
 
 def _app_config_model(wanted):
@@ -116,10 +122,17 @@ def _create(wanted, user):
         "language": "nl",
         "slug": wanted["slug"],
         "in_navigation": not wanted.get("home"),
-        # The side navigation needs a home page with this reverse_id.
-        "reverse_id": HOME if wanted.get("home") else None,
+        # The side navigation needs a home page with reverse_id HOME.
+        "reverse_id": _reverse_id(wanted),
         "created_by": user,
     }
+    if wanted.get("redirect"):
+        from cms.utils.apphook_reload import reload_urlconf
+        from django.urls import reverse
+
+        # The apphook page it points to may be new in this transaction.
+        reload_urlconf()
+        kwargs["redirect"] = reverse(wanted["redirect"])
     if wanted.get("apphook"):
         kwargs["apphook"] = wanted["apphook"]
         kwargs["apphook_namespace"] = wanted["namespace"]

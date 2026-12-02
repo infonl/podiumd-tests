@@ -11,6 +11,7 @@ import requests
 from podiumd_tests import browser
 from podiumd_tests import openinwoner
 from podiumd_tests.auth.keycloak_admin import user_email
+from podiumd_tests.bootstrap.openinwoner import SITE_CONFIGURATION
 from podiumd_tests.bootstrap.steps import OI_ZAAKTYPE_CONFIG
 from podiumd_tests.clients.api import ApiClient
 from podiumd_tests.openinwoner import LOGINS
@@ -140,22 +141,23 @@ def test_ask_about_zaak_waits_for_the_form_and_sends_the_question(monkeypatch, f
 
 
 def test_snippet_helpers_pass_their_parameters(env):
-    env.snippet_result = {"old": 1}
+    env.snippet_result = {"old": 1, "record": {"name": "y"}, "enable_virus_scan": True, "api_root": None}
     reset_begeleider(env)
-    assert set_account(env, "999", phonenumber="06") == {"old": 1}
-    assert set_site_configuration(env, name="x") == {"old": 1}
-    assert search_data(env, "read", "ptest") == {"old": 1}
+    assert set_account(env, "999", phonenumber="06")["old"] == 1
+    assert set_site_configuration(env, name="x") == {"name": "y"}
+    assert search_data(env, "read", "ptest")["old"] == 1
     assert is_virus_scan_enabled(env)
-    assert kvk_api_root(env) == "{'old': 1}"
+    assert not kvk_api_root(env)
     assert [(d, n) for d, n, _ in env.snippets] == [
         ("openinwoner", "oi_begeleider_reset"),
         ("openinwoner", "oi_account"),
-        ("openinwoner", "oi_site_configuration"),
+        ("openinwoner", "solo_config"),
         ("openinwoner", "oi_search_data"),
-        ("openinwoner", "oi_virus_scan"),
-        ("openinwoner", "oi_kvk_api_root"),
+        ("openinwoner", "solo_config"),
+        ("openinwoner", "solo_config"),
     ]
     assert env.snippets[1][2] == {"bsn": "999", "fields": {"phonenumber": "06"}}
+    assert env.snippets[2][2] == {"action": "apply", "configs": {SITE_CONFIGURATION: {"name": "x"}}}
     assert env.snippets[3][2] == {"action": "read", "tag": "ptest", "products": []}
 
 
