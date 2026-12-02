@@ -12,6 +12,7 @@ from podiumd_tests.json_data import entries
 from podiumd_tests.json_data import section
 from podiumd_tests.responses import describe
 from podiumd_tests.responses import expect_status
+from podiumd_tests.sources import regressietestscript
 from podiumd_tests.zac import DAM
 from podiumd_tests.zac import MANUAL
 from podiumd_tests.zac import attempt_zaak
@@ -44,6 +45,8 @@ ZAC_TEAM = pytest.mark.source(
 )
 # DAM as Open Zaak's historie shows it.
 DAM_WKT = "POINT(4.89 52.37)"
+DOM = {"type": "POINT", "point": {"latitude": 52.09, "longitude": 5.12}}
+DOM_WKT = "POINT(5.12 52.09)"
 
 # A BAG URL on a host that never resolves (RFC 2606).
 UNREACHABLE_BAG = "https://bag.example.invalid/adressen/0363200003761447"
@@ -104,29 +107,35 @@ def test_refused_bag_object_leaves_no_zaak(
 
 
 @ZAC_TEAM
+@pytest.mark.source(regressietestscript("ZAC"), "Locatie kan worden gewijzigd")
 @pytest.mark.scenario("""
     Given a zaak in ZAC
     When the behandelaar sets its locatie to a point on the map, with a reden
     Then the zaak has that locatie
     When the behandelaar changes another field of the zaak
     Then the zaak keeps its locatie
+    When the behandelaar sets the locatie to another point, with a reden
+    Then the zaak has only the other point
     When the behandelaar removes the locatie with a reden
     Then the zaak has no locatie
-    And the historie records the locatie set and removed, each with its reden
+    And the historie records the locatie set, changed and removed, each with its reden
 """)
 def test_locatie_is_set_kept_and_removed_with_a_reden(
     zac: requests.Session, urls: dict[str, str], zac_zaak: Callable[..., JsonObject]
 ) -> None:
-    """PATCH zaaklocatie sets and clears zaakgeometrie; another edit keeps it; the historie has both with the reden."""
+    """PATCH zaaklocatie sets, replaces and clears zaakgeometrie; another edit keeps it; the historie has each reden."""
     zac_url, zaak = urls["zac"], zac_zaak()
     expect_status(zaaklocatie(zac, zac_url, zaak, DAM, "podiumd-tests gezet"), HTTPStatus.OK)
     assert read_zaak(zac, zac_url, str(zaak["uuid"])).get("zaakgeometrie") == DAM
     expect_status(wijzig_zaak(zac, zac_url, zaak, toelichting="podiumd-tests"), HTTPStatus.OK)
     assert read_zaak(zac, zac_url, str(zaak["uuid"])).get("zaakgeometrie") == DAM
+    expect_status(zaaklocatie(zac, zac_url, zaak, DOM, "podiumd-tests gewijzigd"), HTTPStatus.OK)
+    assert read_zaak(zac, zac_url, str(zaak["uuid"])).get("zaakgeometrie") == DOM
     expect_status(zaaklocatie(zac, zac_url, zaak, None, "podiumd-tests weg"), HTTPStatus.OK)
     assert read_zaak(zac, zac_url, str(zaak["uuid"])).get("zaakgeometrie") is None
     assert attribuut_historie(zac, zac_url, zaak, "zaakgeometrie") == [
-        (DAM_WKT, None, "podiumd-tests weg"),
+        (DOM_WKT, None, "podiumd-tests weg"),
+        (DAM_WKT, DOM_WKT, "podiumd-tests gewijzigd"),
         (None, DAM_WKT, "podiumd-tests gezet"),
     ]
 

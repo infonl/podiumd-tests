@@ -43,6 +43,11 @@ ORIGINS = {
 }
 
 
+def regressietestscript(tab: str) -> str:
+    """Return the origin of a scenario of the tab "Functionele tests <tab>" of the PodiumD 4.10 regression sheet."""
+    return f"Dimpact regressietestscript PodiumD 4.10 (Functionele tests {tab})"
+
+
 def sources(item: pytest.Item) -> list[str]:
     """Return the test's sources as "origin: reason", nearest marker first."""
     return [f"{marker.args[0]}: {marker.args[1]}" for marker in item.iter_markers("source")]

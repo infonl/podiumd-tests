@@ -21,9 +21,9 @@ from podiumd_tests.seed.openzaak import CATALOGI
 from podiumd_tests.seed.openzaak import make_zaak
 from podiumd_tests.seed.zac_zaaktype import make_other_domain_group
 from podiumd_tests.seed.zac_zaaktype import make_role_group
+from podiumd_tests.sources import regressietestscript
 from podiumd_tests.wait import wait_until
 from podiumd_tests.workloads import expect_defect
-from podiumd_tests.zac import AFGEROND
 from podiumd_tests.zac import LIST_TIMEOUT
 from podiumd_tests.zac import afhandelen
 from podiumd_tests.zac import afronden_intake
@@ -79,8 +79,11 @@ ZAC_TEAM = pytest.mark.source(
 
 
 @pytest.mark.source("PZW Sprint 82 PZ-13101", "Releasing the behandelaar through 'Zaak bewerken' works.")
+@pytest.mark.source(regressietestscript("ZAC"), "Het veld van de behandelaar kan leeggemaakt worden")
 @pytest.mark.scenario("""
     Given a zaak of a group and a behandelaar
+    When the behandelaar saves the zaak in Zaak bewerken without group and behandelaar
+    Then the zaak keeps its group and behandelaar
     When the behandelaar saves the zaak in Zaak bewerken with its group and without a behandelaar
     Then the zaak keeps its group and has no behandelaar
 """)
@@ -92,7 +95,7 @@ def test_zaak_bewerken_without_a_behandelaar_releases_it(  # fixtures
     zac_zaak: Callable[..., JsonObject],
     zac_group: str,
 ) -> None:
-    """Zaak bewerken with the groep and without a behandelaar releases the behandelaar (ZAC #7536)."""
+    """Zaak bewerken without groep changes no assignment; with the groep alone it releases the behandelaar (ZAC #7536)."""
     expect_defect(
         request,
         podiumd_env,
@@ -103,22 +106,32 @@ def test_zaak_bewerken_without_a_behandelaar_releases_it(  # fixtures
     )
     zaak = zac_zaak()
     expect_status(toekennen(zac, urls["zac"], zaak, zac_group, ADMIN.username), HTTPStatus.OK)
+    expect_status(zac_app.wijzig_zaak(zac, urls["zac"], zaak, groep=None, behandelaar=None), HTTPStatus.OK)
+    assert assignment(read_zaak(zac, urls["zac"], str(zaak["uuid"]))) == (zac_group, ADMIN.username)
     expect_status(behandelaar_vrijgeven(zac, urls["zac"], zaak, zac_group), HTTPStatus.OK)
     with symptom():
         assert assignment(read_zaak(zac, urls["zac"], str(zaak["uuid"]))) == (zac_group, None)
 
 
 @pytest.mark.source("ZAC features/9-bpmn.feature", "Bob changes the group and user a zaak is assigned to.")
+@pytest.mark.source(regressietestscript("ZAC"), "Een behandelaar kan gewijzigd worden")
 @pytest.mark.scenario("""
     Given a zaak in ZAC
+    When the behandelaar assigns the zaak in Zaak bewerken to a group and a behandelaar without a reden
+    Then ZAC refuses it as a bad request
+    And the zaak keeps its group and behandelaar
     When the behandelaar assigns the zaak to a group and a behandelaar
     Then the zaak has that group and behandelaar
 """)
 def test_zaak_is_assigned_to_a_group_and_behandelaar(
     zac: requests.Session, urls: dict[str, str], zac_zaak: Callable[..., JsonObject], zac_group: str
 ) -> None:
-    """Toekennen gives the zaak the chosen group and behandelaar."""
+    """Zaak bewerken refuses an assignment without reden; toekennen gives the zaak the chosen group and behandelaar."""
     zaak = zac_zaak()
+    before = assignment(zaak)
+    wanted = {"groep": {"id": zac_group, "naam": zac_group}, "behandelaar": {"id": ADMIN.username}}
+    expect_status(zac_app.wijzig_zaak(zac, urls["zac"], zaak, reden="", **wanted), HTTPStatus.BAD_REQUEST)
+    assert assignment(read_zaak(zac, urls["zac"], str(zaak["uuid"]))) == before
     assigned = expect_status(toekennen(zac, urls["zac"], zaak, zac_group, ADMIN.username), HTTPStatus.OK).json()
     assert assignment(assigned) == (zac_group, ADMIN.username)
 
@@ -360,7 +373,7 @@ def test_verdelen_assigns_a_zaak_with_a_closed_taak(
         timeout=LIST_TIMEOUT,
         description=f"zaak {zaak['identificatie']} verdeeld",
     )
-    assert read_taak(zac, zac_url, str(taak["id"])).get("status") == AFGEROND
+    assert read_taak(zac, zac_url, str(taak["id"])).get("status") == zac_app.AFGEROND
 
 
 @ZAC_TEAM

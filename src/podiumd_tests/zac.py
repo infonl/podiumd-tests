@@ -427,11 +427,12 @@ def attempt_zaak(
 ) -> tuple[requests.Response, list[str]]:
     """Ask ZAC to start the zaak of this request; its answer and the identificaties of the zaken Open Zaak got.
 
-    The zaken are found by the request's omschrijving; cleanup deletes them.
+    The zaken are found by the request's omschrijving, without one by its toelichting; cleanup deletes them.
     """
+    fields = section(body, "zaak")
+    mark = next(field for field in ("omschrijving", "toelichting") if fields.get(field))  # StopIteration: neither
     response = http.post(f"{zac_url}/rest/zaken/zaak", json=body)
-    omschrijving = section(body, "zaak").get("omschrijving")
-    found = [zaak for zaak in recent_zaken(openzaak) if zaak.get("omschrijving") == omschrijving]
+    found = [zaak for zaak in recent_zaken(openzaak) if zaak.get(mark) == fields[mark]]
     for zaak in found:
         clean_up_zaak(http, zac_url, openzaak, registry, zaak)
     return response, [str(zaak["identificatie"]) for zaak in found]
@@ -646,8 +647,9 @@ WIJZIG_TIMEOUT = 60
 
 
 def wijzig_zaak(http: requests.Session, zac_url: str, zaak: JsonObject, **fields: object) -> requests.Response:
-    """Change these fields (RestZaakCreateData) of the zaak, with a reden; ZAC's answer."""
-    return _patch_zaak(http, zac_url, zaak, fields)
+    """Change these fields (RestZaakCreateData) of the zaak, with a reden field (default podiumd-tests); the answer."""
+    reden = fields.pop("reden", "podiumd-tests")
+    return _patch_zaak(http, zac_url, zaak, fields, reden=reden)
 
 
 def behandelaar_vrijgeven(http: requests.Session, zac_url: str, zaak: JsonObject, groep: str) -> requests.Response:

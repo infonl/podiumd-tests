@@ -23,6 +23,7 @@ from podiumd_tests.seed.openzaak import ZAKEN
 from podiumd_tests.seed.openzaak import after_period
 from podiumd_tests.seed.openzaak import expect_utc_date_defect
 from podiumd_tests.seed.openzaak import today
+from podiumd_tests.sources import regressietestscript
 from podiumd_tests.wait import wait_until
 from podiumd_tests.zac import HEROPEND
 from podiumd_tests.zac import INDEX_TIMEOUT
@@ -97,6 +98,15 @@ def _assert_archief(openzaak: ApiClient, closed: JsonObject, in_open_zaak: JsonO
         assert in_open_zaak["archiefactiedatum"] == expected
 
 
+def _wait_among_closed_zaken(zac: requests.Session, zac_url: str, zaak: JsonObject) -> None:
+    """Wait until ZAC's search for closed zaken (the list Afgehandelde zaken) lists the zaak."""
+    wait_until(
+        lambda: is_zaak_listed(zac, zac_url, zaak, alleenAfgeslotenZaken=True),
+        timeout=INDEX_TIMEOUT,
+        description=f"zaak {zaak['identificatie']} among the closed zaken",
+    )
+
+
 def _niet_ontvankelijk(zac: requests.Session, zac_url: str, zaak: JsonObject) -> object:
     """The id of the niet-ontvankelijk resultaattype of the zaak's zaakafhandelparameters.
 
@@ -147,12 +157,16 @@ def test_niet_ontvankelijk_intake_closes_the_zaak(
     assert section(section(closed, "resultaat"), "resultaattype")["id"] == expected
 
 
+@pytest.mark.source(
+    regressietestscript("ZAC"), "De hierboven afgehandelde zaak is zichtbaar in de voorraadlijst afgehandelde zaken"
+)
 @pytest.mark.scenario("""
     Given the resultaattypen of the zaaktype that need no besluit
     When the behandelaar afhandelt a zaak in behandeling with each of them
     Then each zaak is Afgerond and closed, with that resultaat
     And ZAC shows the archiefnominatie of the resultaattype and the archiefactiedatum Open Zaak derived
     And that archiefactiedatum is the archiefactietermijn after the brondatum
+    And each zaak appears among the closed zaken
 """)
 def test_afhandelen_closes_the_zaak_with_its_resultaat(
     zac: requests.Session,
@@ -162,7 +176,10 @@ def test_afhandelen_closes_the_zaak_with_its_resultaat(
     openzaak: ApiClient,
     openzaak_productaanvraag: ApiClient,
 ) -> None:
-    """ZAAK_AFHANDELEN per resultaattype sets status Afgerond, the resultaat, its archiefnominatie and -actiedatum."""
+    """ZAAK_AFHANDELEN per resultaattype sets status Afgerond, the resultaat, archiefnominatie and -actiedatum.
+
+    The search for closed zaken then lists each zaak.
+    """
     for resultaattype in resultaattypen(zac, urls["zac"], zac_parameters):
         if resultaattype.get("besluitVerplicht"):
             continue
@@ -178,6 +195,7 @@ def test_afhandelen_closes_the_zaak_with_its_resultaat(
         assert section(section(closed, "resultaat"), "resultaattype").get("id") == resultaattype["id"]
         in_open_zaak = openzaak_productaanvraag.get(f"{urls['openzaak']}/{ZAKEN}/zaken/{zaak['uuid']}")
         _assert_archief(openzaak, closed, in_open_zaak, brondatum)
+        _wait_among_closed_zaken(zac, urls["zac"], zaak)
 
 
 @pytest.mark.source(MANUAL, "Zaak heropenen: no new taken, no opschorten or verlengen; documents can still be added.")
@@ -263,11 +281,7 @@ def test_afgebroken_zaak_is_afgerond_with_its_archiefactiedatum(
     assert section(section(closed, "resultaat"), "resultaattype")["id"] == _niet_ontvankelijk(zac, urls["zac"], closed)
     in_open_zaak = openzaak_productaanvraag.get(f"{urls['openzaak']}/{ZAKEN}/zaken/{zaak['uuid']}")
     _assert_archief(openzaak, closed, in_open_zaak, None)
-    wait_until(
-        lambda: is_zaak_listed(zac, urls["zac"], zaak, alleenAfgeslotenZaken=True),
-        timeout=INDEX_TIMEOUT,
-        description=f"zaak {zaak['identificatie']} among the closed zaken",
-    )
+    _wait_among_closed_zaken(zac, urls["zac"], zaak)
 
 
 @pytest.mark.xfail(

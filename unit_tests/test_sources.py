@@ -2,6 +2,7 @@
 
 import pytest
 
+from podiumd_tests.sources import regressietestscript
 from podiumd_tests.sources import source_problems
 
 
@@ -22,6 +23,7 @@ class FakeItem:
         ((pytest.mark.source("TA x.spec.ts").mark,), "source needs two texts"),
         ((pytest.mark.source("TA x.spec.ts", " ").mark,), "source needs two texts"),
         ((pytest.mark.source("TA x.spec.ts", "why").mark,), None),
+        ((pytest.mark.source(regressietestscript("ZAC"), "why").mark,), None),
     ],
 )
 def test_source_problems(markers, problem):

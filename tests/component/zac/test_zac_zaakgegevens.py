@@ -20,6 +20,7 @@ from podiumd_tests.responses import describe
 from podiumd_tests.responses import expect_status
 from podiumd_tests.seed.openzaak import CATALOGI
 from podiumd_tests.seed.openzaak import after_period
+from podiumd_tests.sources import regressietestscript
 from podiumd_tests.zac import MANUAL
 from podiumd_tests.zac import attempt_zaak
 from podiumd_tests.zac import opschorten
@@ -54,6 +55,12 @@ TOO_LONG_GROEP_NAAM = "g" * 256
 # The communicatiekanaal of ZAC's referentietabel that ZAC never offers on a zaak.
 E_FORMULIER = "E-formulier"
 DAYS = 5
+WITHOUT_OMSCHRIJVING = pytest.mark.xfail(
+    strict=True,
+    raises=DefectSymptomError,
+    reason="[zac-63] ZAC 5.13.0 starts a zaak without omschrijving (HTTP 200); only the UI requires it;"
+    " not yet reported upstream",
+)
 REFUSED_ACTIE = frozenset((HTTPStatus.BAD_REQUEST, HTTPStatus.FORBIDDEN, HTTPStatus.CONFLICT))
 
 
@@ -63,11 +70,13 @@ REFUSED_ACTIE = frozenset((HTTPStatus.BAD_REQUEST, HTTPStatus.FORBIDDEN, HTTPSta
         pytest.param({"communicatiekanaal": None}, id="zonder-communicatiekanaal"),
         pytest.param({"toelichting": TOO_LONG_TOELICHTING}, id="toelichting-te-lang"),
         pytest.param({"groep": TOO_LONG_GROEP_NAAM}, id="groepsnaam-te-lang"),
+        pytest.param({"omschrijving": None}, id="zonder-omschrijving", marks=WITHOUT_OMSCHRIJVING),
     ],
 )
+@pytest.mark.source(regressietestscript("ZAC"), "Er moet een omschrijving ingevuld worden")
 @pytest.mark.scenario("""
     Given a behandelaar is logged in to ZAC
-    When the behandelaar starts a zaak without communicatiekanaal, with a toelichting over 1000 characters, or with a group name over 255 characters
+    When the behandelaar starts a zaak without communicatiekanaal, with a toelichting over 1000 characters, with a group name over 255 characters, or without omschrijving
     Then ZAC refuses it as a bad request
     And Open Zaak has no zaak of it
 """)
@@ -83,9 +92,11 @@ def test_new_zaak_with_invalid_gegevens_is_refused(
     fields = dict(ongeldig)
     if "groep" in fields:
         fields["groep"] = {"id": zac_parameters["defaultGroepId"], "naam": fields["groep"]}
-    body = zaak_body(zac_parameters, omschrijving=registry.tagged("zac-ongeldig"), **fields)
+    tag = registry.tagged("zac-ongeldig")
+    body = zaak_body(zac_parameters, **{"omschrijving": tag, "toelichting": tag, **fields})
     refused, created = attempt_zaak(zac, urls["zac"], openzaak_productaanvraag, registry, body)
-    assert refused.status_code == HTTPStatus.BAD_REQUEST, describe(refused)
+    with symptom():
+        assert refused.status_code == HTTPStatus.BAD_REQUEST, describe(refused)
     assert created == []
 
 

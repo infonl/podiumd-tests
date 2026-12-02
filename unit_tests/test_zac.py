@@ -465,6 +465,21 @@ def test_attempt_zaak_finds_the_zaken_by_omschrijving_and_cleanup_deletes_them(f
     assert [request.method for request in sent][-1] == "DELETE"
 
 
+def test_attempt_zaak_without_omschrijving_finds_the_zaken_by_toelichting(fake_http):
+    zaken = [
+        {"uuid": "1", "identificatie": "ZAAK-1", "omschrijving": "", "toelichting": "ptest-t"},
+        {"uuid": "2", "identificatie": "ZAAK-2", "omschrijving": "", "toelichting": "ander"},
+    ]
+    fake_http({"POST /rest/zaken/zaak": (200, {}), "GET /zaken/api/v1/zaken": (200, zaken)})
+    registry = ResourceRegistry("ptest-abc")
+    openzaak = ApiClient(requests.Session(), "https://oz.test", {})
+    body = {"zaak": {"omschrijving": "", "toelichting": "ptest-t"}}
+    _, created = zac.attempt_zaak(requests.Session(), ZAC, openzaak, registry, body)
+    assert created == ["ZAAK-1"]
+    with pytest.raises(StopIteration):
+        zac.attempt_zaak(requests.Session(), ZAC, openzaak, registry, {"zaak": {"omschrijving": ""}})
+
+
 def test_zaak_historie_lists_zacs_answer_and_one_attribuut_of_it(fake_http):
     lines = [
         {"actie": "AANGEMAAKT", "attribuutLabel": "zaak"},
@@ -675,6 +690,8 @@ def test_wijzig_zaak_sends_the_fields_with_omschrijving_zaaktype_and_reden(fake_
         "reden": "podiumd-tests",
     }
     assert sent[-1].timeout == zac.WIJZIG_TIMEOUT
+    zac.wijzig_zaak(requests.Session(), ZAC, zaak, reden="")
+    assert json.loads(sent[-1].body)["reden"] == ""
 
 
 def test_verdelen_and_vrijgeven_send_the_selection(fake_http):

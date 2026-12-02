@@ -31,6 +31,7 @@ from podiumd_tests.seed.openzaak import CATALOGI
 from podiumd_tests.seed.openzaak import DOCUMENTEN
 from podiumd_tests.seed.openzaak import ZAKEN
 from podiumd_tests.seed.openzaak import force_unlock
+from podiumd_tests.sources import regressietestscript
 from podiumd_tests.wait import wait_until
 from podiumd_tests.workloads import expect_defect
 from podiumd_tests.zac import BEVESTIGING_NIET_VERSTUURD
@@ -45,6 +46,7 @@ from podiumd_tests.zac import send_with_person
 from podiumd_tests.zac import verlengen
 from podiumd_tests.zac import wijzig_zaak
 from podiumd_tests.zac import zaak_historie
+from podiumd_tests.zac import zaak_status
 from podiumd_tests.zac_beheer import communicatiekanalen
 from podiumd_tests.zac_betrokkenen import wijzig_initiator
 from podiumd_tests.zac_search import is_zaak_listed
@@ -105,11 +107,13 @@ def _days(duration: object) -> int | None:
     "podiumd-tests",
     "ZAC team's regression scenarios: a new zaak with a group and behandelaar, and its historie.",
 )
+@pytest.mark.source(regressietestscript("ZAC"), "De zaak wordt, na afronding (van het aanmaken van de zaak) geopend.")
 @pytest.mark.scenario("""
     Given a behandelaar is logged in to ZAC
     When the behandelaar starts a zaak with a zaaktype, an earlier startdatum, a communicatiekanaal and a toelichting
     And assigns it to their group and to themselves
     Then the zaak has the chosen zaaktype, startdatum, communicatiekanaal, toelichting, group and behandelaar
+    And the zaak has the status Intake
     And its historie records that the zaak was created and linked to the group and the behandelaar
 """)
 def test_new_zaak_keeps_the_chosen_fields(
@@ -120,7 +124,7 @@ def test_new_zaak_keeps_the_chosen_fields(
     zac_group: str,
     registry: ResourceRegistry,
 ) -> None:
-    """A new zaak has its chosen fields and assignment; its historie has the zaak and both rollen linked at creation."""
+    """A new zaak has its chosen fields, assignment and status Intake; its historie has the zaak and both rollen linked."""
     startdatum = (date.today() - timedelta(days=3)).isoformat()  # noqa: DTZ011  # ZAC's dates are local dates
     toelichting = registry.tagged("toelichting")
     assigned = {"groep": {"id": zac_group, "naam": zac_group}, "behandelaar": {"id": ADMIN.username}}
@@ -129,6 +133,7 @@ def test_new_zaak_keeps_the_chosen_fields(
     assert {k: zaak.get(k) for k in chosen} == chosen
     assert section(zaak, "zaaktype")["uuid"] == section(zac_parameters, "zaaktype")["uuid"]
     assert assignment(zaak) == (zac_group, ADMIN.username)
+    assert zaak_status(zac, urls["zac"], zaak) == "Intake"
     historie = {
         (line.get("actie"), line.get("nieuweWaarde")): line.get("toelichting")
         for line in zaak_historie(zac, urls["zac"], zaak)
@@ -478,11 +483,13 @@ def test_extension_beyond_the_verlengingstermijn_is_refused(
     "podiumd-tests",
     "ZAC team's regression scenarios: the streefdatum and fatale datum come from the zaaktype's doorlooptijden.",
 )
+@pytest.mark.source(regressietestscript("ZAC"), "Vertrouwelijkheidsniveau wordt gevuld obv inrichting")
 @pytest.mark.scenario("""
     Given a zaaktype with a servicenorm and a doorlooptijd in days
-    When the behandelaar starts a zaak of it in ZAC
+    When the behandelaar starts a zaak of it in ZAC without a vertrouwelijkheidaanduiding
     Then its streefdatum is the startdatum plus the servicenorm
     And its fatale datum is the startdatum plus the doorlooptijd
+    And its vertrouwelijkheidaanduiding is the zaaktype's
 """)
 def test_new_zaak_dates_come_from_the_zaaktype(
     urls: dict[str, str],
@@ -491,21 +498,24 @@ def test_new_zaak_dates_come_from_the_zaaktype(
     zac_parameters: JsonObject,
     zac_zaak: Callable[..., JsonObject],
 ) -> None:
-    """einddatumGepland is startdatum + servicenorm, uiterlijkeEinddatumAfdoening startdatum + doorlooptijd."""
+    """Dates are startdatum + servicenorm and + doorlooptijd; the vertrouwelijkheidaanduiding is the zaaktype's."""
     zaaktype = openzaak.get(f"{CATALOGI}/zaaktypen/{section(zac_parameters, 'zaaktype')['uuid']}")
     servicenorm, doorlooptijd = (_days(zaaktype.get(field)) for field in ("servicenorm", "doorlooptijd"))
     if servicenorm is None or doorlooptijd is None:
         pytest.skip(f"zaaktype {zaaktype['identificatie']} has no servicenorm and doorlooptijd in days")
     zaak = zac_zaak()
-    start = date.fromisoformat(str(openzaak_productaanvraag.get(_zaak_url(urls, zaak))["startdatum"]))
+    in_open_zaak = openzaak_productaanvraag.get(_zaak_url(urls, zaak))
+    start = date.fromisoformat(str(in_open_zaak["startdatum"]))
     planned = start + timedelta(days=servicenorm)
     assert _dates(openzaak_productaanvraag, urls, zaak) == (planned, start + timedelta(days=doorlooptijd))
+    assert in_open_zaak["vertrouwelijkheidaanduiding"] == zaaktype["vertrouwelijkheidaanduiding"]
 
 
 @pytest.mark.tc("ZAC-056")
 @pytest.mark.source(
     "draaiboek ZAC-056", "A document can be edited directly; Word saves it automatically as the new version."
 )
+@pytest.mark.source(regressietestscript("ZAC"), "Een document kan direct bewerkt worden")
 @pytest.mark.parametrize(
     ("suffix", "app"), [("docx", "ms-word"), ("excel", "ms-excel"), ("powerpoint", "ms-powerpoint")]
 )
