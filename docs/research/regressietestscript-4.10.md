@@ -16,13 +16,13 @@ Classes: **covered** (a test checks it), **extend** (add a step to the named tes
 | Open Inwoner 2.5.0 | 37 | 2 | 10 | 15 | 10 |
 | Contact (KISS) | 62 | 31 | 4 | 1 | 26 |
 | ITA | 24 | 16 | 8 | 0 | 0 |
-| ZAC | 66 | 47 | 9 | 4 | 6 |
-| ABC (Open Archiefbeheer) | 42 | 37 | 3 | 1 | 1 |
+| ZAC | 66 | 56 | 0 | 4 | 6 |
+| ABC (Open Archiefbeheer) | 42 | 40 | 0 | 1 | 1 |
 | Office Add-in | 9 | 7 | 2 | 0 | 0 |
 | FB (functioneel beheer) | 17 | 12 | 0 | 0 | 5 |
 | Continuïteit - Connectiviteit | 58 | 24 | 14 | 2 | 18 |
 | Integratieteam | 18 | 11 | 1 | 5 | 1 |
-| **Total** | **521** | **273** | **89** | **40** | **119** |
+| **Total** | **521** | **285** | **77** | **40** | **119** |
 
 Three scenario headings in the export have no body (rules without scenarios); they are left out.
 
@@ -31,7 +31,7 @@ Three scenario headings in the export have no body (rules without scenarios); th
 Work in this order; each batch is one or a few commits, each test gets `@pytest.mark.source("Dimpact regressietestscript PodiumD 4.10 (<tab>)", "<scenario>")`.
 
 1. **ITA logboek and answers** (8 extend, no new setup): `test_ita_zaak.py::test_logboek_lists_each_action` (empty logboek, contactmoment without closing, forward, notitie); `test_ita_herinnering.py::test_new_contactverzoek_is_mailed_to_its_actor` (toewijzen aan jezelf sends no mail); `test_portaal_openklant.py::test_question_answered_in_ita_shows_as_answered` (close no); `test_kiss_contactverzoek.py::test_contactverzoek_for_a_klant_is_listed_for_that_klant` (ITA answer shows in KISS, closed and not closed).
-2. **ZAC and Open Archiefbeheer extends** (12): refusals without groep or reden, vertrouwelijkheid from the zaaktype, omschrijving required, status Intake, second locatie, Excel and PowerPoint edits, closed zaak in the afgehandelde zaken search; co-reviewer mail, partial and full agreement with proposals.
+2. **ZAC and Open Archiefbeheer extends** (12, done): refusals without groep or reden, vertrouwelijkheid from the zaaktype, omschrijving required, status Intake, second locatie, Excel and PowerPoint edits, closed zaak in the afgehandelde zaken search; co-reviewer mail, partial and full agreement with proposals.
 3. **Portaal extends, inwoner and bedrijf** (27 + 10 of Open Inwoner 2.5.0): mostly a bedrijf parameter on `test_portaal_zaken.py` tests (strict xfail open-inwoner-2 where the detail page is involved), closed zaken and the status filter in Mijn zaken, question click-through and listing on the zaak page, two answers and Afgehandeld after the last interne taak, phone number in the profile, vestigingsnummer, onderwerp search, page 2 after reload.
 4. **Formulier productaanvraag route** (10 extend, 2 new): DigiD and eHerkenning variants that register through Objecten to ZAC, zaakdata, toelichting, dates and vertrouwelijkheid, co-signing and unpaid forms on that route, PDF text content (needs a PDF text helper), point/line/polygon locations (line and polygon: strict xfail if the chain carries one point).
 5. **Continuïteit extends** (14, 2 new): Prometheus shows a stopped component (available replicas 0, one assertion for four scenarios), KISS zaak lookup and ZAC writes while Open Zaak is down, a form completes without Open Klant or Open Notificaties or Objecten, ZAC finds zaken made while Open Notificaties was down, BAG through a stopped outway; new: a form submitted while Open Zaak is down becomes a zaak afterwards, portal login and pages while Open Klant is down.
@@ -264,13 +264,13 @@ Work in this order; each batch is one or a few commits, each test gets `@pytest.
 | 1978-2022 | New zaak, zaaktype, initiator, startdatum, BAG | covered | `zac/test_zac_zaak.py`, `zac/test_zac_klanten.py`, `zac/test_zac_bedrijven.py`, `zac/test_zac_bag.py` | |
 | 2027, 2038 | Groep and behandelaar prefilled from the ZAP | new (UI) | Playwright | ZAC's API ignores the ZAP defaults; recommendation: leave |
 | 2033, 2044, 2093 | Change groep, behandelaar | covered | `zac/test_zac_toekennen.py::test_zaak_is_assigned_to_a_group_and_behandelaar` | |
-| 2050 | Behandelaar cleared, groep required | extend | `zac/test_zac_toekennen.py::test_zaak_bewerken_without_a_behandelaar_releases_it` | without groep refused |
+| 2050 | Behandelaar cleared, groep required | covered | `zac/test_zac_toekennen.py::test_zaak_bewerken_without_a_behandelaar_releases_it` | ZAC 5.13.0 does not refuse Zaak bewerken without groep (200), it keeps groep and behandelaar |
 | 2055, 2070 | Communicatiekanaal, toelichting | covered | `zac/test_zac_zaak.py::test_new_zaak_keeps_the_chosen_fields` | |
-| 2060 | Vertrouwelijkheid from the zaaktype | extend | `zac/test_zac_zaak.py::test_new_zaak_dates_come_from_the_zaaktype` | |
-| 2065 | Omschrijving required | extend | `zac/test_zac_zaakgegevens.py::test_new_zaak_with_invalid_gegevens_is_refused` | check the backend validates it |
-| 2075 | Status Intake after creation | extend | `zac/test_zac_zaak.py::test_new_zaak_keeps_the_chosen_fields` | |
+| 2060 | Vertrouwelijkheid from the zaaktype | covered | `zac/test_zac_zaak.py::test_new_zaak_dates_come_from_the_zaaktype` | |
+| 2065 | Omschrijving required | covered | `zac/test_zac_zaakgegevens.py::test_new_zaak_with_invalid_gegevens_is_refused` | strict xfail zac-63: only the UI requires it, the REST API starts the zaak |
+| 2075 | Status Intake after creation | covered | `zac/test_zac_zaak.py::test_new_zaak_keeps_the_chosen_fields` | |
 | 2080 | Indicaties | covered | `zac/test_zac_klanten.py::test_person_shows_the_brp_indicaties` | |
-| 2088 | Reden required on toekennen | extend | `zac/test_zac_toekennen.py::test_zaak_is_assigned_to_a_group_and_behandelaar` | |
+| 2088 | Reden required on toekennen | covered | `zac/test_zac_toekennen.py::test_zaak_is_assigned_to_a_group_and_behandelaar` | Zaak bewerken, which the UI uses, refuses an empty reden (400) |
 | 2098, 2104 | Zaakgegevens with reden, historie | covered | `zac/test_zac_zaak.py`, `zac/test_zac_afhandelen.py` | |
 | 2111-2121 | Notities | covered | `zac/test_zac_notities.py` | |
 | 2128, 2133 | Aanvullende informatie | covered | `zac/test_zac_taak_mail.py`, `zac/test_zac_taken.py` | |
@@ -278,12 +278,12 @@ Work in this order; each batch is one or a few commits, each test gets `@pytest.
 | 2155, 2161 | Document upload prefills, another document | new (UI) | Playwright | UI only; recommendation: leave |
 | 2166-2198 | Verzenden, intake, opschorten, hervatten, verlengen, afbreken | covered | `zac/test_zac_zaak.py`, `zac/test_zac_afhandelen.py`, `zac/test_zac_taken.py` | |
 | 2205-2233 | Taken, betrokkenen, BAG, locatie | covered | `zac/test_zac_taken.py`, `zac/test_zac_klanten.py`, `zac/test_zac_bag.py` | |
-| 2238 | Locatie wijzigen | extend | `zac/test_zac_bag.py::test_locatie_is_set_kept_and_removed_with_a_reden` | second point |
+| 2238 | Locatie wijzigen | covered | `zac/test_zac_bag.py::test_locatie_is_set_kept_and_removed_with_a_reden` | second point |
 | 2243-2254 | Locatie ontkoppelen, relaties | covered | `zac/test_zac_bag.py`, `zac/test_zac_relaties.py` | |
-| 2261 | Edit in Word, Excel, PowerPoint | extend | `zac/test_zac_zaak.py::test_word_saves_an_edited_document_as_a_new_version` | .xlsx, .pptx |
+| 2261 | Edit in Word, Excel, PowerPoint | covered | `zac/test_zac_zaak.py::test_word_saves_an_edited_document_as_a_new_version` | .docx, .xlsx, .pptx |
 | 2266, 2271 | Document ontkoppelen, verwijderen | covered | `zac/test_zac_documenten.py` | |
 | 2278-2289 | Afhandelen, heropenen | covered | `zac/test_zac_afhandelen.py` | |
-| 2296 | Closed zaak in the afgehandelde zaken list | extend | `zac/test_zac_afhandelen.py::test_afhandelen_closes_the_zaak_with_its_resultaat` | |
+| 2296 | Closed zaak in the afgehandelde zaken list | covered | `zac/test_zac_afhandelen.py::test_afhandelen_closes_the_zaak_with_its_resultaat` | |
 | 2301, 2306 | Filter, assign to myself | covered | `zac/test_zac_zoeken.py`, `zac/test_zac_toekennen.py` | |
 | 2313-2325 | Form, portal zaken, portal contactverzoek | covered | `int/test_productaanvraag.py`, `int/test_portaal_zaken.py`, `int/test_portaal_openklant.py` | |
 | 1952, 1971, 2144, 2149 | | not feasible | - | see table above |
@@ -294,9 +294,9 @@ Work in this order; each batch is one or a few commits, each test gets `@pytest.
 
 | line | scenario | class | test or target | note |
 | --- | --- | --- | --- | --- |
-| 2374 | Co-reviewer gets a notification | extend | `oab/test_vernietiging.py::test_reviewer_and_record_manager_get_their_mails` | mail to the co-reviewer |
-| 2416 | Record manager agrees to some reviewer proposals | extend | `oab/test_vernietigingslijst.py::test_record_manager_takes_the_proposals_over` | |
-| 2448 | Record manager agrees to all archivist proposals | extend | `oab/test_vernietigingslijst.py::test_record_manager_takes_some_archivist_proposals_over` | |
+| 2374 | Co-reviewer gets a notification | covered | `oab/test_vernietiging.py::test_reviewer_and_record_manager_get_their_mails` | the sheet's nok (DRT-589) does not show: the reviewer assigns a co-reviewer, who gets the mail |
+| 2416 | Record manager agrees to some reviewer proposals | covered | `oab/test_vernietigingslijst.py::test_record_manager_takes_the_proposals_over` | |
+| 2448 | Record manager agrees to all archivist proposals | covered | `oab/test_vernietigingslijst.py::test_record_manager_takes_archivist_proposals_over` | the sheet's nok (DRT-588) does not show on minikube |
 | 2573 | Zaaknummer opens the zaak in ZAC | new | `oab/test_vernietigingslijst.py` | zaak link setting to ZAC |
 | 2352 | Selection traceable | not feasible | - | not in Open Archiefbeheer 2.0.0 |
 | 2500 | Co-reviewer niet akkoord | covered | `oab/test_vernietigingslijst.py::test_coreviewer_feedback_reaches_the_reviewer` | Open Archiefbeheer refuses a co-reviewer decision; the sheet expects otherwise |
