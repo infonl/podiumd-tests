@@ -297,5 +297,6 @@ the mock server's manifests.
 - [docs/test-overview.md](docs/test-overview.md): how many tests per tier, area, source and known issue.
 - [docs/flows.md](docs/flows.md): the chains across components, their steps and the tests that follow each.
 - [docs/draaiboek-coverage.md](docs/draaiboek-coverage.md): which draaiboek case which test covers.
+- [docs/mastertestplan.md](docs/mastertestplan.md): where the suite fits in Dimpact's Mastertestplan PodiumD, and its test focus.
 - [docs/handoff/notices/README.md](docs/handoff/notices/README.md): freeze notices for the older suites' owners.
 - `docs/handoff/`: open requests to other repositories; `docs/research/`: background research.
