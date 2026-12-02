@@ -100,6 +100,12 @@ def assign_to_me(ita: requests.Session, ita_url: str, taak: JsonObject) -> None:
     expect_status(response, HTTPStatus.OK, HTTPStatus.CREATED, HTTPStatus.NO_CONTENT)
 
 
+def add_notitie(ita: requests.Session, ita_url: str, taak: JsonObject, notitie: str) -> None:
+    """Add an interne toelichting to the internetaak, as ITA's Notitie tab does."""
+    response = ita.post(f"{ita_url}/api/internetaken/{taak['uuid']}/notitie", json={"notitie": notitie})
+    expect_status(response, HTTPStatus.OK, HTTPStatus.CREATED, HTTPStatus.NO_CONTENT)
+
+
 def answer_body(taak: JsonObject, klantcontact: Mapping[str, object], partij: str | None = None) -> dict[str, object]:
     """Return the body of ITA's add-klantcontact and close-with-klantcontact: a klantcontact answering the internetaak.
 

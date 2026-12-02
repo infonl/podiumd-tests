@@ -8,14 +8,18 @@ from typing import TYPE_CHECKING
 import pytest
 
 from podiumd_tests.bootstrap.steps import ITA_GROEP
+from podiumd_tests.ita import add_notitie
 from podiumd_tests.ita import answer_body
 from podiumd_tests.ita import assign_to_me
 from podiumd_tests.ita import close_with_klantcontact
+from podiumd_tests.ita import forward
 from podiumd_tests.ita import koppel_zaak
 from podiumd_tests.ita import logboek
 from podiumd_tests.ita import make_contactverzoek
+from podiumd_tests.ita import make_eenheid
 from podiumd_tests.json_data import entries
 from podiumd_tests.json_data import section
+from podiumd_tests.kcc import add_klantcontact
 from podiumd_tests.kcc import expect_ita_group_access_bug
 from podiumd_tests.kcc import ita_detail_text
 from podiumd_tests.responses import expect_status
@@ -41,6 +45,7 @@ pytestmark = [pytest.mark.component, pytest.mark.ui, pytest.mark.requires("ita",
 # ITA's refusal to link a zaak to a klantcontact that is about two or more zaken already.
 MEERDERE_ZAKEN = "er al meerdere zaken gekoppeld zijn"
 ITA_E2E = "upstream interne-taak-afhandeling/ITA InterneTaakAfhandeling.EndToEndTest/Contactverzoek"
+REGRESSIE = "Dimpact regressietestscript PodiumD 4.10 (Functionele tests ITA)"
 
 
 @pytest.fixture(name="groep_taak")
@@ -126,39 +131,72 @@ def test_zaak_is_linked_and_replaced_by_zaaknummer(  # fixtures
     f"{ITA_E2E}/ContactverzoekScenarios.cs",
     "The logboek shows assigning, linking a zaak, replacing it, a contactmoment and closing.",
 )
+# ITA mails every forward: to the afdeling's mailbox, or it refuses one without.
+@pytest.mark.requires("mailpit")
+@pytest.mark.source(REGRESSIE, "A new contactverzoek has an empty logboek.")
+@pytest.mark.source(REGRESSIE, "A contactmoment without closing the contactverzoek adds a logboek entry.")
+@pytest.mark.source(REGRESSIE, "Forwarding the contactverzoek to an afdeling adds a logboek entry.")
+@pytest.mark.source(REGRESSIE, "An extra interne toelichting adds a logboek entry.")
 @pytest.mark.scenario("""
     Given the KCC medewerker is logged in to ITA
-    And a contactverzoek and two zaken
-    When the medewerker assigns it to themselves, links a zaak, replaces it, and closes it with a contactmoment
+    And a new contactverzoek, whose logboek is empty, and two zaken
+    When the medewerker assigns it to themselves, links a zaak and replaces it
+    And registers a contactmoment without closing, adds an interne toelichting and forwards it to an afdeling
+    And assigns it back to themselves and closes it with a contactmoment
     Then ITA's logboek of the contactverzoek lists each of those actions, newest first
-    And it names both zaaknummers, and the contactmoment's result, kanaal and informatie
+    And it names both zaaknummers, the afdeling, the toelichting, and each contactmoment's result, kanaal and informatie
 """)
 def test_logboek_lists_each_action(  # fixtures
     ita: requests.Session,
     urls: dict[str, str],
+    podiumd_env: Environment,
+    openklant: ApiClient,
+    objecten: ApiClient,
     openzaak: ApiClient,
     registry: ResourceRegistry,
     parts: ZaaktypeParts,
     internetaak: JsonObject,
 ) -> None:
-    """/logboek after toewijzen, koppelen, wijzigen and close-with-klantcontact: types, zaaknummers, contactmoment."""
-    assign_to_me(ita, urls["ita"], internetaak)
+    """/logboek: empty at first, then one entry per action ITA offers on a contactverzoek, newest first."""
+    ita_url = urls["ita"]
+    assert logboek(ita, ita_url, internetaak) == []
+    assign_to_me(ita, ita_url, internetaak)
     zaaknummers: list[str] = []
     for _ in range(2):
         zaaknummers.append(str(make_zaak(openzaak, registry, parts.zaaktype)["identificatie"]))
-        expect_status(koppel_zaak(ita, urls["ita"], internetaak, zaaknummers[-1]), HTTPStatus.OK)
-    contactmoment = klantcontact_body(registry, inhoud=registry.tagged("informatie"))
-    close_with_klantcontact(ita, urls["ita"], answer_body(internetaak, contactmoment))
-    activiteiten = logboek(ita, urls["ita"], internetaak)
+        expect_status(koppel_zaak(ita, ita_url, internetaak, zaaknummers[-1]), HTTPStatus.OK)
+    contactmomenten = [
+        klantcontact_body(registry, inhoud=registry.tagged(informatie), indicatieContactGelukt=gelukt)
+        for informatie, gelukt in (("geen-gehoor", False), ("informatie", True))
+    ]
+    add_klantcontact(ita, ita_url, answer_body(internetaak, contactmomenten[0]))
+    toelichting = registry.tagged("toelichting")
+    add_notitie(ita, ita_url, internetaak, toelichting)
+    afdeling = make_eenheid(podiumd_env, objecten, openklant, registry, "Afdeling", with_mailbox=True)
+    expect_status(forward(ita, ita_url, internetaak, afdeling=afdeling), HTTPStatus.OK)
+    assign_to_me(ita, ita_url, internetaak)
+    close_with_klantcontact(ita, ita_url, answer_body(internetaak, contactmomenten[1]))
+    activiteiten = logboek(ita, ita_url, internetaak)
     types = [str(activiteit.get("type")) for activiteit in activiteiten]
-    assert types == ["verwerkt", "klantcontact", "zaakkoppeling-gewijzigd", "zaak-gekoppeld", "toegewezen"]
-    gewijzigd, gekoppeld = (str(activiteit.get("tekst")) for activiteit in activiteiten[2:4])
+    assert types == [
+        "verwerkt",
+        "klantcontact",
+        "toegewezen",
+        "doorsturen",
+        "interne-notitie",
+        "klantcontact",
+        "zaakkoppeling-gewijzigd",
+        "zaak-gekoppeld",
+        "toegewezen",
+    ], activiteiten
+    gewijzigd, gekoppeld = (str(activiteit.get("tekst")) for activiteit in activiteiten[6:8])
     assert (zaaknummers[1] in gewijzigd, zaaknummers[0] in gekoppeld) == (True, True), (gewijzigd, gekoppeld)
-    contact = activiteiten[1]
-    assert [contact.get(key) for key in ("titel", "kanaal", "tekst")] == [
-        "Contact gelukt",
-        contactmoment["kanaal"],
-        contactmoment["inhoud"],
+    assert afdeling in str(activiteiten[3]), activiteiten[3]
+    assert toelichting in str(activiteiten[4]), activiteiten[4]
+    contacten = [[activiteit.get(key) for key in ("titel", "kanaal", "tekst")] for activiteit in activiteiten[1::4]]
+    assert contacten == [
+        ["Contact gelukt", contactmomenten[1]["kanaal"], contactmomenten[1]["inhoud"]],
+        ["Contact niet gelukt", contactmomenten[0]["kanaal"], contactmomenten[0]["inhoud"]],
     ]
 
 

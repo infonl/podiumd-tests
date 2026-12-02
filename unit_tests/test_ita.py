@@ -23,6 +23,13 @@ ITA = "https://ita.example.test"
 TAAK = {"uuid": "t-1", "aanleidinggevendKlantcontact": {"uuid": "k-1", "url": "https://ok/k-1"}}
 
 
+def test_add_notitie_posts_the_toelichting(fake_http):
+    sent = fake_http({"POST /api/internetaken/t-1/notitie": (204, {})})
+    ita.add_notitie(requests.Session(), ITA, TAAK, "terugbellen na 14:00")
+    assert sent[0].url == f"{ITA}/api/internetaken/t-1/notitie"
+    assert json.loads(sent[0].body) == {"notitie": "terugbellen na 14:00"}
+
+
 def test_assign_to_me_posts_to_the_internetaak(fake_http):
     sent = fake_http({"POST /api/internetaken/t-1/aan-mij-toewijzen": (200, {})})
     ita.assign_to_me(requests.Session(), ITA, TAAK)

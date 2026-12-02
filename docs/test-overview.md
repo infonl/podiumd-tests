@@ -19,7 +19,7 @@ component and integration, without and with the destructive tests; the test suit
 | **chaos tier** | **115** | **63** | **33** |
 | **test suite** | **1655** | **828** | **132** |
 
-Unit tests (`unit_tests/`, functions): 1135. Perf endpoints (`perf/runs.py`): 32.
+Unit tests (`unit_tests/`, functions): 1136. Perf endpoints (`perf/runs.py`): 32.
 
 ## Per area
 
@@ -111,6 +111,7 @@ The origin of each test's first source marker (`sources.ORIGINS`).
 | Origin | Tests |
 | --- | --- |
 | DS | 11 |
+| Dimpact | 1 |
 | EX | 19 |
 | Jira | 7 |
 | MK | 45 |
@@ -125,7 +126,7 @@ The origin of each test's first source marker (`sources.ORIGINS`).
 | external | 216 |
 | hosting | 40 |
 | podiumd-tests | 533 |
-| upstream | 283 |
+| upstream | 282 |
 
 ## Expected failures per known issue
 
