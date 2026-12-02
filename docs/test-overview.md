@@ -12,12 +12,12 @@ component and integration, without and with the destructive tests; the test suit
 | Tier | Tests | Scenarios | Expected failures |
 | --- | --- | --- | --- |
 | smoke | 247 | 45 | 12 |
-| component | 1053 | 615 | 79 |
+| component | 1053 | 615 | 80 |
 | integration | 270 | 158 | 38 |
 | perf | 80 | 9 | 0 |
-| **full tier** | **1455** | **755** | **96** |
+| **full tier** | **1455** | **755** | **97** |
 | **chaos tier** | **115** | **63** | **33** |
-| **test suite** | **1650** | **827** | **129** |
+| **test suite** | **1650** | **827** | **130** |
 
 Unit tests (`unit_tests/`, functions): 1134. Perf endpoints (`perf/runs.py`): 32.
 
@@ -124,8 +124,8 @@ The origin of each test's first source marker (`sources.ORIGINS`).
 | draaiboek | 85 |
 | external | 216 |
 | hosting | 40 |
-| podiumd-tests | 536 |
-| upstream | 274 |
+| podiumd-tests | 535 |
+| upstream | 275 |
 
 ## Expected failures per known issue
 
@@ -230,6 +230,7 @@ Ids of infonl/podiumd-known-issues.
 | zac-56 | 1 |
 | zac-57 | 1 |
 | zac-58 | 1 |
+| zac-60 | 1 |
 | zgw-office-addin-1 | 2 |
 | zgw-office-addin-2 | 1 |
 | zgw-office-addin-3 | 1 |

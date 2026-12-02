@@ -26,11 +26,14 @@ from podiumd_tests.mailpit import search
 from podiumd_tests.pdf import pdfa_problems
 from podiumd_tests.pdf import verapdf_report
 from podiumd_tests.responses import REFUSED
+from podiumd_tests.responses import describe
 from podiumd_tests.responses import expect_status
+from podiumd_tests.responses import is_server_error
 from podiumd_tests.seed.openzaak import CATALOGI
 from podiumd_tests.wait import is_never
 from podiumd_tests.workloads import expect_defect
 from podiumd_tests.zac import BEVESTIGING_NIET_VERSTUURD
+from podiumd_tests.zac import INRICHTING_MANUAL
 from podiumd_tests.zac import afhandelen
 from podiumd_tests.zac import afronden_intake
 from podiumd_tests.zac import change_zaakafhandelparameters
@@ -39,8 +42,10 @@ from podiumd_tests.zac import send_mail
 from podiumd_tests.zac import user_event
 from podiumd_tests.zac import zaak_historie
 from podiumd_tests.zac import zaak_mailtemplate
+from podiumd_tests.zac_beheer import MAILTEMPLATES
 from podiumd_tests.zac_beheer import create_mailtemplate
 from podiumd_tests.zac_beheer import link_mailtemplate
+from podiumd_tests.zac_beheer import mailtemplate
 from podiumd_tests.zac_betrokkenen import wijzig_initiator
 from podiumd_tests.zac_documents import stored_mail
 from podiumd_tests.zac_documents import uploaded_document
@@ -469,6 +474,15 @@ def test_mail_names_an_initiator_with_only_a_kvk_nummer(  # fixtures
         assert f"<p>Beste {KVK_RECHTSVORMEN['bv'].naam},</p>" in str(message.get("HTML"))
 
 
+@pytest.mark.xfail(
+    strict=True,
+    raises=DefectSymptomError,
+    reason="[zac-60] ZAC 5.13.0 answers 500 to the delete of a linked mailtemplate (foreign key fk_id_mail_template) "
+    "instead of a 4xx; not yet reported upstream",
+)
+@pytest.mark.source(
+    INRICHTING_MANUAL, "Mailtemplates: a template of one's own that a zaaktype links can no longer be deleted."
+)
 @pytest.mark.requires("pabc", "cluster")
 @pytest.mark.xdist_group("zac-eigen-zaaktype")
 @pytest.mark.scenario("""
@@ -477,6 +491,8 @@ def test_mail_names_an_initiator_with_only_a_kvk_nummer(  # fixtures
     Then ZAC offers that mailtemplate, and on a zaak of another zaaktype its default one
     When the behandelaar sends the mail of that mailtemplate
     Then the mail arrives with its onderwerp and text
+    When the beheerder deletes the linked mailtemplate
+    Then ZAC refuses it and keeps the mailtemplate
 """)
 def test_zaakafhandelparameters_choose_the_mailtemplate(
     zac: requests.Session,
@@ -488,7 +504,8 @@ def test_zaakafhandelparameters_choose_the_mailtemplate(
     mailpit: ApiClient,
     registry: ResourceRegistry,
 ) -> None:
-    """GET mailtemplates/ZAAK_ALGEMEEN gives the zaakafhandelparameters' mailtemplateKoppeling, else the default."""
+    """GET mailtemplates/ZAAK_ALGEMEEN gives the zaakafhandelparameters' mailtemplateKoppeling, else the default; a
+    linked mailtemplate is not deleted."""
     zac_url = urls["zac"]
     template = create_mailtemplate(zac, zac_url, registry)
     link_mailtemplate(zac, zac_url, str(section(zac_eigen_zaaktype, "zaaktype")["uuid"]), template, registry)
@@ -503,3 +520,8 @@ def test_zaakafhandelparameters_choose_the_mailtemplate(
     message = received_message(mailpit, registry, timeout=MAIL_TIMEOUT, to=str(body["ontvanger"]))
     assert message.get("Subject") == f"podiumd-tests {zaak['identificatie']}"
     assert str(template["body"]) in str(message.get("HTML"))
+
+    response = zac.delete(f"{zac_url}{MAILTEMPLATES}/{template['id']}")
+    assert mailtemplate(zac, zac_url, template).status_code == HTTPStatus.OK, describe(response)
+    with symptom():
+        assert not is_server_error(response), describe(response)

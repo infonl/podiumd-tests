@@ -99,10 +99,11 @@ section in the reason. Gaps closed:
 | Taakgegevens | A taak switched off in the zaakafhandelparameters is not offered | `test_zac_taken.py::test_switched_off_taak_is_not_offered_or_started` (new) |
 | Inrichtingscheck | Reports two roltypen Initiator, Afgerond before the last statustype, only one part of zaakspecifieke autorisatie | `test_zac_catalogus.py::test_inrichtingscheck_reports_what_a_broken_zaaktype_lacks` (extended) |
 | Procesmodel (inrichting manual) | Another CMMN model or BPMN process until the first zaak, fixed after it | `test_zac_zaakafhandelparameters.py::test_procesmodel_is_fixed_by_the_first_zaak` (new) |
+| Mailtemplates (inrichting manual) | A mailtemplate a zaaktype links is not deleted (zac-60: ZAC answers 500) | `test_zac_mail.py::test_zaakafhandelparameters_choose_the_mailtemplate` (extended) |
 | Intake afronden | Not offered while an Aanvullende informatie taak is open | `test_zac_taken.py::test_aanvullende_informatie_with_opschorten_suspends_once_until_hervatten` (extended) |
 | Werk verdelen, vrijgeven | The reden is the toelichting in the zaak's historie | `test_zac_toekennen.py::test_zaken_from_the_list_are_assigned_and_released` (extended) |
 
-Gaps left: mailtemplate in use cannot be deleted; zip download; BAG pand, openbare
+Gaps left: zip download; BAG pand, openbare
 ruimte and woonplaats; besluit refuses a document of another type;
 waarschuwingsvenster above 31 days (`test_zac_beheer.py`, `test_zac_catalogus.py`, `test_zac_bag.py`,
 `test_zac_zaakafhandelparameters.py`, `test_zac_besluiten.py`).
@@ -115,6 +116,8 @@ ZAC 5.13.0's API differs from the manual where only the UI holds the rule; each 
 - Zaak verlengen and opschorten (zac-56): ZAC extends and suspends a zaak of a zaaktype without verlenging or
   opschorting (`verlengingMogelijk`, `opschortingEnAanhoudingMogelijk` false); only the UI hides the actions
   (`test_zaaktype_without_servicenorm_gives_no_streefdatum`).
+- Mailtemplates (zac-60): ZAC deletes a linked mailtemplate without a check; the database foreign key refuses it and
+  ZAC answers 500 instead of a 4xx (`test_zaakafhandelparameters_choose_the_mailtemplate`).
 - Taakgegevens (zac-57): ZAC starts a switched-off taak at a plan item id read before it was switched off
   (`test_switched_off_taak_is_not_offered_or_started`).
 
