@@ -16,6 +16,7 @@ import pytest
 from podiumd_tests.environment import Environment
 from podiumd_tests.kube import Kube
 from podiumd_tests.lock import LockBusyError
+from podiumd_tests.lock import book
 from podiumd_tests.lock import break_holds
 from podiumd_tests.lock import has_renewed_lease
 from podiumd_tests.lock import held
@@ -240,6 +241,17 @@ def test_a_run_beats_podiumd_tests_own_booking_and_leaves_it_open(tmp_path, prof
         assert (tmp_path / "lock").exists()
     ledger_calls = [call[1:4] for call in fake_runner.calls if call[0].endswith("env-ledger.py")]
     assert ledger_calls[1:] == [["start", "test-env", "test-env-1124-1116-a40f"]]
+
+
+def test_a_run_joins_the_first_of_two_podiumd_tests_bookings(tmp_path, profile_factory, fake_runner):
+    conflicts = [
+        {"agent": "podiumd-tests", "id": "a", "state": "active", "to": "2026-12-02T11:20:19Z"},
+        {"agent": "podiumd-tests", "id": "b", "state": "active", "to": "2026-12-02T11:22:34Z"},
+    ]
+    fake_runner.answers = {" book ": (0, json.dumps({"ok": False, "conflicts": conflicts, "locks": []}))}
+    joined = book(ledger_env(tmp_path, profile_factory, fake_runner), holder("run full"), "run full")
+    assert joined is not None
+    assert (joined.booking, joined.is_own) == ("a", False)
 
 
 def test_a_refused_start_of_our_own_booking_does_not_stop_the_run(tmp_path, profile_factory, fake_runner, capsys):

@@ -501,13 +501,13 @@ def book(env: Environment, who: str, what: str) -> Booking | None:
 
 
 def _join_own(booking: Booking, answer: JsonObject) -> Booking:
-    """Join podiumd-tests' own booking (one booked by hand for this work) when it is the only conflict.
+    """Join podiumd-tests' own booking (booked by hand for this work) when only its own bookings conflict.
 
-    LockBusyError for any other refusal.
+    Of two sessions' bookings it joins the first. LockBusyError for any other refusal.
     """
     conflicts = entries(answer.get("conflicts"))
     own = [other for other in conflicts if other.get("agent") == HOLDER]
-    if answer.get("locks") or len(own) != 1 or len(conflicts) != 1:
+    if answer.get("locks") or not own or len(own) != len(conflicts):
         msg = f"env ledger refused {booking.ledger}: {_refusal(answer)}"
         raise LockBusyError(msg)
     booking.is_own = False
