@@ -1,15 +1,20 @@
-"""ZAC: what a document added to a zaak keeps (metadata, vertrouwelijkheid, size), its conversion and its historie.
+"""ZAC: what a document added to a zaak keeps (metadata, vertrouwelijkheid, size), its conversion, its historie and the
+zip download.
 
 The zaak is of the zaaktype ZAC handles productaanvragen for; the test admin is ZAC beheerder of every domain.
 """
 
 from __future__ import annotations
 
+import io
+import zipfile
+
 from datetime import UTC
 from datetime import date
 from datetime import datetime
 from datetime import timedelta
 from http import HTTPStatus
+from pathlib import Path
 from typing import TYPE_CHECKING
 
 import pytest
@@ -19,6 +24,7 @@ from podiumd_tests.json_data import strings
 from podiumd_tests.responses import REFUSED
 from podiumd_tests.responses import expect_status
 from podiumd_tests.seed.openzaak import CATALOGI
+from podiumd_tests.zac import MANUAL
 from podiumd_tests.zac_documents import FILES
 from podiumd_tests.zac_documents import convert_to_pdf
 from podiumd_tests.zac_documents import document_historie
@@ -271,3 +277,32 @@ def test_received_document_is_definitief(
         expect_status(refused, HTTPStatus.BAD_REQUEST)
     document = uploaded_document(zac, urls["zac"], zaak, registry, ontvangstdatum=form_date(received))
     assert (document["status"], document["ontvangstdatum"]) == ("definitief", received.isoformat())
+
+
+@pytest.mark.source(MANUAL, "Documenten: selected documents are downloaded as one zip file.")
+@pytest.mark.scenario("""
+    Given a zaak in ZAC with a received document and an internal document
+    When the behandelaar downloads both as a zip file
+    Then the zip has each file under the zaak's identificatie, in folder inkomend or intern
+    And a samenvatting of the files
+""")
+def test_selected_documents_download_as_one_zip(
+    zac: requests.Session, urls: dict[str, str], zac_zaak: Callable[..., JsonObject], registry: ResourceRegistry
+) -> None:
+    """POST informatieobjecten/download/zip gives a zip of the documents in <zaak>/<richting>/<naam>-<identificatie>."""
+    zac_url, zaak = urls["zac"], zac_zaak()
+    ontvangen = form_date(datetime.now(tz=UTC).date())
+    documents = {
+        "inkomend": uploaded_document(zac, zac_url, zaak, registry, ontvangstdatum=ontvangen),
+        "intern": uploaded_document(zac, zac_url, zaak, registry),
+    }
+    uuids = [document["uuid"] for document in documents.values()]
+    response = zac.post(f"{zac_url}/rest/informatieobjecten/download/zip", json=uuids)
+    paths = {
+        richting: f"{zaak['identificatie']}/{richting}/{Path(str(document['bestandsnaam'])).stem}"
+        f"-{document['identificatie']}.txt"
+        for richting, document in documents.items()
+    }
+    with zipfile.ZipFile(io.BytesIO(expect_status(response, HTTPStatus.OK).content)) as archive:
+        assert set(archive.namelist()) == {*paths.values(), "samenvatting.txt"}
+        assert {archive.read(path) for path in paths.values()} == {FILES["txt"][1]}
