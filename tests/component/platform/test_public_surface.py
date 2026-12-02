@@ -17,6 +17,8 @@ import pytest
 from podiumd_tests.auth.keycloak import admin_realm_url
 from podiumd_tests.auth.keycloak_admin import realm_of
 from podiumd_tests.components import DJANGO_APPS
+from podiumd_tests.defects import DefectSymptomError
+from podiumd_tests.defects import symptom
 from podiumd_tests.gateway import ADMIN_PATHS
 from podiumd_tests.gateway import has_snippets_filter
 from podiumd_tests.gateway import http_routes
@@ -65,6 +67,19 @@ def test_django_admin_is_not_public(http: requests.Session, urls: dict[str, str]
     assert response.status_code in REFUSED, describe(response)
 
 
+# The estates' allowlist leaves these admins out (podiumd-chart-60); an environment that adds them passes.
+UNGUARDED_ADMINS = frozenset(
+    (
+        "openformulieren",
+        "opennotificaties",
+        "objecttypen",
+        "objecten",
+        "openklant",
+        "referentielijsten",
+        "openvtb",
+        "openinwoner",
+    )
+)
 ADMIN_NOT_PUBLIC = pytest.mark.source(
     regressietestscript("tests", "Integratieteam"),
     "admin beheerfunctionaliteit is niet beschikbaar vanuit publiek internet",
@@ -79,7 +94,9 @@ ADMIN_NOT_PUBLIC = pytest.mark.source(
     When the edge's routes are read
     Then the route that serves each Django and Keycloak /admin, keycloak-admin and Grafana applies the allowlist
 """)
-def test_admin_route_applies_the_ip_allowlist(podiumd_env: Environment, component: str) -> None:
+def test_admin_route_applies_the_ip_allowlist(
+    podiumd_env: Environment, component: str, request: pytest.FixtureRequest
+) -> None:
     """The HTTPRoute rule serving the admin applies the profile's SnippetsFilter (settings.admin_allowlist_filter)."""
     settings = podiumd_env.profile.settings
     name = settings.get("admin_allowlist_filter")
@@ -91,7 +108,17 @@ def test_admin_route_applies_the_ip_allowlist(podiumd_env: Environment, componen
     host, path = url_host(podiumd_env.profile.urls[component]), ADMIN_PATHS[component]
     rule = serving_rule(http_routes(podiumd_env.kube, namespace=namespace), host, path)
     assert rule, f"no HTTPRoute in {namespace} serves {host}{path}"
-    assert has_snippets_filter(rule, name), f"the rule serving {host}{path} does not apply SnippetsFilter {name}"
+    if component in UNGUARDED_ADMINS:
+        request.applymarker(
+            pytest.mark.xfail(
+                strict=False,
+                raises=DefectSymptomError,
+                reason="[podiumd-chart-60] the estates' admin IP allowlist leaves this admin out; the podiumd chart"
+                " renders no routes; not yet reported upstream",
+            )
+        )
+    with symptom():
+        assert has_snippets_filter(rule, name), f"the rule serving {host}{path} does not apply SnippetsFilter {name}"
 
 
 @ADMIN_NOT_PUBLIC

@@ -79,6 +79,8 @@ secrets:
     k8s_secret: {name: keycloak-acc-mock, key: password}
 settings:
   zgw_client_id: formulier
+  # podiumd-minikube's copy of accp-dimp's admin IP allowlist (NGF SnippetsFilter, RFC 1918 allowed).
+  admin_allowlist_filter: keycloak-admin-allowlist
   # The inway's consumer tests: podiumd-minikube's test-only client CA (.crt and .key) and its consumer command;
   # paths relative to the directory that holds podiumd-tests.
   inway_client_ca: podiumd-minikube/.pki/client-ca
