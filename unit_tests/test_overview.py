@@ -61,14 +61,6 @@ def test_area_is_the_directory_under_the_tier_or_the_module():
     assert overview.area_of(("tests", "smoke", "test_api_health.py")) == "api_health"
 
 
-def test_known_issues_sort_by_their_number():
-    assert sorted(["open-zaak-10", "open-zaak-2", "kiss-1"], key=overview.issue_key) == [
-        "kiss-1",
-        "open-zaak-2",
-        "open-zaak-10",
-    ]
-
-
 def test_render_counts_cases_scenarios_and_expected_failures():
     cases = [
         _case(),

@@ -660,7 +660,7 @@ def cmd_release_criteria(args: argparse.Namespace) -> int:
     """Print whether the runs meet the Mastertestplan's acceptance criteria; 1 when not, 2 when undecided."""
     try:
         runs, index = release_criteria.read(args.runs, Path(args.results_dir), Path(args.known_issues))
-    except OSError as exc:
+    except release_criteria.InputError as exc:
         print(f"error: {exc}", file=sys.stderr)
         return EXIT_CONFIG
     result = release_criteria.assess(runs, index)

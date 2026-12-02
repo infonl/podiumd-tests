@@ -145,12 +145,17 @@ Needs first: the candidate's results folders and a checkout of podiumd-known-iss
 
 `release-criteria RUN [RUN…]` tells whether runs of a release candidate meet the acceptance criteria of Dimpact's
 Mastertestplan PodiumD (v1.3, ch. 4): no open finding Blokkerend, at most 2 Hoog, at most 5 Midden. A finding is open
-when a run shows its known-issue id: an xfail, or a failure naming the id. Its priority comes from the severity in
-the index (Critical Blokkerend, High Hoog, Medium Midden, Low and Info Laag), one lower in the section Mitigated. RUN
-is a results folder or its run id; `--format md` writes Markdown for a release note. A Hoog finding also needs impact,
-plan, workaround and the acceptant's OK recorded; the output says only whether the index records a fix or next step.
-It also lists the ids that did not show, and the open ids of the index that no run tested; neither counts. Exit 0
-meets, 1 does not meet, 2 an id not in the index or a missing file.
+when a run xfails with its known-issue id, also when the index has it under Fixed or Won't fix; Fixed, not released and
+Fixed upstream, needs an upgrade are open sections. Its priority comes from the severity in the index (Critical
+Blokkerend, High Hoog, Medium Midden, Low and Info Laag), one lower in the section Mitigated. RUN is a results folder,
+its name or its run id; `--format md` writes Markdown for a release note. A Hoog finding also needs impact, plan,
+workaround and the acceptant's OK recorded; the output says only whether the index records a fix or next step.
+
+The verdict is undecided when the counts cannot tell: an xfailed id the index lacks, a failure or error that is no
+XPASS (listed as unexplained failures to investigate), a run without tests, an id in two index sections, or runs of
+different chart versions. Each run shows its tier, with a warning when none is a full run. The output also lists the
+ids that did not show, the index's findings without an id and its open ids that no run tested; none of them counts.
+Exit 0 meets, 1 does not meet, 2 undecided or a file that cannot be read.
 
 ### estate-profile
 

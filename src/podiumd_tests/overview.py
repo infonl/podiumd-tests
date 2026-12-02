@@ -25,8 +25,10 @@ from podiumd_tests.components import COMPONENTS
 from podiumd_tests.config import REPO_ROOT
 from podiumd_tests.flows import FLOWS
 from podiumd_tests.flows import LABELS
+from podiumd_tests.markdown import markdown_table
 from podiumd_tests.perf.runs import ENDPOINTS
 from podiumd_tests.results import REPORT_ID
+from podiumd_tests.results import issue_key
 from podiumd_tests.scenarios import scenario
 from podiumd_tests.tiers import TIERS
 
@@ -153,19 +155,6 @@ def unit_test_count(directory: Path) -> int:
         nodes = ast.walk(ast.parse(path.read_text(encoding="utf-8")))
         count += sum(isinstance(node, ast.FunctionDef) and node.name.startswith("test_") for node in nodes)
     return count
-
-
-def issue_key(issue: str) -> tuple[str, int]:
-    """Return the sort key of a known-issue id: component, then number (open-zaak-2 before open-zaak-10)."""
-    component, _, number = issue.rpartition("-")
-    return component, int(number) if number.isdigit() else 0
-
-
-def markdown_table(header: tuple[str, ...], rows: Iterable[tuple[object, ...]]) -> list[str]:
-    """Return a Markdown table's lines and a blank line; the cells are not escaped."""
-    lines = [f"| {' | '.join(header)} |", f"|{' --- |' * len(header)}"]
-    lines.extend(f"| {' | '.join(str(cell) for cell in row)} |" for row in rows)
-    return [*lines, ""]
 
 
 def _scenarios(cases: Iterable[Case]) -> int:

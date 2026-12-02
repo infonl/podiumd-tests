@@ -14,6 +14,7 @@ from podiumd_tests.results import Entry
 from podiumd_tests.results import LocalDirSink
 from podiumd_tests.results import RunInfo
 from podiumd_tests.results import defect_outcomes
+from podiumd_tests.results import issue_key
 from podiumd_tests.results import known_defects
 from podiumd_tests.results import parse_junit
 from podiumd_tests.results import run_dir
@@ -77,15 +78,21 @@ def test_known_defects_lists_reports_whose_defect_did_not_show_first():
     assert known_defects(Details()) == []
 
 
-def test_defect_outcomes_counts_a_failure_naming_an_id_as_shown():
+def test_defect_outcomes_counts_only_xfails_as_shown():
     details = Details(
-        failures=[
-            Entry("t1", "[x-4] symptom"),
-            Entry("t2", "[XPASS(strict)] no id"),
-            Entry("t3", "assert 500 == 200"),
-        ]
+        xfailed=[Entry("t1", "[x-4] symptom")],
+        xpassed=[Entry("t2", "[x-4] symptom")],
+        failures=[Entry("t3", "[XPASS(strict)] no id"), Entry("t4", "[x-5] a plain failure")],
     )
-    assert defect_outcomes(details) == {"x-4": [True], "no report id": [False]}
+    assert defect_outcomes(details) == {"x-4": [True, False], "no report id": [False]}
+
+
+def test_known_issues_sort_by_their_number():
+    assert sorted(["open-zaak-10", "open-zaak-2", "kiss-1"], key=issue_key) == [
+        "kiss-1",
+        "open-zaak-2",
+        "open-zaak-10",
+    ]
 
 
 def test_write_run_redacts_secrets(tmp_path):
