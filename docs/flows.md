@@ -12,7 +12,7 @@ Scenarios: test functions; Tests: the runs pytest collects.
 | Inwoner or company logs in with DigiD or eHerkenning | `inwoner-login` | 8 | 14 |
 | Medewerker single sign-on through Keycloak | `medewerker-sso` | 3 | 17 |
 | A form submission becomes a zaak in Open Zaak | `formulier-zaak` | 8 | 10 |
-| A form with a payment | `formulier-betaling` | 6 | 21 |
+| A form with a payment | `formulier-betaling` | 7 | 22 |
 | Open Formulieren mails a submission and asks a co-signer | `formulier-mail` | 3 | 4 |
 | Open Formulieren prefills a form from the BRP, KvK or Objecten | `formulier-prefill` | 3 | 6 |
 | Open Formulieren's klantprofiel reads and writes Open Klant | `klantprofiel` | 1 | 1 |
@@ -158,6 +158,7 @@ Steps, the scenario of `tests/integration/test_formulier_betaling.py::test_paid_
 | --- | --- | --- | --- |
 | [test_formulier_betaling.py::test_form_asks_for_a_payment](../tests/integration/test_formulier_betaling.py) | The completed form sends the inwoner to the provider with the price; unpaid, it stops there. | full |  |
 | [test_formulier_betaling.py::test_paid_form_registers_a_zaak](../tests/integration/test_formulier_betaling.py) | Once paid, the form shows the payment completed, and the zaak is registered. | full |  |
+| [test_formulier_betaling.py::test_payment_can_be_made_once_the_provider_is_back](../tests/integration/test_formulier_betaling.py) | While Worldline is down the payment cannot start and the registration waits; once it is back, it can. | full |  |
 | [test_formulier_betaling.py::test_uncertain_payment_registers_once_the_provider_confirms_it](../tests/integration/test_formulier_betaling.py) | After an uncertain payment, the provider's webhook reports it completed: then the zaak is registered. | full |  |
 | [test_formulier_betaling.py::test_unpaid_form_leaves_no_zaak](../tests/integration/test_formulier_betaling.py) | A completed form that is not paid creates no zaak and no productaanvraag, so ZAC shows none. | full | open-formulieren-5 |
 | [test_formulier_betaling.py::test_unpaid_form_tells_the_inwoner_and_registers_nothing](../tests/integration/test_formulier_betaling.py) | The form is told the payment's status, to show a message or the payment again; the registration waits. | full |  |

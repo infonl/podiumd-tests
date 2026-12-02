@@ -13,13 +13,13 @@ component and integration, without and with the destructive tests; the test suit
 | --- | --- | --- | --- |
 | smoke | 249 | 47 | 12 |
 | component | 1110 | 633 | 84 |
-| integration | 296 | 164 | 45 |
+| integration | 297 | 165 | 45 |
 | perf | 80 | 9 | 0 |
-| **full tier** | **1536** | **777** | **109** |
+| **full tier** | **1537** | **778** | **109** |
 | **chaos tier** | **119** | **67** | **32** |
-| **test suite** | **1735** | **853** | **141** |
+| **test suite** | **1736** | **854** | **141** |
 
-Unit tests (`unit_tests/`, functions): 1216. Perf endpoints (`perf/runs.py`): 32.
+Unit tests (`unit_tests/`, functions): 1220. Perf endpoints (`perf/runs.py`): 32.
 
 ## Per area
 
@@ -64,7 +64,7 @@ Unit tests (`unit_tests/`, functions): 1216. Perf endpoints (`perf/runs.py`): 32
 | integration | continuiteit_opslag | 12 | 12 |
 | integration | continuiteit_taakbericht | 6 | 1 |
 | integration | continuiteit_zoekindex | 6 | 3 |
-| integration | formulier_betaling | 21 | 6 |
+| integration | formulier_betaling | 22 | 7 |
 | integration | formulier_klantprofiel | 1 | 1 |
 | integration | formulier_logica | 1 | 1 |
 | integration | formulier_login | 6 | 3 |
@@ -111,7 +111,7 @@ The origin of each test's first source marker (`sources.ORIGINS`).
 | Origin | Tests |
 | --- | --- |
 | DS | 11 |
-| Dimpact | 153 |
+| Dimpact | 154 |
 | EX | 16 |
 | Jira | 7 |
 | MK | 45 |

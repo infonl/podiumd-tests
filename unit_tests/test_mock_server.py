@@ -1,5 +1,6 @@
 """Unit tests for the mock server step and reading what it received."""
 
+import io
 import json
 
 from importlib import util as importlib_util
@@ -170,3 +171,15 @@ def test_in_cluster_statuses_runs_in_the_mock_server_pod(env_factory, fake_runne
     found = mock_server.in_cluster_statuses(env_factory(), ["http://a:80/", "http://b:80/"])
     assert found == {"http://a:80/": 200, "http://b:80/": "TimeoutError"}
     assert '"http://a:80/"' in fake_runner.calls[-1][-1]
+
+
+def test_hosted_checkout_of_a_merchant_that_is_down_gets_503(tmp_path):
+    handler = mock_server_handler("/v2/ptest-m/hostedcheckouts")
+    handler.do_POST.__globals__["CHECKOUTS"] = tmp_path
+    (tmp_path / "ptest-m.down").touch()
+    handler.headers = {"Content-Length": "2"}
+    handler.rfile = io.BytesIO(b"{}")
+    sent = []
+    handler.send_json = lambda status, body: sent.append((status, body))
+    handler.do_POST()
+    assert [status for status, _ in sent] == [503]

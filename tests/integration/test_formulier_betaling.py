@@ -9,7 +9,9 @@ from __future__ import annotations
 
 import secrets
 
+from http import HTTPStatus
 from typing import TYPE_CHECKING
+from typing import cast
 
 import pytest
 
@@ -37,11 +39,13 @@ from podiumd_tests.payments import ogone_feedback
 from podiumd_tests.payments import ogone_return_url
 from podiumd_tests.payments import ogone_shasign
 from podiumd_tests.payments import payment_return
-from podiumd_tests.payments import start_payment
+from podiumd_tests.payments import worldline_down
+from podiumd_tests.payments import worldline_merchant
 from podiumd_tests.payments import worldline_return_url
 from podiumd_tests.payments import worldline_webhook
 from podiumd_tests.responses import expect_status
 from podiumd_tests.seed.objecten import productaanvragen
+from podiumd_tests.sources import CONTINUITEIT
 from podiumd_tests.sources import regressietestscript
 from podiumd_tests.wait import wait_until
 from podiumd_tests.workloads import component_versions
@@ -128,9 +132,13 @@ class Payer:
         """The submission's uuid."""
         return str(self.status["submission"])
 
+    def start(self) -> requests.Response:
+        """Start a payment of the submission; Open Formulieren's answer."""
+        return self.http.post(str(self.status["paymentUrl"]), json={}, headers=self._headers)
+
     def request(self) -> JsonObject:
         """A new payment request: {type, url, data}, where Open Formulieren sends the browser."""
-        return start_payment(self.http, str(self.status["paymentUrl"]), self._headers)
+        return cast("JsonObject", expect_status(self.start(), HTTPStatus.OK).json())
 
     def pay(self, outcome: str) -> tuple[str, dict[str, str]]:
         """Pay; the provider reports the outcome. The payment's order reference, and what the form is told."""
@@ -171,15 +179,25 @@ def fixture_route() -> str:
     return ZGW
 
 
+@pytest.fixture(name="own_merchant")
+def fixture_own_merchant() -> bool:  # noqa: FNE005  # named as the fixture
+    """Whether the form pays through a Worldline merchant of the test's own, where a test parametrizes own_merchant."""
+    return False
+
+
 @pytest.fixture(name="payment_form")
-def fixture_payment_form(
+def fixture_payment_form(  # fixtures
     request: pytest.FixtureRequest,
     podiumd_env: Environment,
     registry: ResourceRegistry,
     need_bootstrap: Callable[..., None],
     route: str,
+    own_merchant: bool,  # noqa: FBT001  # a fixture
 ) -> tuple[str, str]:
-    """The payment backend (the test's parameter), and the slug of a form with a price paid through its merchant."""
+    """The payment backend (the test's parameter), and the slug of a form with a price paid through its merchant.
+
+    The merchant is the backend's bootstrap merchant, or with own_merchant the merchant's pspid is the form's slug.
+    """
     if not podiumd_env.profile.is_allowed("of_wait_for_payment"):
         pytest.skip("profile setting of_wait_for_payment is off: Open Formulieren registers before the payment")
     backend = str(request.param)
@@ -191,7 +209,11 @@ def fixture_payment_form(
     )
     slug = registry.tagged(f"betaling-{secrets.token_hex(3)}")
     field = {"type": "textfield", "key": "omschrijving", "label": "Omschrijving"}
-    payment = {"backend": backend, "merchant": MERCHANTS[backend], "price": PRICE}
+    merchant = MERCHANTS[backend]
+    if own_merchant:
+        merchant = slug
+        worldline_merchant(podiumd_env, registry, merchant)
+    payment = {"backend": backend, "merchant": merchant, "price": PRICE}
     registration = ZGW_REGISTRATION
     if route == PRODUCTAANVRAAG:
         objecttype, aanvraagtype = (request.getfixturevalue(name) for name in AANVRAAG_FIXTURES)
@@ -425,3 +447,40 @@ def test_zaak_of_a_paid_form_is_marked_paid(
             timeout=REGISTRATION_TIMEOUT,
             description=f"zaak {zaak['identificatie']} marked fully paid",
         )
+
+
+@pytest.mark.tc("CONT-060")
+@pytest.mark.parametrize("own_merchant", [True])
+@pytest.mark.parametrize("payment_form", [WORLDLINE], indirect=True)
+@pytest.mark.source(
+    "draaiboek CONT-060",
+    "With the payment provider unavailable, the user gets a message and can pay later; the zaak shows it is not paid.",
+)
+@pytest.mark.source(
+    CONTINUITEIT,
+    "Formulier: Betalingen kunnen niet verricht worden, de gebruiker krijgt een gebruiksvriendelijke melding, er wordt"
+    " een optie tot achteraf betalen gegeven. De zaak wordt wel aangemaakt, waarbij in het zaakafhandelsysteem"
+    " duidelijk is dat er nog niet betaald is.",
+)
+@pytest.mark.scenario("""
+    Given a form in Open Formulieren with a price, paid through Worldline
+    And Worldline is down
+    When an inwoner completes the form and starts the payment
+    Then Open Formulieren answers that the payment provider gave no payment page
+    And the zaak in Open Zaak has no status and is not yet paid
+    When Worldline is back and the inwoner starts the payment again and pays
+    Then the zaak gets a status
+""")
+def test_payment_can_be_made_once_the_provider_is_back(
+    podiumd_env: Environment, openzaak: ApiClient, registry: ResourceRegistry, payment_form: tuple[str, str]
+) -> None:
+    """While Worldline is down the payment cannot start and the registration waits; once it is back, it can."""
+    payer = Payer(podiumd_env, openzaak, registry, payment_form)
+    with worldline_down(podiumd_env, payment_form[1]):
+        refused = payer.start()
+    assert "payment provider" in str(refused.json().get("detail")), (refused.status_code, refused.text)
+    assert payer.registration_status() == "pending"
+    assert (payer.zaak["status"], payer.zaak["betalingsindicatie"]) == (None, "nog_niet")
+    _, told = payer.pay("paid")
+    assert told["of_payment_status"] == "completed"
+    assert payer.registered()["status"]

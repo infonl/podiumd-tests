@@ -39,6 +39,7 @@ from podiumd_tests.mock_server import MockServer
 from podiumd_tests.mock_server import mock_server_root
 from podiumd_tests.payments import OGONE_ENDPOINT
 from podiumd_tests.payments import OGONE_HASH
+from podiumd_tests.payments import WORLDLINE_SNIPPET
 from podiumd_tests.responses import expect_status
 from podiumd_tests.seed.objecten import objecttype_url
 from podiumd_tests.seed.openklant import delete_partij
@@ -790,7 +791,7 @@ STEPS: tuple[Step, ...] = (
     SnippetStep(
         "openformulieren-worldline",
         ("openformulieren", "cluster"),
-        "openformulieren_worldline",
+        WORLDLINE_SNIPPET,
         names.WORLDLINE_STORE_KEY,
         {"pspid": names.WORLDLINE_MERCHANT},
         context_params=lambda ctx: {"endpoint": mock_server_root(ctx.env)},

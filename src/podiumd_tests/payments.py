@@ -20,6 +20,7 @@ import re
 import secrets
 import uuid
 
+from contextlib import contextmanager
 from http import HTTPStatus
 from typing import TYPE_CHECKING
 from typing import cast
@@ -27,18 +28,23 @@ from urllib.parse import parse_qs
 from urllib.parse import urlencode
 from urllib.parse import urlsplit
 
+from podiumd_tests.bootstrap.names import WORLDLINE_STORE_KEY
+from podiumd_tests.django_snippets import run_snippet
 from podiumd_tests.json_data import section
 from podiumd_tests.mock_server import CHECKOUTS_DIR
 from podiumd_tests.mock_server import NAME as MOCK_SERVER
+from podiumd_tests.mock_server import mock_server_root
 from podiumd_tests.responses import expect_status
 
 if TYPE_CHECKING:
+    from collections.abc import Generator
     from collections.abc import Mapping
 
     import requests
 
     from podiumd_tests.environment import Environment
     from podiumd_tests.json_data import JsonObject
+    from podiumd_tests.seed.registry import ResourceRegistry
 
 OGONE_HASH = "sha512"
 # Never called: Open Formulieren only hands it to the browser.
@@ -47,6 +53,8 @@ OGONE_ENDPOINT = "https://ogone.example.invalid/ncol/test/orderstandard_utf8.asp
 RETURN_URLS = {"accept": "ACCEPTURL", "decline": "DECLINEURL", "exception": "EXCEPTIONURL", "cancel": "CANCELURL"}
 # Where the mock server's hosted checkouts send the browser (infra/mock-server/server.py); never visited.
 WORLDLINE_REDIRECT = "https://worldline.example.invalid/hostedcheckout/"
+# The snippet that adds and removes a Worldline merchant in Open Formulieren.
+WORLDLINE_SNIPPET = "openformulieren_worldline"
 
 
 def ogone_shasign(params: Mapping[str, object], passphrase: str) -> str:
@@ -76,12 +84,6 @@ def form_fields(request: JsonObject) -> dict[str, str]:
     return {name: str(value) for name, value in section(request, "data").items()}
 
 
-def start_payment(http: requests.Session, payment_url: str, headers: Mapping[str, str]) -> JsonObject:
-    """Open Formulieren's payment request for a completed submission: {type, url, data}."""
-    response = http.post(payment_url, json={}, headers=dict(headers))
-    return cast("JsonObject", expect_status(response, HTTPStatus.OK).json())
-
-
 def payment_return(http: requests.Session, url: str) -> dict[str, str]:
     """Follow Ogone's return; what Open Formulieren's redirect tells the form, e.g. of_payment_status."""
     response = expect_status(http.get(url, allow_redirects=False), HTTPStatus.FOUND)
@@ -106,6 +108,31 @@ def worldline_return_url(env: Environment, redirect_url: str, status: str) -> tu
     checkout = cast("dict[str, str]", json.loads(env.kube.exec(MOCK_SERVER, "sh", "-c", script)))
     query = urlencode({"RETURNMAC": checkout["RETURNMAC"], "hostedCheckoutId": checkout_id})
     return f"{checkout['returnUrl']}?{query}", checkout["merchantReference"]
+
+
+def worldline_merchant(env: Environment, registry: ResourceRegistry, pspid: str) -> None:
+    """Add a Worldline merchant that the mock server plays, with the test merchant's secret; cleanup removes it."""
+    deployment = env.deployment_for("openformulieren")
+    params: dict[str, object] = {"pspid": pspid, "endpoint": mock_server_root(env)}
+    secret = env.credentials.get(WORLDLINE_STORE_KEY)
+    run_snippet(env.kube, deployment, WORLDLINE_SNIPPET, {**params, "action": "apply", "secret": secret})
+    registry.add_snippet(
+        f"Worldline merchant {pspid}", env.kube, deployment, WORLDLINE_SNIPPET, {**params, "action": "remove"}
+    )
+
+
+@contextmanager
+def worldline_down(env: Environment, pspid: str) -> Generator[None]:
+    """Make the mock server answer 503 to the merchant's new hosted checkouts inside the block: Worldline is down."""
+    if not re.fullmatch(r"[a-z0-9-]+", pspid):
+        msg = f"unexpected pspid {pspid!r}"
+        raise ValueError(msg)
+    flag = f"{CHECKOUTS_DIR}/{pspid}.down"
+    env.kube.exec(MOCK_SERVER, "sh", "-c", f"mkdir -p {CHECKOUTS_DIR} && touch {flag}")
+    try:
+        yield
+    finally:
+        env.kube.exec(MOCK_SERVER, "rm", "-f", flag)
 
 
 def worldline_webhook(reference: str, status: str, key_id: str, secret: str) -> tuple[bytes, dict[str, str]]:
