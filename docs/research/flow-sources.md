@@ -155,11 +155,10 @@ Gaps, by value:
 
 1. A login refreshes the klantgegevens from Open Klant (9.1); a Keycloak admin without BSN or KvK gets 403 on Mijn
    zaken (14.1.9).
-2. "Toon zaken die geen status hebben" and a raised maximum vertrouwelijkheid show the hidden zaken (14.3.1,
-   14.3.2): needs a change of the shared OpenZaakConfig, which hides or shows zaken for every parallel test.
-3. Uploads off after the zaak is closed (einddatum) and the external upload URL (14.10.1).
+2. Uploads off after the zaak is closed (einddatum) and the external upload URL (14.10.1).
 
-Not testable here: eSuite settings, several klantensystemen, eIDAS and RSIN-type eHerkenning (need new mock claims),
+Not testable here: "Toon zaken die geen status hebben" and a raised maximum vertrouwelijkheid (14.3.1, 14.3.2;
+the shared OpenZaakConfig hides or shows zaken for every parallel test), eSuite settings, several klantensystemen, eIDAS and RSIN-type eHerkenning (need new mock claims),
 session renewal, notificatiebericht retry and retention.
 
 ## Open Archiefbeheer Processtappen
