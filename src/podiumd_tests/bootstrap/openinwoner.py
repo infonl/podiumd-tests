@@ -80,7 +80,8 @@ OI_CMS_PAGES = SnippetStep(
     restart=("openinwoner-worker", "openinwoner-low-latency-worker"),
 )
 # Mijn zaken as on Dimpact's acceptance: the status filter, zaken without status, and zaken and documents up to beperkt
-# openbaar; registration of new accounts; the BRP through the environment's service.
+# openbaar; registration of new accounts; the site name (the logo link's accessible name); the BRP through the
+# environment's service.
 ACCEPTANCE_SETTINGS = {
     OPENZAAK_CONFIG: {
         "zaken_filter_enabled": True,
@@ -88,7 +89,7 @@ ACCEPTANCE_SETTINGS = {
         "zaak_max_confidentiality": "beperkt_openbaar",
         "document_max_confidentiality": "beperkt_openbaar",
     },
-    SITE_CONFIGURATION: {"login_allow_registration": True},
+    SITE_CONFIGURATION: {"login_allow_registration": True, "name": "Dimpact - OIP/PORTAAL"},
     HAALCENTRAAL_CONFIG: {"service": {"service": names.BRP_SERVICE}},
 }
 OI_SETTINGS = SnippetStep(
