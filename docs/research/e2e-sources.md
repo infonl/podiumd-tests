@@ -142,7 +142,7 @@ in any test):
 - `customerProfile` (OF 3.4+): after a DigiD login the component is prefilled with the inwoner's digitale adressen
   from Open Klant. A changed or new address is written back to Open Klant (5711; the `referentie` attribute, 6418;
   e-mail verification, 6426).
-  - Chain: OI profile e-mail (`test_profile_email_reaches_open_klant`) → OF prefill → submission writes the voorkeur.
+  - Chain: OI profile e-mail (`test_profile_contact_details_reach_open_klant`) → OF prefill → submission writes the voorkeur.
   - Downstream: ZAC's ontvangstbevestiging to the voorkeur address (`test_productaanvraag_bevestiging.py` already
     asserts the voorkeur rule) and OMC.
   - Nothing tests the OF ↔ Open Klant leg.

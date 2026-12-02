@@ -16,8 +16,11 @@ from playwright.sync_api import expect
 from podiumd_tests.bootstrap.steps import IDENTITIES
 from podiumd_tests.browser import cancel_login
 from podiumd_tests.openinwoner import count_accounts
+from podiumd_tests.openinwoner import delete_account
 from podiumd_tests.openinwoner import portal_login
 from podiumd_tests.openinwoner import portal_login_url
+from podiumd_tests.seed.openklant import partijen_of
+from podiumd_tests.sources import regressietestscript
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -25,6 +28,7 @@ if TYPE_CHECKING:
     from playwright.sync_api import Page
 
     from podiumd_tests.bootstrap.keycloak import KeycloakUser
+    from podiumd_tests.clients.api import ApiClient
     from podiumd_tests.environment import Environment
 
 pytestmark = [
@@ -35,7 +39,7 @@ pytestmark = [
     pytest.mark.requires("openinwoner", "keycloak"),
 ]
 
-INWONER, _, BEDRIJF = IDENTITIES
+INWONER, INWONER2, BEDRIJF = IDENTITIES
 FAILED = re.compile(r"/(accounts/login|login/failure)/")
 
 
@@ -93,37 +97,54 @@ def test_logout_ends_the_session(page: Page, podiumd_env: Environment, need_boot
     expect(page).to_have_url(re.compile(r"/accounts/login/\?next=/mijn-zaken/"))
 
 
-@pytest.mark.requires("cluster")
+@pytest.mark.requires("cluster", "openklant")
+# The second inwoner: only this group logs it in, so its account can go.
+@pytest.mark.xdist_group("inwoner2")
 @pytest.mark.parametrize(
     ("method", "user", "lookup"),
-    [("digid", INWONER, "bsn"), ("eherkenning", BEDRIJF, "kvk")],
+    [("digid", INWONER2, "bsn"), ("eherkenning", BEDRIJF, "kvk")],
     ids=["digid", "eherkenning"],
 )
 @pytest.mark.source(
     "upstream maykinmedia/open-inwoner src/open_inwoner/accounts/tests/test_oidc_login_e2e.py",
     "Logging in again with DigiD or eHerkenning reuses the existing user instead of creating one.",
 )
+@pytest.mark.source(
+    regressietestscript("Portaal"),
+    "Iemand die nog onbekend is in portaal kan een (nieuw) profiel krijgen: bekendgemaakt in OpenKlant",
+)
 @pytest.mark.scenario("""
     Given a test identity for DigiD or eHerkenning
+    And the DigiD identity has no account in Open Inwoner
     When the identity logs in to Open Inwoner twice in fresh sessions
     Then each login succeeds
     And Open Inwoner has one account for that BSN or KvK number
+    And Open Klant has one partij for the BSN
 """)
-def test_second_login_reuses_the_account(
+def test_second_login_reuses_the_account(  # fixtures and parameters
     page: Page,
     podiumd_env: Environment,
+    openklant: ApiClient,
     need_bootstrap: Callable[..., None],
     method: str,
     user: KeycloakUser,
     lookup: str,
 ) -> None:
-    """Two logins of the same BSN or KvK number in fresh sessions leave one Open Inwoner account."""
-    need_bootstrap(user.name, "openinwoner-oidc-mock")
+    """A first login makes the account, known as one partij in Open Klant; a second login reuses the account.
+
+    The partij stays: Open Inwoner caches the uuid of a user's partij (OpenKlant2Config.partij_cache_timeout).
+    """
+    need_bootstrap(user.name, "openinwoner-oidc-mock", "openinwoner-openklant")
+    number = user.attributes[lookup][0]
+    if method == "digid":
+        delete_account(podiumd_env, number)
     for _ in range(2):
         page.context.clear_cookies()
         portal_login(page, podiumd_env, method, user)
         expect(page).not_to_have_url(FAILED)
-    assert count_accounts(podiumd_env, **{lookup: user.attributes[lookup][0]}) == 1
+    assert count_accounts(podiumd_env, **{lookup: number}) == 1
+    if method == "digid":
+        assert len(partijen_of(openklant, number)) == 1
 
 
 @pytest.mark.parametrize("method", ["digid", "eherkenning"])

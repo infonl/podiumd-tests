@@ -19,12 +19,17 @@ from podiumd_tests.auth.keycloak_admin import user_email
 from podiumd_tests.basisregistraties import kvk_basisprofiel
 from podiumd_tests.basisregistraties import kvk_vestigingsprofiel
 from podiumd_tests.bootstrap.steps import IDENTITIES
+from podiumd_tests.openinwoner import OI_TESTSCRIPT
+from podiumd_tests.openinwoner import delete_phone_numbers
 from podiumd_tests.openinwoner import kvk_api_root
+from podiumd_tests.openinwoner import openklant_settings
 from podiumd_tests.openinwoner import portal_login
 from podiumd_tests.openinwoner import set_account
 from podiumd_tests.responses import expect_status
 from podiumd_tests.seed.openklant import partijen_of
+from podiumd_tests.seed.openklant import random_phone_number
 from podiumd_tests.seed.openzaak import today
+from podiumd_tests.sources import regressietestscript
 from podiumd_tests.wait import wait_until
 
 if TYPE_CHECKING:
@@ -36,6 +41,7 @@ if TYPE_CHECKING:
 
     from podiumd_tests.clients.api import ApiClient
     from podiumd_tests.environment import Environment
+    from podiumd_tests.json_data import JsonObject
     from podiumd_tests.seed.registry import ResourceRegistry
 
 pytestmark = [
@@ -45,6 +51,7 @@ pytestmark = [
 ]
 
 INWONER, INWONER2, BEDRIJF = IDENTITIES
+PORTAAL = regressietestscript("Portaal")
 
 
 @pytest.fixture(name="portal")
@@ -138,14 +145,23 @@ def test_notification_setting_is_saved(page: Page, portal: str) -> None:
     "TA regression/117-portaal-contactmomenten-paginatie.spec.ts",
     "The contactmomenten overview and its pagination (?page=2) are reachable after a DigiD login.",
 )
+@pytest.mark.source(
+    OI_TESTSCRIPT,
+    "D4 Open in de beheeromgeving de Service van OpenKlant2Config. Open daarna 'Mijn vragen' en 'Mijn Profiel' als"
+    " inwoner.",
+)
+@pytest.mark.requires("cluster")
 @pytest.mark.scenario("""
-    Given an inwoner logged in with DigiD
-    When the inwoner opens Mijn vragen and its second page
-    Then both pages render in the portal's theme without a server error
+    Given Open Inwoner reaches Open Klant with an API key in the Authorization header
+    And an inwoner logged in with DigiD
+    When the inwoner opens Mijn vragen, its second page and Mijn profiel
+    Then the pages render in the portal's theme without a server error
 """)
-def test_mijn_vragen_answers(page: Page, portal: str) -> None:
-    """The Mijn vragen list and its second page render without an error (TA reg-117)."""
-    for path in ("/mijn-zaken/contactmomenten/", "/mijn-zaken/contactmomenten/?page=2"):
+def test_mijn_vragen_answers(page: Page, podiumd_env: Environment, portal: str) -> None:
+    """Open Klant's service uses api_key auth; Mijn vragen, its second page and Mijn profiel render (TA reg-117)."""
+    service = openklant_settings(podiumd_env, "service.auth_type", "service.header_key")
+    assert service == {"service.auth_type": "api_key", "service.header_key": "Authorization"}
+    for path in ("/mijn-zaken/contactmomenten/", "/mijn-zaken/contactmomenten/?page=2", "/mijn-profiel/"):
         response = page.goto(portal + path)
         assert response is not None
         assert response.status < 500
@@ -192,21 +208,29 @@ def test_page_heading_matches_its_menu_item(page: Page, portal: str, path: str, 
     "TA regression/114-portaal-multi-user-digid.spec.ts",
     "After logging out of DigiD, logging in with another DigiD account gives the second inwoner's own session.",
 )
+@pytest.mark.source(
+    PORTAAL,
+    "Uitloggen met DigiD en opnieuw inloggen met andere DigiD in dezelfde browser: geen mix van persoonsgegevens",
+)
 @pytest.mark.scenario("""
     Given an inwoner logged in with DigiD
     When the inwoner logs out
-    And a second inwoner logs in with DigiD
-    Then the second inwoner sees Mijn profiel
+    And a second inwoner logs in with DigiD in the same browser
+    Then the second inwoner sees Mijn profiel with their own e-mail address
+    And not the first inwoner's
 """)
 def test_second_inwoner_sees_own_profile(
     page: Page, podiumd_env: Environment, portal: str, need_bootstrap: Callable[..., None]
 ) -> None:
-    """After logging out, a second inwoner logs in to their own profile (TA reg-114)."""
+    """After logging out, a second inwoner logs in to their own profile, without the first one's data (TA reg-114)."""
     need_bootstrap(INWONER2.name)
     page.goto(f"{portal}/digid-oidc/logout/")
     page.context.clear_cookies()
     portal_login(page, podiumd_env, "digid", INWONER2, "/mijn-profiel/")
     expect(page).to_have_url(re.compile(r"/mijn-profiel/"))
+    main = page.locator("main")
+    expect(main).to_contain_text(user_email(INWONER2.username))
+    expect(main).not_to_contain_text(user_email(INWONER.username))
 
 
 @pytest.mark.xdist_group("inwoner2")
@@ -255,11 +279,12 @@ def test_disabled_account_cannot_log_in(
     assert "/accounts/login/" in page.url
 
 
-def _save_profile_email(page: Page, podiumd_env: Environment, adres: str) -> None:
-    """Log the second inwoner in and save this e-mail address in the profile."""
+def _save_profile_contact(page: Page, podiumd_env: Environment, adres: str, telefoon: str) -> None:
+    """Log the second inwoner in and save this e-mail address and phone number in the profile."""
     page.context.clear_cookies()
     portal_login(page, podiumd_env, "digid", INWONER2, "/mijn-profiel/edit/")
     page.locator('input[name="email_addresses-0-value"]').first.fill(adres)
+    page.locator('input[name="phone_addresses-0-value"]').first.fill(telefoon)
     page.get_by_role("button", name="Sla wijzigingen op").first.click()
     page.wait_for_url(lambda url: "/mijn-profiel/edit/" not in url)
 
@@ -274,41 +299,46 @@ def _save_profile_email(page: Page, podiumd_env: Environment, adres: str) -> Non
     "TA regression/179-portaal-profiel-naar-openklant.spec.ts",
     "An e-mail address changed in the portal profile lands as a DigitaalAdres in Open Klant.",
 )
+@pytest.mark.source(PORTAAL, "Contactgegevens Telefoonnummer/email zijn te wijzigen: Deze komen door in Open Klant.")
 @pytest.mark.scenario("""
     Given an inwoner logged in with DigiD
-    When the inwoner saves a new e-mail address in Mijn profiel
-    Then the e-mail address appears as a digitaal adres of the inwoner in Open Klant
+    When the inwoner saves a new e-mail address and phone number in Mijn profiel
+    Then both appear as digitale adressen of the inwoner in Open Klant
 """)
-def test_profile_email_reaches_open_klant(
+def test_profile_contact_details_reach_open_klant(
     page: Page,
     podiumd_env: Environment,
     openklant: ApiClient,
     registry: ResourceRegistry,
     need_bootstrap: Callable[..., None],
 ) -> None:
-    """An e-mail address saved in the profile becomes a digitaal adres of the inwoner's partij (TA reg-179)."""
+    """An e-mail address and phone number saved in the profile become digitale adressen of the partij (TA reg-179)."""
     need_bootstrap(INWONER2.name, "openinwoner-oidc-mock", "openinwoner-cms-pages", "openinwoner-openklant")
     bsn = INWONER2.attributes["bsn"][0]
     adres = f"{registry.tagged('profiel')}@example.invalid"
+    telefoon = random_phone_number()
     # The partij may predate the test (an earlier login made it); its new adres goes anyway. The
     # account keeps the address and every later login sends it again: set it back, after the adres
     # is gone (cleanup runs last-added first).
     registry.add(f"e-mail of account {bsn}", lambda: set_account(podiumd_env, bsn, email=user_email(INWONER2.username)))
-    registry.add(
-        f"digitaal adres {adres}",
-        lambda: [openklant.delete(str(a["url"])) for a in openklant.list("digitaleadressen", {"adres": adres})],
-    )
-    _save_profile_email(page, podiumd_env, adres)
+    registry.add(f"phone numbers of account {bsn}", lambda: delete_phone_numbers(podiumd_env, bsn))
+    # Open Klant gets the phone number as Open Inwoner normalises it (+316... becomes 00316...).
+    nummer = telefoon[-9:]
 
-    def is_stored() -> bool:
-        return any(
-            a.get("adres") == adres
+    def stored() -> list[JsonObject]:
+        return [
+            a
             for partij in partijen_of(openklant, bsn)
             for a in openklant.list("digitaleadressen", {"verstrektDoorPartij__uuid": partij.rsplit("/", 1)[-1]})
-        )
+        ]
 
-    # Open Inwoner sends the address to Open Klant asynchronously.
-    wait_until(is_stored, timeout=60, description=f"digitaal adres {adres} in Open Klant")
+    def ours() -> list[str]:
+        return [str(a["url"]) for a in stored() if a.get("adres") == adres or str(a.get("adres")).endswith(nummer)]
+
+    registry.add(f"digitale adressen {adres}, {telefoon}", lambda: [openklant.delete(url) for url in ours()])
+    _save_profile_contact(page, podiumd_env, adres, telefoon)
+    # Open Inwoner sends the addresses to Open Klant asynchronously.
+    wait_until(lambda: len(ours()) == 2, timeout=60, description=f"{adres} and {telefoon} in Open Klant")
 
 
 @pytest.mark.requires("api-proxy", "cluster")
@@ -325,10 +355,11 @@ def test_profile_email_reaches_open_klant(
     "EX tests/smoke/99-portaal-eherkenning-login.spec.ts",
     "After the eHerkenning login the test company's user has its KvK number set.",
 )
+@pytest.mark.source(PORTAAL, "Bedrijfsprofiel toont Vestigingsnummer (wanneer aanwezig)")
 @pytest.mark.scenario("""
     Given a company logged in with eHerkenning
     When the company opens Mijn profiel
-    Then the profile shows the KvK number, the company's name and the vestiging's trade name from KvK
+    Then the profile shows the KvK number, the vestigingsnummer, the company's name and the vestiging's trade name
 """)
 def test_company_profile_shows_kvk_names(
     page: Page,
@@ -349,5 +380,5 @@ def test_company_profile_shows_kvk_names(
     portal_login(page, podiumd_env, "eherkenning", BEDRIJF, "/mijn-profiel/")
     page.goto(f"{portal}/mijn-profiel/")
     main = page.locator("main")
-    for text in (kvk, naam, profiel["eersteHandelsnaam"]):
+    for text in (kvk, vestiging, naam, profiel["eersteHandelsnaam"]):
         expect(main).to_contain_text(text)
