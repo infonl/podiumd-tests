@@ -44,8 +44,15 @@ ORIGINS = {
 
 
 def regressietestscript(tab: str, kind: str = "Functionele tests") -> str:
-    """Return the origin of a scenario of the tab "<kind> <tab>" of the PodiumD 4.10 regression sheet."""
-    return f"Dimpact regressietestscript PodiumD 4.10 ({kind} {tab})"
+    """Return the origin of a scenario of the tab "<kind> <tab>" of the PodiumD 4.10 regression sheet.
+
+    A tab without kind, such as "Continuïteit - Connectiviteit", takes kind "".
+    """
+    return f"Dimpact regressietestscript PodiumD 4.10 ({f'{kind} ' if kind else ''}{tab})"
+
+
+# Origin of the regression sheet's tab Continuïteit - Connectiviteit.
+CONTINUITEIT = regressietestscript("Continuïteit - Connectiviteit", "")
 
 
 def sources(item: pytest.Item) -> list[str]:

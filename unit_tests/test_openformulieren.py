@@ -11,6 +11,7 @@ import requests
 
 from podiumd_tests import openformulieren
 from podiumd_tests import wait
+from podiumd_tests.bootstrap.names import TEST_FORM
 from podiumd_tests.bootstrap.steps import OF_PREFILL
 from podiumd_tests.bootstrap.steps import OF_REDACTEUR
 from podiumd_tests.clients.api import ApiClient
@@ -360,3 +361,27 @@ def test_referentielijsten_service_is_the_slug_the_snippet_finds(env_factory, pr
     env = env_factory(profile_factory(urls={"openformulieren": OF, "referentielijsten": "https://rl.test"}))
     assert openformulieren.referentielijsten_service(env) == "rl"
     assert '"api_root": "https://rl.test/api/v1/"' in (fake_runner.stdins[-1] or "")
+
+
+def test_failed_registration_that_is_retried_is_not_final(env, fake_runner):
+    snippet_answers(fake_runner, {"status": "failed", "error": "HTTPError: 502 Server Error"})
+    with pytest.raises(wait.WaitTimeoutError):
+        wait_for_registration(env, "s1", timeout=0, retried=True)
+
+
+def test_send_klacht_and_its_zaak(fake_http, env, fake_runner):
+    slug = TEST_FORM
+    table = {
+        **{key.replace("/forms/klacht", f"/forms/{slug}"): value for key, value in answers({}).items()},
+        "GET /api/v2/submissions/s1/status": (200, {"status": "done", "result": "success", "publicReference": "Z-1"}),
+        "GET /zaken/api/v1/zaken": (200, [{"url": "https://oz.test/zaken/api/v1/zaken/1"}]),
+    }
+    sent = fake_http(table)
+    snippet_answers(fake_runner, {"status": "success", "error": ""})
+    registry = ResourceRegistry("ptest-abc", keep=True)
+    klacht = openformulieren.send_klacht(env, registry, timeout=0)
+    assert klacht[1:] == ("s1", f"{OF}/api/v2/submissions/s1/status")
+    assert '"klacht_omschrijving": "ptest-abc-klacht"' in sent[2].body.decode()
+    openzaak = ApiClient(requests.Session(), "https://oz.test", {})
+    zaak = openformulieren.klacht_zaak(env, openzaak, registry, klacht, timeout=0)
+    assert zaak["url"] == "https://oz.test/zaken/api/v1/zaken/1"

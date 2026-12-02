@@ -15,6 +15,8 @@ import pytest
 
 from podiumd_tests.auth.keycloak import form_login
 from podiumd_tests.auth.keycloak_admin import for_environment
+from podiumd_tests.bootstrap.names import TEST_FORM
+from podiumd_tests.bootstrap.steps import NAW_DATA
 from podiumd_tests.bootstrap.steps import OF_REDACTEUR
 from podiumd_tests.bootstrap.steps import OF_REFERENTIELIJSTEN
 from podiumd_tests.bootstrap.steps import referentielijsten_api
@@ -182,6 +184,34 @@ def send_submission(
     return str(_json(completed, HTTPStatus.OK)["statusUrl"])
 
 
+# Bootstrap steps for the test form and its registration as a zaak in Open Zaak.
+KLACHT_STEPS = ("openformulieren-form", "openformulieren-zgw-group", "openzaak-of-autorisatie")
+
+type Sent = tuple[requests.Session, str, str]
+
+
+def send_klacht(env: Environment, registry: ResourceRegistry, *, timeout: float) -> Sent:
+    """Complete the test form anonymously with a tagged klacht; return its session, uuid and status URL.
+
+    Cleanup deletes the submission.
+    """
+    session = env.session()
+    submission, headers = start_submission(session, env.profile.urls["openformulieren"], TEST_FORM)
+    forget_submission(env, registry, str(submission["id"]))
+    data = {"klacht_omschrijving": registry.tagged("klacht"), **NAW_DATA}
+    return session, str(submission["id"]), send_submission(session, submission, headers, data, timeout=timeout)
+
+
+def klacht_zaak(
+    env: Environment, openzaak: ApiClient, registry: ResourceRegistry, sent: Sent, *, timeout: float
+) -> JsonObject:
+    """Return the zaak a sent klacht registered; cleanup deletes it."""
+    session, submission, status_url = sent
+    status = submission_result(session, status_url, submission, timeout=timeout)
+    wait_for_registration(env, submission, timeout=timeout)
+    return registered_zaak(env, openzaak, registry, status)
+
+
 def submission_result(http: requests.Session, status_url: str, submission: str, *, timeout: float) -> JsonObject:
     """Return the final status of a completed submission, with its uuid as `submission`."""
     return {**_processed(http, status_url, submission, timeout=timeout), "submission": submission}
@@ -284,15 +314,17 @@ def submission_action(  # noqa: PLR0913  # the action, its body and the session'
     return wait_until(attempt, timeout=timeout, interval=lambda: retry_after[0], description=f"{url} not throttled")[0]
 
 
-def wait_for_registration(env: Environment, submission: str, *, timeout: float) -> None:
+def wait_for_registration(env: Environment, submission: str, *, timeout: float, retried: bool = False) -> None:
     """Wait for Open Formulieren's own registration status of the submission; AssertionError when it failed.
 
     The public status reports success before the registration has finished, also when it fails.
+    retried: a failed registration is not final, as Open Formulieren retries it every 5 minutes.
     """
+    final = {"success"} if retried else {"success", "failed"}
 
     def finished() -> dict[str, str] | None:
         result = registration_state(env, submission)
-        return result if result["status"] in {"success", "failed"} else None
+        return result if result["status"] in final else None
 
     result = wait_until(finished, timeout=timeout, description=f"registration of submission {submission}")
     if result["status"] == "failed":

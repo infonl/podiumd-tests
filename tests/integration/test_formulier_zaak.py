@@ -12,24 +12,26 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from podiumd_tests.bootstrap.names import TEST_FORM
 from podiumd_tests.bootstrap.steps import NAW
 from podiumd_tests.bootstrap.steps import NAW_DATA
 from podiumd_tests.bootstrap.steps import ZGW_REGISTRATION
 from podiumd_tests.json_data import section
 from podiumd_tests.openformulieren import BIJLAGE
 from podiumd_tests.openformulieren import COMPLETE
+from podiumd_tests.openformulieren import KLACHT_STEPS
 from podiumd_tests.openformulieren import complete_submission
 from podiumd_tests.openformulieren import download_report
 from podiumd_tests.openformulieren import file_value
 from podiumd_tests.openformulieren import forget_submission
+from podiumd_tests.openformulieren import klacht_zaak
 from podiumd_tests.openformulieren import make_form
 from podiumd_tests.openformulieren import registered_zaak
 from podiumd_tests.openformulieren import save_step
+from podiumd_tests.openformulieren import send_klacht
 from podiumd_tests.openformulieren import start_submission
 from podiumd_tests.openformulieren import submission_action
+from podiumd_tests.openformulieren import submission_result
 from podiumd_tests.openformulieren import submission_summary
-from podiumd_tests.openformulieren import submit
 from podiumd_tests.openformulieren import upload_file
 from podiumd_tests.pdf import pdf_text
 from podiumd_tests.pdf import verapdf_report
@@ -76,11 +78,11 @@ def _anonymous_submission(
     need_bootstrap: Callable[..., None],
 ) -> tuple[requests.Session, JsonObject, JsonObject]:
     """Submit the test form without a login; the inwoner's session, the submission's status and its zaak."""
-    need_bootstrap("openformulieren-form", "openformulieren-zgw-group", "openzaak-of-autorisatie")
-    session = podiumd_env.session()
-    data = {"klacht_omschrijving": registry.tagged("klacht"), **NAW_DATA}
-    status = submit(podiumd_env, session, registry, TEST_FORM, data, timeout=REGISTRATION_TIMEOUT)
-    return session, status, registered_zaak(podiumd_env, openzaak, registry, status)
+    need_bootstrap(*KLACHT_STEPS)
+    sent = send_klacht(podiumd_env, registry, timeout=REGISTRATION_TIMEOUT)
+    session, submission, status_url = sent
+    status = submission_result(session, status_url, submission, timeout=REGISTRATION_TIMEOUT)
+    return session, status, klacht_zaak(podiumd_env, openzaak, registry, sent, timeout=REGISTRATION_TIMEOUT)
 
 
 @pytest.mark.core

@@ -38,3 +38,4 @@ def test_source_problems(markers, problem):
 def test_regressietestscript_names_the_tab():
     assert regressietestscript("ZAC").endswith("(Functionele tests ZAC)")
     assert regressietestscript("Open Inwoner 2.5.0", "Testscript").endswith("(Testscript Open Inwoner 2.5.0)")
+    assert regressietestscript("Continuïteit - Connectiviteit", "").endswith("(Continuïteit - Connectiviteit)")

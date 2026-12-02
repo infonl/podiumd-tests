@@ -18,8 +18,6 @@ import pytest
 from podiumd_tests import openformulieren as forms
 from podiumd_tests.bootstrap.names import ITA_OBJECTTYPES
 from podiumd_tests.bootstrap.names import TEST_CATALOGUS_RSIN
-from podiumd_tests.bootstrap.names import TEST_FORM
-from podiumd_tests.bootstrap.steps import NAW_DATA
 from podiumd_tests.celery_broker import QUEUED_TIMEOUT
 from podiumd_tests.celery_broker import lose_task
 from podiumd_tests.celery_broker import worker_stopped
@@ -177,16 +175,9 @@ def submission_registration(request: pytest.FixtureRequest) -> Work:
     Open Formulieren 4.0 retries only a submission with needs_on_completion_retry, which a lost message never sets.
     """
     env: Environment = request.getfixturevalue("podiumd_env")
-    request.getfixturevalue("need_bootstrap")(
-        "openformulieren-form", "openformulieren-zgw-group", "openzaak-of-autorisatie"
-    )
+    request.getfixturevalue("need_bootstrap")(*forms.KLACHT_STEPS)
     registry: ResourceRegistry = request.getfixturevalue("registry")
-    session = env.session()
-    submission, headers = forms.start_submission(session, env.profile.urls["openformulieren"], TEST_FORM)
-    uuid = str(submission["id"])
-    forms.forget_submission(env, registry, uuid)
-    data = {"klacht_omschrijving": registry.tagged("klacht"), **NAW_DATA}
-    forms.send_submission(session, submission, headers, data, timeout=QUEUED_TIMEOUT)
+    _, uuid, _ = forms.send_klacht(env, registry, timeout=QUEUED_TIMEOUT)
     return Work(
         int(forms.registration_state(env, uuid)["pk"]),
         lambda: forms.registration_state(env, uuid)["status"] == "success",

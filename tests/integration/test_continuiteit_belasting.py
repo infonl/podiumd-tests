@@ -22,10 +22,8 @@ from podiumd_tests.auth.keycloak import form_login
 from podiumd_tests.auth.keycloak import password_grant
 from podiumd_tests.bootstrap.names import BPMN_ZAAKTYPE
 from podiumd_tests.bootstrap.names import TEST_CATALOGUS_RSIN
-from podiumd_tests.bootstrap.names import TEST_FORM
 from podiumd_tests.bootstrap.steps import ADMIN
 from podiumd_tests.bootstrap.steps import KCC
-from podiumd_tests.bootstrap.steps import NAW_DATA
 from podiumd_tests.chaos_load import CALM
 from podiumd_tests.chaos_load import DELIVERY_TIMEOUT
 from podiumd_tests.chaos_load import failures
@@ -45,6 +43,7 @@ from podiumd_tests.seed.openzaak import published_zaaktype
 from podiumd_tests.seed.openzaak import zaak_maker
 from podiumd_tests.seed.registry import ResourceRegistry
 from podiumd_tests.seed.zac_zaaktype import zac_as_admin
+from podiumd_tests.sources import CONTINUITEIT
 from podiumd_tests.wait import WaitTimeoutError
 from podiumd_tests.wait import wait_until
 from podiumd_tests.zac import logged_in_user
@@ -86,19 +85,41 @@ ZAC_RECOVERY = 600
 REFRESH_MARGIN = 60
 
 
+# Bootstrap steps for zaken of a zaaktype ZAC handles, searched by ZAC's admin.
+ZAC_ZAAKTYPE_STEPS = (ADMIN.name, "openzaak-zaaktype-bpmn", "zac-bpmn-process")
+
+
+def unlisted_in_zac(env: Environment, attempts: list[Attempt]) -> list[str]:
+    """Return the identificatie of each zaak the load created that ZAC's search does not list within DELIVERY_TIMEOUT."""
+    zac, zac_url = zac_as_admin(env), env.profile.urls["zac"]
+    zaken = [cast("JsonObject", attempt.result) for attempt in attempts if attempt.error is None]
+
+    def unlisted() -> list[str]:
+        return [str(zaak["identificatie"]) for zaak in zaken if not is_zaak_listed(zac, zac_url, zaak)]
+
+    with suppress(WaitTimeoutError):
+        wait_until(lambda: not unlisted(), timeout=DELIVERY_TIMEOUT, interval=10, description="every zaak in ZAC")
+    return unlisted()
+
+
 @pytest.mark.flow("wachtrij")
-@pytest.mark.requires("openzaak", "opennotificaties")
+@pytest.mark.requires("openzaak", "opennotificaties", "zac")
 @pytest.mark.source(
     "upstream open-zaak/open-zaak docs/development/performance/notifications.rst",
     "With Open Notificaties down for up to 60 s under write load, the default autoretry loses no notificatie.",
 )
+@pytest.mark.source(
+    CONTINUITEIT,
+    "Open Notificaties niet beschikbaar, Zaak: notificaties worden in een queue bewaard en alsnog verstuurd wanneer"
+    " ON weer beschikbaar is.",
+)
 @pytest.mark.parametrize("stopped", ["opennotificaties", "openzaak-worker"])
 @pytest.mark.scenario("""
-    Given a subscriber on kanaal zaken in Open Notificaties
-    And zaken are created in Open Zaak without pause
+    Given a subscriber on kanaal zaken in Open Notificaties, and zaken created in Open Zaak without pause
     When Open Notificaties, or the worker that sends Open Zaak's notifications, is stopped for a minute
     Then Open Zaak created every zaak
     And the subscriber gets the notification of every zaak once it is started again
+    And ZAC's search finds every zaak
     And no other component restarted
 """)
 def test_no_notificatie_is_lost_while_the_notifier_is_down(  # fixtures
@@ -107,13 +128,16 @@ def test_no_notificatie_is_lost_while_the_notifier_is_down(  # fixtures
     http: requests.Session,
     run_tag: str,
     opennotificaties: ApiClient,
-    test_zaaktype: JsonObject,
+    openzaak: ApiClient,
     registry: ResourceRegistry,
+    need_bootstrap: Callable[..., None],
     new_callback: Callable[..., Callback],
     record_property: Callable[[str, object], None],
     stopped: str,
 ) -> None:
-    """Every zaak created while Open Notificaties or Open Zaak's worker is down reaches the subscriber once it is back."""
+    """Every zaak created while the notifier is down reaches the subscriber and ZAC's search once it is back."""
+    need_bootstrap(*ZAC_ZAAKTYPE_STEPS)
+    zaaktype = str(published_zaaktype(openzaak, BPMN_ZAAKTYPE, "openzaak-zaaktype-bpmn")["url"])
     if stopped == "opennotificaties":
         deployment = podiumd_env.deployment_for(stopped)
         outage = workloads.component_down(podiumd_env, http, stopped)
@@ -124,7 +148,7 @@ def test_no_notificatie_is_lost_while_the_notifier_is_down(  # fixtures
     make_abonnement(opennotificaties, registry, callback.url, "zaken", {"bronorganisatie": TEST_CATALOGUS_RSIN})
     before = workloads.cluster_state(podiumd_env)
     start = time.time()
-    calls = {"oz_zaak_create": zaak_maker(podiumd_env, run_tag, registry, str(test_zaaktype["url"]))}
+    calls = {"oz_zaak_create": zaak_maker(podiumd_env, run_tag, registry, zaaktype)}
     besides = {deployment}
     with watched_load(podiumd_env, urls, ["openzaak"], calls, workers=2, pause=1, besides=besides) as (load, watch):
         load.run_for(CALM)
@@ -140,6 +164,8 @@ def test_no_notificatie_is_lost_while_the_notifier_is_down(  # fixtures
     record_property("outage_seconds", round(back - down))
     record_property("delivered_seconds_after_restart", round(time.time() - back))
     assert lost == [], f"{len(lost)} of {len(zaken)} notificaties lost"
+    missing = unlisted_in_zac(podiumd_env, load.attempts)
+    assert missing == [], f"ZAC's search misses {len(missing)} of {len(zaken)} zaken: {missing}"
     assert workloads.disruptions(before, workloads.cluster_state(podiumd_env), {deployment}) == []
 
 
@@ -241,7 +267,7 @@ def test_zac_finds_the_zaken_made_while_it_restarts(
     record_property: Callable[[str, object], None],
 ) -> None:
     """ZAC's search finds every zaak Open Zaak created while ZAC's pod was replaced."""
-    need_bootstrap(ADMIN.name, "openzaak-zaaktype-bpmn", "zac-bpmn-process")
+    need_bootstrap(*ZAC_ZAAKTYPE_STEPS)
     deployment = podiumd_env.deployment_for("zac")
     pods = workloads.workload_pods(podiumd_env, deployment)
     assert pods, f"no pod of {deployment}"
@@ -257,35 +283,14 @@ def test_zac_finds_the_zaken_made_while_it_restarts(
     record_property("report", load_report(load, watch, start))
     record_property("zac_back_seconds", round(back - start - CALM))
     assert [*failures(load.attempts, start), *problems(watch)] == []
-    zac, zac_url = zac_as_admin(podiumd_env), urls["zac"]
-    zaken = [cast("JsonObject", attempt.result) for attempt in load.attempts if attempt.error is None]
-
-    def unlisted() -> list[str]:
-        return [str(zaak["identificatie"]) for zaak in zaken if not is_zaak_listed(zac, zac_url, zaak)]
-
-    with suppress(WaitTimeoutError):
-        wait_until(lambda: not unlisted(), timeout=DELIVERY_TIMEOUT, interval=10, description="every zaak in ZAC")
-    missing = unlisted()
-    assert missing == [], f"ZAC's search misses {len(missing)} of {len(zaken)} zaken: {missing}"
+    missing = unlisted_in_zac(podiumd_env, load.attempts)
+    assert missing == [], f"ZAC's search misses {len(missing)} of {len(load.created())} zaken: {missing}"
     assert workloads.disruptions(before, workloads.cluster_state(podiumd_env), {deployment}) == []
 
 
-type Sent = tuple[requests.Session, str, str]
-
-
-def sender(env: Environment, registry: ResourceRegistry) -> Callable[[], Sent]:
-    """Return a call that submits the test form anonymously: its session, submission uuid and status URL."""
-    base_url = env.profile.urls["openformulieren"]
-
-    def send() -> Sent:
-        session = env.session()
-        submission, headers = forms.start_submission(session, base_url, TEST_FORM)
-        forms.forget_submission(env, registry, str(submission["id"]))
-        data = {"klacht_omschrijving": registry.tagged("klacht"), **NAW_DATA}
-        status_url = forms.send_submission(session, submission, headers, data, timeout=COMPLETE_TIMEOUT)
-        return session, str(submission["id"]), status_url
-
-    return send
+def sender(env: Environment, registry: ResourceRegistry) -> Callable[[], forms.Sent]:
+    """Return a call that submits the test form anonymously."""
+    return lambda: forms.send_klacht(env, registry, timeout=COMPLETE_TIMEOUT)
 
 
 def unregistered(
@@ -294,20 +299,14 @@ def unregistered(
     """Return one line per sent submission that did not become a zaak within REGISTRATION_TIMEOUT."""
     deadline = time.monotonic() + REGISTRATION_TIMEOUT
 
-    def register(sent: Sent) -> None:
-        session, submission, status_url = sent
-        timeout = max(deadline - time.monotonic(), CALM)
-        status = forms.submission_result(session, status_url, submission, timeout=timeout)
-        forms.wait_for_registration(env, submission, timeout=timeout)
-        forms.registered_zaak(env, openzaak, registry, status)
-
     lost: list[str] = []
     for attempt in attempts:
+        sent = cast("forms.Sent", attempt.result)
         try:
-            register(cast("Sent", attempt.result))
+            forms.klacht_zaak(env, openzaak, registry, sent, timeout=max(deadline - time.monotonic(), CALM))
         except AssertionError as exc:
             lost.append(f"sent at +{attempt.start - since:.0f}s: {exc}")
-            forget_preregistered_zaak(env, openzaak, registry, cast("Sent", attempt.result)[1])
+            forget_preregistered_zaak(env, openzaak, registry, sent[1])
     return lost
 
 
@@ -344,7 +343,7 @@ def test_no_submission_is_lost_while_the_open_formulieren_worker_is_down(
     record_property: Callable[[str, object], None],
 ) -> None:
     """Every form submitted while Open Formulieren's worker is down is registered as a zaak once it is back."""
-    need_bootstrap("openformulieren-form", "openformulieren-zgw-group", "openzaak-of-autorisatie")
+    need_bootstrap(*forms.KLACHT_STEPS)
     worker = workloads.required_worker(podiumd_env, "openformulieren")
     before = workloads.cluster_state(podiumd_env)
     start = time.time()
@@ -392,7 +391,7 @@ def test_no_accepted_submission_is_lost_when_postgres_restarts(
     database = workloads.database_pod(podiumd_env)
     if database is None:
         pytest.skip(f"Open Zaak's database runs outside the cluster on {podiumd_env.profile.name}")
-    need_bootstrap("openformulieren-form", "openformulieren-zgw-group", "openzaak-of-autorisatie")
+    need_bootstrap(*forms.KLACHT_STEPS)
     start = time.time()
     calls = {"of_submit": sender(podiumd_env, registry)}
     with watched_load(podiumd_env, urls, ["openformulieren"], calls, workers=2, pause=2) as (load, watch):

@@ -723,18 +723,18 @@ flowchart LR
 
 Steps, the scenario of `tests/integration/test_continuiteit_belasting.py::test_no_notificatie_is_lost_while_the_notifier_is_down`:
 
-- Given a subscriber on kanaal zaken in Open Notificaties
-- And zaken are created in Open Zaak without pause
+- Given a subscriber on kanaal zaken in Open Notificaties, and zaken created in Open Zaak without pause
 - When Open Notificaties, or the worker that sends Open Zaak's notifications, is stopped for a minute
 - Then Open Zaak created every zaak
 - And the subscriber gets the notification of every zaak once it is started again
+- And ZAC's search finds every zaak
 - And no other component restarted
 
 | Test | Checks | Tier | Known issue |
 | --- | --- | --- | --- |
 | [test_continuiteit_belasting.py::test_a_refusing_subscriber_does_not_slow_down_open_zaak](../tests/integration/test_continuiteit_belasting.py) | Under write load, a subscriber that answers 403 gets each notificatie once plus Open Notificaties' retries. | chaos |  |
 | [test_continuiteit_belasting.py::test_no_accepted_submission_is_lost_when_postgres_restarts](../tests/integration/test_continuiteit_belasting.py) | Every form Open Formulieren accepted around a Postgres restart is registered as a zaak. | chaos | open-formulieren-8 |
-| [test_continuiteit_belasting.py::test_no_notificatie_is_lost_while_the_notifier_is_down](../tests/integration/test_continuiteit_belasting.py) | Every zaak created while Open Notificaties or Open Zaak's worker is down reaches the subscriber once it is back. | chaos |  |
+| [test_continuiteit_belasting.py::test_no_notificatie_is_lost_while_the_notifier_is_down](../tests/integration/test_continuiteit_belasting.py) | Every zaak created while the notifier is down reaches the subscriber and ZAC's search once it is back. | chaos |  |
 | [test_continuiteit_belasting.py::test_no_submission_is_lost_while_the_open_formulieren_worker_is_down](../tests/integration/test_continuiteit_belasting.py) | Every form submitted while Open Formulieren's worker is down is registered as a zaak once it is back. | chaos |  |
 | [test_continuiteit_belasting.py::test_zac_finds_the_zaken_made_while_it_restarts](../tests/integration/test_continuiteit_belasting.py) | ZAC's search finds every zaak Open Zaak created while ZAC's pod was replaced. | chaos |  |
 | [test_continuiteit_opslag.py::test_no_notificatie_is_lost_when_postgres_restarts](../tests/integration/test_continuiteit_opslag.py) | Every zaak Open Zaak creates around a Postgres restart reaches the subscriber. | chaos | open-zaak-17 |

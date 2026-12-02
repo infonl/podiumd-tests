@@ -13,13 +13,13 @@ component and integration, without and with the destructive tests; the test suit
 | --- | --- | --- | --- |
 | smoke | 247 | 45 | 12 |
 | component | 1104 | 631 | 83 |
-| integration | 289 | 161 | 45 |
+| integration | 291 | 163 | 45 |
 | perf | 80 | 9 | 0 |
 | **full tier** | **1524** | **773** | **108** |
-| **chaos tier** | **116** | **64** | **32** |
-| **test suite** | **1720** | **846** | **140** |
+| **chaos tier** | **118** | **66** | **32** |
+| **test suite** | **1722** | **848** | **140** |
 
-Unit tests (`unit_tests/`, functions): 1172. Perf endpoints (`perf/runs.py`): 32.
+Unit tests (`unit_tests/`, functions): 1178. Perf endpoints (`perf/runs.py`): 32.
 
 ## Per area
 
@@ -58,7 +58,7 @@ Unit tests (`unit_tests/`, functions): 1172. Perf endpoints (`perf/runs.py`): 32
 | component | zaakbrug | 16 | 12 |
 | component | zac | 381 | 279 |
 | component | zgw_office_addin | 10 | 6 |
-| integration | continuiteit | 20 | 11 |
+| integration | continuiteit | 22 | 13 |
 | integration | continuiteit_belasting | 8 | 7 |
 | integration | continuiteit_herstart | 34 | 2 |
 | integration | continuiteit_opslag | 12 | 12 |
@@ -111,7 +111,7 @@ The origin of each test's first source marker (`sources.ORIGINS`).
 | Origin | Tests |
 | --- | --- |
 | DS | 11 |
-| Dimpact | 109 |
+| Dimpact | 128 |
 | EX | 18 |
 | Jira | 7 |
 | MK | 45 |
@@ -120,13 +120,13 @@ The origin of each test's first source marker (`sources.ORIGINS`).
 | PI | 53 |
 | POO | 10 |
 | PZW | 46 |
-| TA | 278 |
+| TA | 269 |
 | ZAC | 10 |
-| draaiboek | 73 |
+| draaiboek | 69 |
 | external | 216 |
 | hosting | 40 |
-| podiumd-tests | 526 |
-| upstream | 274 |
+| podiumd-tests | 524 |
+| upstream | 272 |
 
 ## Expected failures per known issue
 

@@ -20,9 +20,9 @@ Classes: **covered** (a test checks it), **extend** (add a step to the named tes
 | ABC (Open Archiefbeheer) | 42 | 40 | 0 | 1 | 1 |
 | Office Add-in | 9 | 7 | 2 | 0 | 0 |
 | FB (functioneel beheer) | 17 | 12 | 0 | 0 | 5 |
-| Continuïteit - Connectiviteit | 58 | 24 | 14 | 2 | 18 |
+| Continuïteit - Connectiviteit | 58 | 40 | 0 | 0 | 18 |
 | Integratieteam | 18 | 12 | 0 | 5 | 1 |
-| **Total** | **521** | **361** | **21** | **17** | **122** |
+| **Total** | **521** | **377** | **7** | **15** | **122** |
 
 Three scenario headings in the export have no body (rules without scenarios); they are left out.
 
@@ -34,7 +34,7 @@ Work in this order; each batch is one or a few commits, each test gets `@pytest.
 2. **ZAC and Open Archiefbeheer extends** (12, done): refusals without groep or reden, vertrouwelijkheid from the zaaktype, omschrijving required, status Intake, second locatie, Excel and PowerPoint edits, closed zaak in the afgehandelde zaken search; co-reviewer mail, partial and full agreement with proposals.
 3. **Portaal extends, inwoner and bedrijf** (27 + 10 of Open Inwoner 2.5.0, done; 742, 747, 789, 1022, 1027 and 1333 followed once bootstrap set Open Inwoner as on Dimpact's acceptance, see 9): mostly a bedrijf parameter on `test_portaal_zaken.py` tests (strict xfail open-inwoner-2 where the detail page is involved), closed zaken and the status filter in Mijn zaken, question click-through and listing on the zaak page, two answers and Afgehandeld after the last interne taak, phone number in the profile, vestigingsnummer, onderwerp search, page 2 after reload.
 4. **Formulier productaanvraag route** (10 extend, 2 new, done): DigiD and eHerkenning variants that register through Objecten to ZAC, zaakdata, toelichting, dates and vertrouwelijkheid, co-signing and unpaid forms on that route, PDF text content (needs a PDF text helper), point/line/polygon locations (line and polygon: strict xfail if the chain carries one point).
-5. **Continuïteit extends** (14, 2 new): Prometheus shows a stopped component (available replicas 0, one assertion for four scenarios), KISS zaak lookup and ZAC writes while Open Zaak is down, a form completes without Open Klant or Open Notificaties or Objecten, ZAC finds zaken made while Open Notificaties was down, BAG through a stopped outway; new: a form submitted while Open Zaak is down becomes a zaak afterwards, portal login and pages while Open Klant is down.
+5. **Continuïteit extends** (14, 2 new, done): Prometheus shows a stopped component (available replicas 0, one assertion for four scenarios), KISS zaak lookup and ZAC writes while Open Zaak is down, a form completes without Open Klant or Open Notificaties or Objecten, ZAC finds zaken made while Open Notificaties was down, BAG through a stopped outway; new: a form submitted while Open Zaak is down becomes a zaak afterwards, portal login and pages while Open Klant is down.
 6. **Open Inwoner admin and deployment** (done): `tests/component/openinwoner/test_portaal_beheer.py` (admin menu groups, CMS draft discard, configuration checks incl. fetch_cases, zaaktypeconfig search on a statustype; the Keycloak test admin is made superuser for the test and back at cleanup) and `test_portaal_deployment.py` (setup_configuration from YAML, beat sentinel, upgrade-check, uWSGI lazy-apps and segfaults); B2 and B12 in `test_portaal_zaken.py`. User menu and side navigation were done with 9. Left: F5 (plan 7).
 7. **Larger new work, needs a decision or setup first**:
    - Partial Open Klant failure message (F5): Cilium L7 deny, serial.
@@ -327,21 +327,21 @@ Work in this order; each batch is one or a few commits, each test gets `@pytest.
 | line | scenario | class | test or target | note |
 | --- | --- | --- | --- | --- |
 | 2740-2843 | Formulier, Portaal, Contact, ZAC stopped and restarted | covered | `cont::test_stopped_component_harms_no_other` | |
-| 2746, 2779, 2805, 2831 | Monitoring shows the stopped component | extend | same | Prometheus available replicas 0 |
-| 2851 | Open Zaak down: form becomes a zaak later | new | `cont` | |
+| 2746, 2779, 2805, 2831 | Monitoring shows the stopped component | covered | same | Prometheus available replicas 0; checked only where Prometheus collects kube-state-metrics (off on minikube and ExternalsPodiumD) |
+| 2851 | Open Zaak down: form becomes a zaak later | covered | `cont::test_form_sent_without_open_zaak_becomes_a_zaak_later` | Open Formulieren retries the registration every 5 minutes; the inwoner gets the usual confirmation with Open Formulieren's own reference (OF-...), which becomes the zaak's identificatie, not the message the sheet expects |
 | 2857, 2863, 2875 | Open Zaak down: OF, portal, ZAC | covered | `cont::test_without_open_zaak_the_apps_say_so` | |
-| 2869, 2881 | Open Zaak down: KISS lookup, ZAC writes | extend | same | |
-| 2889 | Open Klant down: anonymous zaak | extend | `cont::test_forms_start_without_open_klant_or_open_notificaties[openklant]` | |
+| 2869, 2881 | Open Zaak down: KISS lookup, ZAC writes | covered | same | KISS zaak lookup fails, ZAC refuses a change to a zaak; contactverzoeken (breng) go to Open Klant, not checked |
+| 2889 | Open Klant down: anonymous zaak | covered | `cont::test_forms_become_zaken_without_open_klant_or_open_notificaties[openklant]` | the test form has no prefill |
 | 2896 | Open Klant down: OF | covered | same | |
-| 2902 | Open Klant down: portal login and pages | new | `cont` | |
-| 2908 | Open Klant down: KISS finds a zaak | extend | `cont::test_kiss_refuses_a_contactmoment_while_open_klant_is_down` | |
+| 2902 | Open Klant down: portal login and pages | covered | `cont::test_without_open_klant_the_inwoner_logs_in_to_the_portal` | a contactverzoek is not checked: Open Inwoner keeps questions in Open Klant |
+| 2908 | Open Klant down: KISS finds a zaak | covered | `cont::test_kiss_refuses_a_contactmoment_while_open_klant_is_down` | |
 | 2914 | Open Klant down: ZAC | covered | `cont::test_without_open_klant_a_zaak_with_a_person_cannot_be_opened` | |
-| 2922 | Open Notificaties down: form becomes a zaak | extend | `cont::test_forms_start_without_open_klant_or_open_notificaties[opennotificaties]` | |
+| 2922 | Open Notificaties down: form becomes a zaak | covered | `cont::test_forms_become_zaken_without_open_klant_or_open_notificaties[opennotificaties]` | |
 | 2928-2940 | Open Notificaties down: OF, portal, Contact | covered | same, `int/test_continuiteit_belasting.py::test_no_notificatie_is_lost_while_the_notifier_is_down` | |
-| 2946 | Open Notificaties down: ZAC catches up | extend | `int/test_continuiteit_belasting.py::test_no_notificatie_is_lost_while_the_notifier_is_down` | |
-| 2954, 2961 | Objecten down: forms | extend | `cont::test_without_objecten_the_portal_kiss_and_zac_work` | |
+| 2946 | Open Notificaties down: ZAC catches up | covered | `int/test_continuiteit_belasting.py::test_no_notificatie_is_lost_while_the_notifier_is_down` | |
+| 2954, 2961 | Objecten down: forms | covered | `cont::test_without_objecten_forms_portal_kiss_and_zac_work` | the test forms have no field that searches Objecten |
 | 2968-2982 | Objecten down: portal, Contact, ZAC | covered | same | |
-| 3011, 3017 | BAG down: ZAC, form | extend | `cont::test_frankgateway_outage_does_not_cascade` | |
+| 3011, 3017 | BAG down: ZAC, form | covered | `cont::test_frankgateway_outage_does_not_cascade` | BAG through the stopped Frank!Gateway outway: ZAC's BAG lookup fails, a zaak without BAG object and a form without location field work |
 | 3089 | Payment provider down | covered | `int/test_formulier_betaling.py::test_unpaid_form_tells_the_inwoner_and_registers_nothing` | the sheet expects a zaak; Open Formulieren registers none |
 | 3095-3113 | Mail down: ZAC, OF, portal, ITA | covered | `cont` mail outage tests | strict xfails zac-3, open-formulieren-2, ita-1 |
 | others | | not feasible | - | see table above |

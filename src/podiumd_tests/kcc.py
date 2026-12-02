@@ -238,9 +238,13 @@ def _kiss_create(kiss: requests.Session, kiss_url: str, resource: str, body: Jso
     return expect_status(kiss.post(url, json=body, headers=kiss_register(kiss, kiss_url)), HTTPStatus.CREATED).json()
 
 
+def kiss_get(kiss: requests.Session, kiss_url: str, path: str, **params: str) -> requests.Response:
+    """GET a path of KISS's API as its frontend does; KISS's answer."""
+    return kiss.get(kiss_url + path, params=params, headers=kiss_register(kiss, kiss_url))
+
+
 def _kiss_get(kiss: requests.Session, kiss_url: str, path: str, **params: str) -> JsonObject:
-    response = kiss.get(kiss_url + path, params=params, headers=kiss_register(kiss, kiss_url))
-    return expect_status(response, HTTPStatus.OK).json()
+    return expect_status(kiss_get(kiss, kiss_url, path, **params), HTTPStatus.OK).json()
 
 
 def kiss_klantcontacten(kiss: requests.Session, kiss_url: str, **params: str) -> list[JsonObject]:
