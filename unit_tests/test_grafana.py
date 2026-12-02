@@ -23,6 +23,7 @@ from podiumd_tests.grafana import grafana_auth
 from podiumd_tests.grafana import is_logged_before
 from podiumd_tests.grafana import monitors_without_targets
 from podiumd_tests.grafana import otel_jobs_query
+from podiumd_tests.grafana import outside
 from podiumd_tests.grafana import pods_in_loki
 from podiumd_tests.grafana import red_gaps
 from podiumd_tests.grafana import running_pods_not_in_loki
@@ -256,3 +257,39 @@ def test_unexpected_errors_asks_loki_for_the_window(fake_http):
     sent = fake_http({"/api/datasources": (200, DATASOURCES), path: (200, {"data": {"result": []}})})
     assert unexpected_errors(grafana_with(sent), ["podiumd"], [], "1h") == []
     assert "since=1h" in sent[-1].url
+
+
+def test_outside_leaves_the_stretches_no_disruption_covers():
+    start, end = datetime(2026, 12, 2, 17, tzinfo=UTC), datetime(2026, 12, 2, 18, tzinfo=UTC)
+    minute = timedelta(minutes=1)
+    disruptions = [(start + 40 * minute, end + minute), (start - minute, start + 10 * minute)]
+    assert outside(disruptions, start, end) == [(start + 10 * minute, start + 40 * minute)]
+    assert outside([], start, end) == [(start, end)]
+    assert outside([(start - 2 * minute, start - minute)], start, end) == [(start, end)]
+    assert outside([(start, end)], start, end) == []
+
+
+def test_errors_of_a_disruption_count_only_outside_it(fake_http):
+    path = "/api/datasources/proxy/uid/loki-1/loki/api/v1/query_range"
+    stopped = {"stream": {"namespace": "podiumd", "container": "nginx"}, "values": [["1", "[error] connect() failed"]]}
+    sent = fake_http({"/api/datasources": (200, DATASOURCES), path: (200, {"data": {"result": [stopped]}})})
+    known = [KnownError("connect", "a stopped app", while_disrupted=True), KnownError("fk_id", "[zac-60] ...")]
+    now = datetime.now(UTC)
+    found = unexpected_errors(
+        grafana_with(sent), ["podiumd"], known, "1h", [(now - timedelta(minutes=30), now + timedelta(minutes=1))]
+    )
+    loki = [unquote_plus(request.url) for request in sent if path in request.url]
+    assert "!~ `connect`" in loki[0]
+    assert "|~ `(?:connect)`" in loki[1]
+    assert "!~ `fk_id`" in loki[1]
+    assert "start=" in loki[1]
+    assert len(loki) == 2
+    assert found == ["podiumd/nginx 2x: [error] connect() failed"]
+
+
+def test_errors_of_a_disruption_count_never_without_ledger_answer(fake_http):
+    path = "/api/datasources/proxy/uid/loki-1/loki/api/v1/query_range"
+    sent = fake_http({"/api/datasources": (200, DATASOURCES), path: (200, {"data": {"result": []}})})
+    known = [KnownError("connect", "a stopped app", while_disrupted=True)]
+    assert unexpected_errors(grafana_with(sent), ["podiumd"], known, "1h") == []
+    assert len([request for request in sent if path in request.url]) == 1

@@ -54,6 +54,7 @@ from podiumd_tests.process import run_checked
 if TYPE_CHECKING:
     from collections.abc import Callable
     from collections.abc import Generator
+    from collections.abc import Sequence
     from pathlib import Path
     from typing import TextIO
 
@@ -530,3 +531,38 @@ def _refusal(answer: JsonObject) -> str:
     locks = entries(answer.get("locks"))
     parts += [f"{lock['lock']}: {lock['holder']}" for lock in locks]
     return "; ".join(parts) or "refused"
+
+
+def disruptive_windows(env: Environment) -> list[tuple[datetime, datetime]] | None:
+    """Return the (start, end) of the environment's disruptive bookings in settings.env_ledger of the last 7 days.
+
+    [] without a ledger on this host; None when the ledger does not answer (env-ledger.py before `status --json`).
+    """
+    path = env.profile.setting_path("env_ledger")
+    if path is None or not path.exists():
+        return []
+    result = env.kube.runner([str(path), "status", env.profile.name, "--all", "--json"], LEDGER_TIMEOUT)
+    try:
+        answer: JsonObject = json.loads(result.stdout)
+    except json.JSONDecodeError:
+        return None
+    if not answer.get("ok"):
+        return None
+    return booking_windows(entries(answer.get("bookings")), datetime.now(tz=UTC))
+
+
+def booking_windows(bookings: Sequence[JsonObject], now: datetime) -> list[tuple[datetime, datetime]]:
+    """Return (start, end) of each disruptive booking that ran: to its close, last heartbeat when it expired, or now.
+
+    A booking without a heartbeat never started.
+    """
+    return [_window(booking, now) for booking in bookings if booking.get("disruptive") and booking.get("heartbeat")]
+
+
+def _window(booking: JsonObject, now: datetime) -> tuple[datetime, datetime]:
+    start = datetime.fromisoformat(str(booking["from"]))
+    if booking.get("ended"):
+        return start, datetime.fromisoformat(str(booking["ended"]))
+    if booking.get("expired"):
+        return start, datetime.fromisoformat(str(booking["heartbeat"]))
+    return start, now

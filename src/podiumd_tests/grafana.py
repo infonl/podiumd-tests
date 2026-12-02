@@ -298,6 +298,7 @@ ERROR_LINE = (
 LOWER_LEVEL = r'(?i)\blevel"?[=:] ?"?(trace|debug|info|warn|warning)\b'
 # Loki answers at most this many lines a query.
 _ERROR_LINES_LIMIT = 1000
+_QUERY_RANGE = "/loki/api/v1/query_range"
 # The start of a line that names its message; nginx and Java put the request or the stack trace after it.
 _MESSAGE_WIDTH = 120
 _VARIABLE = re.compile(r"[0-9a-f]{8}-[0-9a-f-]{27}|[0-9a-f]{32,}|\d+")
@@ -309,6 +310,8 @@ class KnownError:
 
     pattern: str
     reason: str
+    # Explains only lines logged during a disruptive booking of the environment, when the env ledger is known.
+    while_disrupted: bool = False
 
 
 def error_lines_query(namespaces: Iterable[str], known: Iterable[KnownError]) -> str:
@@ -319,11 +322,48 @@ def error_lines_query(namespaces: Iterable[str], known: Iterable[KnownError]) ->
 
 
 def unexpected_errors(
-    grafana: Grafana, namespaces: Iterable[str], known: Iterable[KnownError], window: str
+    grafana: Grafana,
+    namespaces: Sequence[str],
+    known: Sequence[KnownError],
+    window: str,
+    disruptions: Sequence[tuple[datetime, datetime]] | None = None,
 ) -> list[str]:
-    """Return the error lines Loki has of the last window that no known error matches, summarised by error_summary."""
+    """Return the error lines Loki has of the last window that no known error matches, summarised by error_summary.
+
+    A known error with while_disrupted explains only lines inside one of the disruptions; with disruptions None, all.
+    """
     params = {"query": error_lines_query(namespaces, known), "since": window, "limit": str(_ERROR_LINES_LIMIT)}
-    return error_summary(grafana.proxy("loki", "/loki/api/v1/query_range", params))
+    results = entries(section(grafana.proxy("loki", _QUERY_RANGE, params), "data").get("result"))
+    timed = [error for error in known if error.while_disrupted]
+    if timed and disruptions is not None:
+        # The lines of those errors, from the stretches of the window outside every disruption.
+        untimed = [error for error in known if not error.while_disrupted]
+        either = "|".join(f"(?:{error.pattern})" for error in timed)
+        query = f"{error_lines_query(namespaces, untimed)} |~ `{either}`"
+        now = datetime.now(UTC)
+        for start, end in outside(disruptions, now - parse_duration(window), now):
+            params = {"query": query, "start": _nanoseconds(start), "end": _nanoseconds(end)}
+            body = grafana.proxy("loki", _QUERY_RANGE, {**params, "limit": str(_ERROR_LINES_LIMIT)})
+            results += entries(section(body, "data").get("result"))
+    return error_summary({"data": {"result": results}})
+
+
+def outside(
+    disruptions: Iterable[tuple[datetime, datetime]], start: datetime, end: datetime
+) -> list[tuple[datetime, datetime]]:
+    """Return the stretches of start to end that no disruption covers, in order."""
+    stretches: list[tuple[datetime, datetime]] = []
+    for low, high in sorted(disruptions):
+        if low > start:
+            stretches.append((start, min(low, end)))
+        start = max(start, high)
+        if start >= end:
+            return stretches
+    return [*stretches, (start, end)] if start < end else stretches
+
+
+def _nanoseconds(moment: datetime) -> str:
+    return str(int(moment.timestamp()) * 10**9 + moment.microsecond * 1000)
 
 
 def error_summary(query_response: JsonObject, width: int = 300) -> list[str]:

@@ -17,7 +17,9 @@ from podiumd_tests.environment import Environment
 from podiumd_tests.kube import Kube
 from podiumd_tests.lock import LockBusyError
 from podiumd_tests.lock import book
+from podiumd_tests.lock import booking_windows
 from podiumd_tests.lock import break_holds
+from podiumd_tests.lock import disruptive_windows
 from podiumd_tests.lock import has_renewed_lease
 from podiumd_tests.lock import held
 from podiumd_tests.lock import holder
@@ -316,3 +318,57 @@ def test_an_orchestrators_hold_needs_the_cluster(profile_factory, fake_runner, m
     env = Environment(profile_factory(), fake_runner, environ={})
     with pytest.raises(LockBusyError, match="cannot be read"), held(env, "run full"):  # noqa: WPS328  # enter is under test
         ...
+
+
+NOW = datetime(2026, 12, 2, 18, 0, tzinfo=UTC)
+
+
+def test_booking_windows_cover_the_disruptive_bookings_that_ran():
+    bookings = [
+        {"from": "2026-12-02T09:00:00Z", "ended": "2026-12-02T09:30:00Z", "heartbeat": "x", "disruptive": True},
+        {
+            "from": "2026-12-02T10:00:00Z",
+            "ended": None,
+            "expired": True,
+            "heartbeat": "2026-12-02T10:20:00Z",
+            "disruptive": True,
+        },
+        {"from": "2026-12-02T17:00:00Z", "ended": None, "expired": False, "heartbeat": "x", "disruptive": True},
+        {"from": "2026-12-02T11:00:00Z", "ended": "2026-12-02T10:00:00Z", "heartbeat": None, "disruptive": True},
+        {"from": "2026-12-02T12:00:00Z", "ended": "2026-12-02T13:00:00Z", "heartbeat": "x", "disruptive": False},
+    ]
+    assert booking_windows(bookings, NOW) == [
+        (datetime(2026, 12, 2, 9, 0, tzinfo=UTC), datetime(2026, 12, 2, 9, 30, tzinfo=UTC)),
+        (datetime(2026, 12, 2, 10, 0, tzinfo=UTC), datetime(2026, 12, 2, 10, 20, tzinfo=UTC)),
+        (datetime(2026, 12, 2, 17, 0, tzinfo=UTC), NOW),
+    ]
+
+
+def test_disruptive_windows_read_the_ledger_status(tmp_path, profile_factory, fake_runner):
+    status = {
+        "ok": True,
+        "bookings": [
+            {
+                "from": "2026-12-02T09:00:00Z",
+                "ended": "2026-12-02T09:30:00Z",
+                "heartbeat": "2026-12-02T09:29:00Z",
+                "disruptive": True,
+            }
+        ],
+    }
+    fake_runner.answers = {" status test-env --all --json": (0, json.dumps(status))}
+    assert disruptive_windows(ledger_env(tmp_path, profile_factory, fake_runner)) == [
+        (datetime(2026, 12, 2, 9, 0, tzinfo=UTC), datetime(2026, 12, 2, 9, 30, tzinfo=UTC))
+    ]
+
+
+def test_disruptive_windows_are_unknown_when_the_ledger_fails(tmp_path, profile_factory, fake_runner):
+    fake_runner.answers = {" status ": (1, "usage: env-ledger.py ...")}
+    assert disruptive_windows(ledger_env(tmp_path, profile_factory, fake_runner)) is None
+    fake_runner.answers = {" status ": (0, json.dumps({"ok": False, "error": "no such env"}))}
+    assert disruptive_windows(ledger_env(tmp_path, profile_factory, fake_runner)) is None
+
+
+def test_no_ledger_means_no_disruptive_windows(profile_factory, fake_runner):
+    assert disruptive_windows(Environment(profile_factory(), fake_runner, environ={})) == []
+    assert not fake_runner.calls

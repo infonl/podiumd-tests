@@ -35,6 +35,7 @@ from podiumd_tests.grafana import unexpected_errors
 from podiumd_tests.grafana import without_metrics
 from podiumd_tests.json_data import section
 from podiumd_tests.kube import metadata_name
+from podiumd_tests.lock import disruptive_windows
 from podiumd_tests.sources import regressietestscript
 from podiumd_tests.workloads import component_variables
 from podiumd_tests.workloads import is_chart_older_than
@@ -294,7 +295,7 @@ def test_every_component_reports_rate_errors_and_duration(grafana: Grafana, podi
 
 
 # Error lines that are no finding. The tests cause most of them: refused requests, data a test deleted before a
-# component handled its notification, and components the continuity tests stop.
+# component handled its notification, and components the continuity tests stop (while_disrupted).
 KNOWN_ERRORS = (
     KnownError(r'"status": 4\d\d, "invalid_params"', "vng-api-common logs each refused request (4xx) at level error"),
     KnownError(r'"event": "invalid_jwt_signature"', "the authorisation tests send forged ZGW tokens"),
@@ -314,15 +315,20 @@ KNOWN_ERRORS = (
     KnownError(
         r"connect\(\) (to \S+ )?failed \(11[13]: |recv\(\) failed \(104: ",
         "an nginx proxy whose app restarts or a continuity test stopped",
+        while_disrupted=True,
     ),
-    KnownError(r"Cannot connect to redis://", "a Celery worker while a continuity test restarts Redis"),
+    KnownError(
+        r"Cannot connect to redis://", "a Celery worker while a continuity test restarts Redis", while_disrupted=True
+    ),
     KnownError(
         r"Internal Server Error: /_healthz/readyz/|fail: Microsoft\.Extensions\.Diagnostics\.HealthChecks",
         "a readiness check while a continuity test stops a dependency",
+        while_disrupted=True,
     ),
     KnownError(
         r"delete_destruction_list_item_failed.*50[234] Server Error",
         "Open Archiefbeheer while a continuity test stops Open Zaak",
+        while_disrupted=True,
     ),
     KnownError(r"fk_id_mail_template", "[zac-60] deleting a mailtemplate linked to a zaaktype fails at the database"),
     KnownError(
@@ -347,10 +353,13 @@ ERROR_WINDOW = "1h"
     Given the log lines of the last hour in Loki, of the application and the monitoring namespace
     When the lines at level error or worse are read through Grafana
     Then each is a known issue or noise the tests cause
+    And errors of a stopped component count as noise only while the environment was booked as disrupted
 """)
 def test_logs_have_no_unexpected_errors(grafana: Grafana, podiumd_env: Environment) -> None:
     """Loki has no error line of the last ERROR_WINDOW that KNOWN_ERRORS leaves unexplained."""
     if not grafana.uid("loki"):
         pytest.skip("no loki datasource (metrics without logging)")
-    found = unexpected_errors(grafana, podiumd_env.namespaces, KNOWN_ERRORS, ERROR_WINDOW)
+    # None until env-ledger.py has `status --json`: the while_disrupted errors then explain lines at any time.
+    disruptions = disruptive_windows(podiumd_env)
+    found = unexpected_errors(grafana, podiumd_env.namespaces, KNOWN_ERRORS, ERROR_WINDOW, disruptions)
     assert not found, "\n".join([f"unexpected error lines in Loki, last {ERROR_WINDOW}:", *found])
