@@ -492,12 +492,7 @@ def fixture_zac_zaak_on_list(
     return zaak, openzaak.url(f"{DOCUMENTEN}/enkelvoudiginformatieobjecten/{document['uuid']}"), lijst
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=DefectSymptomError,
-    reason="[open-archiefbeheer-8] Open Archiefbeheer 2.0.0 keeps the documents of a destroyed zaak (resource_type "
-    "enkelvoudiginformatieobject vs enkelvoudiginformatieobjecten); fixed on main (open-archiefbeheer#1124), not released",
-)
+@pytest.mark.usefixtures("documents_kept")
 @pytest.mark.destructive
 @ZAC_ZAAK
 # ZAC drops the zaak from its search on Open Notificaties' notification.

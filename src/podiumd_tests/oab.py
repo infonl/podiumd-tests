@@ -52,6 +52,8 @@ ADMIN_LOGOUT_POST_ONLY = (2, 1)
 AUDIT_LOG_BUFFERED = (2, 2)
 # Open Archiefbeheer from 2.2 queues the review response task on commit (open-archiefbeheer-1, PR #1135).
 REVIEW_QUEUED_ON_COMMIT = (2, 2)
+# Open Archiefbeheer from 2.2 deletes the documents of a destroyed zaak (open-archiefbeheer-8, #1124).
+DOCUMENTS_DESTROYED = (2, 2)
 # Zaken per Django shell: caching GETs each zaak from Open Zaak within run_snippet's timeout.
 CACHE_CHUNK = 200
 # Zaken created at a time.
@@ -192,6 +194,19 @@ def expect_review_queue_race(request: pytest.FixtureRequest, env: Environment) -
         reason="[open-archiefbeheer-1] Open Archiefbeheer before 2.2.0 queues process_review_response inside the"
         " request's transaction (.delay without on_commit); a quick worker finds no ReviewResponse (DoesNotExist) and"
         " the list stays changes_requested; open-archiefbeheer#1103, fixed in 2.2.0",
+    )
+
+
+def expect_documents_kept(request: pytest.FixtureRequest, env: Environment) -> None:
+    """Mark the test a strict xfail when the deployed Open Archiefbeheer is older than 2.2."""
+    expect_defect(
+        request,
+        env,
+        "openarchiefbeheer",
+        lambda version: version < DOCUMENTS_DESTROYED,
+        reason="[open-archiefbeheer-8] Open Archiefbeheer before 2.2.0 keeps the documents of a destroyed zaak"
+        " (resource_type enkelvoudiginformatieobject vs enkelvoudiginformatieobjecten); fixed in 2.2.0"
+        " (open-archiefbeheer#1124)",
     )
 
 
