@@ -301,11 +301,21 @@ def test_record_manager_response_sends_the_list_back_to_review(
     assert zaken_on(oab, api, lijst) == [zaak["url"]]
 
 
-@pytest.mark.tc("ABC-014")
-@pytest.mark.parametrize("change", ["bewaartermijn", "selectielijstklasse_and_bewaartermijn"])
+@pytest.mark.parametrize(
+    ("change", "agreed"),
+    [
+        pytest.param("bewaartermijn", "one", marks=pytest.mark.tc("ABC-014")),
+        pytest.param("selectielijstklasse_and_bewaartermijn", "one", marks=pytest.mark.tc("ABC-014")),
+        pytest.param("bewaartermijn", "all", marks=pytest.mark.tc("ABC-013")),
+    ],
+)
 @pytest.mark.source(
     "draaiboek ABC-014",
     "The record manager agrees to one of the reviewer's proposals and declines the other; the list goes back for review.",
+)
+@pytest.mark.source(
+    "draaiboek ABC-013",
+    "The record manager agrees to all of the reviewer's proposals; the list goes back to the reviewer.",
 )
 @pytest.mark.source(
     f"{MANUAL}/1-record-manager/1.5-beoordeling-verwerken.rst",
@@ -315,16 +325,20 @@ def test_record_manager_response_sends_the_list_back_to_review(
     regressietestscript("ABC"),
     "De recordmanager kan akkoord gaan met enkele wijzigingsvoorstellen van de beoordelaar en deze verwerken",
 )
+@pytest.mark.source(
+    regressietestscript("ABC"),
+    "De recordmanager kan akkoord gaan met alle wijzigingsvoorstellen van de beoordelaar en deze verwerken",
+)
 @pytest.mark.scenario("""
     Given a vernietigingslijst of three closed zaken
     And the reviewer rejected it, proposing to keep two of them
-    When the record manager agrees to one proposal and declines the other
-    And gives the agreed zaak a later archiefactiedatum, or also another selectielijstklasse
+    When the record manager agrees to one proposal and declines the other, or agrees to both
+    And gives each agreed zaak a later archiefactiedatum, or also another selectielijstklasse
     Then the list is ready for review again
-    And only the declined zaak and the third zaak are on the list
-    And the agreed zaak in Open Zaak has the new archiefactiedatum and selectielijstklasse
+    And only the third zaak and a declined zaak are on the list
+    And each agreed zaak in Open Zaak has the new archiefactiedatum and selectielijstklasse
 """)
-def test_record_manager_takes_the_proposals_over(
+def test_record_manager_takes_the_proposals_over(  # fixtures and parameters
     oab: Callable[[str], requests.Session],
     api: str,
     closed_zaak: Callable[..., JsonObject],
@@ -333,31 +347,33 @@ def test_record_manager_takes_the_proposals_over(
     registry: ResourceRegistry,
     podiumd_env: Environment,
     change: str,
+    agreed: str,
 ) -> None:
-    """The record manager agrees to one of the reviewer's two proposals: OAB changes that zaak, which leaves the list."""
-    kept, declined, stays = closed_zaak(), closed_zaak(), closed_zaak()
-    lijst = new_list(oab, api, [kept, declined, stays], registry)
+    """The record manager agrees to one or both of the reviewer's proposals: OAB changes those zaken; they leave the list."""
+    proposed, stays = [closed_zaak(), closed_zaak()], closed_zaak()
+    lijst = new_list(oab, api, [*proposed, stays], registry)
     zaak_change = dict(section(TAKE_OVER, "actionZaak"))
     if change == "selectielijstklasse_and_bewaartermijn":
         current = str(openzaak.get(parts.resultaattypen[0])["selectielijstklasse"])
         zaak_change["selectielijstklasse"] = other_selectielijstklasse(
-            oab("recordmanager"), api, str(kept["url"]), current
+            oab("recordmanager"), api, str(proposed[0]["url"]), current
         )
+    taken = proposed if agreed == "all" else proposed[:1]
+    take_over = {**TAKE_OVER, "actionZaakType": change, "actionZaak": zaak_change}
     respond(
         oab,
         api,
         podiumd_env,
         lijst,
-        reject(oab, api, "reviewer", lijst, [kept, declined]),
-        {
-            str(kept["url"]): {**TAKE_OVER, "actionZaakType": change, "actionZaak": zaak_change},
-            str(declined["url"]): KEEP,
-        },
+        reject(oab, api, "reviewer", lijst, proposed),
+        {str(zaak["url"]): take_over if zaak in taken else KEEP for zaak in proposed},
         "ready_to_review",
     )
-    assert sorted(map(str, zaken_on(oab, api, lijst))) == sorted([str(declined["url"]), str(stays["url"])])
-    changed = openzaak.get(str(kept["url"]))
-    assert {field: changed.get(field) for field in zaak_change} == zaak_change
+    remaining = [str(zaak["url"]) for zaak in (*proposed, stays) if zaak not in taken]
+    assert sorted(map(str, zaken_on(oab, api, lijst))) == sorted(remaining)
+    for zaak in taken:
+        changed = openzaak.get(str(zaak["url"]))
+        assert {field: changed.get(field) for field in zaak_change} == zaak_change
 
 
 @pytest.mark.tc("ABC-012")
