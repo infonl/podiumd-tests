@@ -72,7 +72,7 @@ def fixture_kiss(page: Page, podiumd_env: Environment, need_bootstrap: Callable[
     return kcc_login(page, podiumd_env, "kiss")
 
 
-@pytest.mark.tc("KI-002")
+@pytest.mark.tc("KI-003")
 @pytest.mark.source(
     "TA smoke/113-kiss-kcc-login-flow.spec.ts",
     "Checks the KCC employee's login on KISS and that the BFF routes answer after it.",
@@ -89,6 +89,7 @@ def test_kcc_user_is_a_klantcontactmedewerker(kiss: requests.Session, urls: dict
     assert me["isKcm"]
 
 
+@pytest.mark.tc("KI-005")
 @pytest.mark.source(regressietestscript("Contact"), "Iemand met de rol Kennisbank kan succesvol inloggen.")
 @pytest.mark.scenario("""
     Given a medewerker with only the KISS role Kennisbank
@@ -228,6 +229,7 @@ def test_contactmoment_saved_in_kiss_names_the_medewerker(
     assert [(actor.get("soortActor"), _is_the_kcc_medewerker(actor)) for actor in actoren] == [("medewerker", True)]
 
 
+@pytest.mark.tc("KI-010", "KI-016", "KI-026", "KI-027")
 @pytest.mark.parametrize("soort", ["persoon", "organisatie"])
 @pytest.mark.source(
     "upstream KISS-frontend Kiss.Bff.EndToEndTest ContactMomentCreation",
@@ -321,7 +323,7 @@ def test_kiss_reports_the_bronnen_of_a_contactmoment(
     assert next(r for r in report if r["id"] == saved["url"])["bronnen"] == bronnen
 
 
-@pytest.mark.tc("KI-053", "KI-054", "KI-055")
+@pytest.mark.tc("KI-032")
 @pytest.mark.parametrize("kanaal", KANALEN)
 @pytest.mark.source("draaiboek KI-053", "A contact on kanaal Balie arrives exactly as registered.")
 @pytest.mark.source("draaiboek KI-054", "A contact on kanaal Telefoon arrives exactly as registered.")

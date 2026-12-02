@@ -217,7 +217,7 @@ def test_list_goes_through_both_reviews(
     assert list_status(oab, api, lijst) == "ready_to_delete"
 
 
-@pytest.mark.tc("ABC-009", "ABC-016")
+@pytest.mark.tc("ABC-009", "ABC-011", "ABC-016")
 @REG_143
 @REG_169
 @pytest.mark.source(
@@ -301,7 +301,7 @@ def test_record_manager_response_sends_the_list_back_to_review(
     assert zaken_on(oab, api, lijst) == [zaak["url"]]
 
 
-@pytest.mark.tc("ABC-013")
+@pytest.mark.tc("ABC-014")
 @pytest.mark.parametrize("change", ["bewaartermijn", "selectielijstklasse_and_bewaartermijn"])
 @pytest.mark.source(
     "draaiboek ABC-013",
@@ -727,7 +727,7 @@ def _expect_link_to_zac(page: Page, zac_url: str, zac: requests.Session, identif
 
 
 @pytest.mark.ui
-@pytest.mark.tc("ABC-002")
+@pytest.mark.tc("ABC-001", "ABC-002", "ABC-037", "ABC-042")
 @pytest.mark.requires("zac")
 @REG_143
 @pytest.mark.source(
@@ -772,7 +772,7 @@ def test_record_manager_creates_a_list_in_the_ui(  # fixtures
 
 
 @pytest.mark.ui
-@pytest.mark.tc("ABC-009", "ABC-010")
+@pytest.mark.tc("ABC-009", "ABC-010", "ABC-011")
 @REG_143
 @pytest.mark.scenario("""
     Given a vernietigingslijst that the reviewer rejected with a proposal for its zaak
@@ -824,6 +824,7 @@ def test_reviewer_finds_the_assigned_list_in_the_ui(
     expect(page.get_by_text(naam)).to_be_visible()
 
 
+@pytest.mark.tc("ABC-029")
 @REG_166
 @pytest.mark.source(
     f"{MANUAL}/2-beoordelaar-archivaris/2.2-medebeoordelaars-toewijzen.rst",

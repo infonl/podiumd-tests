@@ -64,6 +64,7 @@ WITHOUT_OMSCHRIJVING = pytest.mark.xfail(
 REFUSED_ACTIE = frozenset((HTTPStatus.BAD_REQUEST, HTTPStatus.FORBIDDEN, HTTPStatus.CONFLICT))
 
 
+@pytest.mark.tc("ZAC-021")
 @pytest.mark.parametrize(
     "ongeldig",
     [

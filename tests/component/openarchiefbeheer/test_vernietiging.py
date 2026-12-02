@@ -413,7 +413,7 @@ def test_short_procedure_list_cannot_go_to_the_archivist(
 
 @pytest.mark.destructive
 @pytest.mark.usefixtures("destruction_fails_before_1_31", "audit_log_lags")
-@pytest.mark.tc("ABC-039", "ABC-040", "ABC-041")
+@pytest.mark.tc("ABC-038", "ABC-039", "ABC-040", "ABC-041")
 @pytest.mark.source(
     "draaiboek ABC-039",
     "After a short-procedure destruction a report is made that can be exported for the destruction statement.",
@@ -562,6 +562,7 @@ MAILS = (("review_required", "reviewer"), ("co_review_request", "coreviewer"), (
 MAIL_TIMEOUT = 60
 
 
+@pytest.mark.tc("ABC-007")
 @pytest.mark.destructive
 @pytest.mark.requires("mailpit")
 @ZAC_TEAM

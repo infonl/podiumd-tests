@@ -196,6 +196,7 @@ def test_user_looks_up_a_zaak(
     expect_status(http.get(f"{lookup}/{registry.tagged('onbekend')}", headers=headers), HTTPStatus.NOT_FOUND)
 
 
+@pytest.mark.tc("OFA-004", "OFA-007", "OFA-012")
 @pytest.mark.source(*PZ_8370)
 @pytest.mark.requires("openzaak", "cluster")
 @pytest.mark.parametrize(
@@ -266,6 +267,7 @@ def test_user_stores_a_document_on_a_zaak(
         assert document.get("formaat") == formaat
 
 
+@pytest.mark.tc("OFA-002")
 @pytest.mark.source(*PZ_8370)
 @pytest.mark.source(OFFICE_ADDIN, "Het vertrouwelijkheidsniveau kan gekozen worden")
 @pytest.mark.source(OFFICE_ADDIN, "Er kunnen meerdere bestanden tegelijkertijd worden geupload.")

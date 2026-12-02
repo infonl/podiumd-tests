@@ -183,6 +183,7 @@ def test_kvk_betrokkene_without_kvk_koppeling_still_starts_the_zaak(
     assert added_rollen(openzaak, zaak) == {("belanghebbende", "natuurlijk_persoon", EREBOS)}
 
 
+@pytest.mark.tc("CONT-039")
 @pytest.mark.destructive
 @pytest.mark.parametrize(
     "stopped",

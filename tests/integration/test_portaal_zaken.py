@@ -100,7 +100,7 @@ def fixture_virus_scan(podiumd_env: Environment) -> None:
 
 # Search can be switched off by test_portaal_zoeken; it runs on the same worker.
 @pytest.mark.xdist_group("openinwoner-search")
-@pytest.mark.tc("OI-091")
+@pytest.mark.tc("OI-091", "OI-096")
 @pytest.mark.source("draaiboek OI-091", "The portal can be searched on zaaknummer.")
 @pytest.mark.scenario("""
     Given an inwoner with a zaak in Open Zaak is logged in to Open Inwoner
@@ -144,6 +144,7 @@ PHONES = {
 }
 
 
+@pytest.mark.tc("OI-018")
 @pytest.mark.parametrize(
     "screen",
     [
@@ -199,6 +200,7 @@ def test_inwoners_zaak_is_in_mijn_zaken(
     assert overflow <= 0, f"{screen}: page {overflow}px wider than the screen"
 
 
+@pytest.mark.tc("OI-006", "OI-017", "OI-060", "OI-071")
 @pytest.mark.parametrize("who", oi.WHO)
 @pytest.mark.source(
     "TA interaction/141-bedrijf-eherkenning-mijn-zaken.spec.ts",
@@ -255,6 +257,7 @@ def test_open_and_closed_zaken_are_in_mijn_zaken(  # fixtures and a parameter
     expect(page.locator(".pagination__item--active")).to_contain_text("2", timeout=oi.LIST_TIMEOUT_MS)
 
 
+@pytest.mark.tc("OI-056", "OI-057")
 @pytest.mark.parametrize("who", ["inwoner", "bedrijf"])
 @pytest.mark.source(
     "podiumd-tests",
@@ -320,6 +323,7 @@ def test_zaak_shows_its_current_status(
     expect(current_item).to_contain_text(str(current["omschrijving"]), timeout=oi.LIST_TIMEOUT_MS)
 
 
+@pytest.mark.tc("OI-012", "OI-066")
 @pytest.mark.parametrize("who", oi.WHO)
 @pytest.mark.source(
     oi.PORTAAL,
@@ -396,6 +400,7 @@ def test_zaak_document_can_be_downloaded(  # fixtures and a parameter
         assert refused.status_code == HTTPStatus.FORBIDDEN, f"{other['titel']}: {refused.status_code}"
 
 
+@pytest.mark.tc("OI-009", "OI-063")
 @pytest.mark.core
 @pytest.mark.parametrize("who", oi.WHO)
 @pytest.mark.source(
@@ -624,6 +629,7 @@ def documents_of(openzaak: ApiClient, zaak: JsonObject) -> list[str]:
     return [str(openzaak.get(str(link["informatieobject"])).get("bestandsnaam")) for link in links]
 
 
+@pytest.mark.tc("OI-034", "OI-035", "OI-036", "OI-037", "OI-075", "OI-076", "OI-077", "OI-078")
 @pytest.mark.core
 @pytest.mark.parametrize("who", oi.WHO)
 @pytest.mark.source(
@@ -717,7 +723,7 @@ def _reply_about_question_and_zaak(
     return antwoord
 
 
-@pytest.mark.tc("ZAC-066")
+@pytest.mark.tc("OI-007", "OI-061", "ZAC-066")
 @pytest.mark.requires("zac", "pabc")
 @pytest.mark.parametrize("who", sorted(oi.LOGINS))
 @pytest.mark.source("draaiboek ZAC-066", "The portal shows zaken from ZAC correctly.")

@@ -94,6 +94,7 @@ PAGES = {
 }
 
 
+@pytest.mark.tc("ARCH-001")
 @pytest.mark.parametrize(
     "name",
     [

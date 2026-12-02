@@ -76,6 +76,7 @@ MANY_ZAAKTYPEN = 200
 SOLR_SPECIAL = ["+", "-", "&&", "||", "!", "(", ")", "{", "}", "[", "]", "^", '"', "~", "*", "?", ":", "\\", "/"]
 
 
+@pytest.mark.tc("ZAC-063")
 @pytest.mark.scenario("""
     Given a zaak in ZAC whose toelichting holds the kenmerk of an Open Formulieren form
     When the behandelaar searches for the kenmerk in all fields and in the toelichting
@@ -231,6 +232,7 @@ def _found_by_kenmerk(zac: requests.Session, zac_url: str, kenmerk: str, count: 
     return wait_until(found, timeout=INDEX_TIMEOUT, description=f"{count} zaken with {kenmerk}")
 
 
+@pytest.mark.tc("ZAC-063")
 @pytest.mark.scenario("""
     Given two zaken in ZAC, one openbaar and one vertrouwelijk
     When the behandelaar searches for both

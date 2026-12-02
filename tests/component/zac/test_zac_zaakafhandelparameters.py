@@ -252,6 +252,7 @@ def _zaak(
     return zaak
 
 
+@pytest.mark.tc("FB-015", "FB-016", "FB-017")
 @ZAC_TEAM
 @THROWAWAY
 @pytest.mark.scenario("""
@@ -494,6 +495,7 @@ def test_outdated_zaakafhandelparameters_are_refused(
     assert response.status_code in {HTTPStatus.BAD_REQUEST, HTTPStatus.CONFLICT}, describe(response)
 
 
+@pytest.mark.tc("FB-011")
 @ZAC_TEAM
 @THROWAWAY
 @pytest.mark.scenario("""

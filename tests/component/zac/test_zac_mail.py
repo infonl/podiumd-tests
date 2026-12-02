@@ -100,6 +100,7 @@ def _attachments(message: JsonObject) -> list[object]:
     return [item.get("FileName") for item in entries(message.get("Attachments"))]
 
 
+@pytest.mark.tc("ZAC-034")
 @pytest.mark.scenario("""
     Given a zaak in ZAC with a document
     When the behandelaar mails it with the document attached and a reply-to address
@@ -186,6 +187,7 @@ def test_email_without_keeping_it_adds_no_document(
     assert _titles(zac, urls["zac"], zaak) == before
 
 
+@pytest.mark.tc("ZAC-034")
 @pytest.mark.scenario("""
     Given a new zaak in ZAC with a document, which shows that no ontvangstbevestiging was sent
     When the behandelaar sends the ontvangstbevestiging with the document attached

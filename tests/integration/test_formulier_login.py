@@ -129,7 +129,7 @@ def aanvraag_rollen(
     return openzaak.list(f"{ZAKEN}/rollen", {"zaak": str(zaak["url"])})
 
 
-@pytest.mark.tc("ARCH-019")
+@pytest.mark.tc("ARCH-019", "OF-003")
 @pytest.mark.source(
     "TA regression/183-of-digid-zaak-rol.spec.ts",
     "A DigiD-logged-in inwoner's form registers a zaak with a BSN initiator role and the form's PDF report as document.",
@@ -162,6 +162,7 @@ def test_digid_submission_has_the_inwoner_as_initiator(
     assert [section(r, "betrokkeneIdentificatie").get("inpBsn") for r in initiators] == [INWONER.attributes["bsn"][0]]
 
 
+@pytest.mark.tc("ARCH-020", "INT-007", "OF-004")
 @pytest.mark.source(
     "TA regression/158-of-eherkenning-vestiging.spec.ts",
     "An eHerkenning submission is attributed to the vestiging within the KvK entity.",

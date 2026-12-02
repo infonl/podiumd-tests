@@ -53,6 +53,7 @@ pytestmark = [
 INWONER = IDENTITIES[0]
 
 
+@pytest.mark.tc("OI-015", "OI-069")
 @pytest.mark.ui
 @pytest.mark.parametrize("who", WHO)
 @pytest.mark.source(

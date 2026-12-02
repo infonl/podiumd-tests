@@ -78,6 +78,7 @@ ZAC_TEAM = pytest.mark.source(
 )
 
 
+@pytest.mark.tc("ZAC-018")
 @pytest.mark.source("PZW Sprint 82 PZ-13101", "Releasing the behandelaar through 'Zaak bewerken' works.")
 @pytest.mark.source(regressietestscript("ZAC"), "Het veld van de behandelaar kan leeggemaakt worden")
 @pytest.mark.scenario("""
@@ -113,6 +114,7 @@ def test_zaak_bewerken_without_a_behandelaar_releases_it(  # fixtures
         assert assignment(read_zaak(zac, urls["zac"], str(zaak["uuid"]))) == (zac_group, None)
 
 
+@pytest.mark.tc("OF-019", "ZAC-017", "ZAC-025", "ZAC-026", "ZAC-027")
 @pytest.mark.source("ZAC features/9-bpmn.feature", "Bob changes the group and user a zaak is assigned to.")
 @pytest.mark.source(regressietestscript("ZAC"), "Een behandelaar kan gewijzigd worden")
 @pytest.mark.scenario("""
@@ -376,6 +378,7 @@ def test_verdelen_assigns_a_zaak_with_a_closed_taak(
     assert read_taak(zac, zac_url, str(taak["id"])).get("status") == zac_app.AFGEROND
 
 
+@pytest.mark.tc("ZAC-064")
 @ZAC_TEAM
 @pytest.mark.scenario("""
     Given a zaak in ZAC without behandelaar

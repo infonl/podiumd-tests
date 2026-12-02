@@ -51,6 +51,7 @@ NOTIFICATIES = "/mijn-profiel/notificaties/"
 FAILED = re.compile(r"/(accounts/login|login/failure)/")
 
 
+@pytest.mark.tc("OI-001", "OI-059")
 @pytest.mark.parametrize(
     ("method", "user"), [("digid", INWONER), ("eherkenning", BEDRIJF)], ids=["digid", "eherkenning"]
 )
@@ -105,6 +106,7 @@ def test_logout_ends_the_session(page: Page, podiumd_env: Environment, need_boot
     expect(page).to_have_url(re.compile(r"/accounts/login/\?next=/mijn-zaken/"))
 
 
+@pytest.mark.tc("OI-005", "OI-021")
 @pytest.mark.requires("cluster", "openklant")
 # The second inwoner: only this group logs it in, so its account can go.
 @pytest.mark.xdist_group("inwoner2")
@@ -170,6 +172,7 @@ def fixture_new_inwoner2(
 
 
 # Switches e-mail verification on for every account without a verified address.
+@pytest.mark.tc("OI-045")
 @pytest.mark.destructive
 @pytest.mark.requires("cluster", "mailpit")
 @pytest.mark.source(PORTAAL, "Iemand die onbekend is in portaal krijgt een email verificatie en kan dit bevestigen")

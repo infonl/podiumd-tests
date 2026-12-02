@@ -52,6 +52,7 @@ DOM_WKT = "POINT(5.12 52.09)"
 UNREACHABLE_BAG = "https://bag.example.invalid/adressen/0363200003761447"
 
 
+@pytest.mark.tc("ZAC-011", "ZAC-013", "ZAC-023")
 @pytest.mark.source(
     "podiumd-tests", "ZAC team's regression scenarios: a BAG object chosen when the zaak is created is linked to it."
 )
@@ -106,6 +107,7 @@ def test_refused_bag_object_leaves_no_zaak(
     assert left == []
 
 
+@pytest.mark.tc("ZAC-051", "ZAC-052", "ZAC-053")
 @ZAC_TEAM
 @pytest.mark.source(regressietestscript("ZAC"), "Locatie kan worden gewijzigd")
 @pytest.mark.scenario("""
@@ -149,6 +151,7 @@ def _part_of_dam(zac: requests.Session, zac_url: str, soort: str) -> str:
     return str(parts[soort]["identificatie"])
 
 
+@pytest.mark.tc("ZAC-012", "ZAC-049", "ZAC-050")
 @ZAC_TEAM
 @pytest.mark.source(MANUAL, "BAG-objecten: nummeraanduiding, openbare ruimte, woonplaats and pand are offered.")
 @pytest.mark.parametrize("soort", ["ADRES", "NUMMERAANDUIDING", "PAND", "OPENBARE_RUIMTE", "WOONPLAATS"])

@@ -127,6 +127,7 @@ def test_zaak_is_linked_and_replaced_by_zaaknummer(  # fixtures
     assert sorted(_zaken_of(openklant, taak)) == sorted([str(eerste["uuid"]), str(tweede["uuid"])])
 
 
+@pytest.mark.tc("ITA-009", "ITA-011", "ITA-013", "ITA-017", "ITA-018", "ITA-019", "ITA-020", "ITA-021", "ITA-037")
 @pytest.mark.source(
     f"{ITA_E2E}/ContactverzoekScenarios.cs",
     "The logboek shows assigning, linking a zaak, replacing it, a contactmoment and closing.",

@@ -122,7 +122,7 @@ def ask_in_mijn_vragen(page: Page, podiumd_env: Environment, vraag: str) -> Loca
     return card
 
 
-@pytest.mark.tc("OI-031")
+@pytest.mark.tc("OI-028", "OI-031", "OI-033")
 @pytest.mark.source(
     "TA interaction/182-keten-contactformulier-mijn-vragen.spec.ts",
     "An inwoner asks a question through the portal's contact form and sees it in Mijn vragen.",
@@ -164,6 +164,7 @@ def test_question_shows_in_mijn_vragen(
     assert actoren == [[settings["mijn_vragen_actor"]]]
 
 
+@pytest.mark.tc("OI-074")
 @pytest.mark.source(
     "TA regression/109-portaal-vraag-stellen-bedrijf.spec.ts",
     "A company logged in with eHerkenning can ask the gemeente a question through the portal's contact form.",
@@ -254,7 +255,7 @@ def _logged_in_with_questions(
     return {f"{tag}-{number}" for number in range(count)}
 
 
-@pytest.mark.tc("OI-040", "OI-081")
+@pytest.mark.tc("OI-040", "OI-050", "OI-081")
 @pytest.mark.parametrize("who", sorted(oi.LOGINS))
 @pytest.mark.source(
     "draaiboek OI-040, OI-081", "Since PodiumD 3.3.0: more than 25 contactmomenten are shown correctly."
@@ -409,7 +410,7 @@ def _kcc_finds_question(
 
 
 @pytest.mark.parametrize("close", [True, False], ids=["closed", "open"])
-@pytest.mark.tc("ITA-030")
+@pytest.mark.tc("ITA-030", "ITA-031", "ITA-032", "OI-050")
 @pytest.mark.requires("ita", "objecten", "kiss")
 @pytest.mark.source(
     "draaiboek ITA-030",
@@ -503,7 +504,7 @@ def _ask_on_zaak(
     return openklant.get(found[0])
 
 
-@pytest.mark.tc("ZAC-067")
+@pytest.mark.tc("OI-031", "OI-035", "ZAC-067")
 @pytest.mark.requires("zac", "openzaak")
 @pytest.mark.parametrize("where", ["mijn-vragen", "zaak"])
 @pytest.mark.source("draaiboek ZAC-067", "The portal can submit contact requests, and they arrive in ZAC.")

@@ -39,6 +39,7 @@ pytestmark = [
 CRAWL_TIMEOUT = 900
 
 
+@pytest.mark.tc("KI-020")
 @pytest.mark.scenario("""
     Given KISS has a website to crawl
     When KISS's crawler indexes the website

@@ -75,6 +75,7 @@ RAADPLEEG_EREBOS = {"type": "RaadpleegMetBurgerservicenummer", "burgerservicenum
 MAX_BSNS = 20
 
 
+@pytest.mark.tc("INT-001")
 @REG_07
 @REG_11
 @pytest.mark.scenario("""

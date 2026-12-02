@@ -27,6 +27,7 @@ pytestmark = [
 ]
 
 
+@pytest.mark.tc("INT-002")
 @pytest.mark.scenario("""
     Given Dam 1 in Amsterdam is an adres in the BAG
     When its nummeraanduiding is looked up through the api-proxy

@@ -117,6 +117,7 @@ def _niet_ontvankelijk(zac: requests.Session, zac_url: str, zaak: JsonObject) ->
     return section(parameters, "zaakNietOntvankelijkResultaattype").get("id")
 
 
+@pytest.mark.tc("ZAC-040")
 @pytest.mark.scenario("""
     Given a new zaak in ZAC, in the intake
     When the behandelaar finishes the intake as ontvankelijk
@@ -157,6 +158,7 @@ def test_niet_ontvankelijk_intake_closes_the_zaak(
     assert section(section(closed, "resultaat"), "resultaattype")["id"] == expected
 
 
+@pytest.mark.tc("ZAC-059", "ZAC-062")
 @pytest.mark.source(
     regressietestscript("ZAC"), "De hierboven afgehandelde zaak is zichtbaar in de voorraadlijst afgehandelde zaken"
 )
@@ -198,6 +200,7 @@ def test_afhandelen_closes_the_zaak_with_its_resultaat(
         _wait_among_closed_zaken(zac, urls["zac"], zaak)
 
 
+@pytest.mark.tc("ZAC-060", "ZAC-061")
 @pytest.mark.source(MANUAL, "Zaak heropenen: no new taken, no opschorten or verlengen; documents can still be added.")
 @pytest.mark.scenario("""
     Given an afgehandelde zaak in ZAC
@@ -338,6 +341,7 @@ def _dutch(day: str) -> str:
     return date.fromisoformat(day).strftime("%d-%m-%Y")
 
 
+@pytest.mark.tc("ZAC-028")
 @pytest.mark.scenario("""
     Given a new zaak in ZAC
     When the test admin verdeelt it to themselves, moves its fatale datum, finishes the intake, afhandelt and heropent it

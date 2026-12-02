@@ -277,13 +277,16 @@ them as out of scope with this reason.
 
 | Cases | Reason |
 |---|---|
-| OF-055, OF-057, OF-058, OF-072, OI-022, OI-024, OI-030, OI-032, OI-047, OI-049, OI-052, OI-053, OI-067, KI-021, KI-022 | eSuite, outside PodiumD |
+| OF-035, OF-036, OF-037, OF-038, OF-039, OF-042, OF-047, OF-048, OF-051, OF-052, OF-053, OF-055, OF-057, OF-058, OF-064, OF-065, OF-070, OF-072, OI-008, OI-011, OI-013, OI-020, OI-022, OI-024, OI-026, OI-027, OI-030, OI-032, OI-047, OI-049, OI-052, OI-053, OI-062, OI-065, OI-067, KI-021, KI-022, KI-043, KI-044, KI-045, KI-047, KI-048, KI-049, KI-050, KI-051, KI-052, KI-053, KI-054, KI-055, KI-056, KI-057, KI-058, KI-059, KI-060, KI-061, KI-062, KI-063, KI-067, KI-068, KI-069, FB-007 | eSuite, outside PodiumD |
 | ARCH-008, ARCH-014 | legal check, no system behaviour |
 | OI-016, OI-070 | DigiD Machtigen: Open Inwoner 2.5.0 has no DigiD Machtigen login (its OIDC plugins are DigiD, eHerkenning and eIDAS; nothing reads a representee); a gemachtigde recorded as a rol is shown by `test_gemachtigde_sees_the_zaak_in_mijn_zaken` |
 | OF-074 | a gemeente's own TSA |
 | ZAC-004, FB-013, FB-014 | upgrade acceptance: needs the state from before the upgrade, which belongs to the deploy process, not to podiumd-tests |
 | OFA-001, OFA-003, OFA-005, OFA-006, OFA-011 | Office add-in, outside PodiumD |
-| FB-001, FB-002, ZAC-001 | AD login, which no estate has |
+| FB-001, FB-002, ZAC-001, KI-002 | AD login, which no estate has |
+| KI-030, KI-031 | ZAC finds contactmomenten and contactverzoeken by BSN only, so not an anonymous one |
+| KI-040, KI-041 | a shared Afdeling/Groep/Medewerker component, not in PodiumD |
+| OI-039, OI-080 | Open Inwoner links no anonymous question to a zaak |
 | ABC-003 | traceable selection, not in Open Archiefbeheer 2.0.0 |
 | ITA-022 | organisation-wide list, not in ITA 3.3 |
 | INT-006 | Signicat's real DigiD broker |
@@ -297,7 +300,7 @@ them as out of scope with this reason.
 ## Draaiboek, waiting
 
 Draaiboek cases no test can show until an environment is set up for them; `python -m podiumd_tests.draaiboek` reports
-them as blocked with this reason, even when a ported TA spec cites them.
+them as blocked with this reason until a test is marked with them.
 
 | Cases | Reason |
 |---|---|

@@ -73,6 +73,7 @@ pytestmark = [
 ]
 
 
+@pytest.mark.tc("ZAC-065")
 @pytest.mark.source(
     "MK test_productaanvraag_flow.py",
     "A form submission through the Objects API and Open Notificaties makes ZAC create a zaak, with no manual step.",
@@ -123,7 +124,7 @@ LIJN_EN_VLAK = (
 )
 
 
-@pytest.mark.tc("FB-008")
+@pytest.mark.tc("FB-008", "OF-001", "OF-006", "OF-010", "OF-032", "OF-034", "OF-071", "ZAC-065")
 @pytest.mark.requires("openformulieren")
 @pytest.mark.source("draaiboek FB-008", "A new form can be set up that links to ZAC.")
 @pytest.mark.source("ZAC features/3-open-formulieren.feature", "A submitted form becomes a zaak in ZAC's werkvoorraad.")
@@ -180,6 +181,7 @@ def test_new_form_becomes_a_zac_zaak(
     wait_in_werkvoorraad(zac, podiumd_env.profile.urls["zac"], zaak)
 
 
+@pytest.mark.tc("OF-031", "OF-033")
 @pytest.mark.xfail(strict=True, raises=DefectSymptomError, reason=LIJN_EN_VLAK)
 @pytest.mark.requires("openformulieren")
 @pytest.mark.source(
@@ -317,6 +319,7 @@ def test_company_betrokkene_at_vestiging_level_becomes_a_rol(  # fixtures
     assert KVK_TEST_VESTIGING in vestigingen
 
 
+@pytest.mark.tc("OF-010", "OF-018", "OF-034")
 @pytest.mark.source(PRODUCTAANVRAAG_SOURCE, "ZAC takes the zaak's details, location and documents from the aanvraag.")
 @pytest.mark.source(regressietestscript("Formulier"), "Doorgegeven data worden in de ZAC overgenomen.")
 @pytest.mark.source(
@@ -396,6 +399,7 @@ def test_productaanvraag_zaak_takes_the_details_and_documents(
     assert door == {PRODUCTAANVRAAG_GEBRUIKER}
 
 
+@pytest.mark.tc("OF-014", "OF-017")
 @pytest.mark.requires("openformulieren")
 @pytest.mark.source(
     PRODUCTAANVRAAG_FLOW,

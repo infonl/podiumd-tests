@@ -142,7 +142,10 @@ def portal_outcome(env: Environment, resource_url: str) -> JsonObject:
             False,
             "no users have case notifications enabled",
             id="voorkeur",
-            marks=pytest.mark.source(PORTAAL, "Notificaitevoorkeur mogelijkheid uit kunnnen schakelen"),
+            marks=[
+                pytest.mark.tc("OI-048"),
+                pytest.mark.source(PORTAAL, "Notificaitevoorkeur mogelijkheid uit kunnnen schakelen"),
+            ],
         ),
     ],
 )

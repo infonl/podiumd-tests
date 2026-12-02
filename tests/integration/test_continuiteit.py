@@ -130,6 +130,7 @@ def test_stopped_component_harms_no_other(  # fixtures
             )
 
 
+@pytest.mark.tc("CONT-048", "CONT-049")
 @pytest.mark.requires("frankgateway", "openzaak", "openinwoner", "openformulieren", "zac", "keycloak")
 @pytest.mark.source(
     "podiumd-tests", "Checks that a Frank!Gateway outway outage does not cascade: the apps' roots still answer."
@@ -193,7 +194,7 @@ def klacht_becomes_a_zaak(podiumd_env: Environment, openzaak: ApiClient, registr
 
 
 @pytest.mark.requires("openzaak", "openformulieren", "openinwoner", "kiss", "zac", "keycloak")
-@pytest.mark.tc("CONT-025", "CONT-026", "CONT-028")
+@pytest.mark.tc("CONT-025", "CONT-026", "CONT-027", "CONT-028", "CONT-029")
 @pytest.mark.source("draaiboek CONT-025", "With Open Zaak unavailable, Open Formulieren works undisturbed.")
 @pytest.mark.source(
     "draaiboek CONT-026",
@@ -249,6 +250,7 @@ def test_without_open_zaak_the_apps_say_so(  # fixtures
         assert is_root_answering(zac, zac_url, ROOT_TIMEOUT), "ZAC itself fails"
 
 
+@pytest.mark.tc("CONT-024")
 @pytest.mark.requires("openzaak", "openformulieren")
 @pytest.mark.source(
     CONTINUITEIT,
@@ -282,7 +284,7 @@ def test_form_sent_without_open_zaak_becomes_a_zaak_later(
 
 @pytest.mark.parametrize("component", [requiring(c, c) for c in ("openklant", "opennotificaties")])
 @pytest.mark.requires("openformulieren", "openzaak")
-@pytest.mark.tc("CONT-031", "CONT-036")
+@pytest.mark.tc("CONT-030", "CONT-031", "CONT-035", "CONT-036")
 @pytest.mark.source("draaiboek CONT-031", "With Open Klant unavailable, Open Formulieren works undisturbed.")
 @pytest.mark.source("draaiboek CONT-036", "With Open Notificaties unavailable, Open Formulieren works undisturbed.")
 @pytest.mark.source(
@@ -312,7 +314,7 @@ def test_forms_become_zaken_without_open_klant_or_open_notificaties(
 
 
 @pytest.mark.requires("objecten", "openformulieren", "openzaak", "openinwoner", "kiss", "zac", "keycloak")
-@pytest.mark.tc("CONT-042", "CONT-043", "CONT-044")
+@pytest.mark.tc("CONT-040", "CONT-041", "CONT-042", "CONT-043", "CONT-044")
 @pytest.mark.source(
     "draaiboek CONT-042",
     "With Objecten unavailable, a field that searches Objecten fails but the portal keeps working.",
@@ -480,6 +482,7 @@ def test_without_open_klant_a_zaak_with_a_person_cannot_be_opened(
     assert zac_app.read_zaak(zac, zac_url, str(zaak["uuid"]))["identificatie"] == zaak["identificatie"]
 
 
+@pytest.mark.tc("CONT-032")
 @pytest.mark.requires("openklant", "openinwoner", "keycloak")
 @pytest.mark.source(
     CONTINUITEIT,
@@ -508,6 +511,7 @@ def test_without_open_klant_the_inwoner_logs_in_to_the_portal(
         assert failing == {}
 
 
+@pytest.mark.tc("CONT-033")
 @pytest.mark.requires("openklant", "openzaak", "kiss", "keycloak")
 @pytest.mark.source(
     "podiumd-tests",

@@ -102,6 +102,7 @@ def unlisted_in_zac(env: Environment, attempts: list[Attempt]) -> list[str]:
     return unlisted()
 
 
+@pytest.mark.tc("CONT-035", "CONT-039")
 @pytest.mark.flow("wachtrij")
 @pytest.mark.requires("openzaak", "opennotificaties", "zac")
 @pytest.mark.source(

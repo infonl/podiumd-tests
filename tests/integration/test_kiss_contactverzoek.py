@@ -92,6 +92,7 @@ def _adres(registry: ResourceRegistry, soort: str) -> str:
     return own_address(registry) if soort == "email" else f"06{random_nummer()[-8:]}"
 
 
+@pytest.mark.tc("KI-034", "KI-036")
 @pytest.mark.parametrize(
     ("actor", "adres"),
     [("afdeling", "telefoonnummer"), ("afdeling", "email"), ("groep", "telefoonnummer"), ("groep", "email")],
@@ -122,7 +123,7 @@ def test_contactverzoek_from_kiss_is_found_by_the_klants_adres(
     assert kiss_contactverzoeken_by_adres(kiss, urls["kiss"], klant_adres) == [taak["uuid"]]
 
 
-@pytest.mark.tc("ITA-035")
+@pytest.mark.tc("ITA-035", "KI-070")
 @pytest.mark.requires("openzaak")
 @pytest.mark.source(
     "draaiboek ITA-035",
@@ -166,6 +167,7 @@ def test_contactverzoek_from_kiss_shows_in_full_in_ita(  # noqa: FNE008  # the n
     assert internetaken_of(of_zaak) == [taak["uuid"]]
 
 
+@pytest.mark.tc("ITA-036", "ITA-037", "KI-011", "KI-017", "KI-029")
 @pytest.mark.parametrize("soort", ["persoon", "organisatie"])
 @pytest.mark.requires("ita", "objecten")
 @pytest.mark.source(
@@ -226,6 +228,7 @@ def test_contactverzoek_for_a_klant_is_listed_for_that_klant(  # fixtures and a 
         assert statussen == [status]
 
 
+@pytest.mark.tc("KI-035", "KI-037", "KI-039")
 @pytest.mark.parametrize("eenheid", ["groep", "afdeling"])
 @pytest.mark.requires("kiss", "openklant", "keycloak", "objecten", "ita", "cluster")
 @pytest.mark.xdist_group("kiss-sync")  # the sync rewrites the whole index

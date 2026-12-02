@@ -79,6 +79,7 @@ def test_klantcontact_about_a_zaak_is_found_by_the_zaak(
     assert [o["uuid"] for o in found] == [link["uuid"]]
 
 
+@pytest.mark.tc("KI-023", "KI-024")
 @pytest.mark.core
 @pytest.mark.requires(*KISS_REQUIRES)
 @pytest.mark.source(KISS_E2E, "The KCC finds a zaak by its zaaknummer and opens the zaak's page.")
@@ -121,6 +122,7 @@ def _zaak_links(klantcontact: JsonObject) -> list[tuple[object, ...]]:
     ]
 
 
+@pytest.mark.tc("KI-028")
 @pytest.mark.core
 @pytest.mark.requires(*KISS_REQUIRES)
 @pytest.mark.source(KISS_E2E, "A contactmoment registered on a zaak in KISS shows on the zaak's Contactmomenten tab.")

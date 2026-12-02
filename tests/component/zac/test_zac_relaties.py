@@ -102,6 +102,7 @@ def _wait_for_reden(
     )
 
 
+@pytest.mark.tc("ZAC-055")
 @pytest.mark.scenario("""
     Given two open zaken in ZAC
     When the behandelaar links them as gerelateerd
@@ -220,6 +221,7 @@ def _linked(
     return ontkoppel(zac, zac_url, zaak, ander, relatie, reden)
 
 
+@pytest.mark.tc("ZAC-054", "ZAC-055")
 @EIGEN_ZAAKTYPE
 @THROWAWAY
 @pytest.mark.parametrize("vanaf", ["hoofdzaak", "deelzaak"])

@@ -203,6 +203,7 @@ def test_afdeling_gets_one_reminder_for_its_overdue_contactverzoeken(
         _assert_reminder(mailpit, registry, address, "1 contactverzoek wacht op jou", link, [KLANTNAAM])
 
 
+@pytest.mark.tc("ITA-005")
 @pytest.mark.ui
 @pytest.mark.requires("keycloak")
 @pytest.mark.source(

@@ -62,7 +62,7 @@ GOEDMUT = "999992995"  # Jan Goedmut, at 1074HK 1 B with one other of the 4 pers
             id="bsn",
             marks=[
                 pytest.mark.core,
-                pytest.mark.tc("KI-007"),
+                pytest.mark.tc("KI-006", "KI-007"),
                 pytest.mark.source(
                     "draaiboek KI-007", "A person not known in Contact can be found through Haal Centraal."
                 ),
@@ -79,6 +79,7 @@ GOEDMUT = "999992995"  # Jan Goedmut, at 1074HK 1 B with one other of the 4 pers
             KIERKEGAARD,
             1,
             id="naam-geboortedatum",
+            marks=pytest.mark.tc("KI-008"),
         ),
         pytest.param(
             {"type": NAAM, "geslachtsnaam": "Janssen", "geboortedatum": "1900-01-01"},
@@ -92,7 +93,13 @@ GOEDMUT = "999992995"  # Jan Goedmut, at 1074HK 1 B with one other of the 4 pers
             2,
             id="naam-deel-geboortedatum",
         ),
-        pytest.param({"type": POSTCODE, "postcode": "3224TT", "huisnummer": 4}, EREBOS, 4, id="postcode"),
+        pytest.param(
+            {"type": POSTCODE, "postcode": "3224TT", "huisnummer": 4},
+            EREBOS,
+            4,
+            id="postcode",
+            marks=pytest.mark.tc("KI-009"),
+        ),
         pytest.param({"type": POSTCODE, "postcode": "1234AB", "huisnummer": 1}, None, 0, id="postcode-unknown"),
         pytest.param({"type": POSTCODE, "postcode": "2511CA", "huisnummer": 21}, KRABBEN, 11, id="postcode-several"),
         pytest.param(
@@ -215,19 +222,19 @@ KVK_SEVERAL_ADRES = {"postcode": "2352SZ", "huisnummer": "37"}
             id="kvknummer-several",
             marks=[
                 pytest.mark.core,
-                pytest.mark.tc("KI-013"),
+                pytest.mark.tc("KI-012", "KI-013"),
                 pytest.mark.source("draaiboek KI-013", "A company not known in Contact can be found through KvK."),
             ],
         ),
         pytest.param({"kvkNummer": "12345678"}, None, 0, id="kvknummer-unknown"),
         *(pytest.param({"kvkNummer": n}, None, 0, id=f"kvknummer-foutmelding-{n}") for n in KVK_FOUTMELDINGEN),
-        pytest.param({"naam": "Test"}, KVK_TEST_NUMMER, 1, id="naam"),
-        pytest.param({"naam": "Donald"}, KVK_TEST_NUMMER, 2, id="naam-several"),
+        pytest.param({"naam": "Test"}, KVK_TEST_NUMMER, 1, id="naam", marks=pytest.mark.tc("KI-014")),
+        pytest.param({"naam": "Donald"}, KVK_TEST_NUMMER, 2, id="naam-several", marks=pytest.mark.tc("KI-014")),
         pytest.param({"naam": "test automation"}, None, 0, id="naam-unknown"),
         pytest.param(
             {"vestigingsnummer": BEDRIJF.attributes["vestigingsnummer"][0]}, KVK_TEST_NUMMER, 1, id="vestigingsnummer"
         ),
-        pytest.param(KVK_TEST_ADRES, KVK_TEST_NUMMER, 1, id="postcode-huisnummer"),
+        pytest.param(KVK_TEST_ADRES, KVK_TEST_NUMMER, 1, id="postcode-huisnummer", marks=pytest.mark.tc("KI-015")),
         pytest.param(KVK_SEVERAL_ADRES, "90004051", 2, id="postcode-huisnummer-several"),
         pytest.param({"postcode": "1234AB", "huisnummer": "10"}, None, 0, id="postcode-huisnummer-unknown"),
     ],

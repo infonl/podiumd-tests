@@ -52,7 +52,7 @@ def close_contactverzoek(
     return onderwerp
 
 
-@pytest.mark.tc("ITA-024")
+@pytest.mark.tc("ITA-013", "ITA-024", "ITA-026")
 @pytest.mark.source(
     "TA interaction/74-ita-claim-flow.spec.ts",
     "Checks a KCC employee can claim an open internetaak in ITA, which assigns it to their own actor.",
@@ -124,6 +124,7 @@ def test_closing_without_informatie_is_refused(
 
 
 # Intermittent: 1 in 259 full runs; a parallel test's cleanup deletes its klantcontacten while ITA builds the list.
+@pytest.mark.tc("ITA-026")
 @pytest.mark.xfail(
     strict=False,
     reason="[ita-4] ITA 3.3.4 answers 500 for Mijn historie when a listed contactverzoek is deleted before it fetches "
@@ -155,6 +156,7 @@ def test_mijn_historie_lists_the_latest_first(
     assert historie == list(reversed(ours))
 
 
+@pytest.mark.tc("ITA-023", "ITA-028")
 @pytest.mark.parametrize(("soort", "objecttype"), [("afdeling", "afd"), ("groep", "grp")])
 @pytest.mark.source(SCENARIOS, "Afdelings- and Groephistorie list the closed contactverzoeken of an afdeling or groep.")
 @pytest.mark.scenario("""

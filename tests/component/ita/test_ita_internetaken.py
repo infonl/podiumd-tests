@@ -81,6 +81,7 @@ def test_afdelingen_and_groepen_are_seeded_together(ita: requests.Session, urls:
     assert bool(afdelingen) == bool(groepen), f"{len(afdelingen)} afdelingen, {len(groepen)} groepen"
 
 
+@pytest.mark.tc("ITA-009", "ITA-011")
 @pytest.mark.parametrize("gelukt", [False, True], ids=["niet gelukt", "gelukt"])
 @pytest.mark.source(
     "TA interaction/180-ita-contactmoment-afsluiten.spec.ts",

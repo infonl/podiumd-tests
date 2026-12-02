@@ -39,7 +39,7 @@ def log_in_and_out(page: Page, env: Environment, zac_url: str) -> None:
 pytestmark = [pytest.mark.component, pytest.mark.ui, pytest.mark.core, pytest.mark.requires("zac", "keycloak")]
 
 
-@pytest.mark.tc("ZAC-002")
+@pytest.mark.tc("FB-003", "ZAC-002")
 @pytest.mark.source(
     "MK test_browser.py",
     "Proves ZAC's SPA renders for a real browser after the Keycloak login, which an HTTP status check cannot catch.",

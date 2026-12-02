@@ -86,7 +86,7 @@ def _anonymous_submission(
 
 
 @pytest.mark.core
-@pytest.mark.tc("OF-007", "OF-020")
+@pytest.mark.tc("OF-005", "OF-007", "OF-008", "OF-015", "OF-016", "OF-020", "OF-049")
 @pytest.mark.source(
     "PZW Sprint 83 PZ-13316",
     "Open Formulieren 4.0.x: the test forms behave as before, a submission becomes a zaak.",

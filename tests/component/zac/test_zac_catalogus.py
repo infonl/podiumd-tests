@@ -65,6 +65,7 @@ def _listed(zac: requests.Session, zac_url: str, zaaktype: JsonObject) -> JsonOb
     return next((item for item in found if section(item, "zaaktype").get("uuid") == uuid_of(zaaktype["url"])), None)
 
 
+@pytest.mark.tc("FB-011")
 @pytest.mark.parametrize("archiefactietermijn", [True, False], ids=["met-archieftermijn", "zonder-archieftermijn"])
 @pytest.mark.scenario("""
     Given ZAC's own catalogus in Open Zaak

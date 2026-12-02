@@ -131,6 +131,7 @@ def test_started_task_is_in_mijn_taken(
     )
 
 
+@pytest.mark.tc("ZAC-032", "ZAC-033")
 @ZAAK_LIFECYCLE
 @THROWAWAY
 @TAKEN_ZAAKTYPE
@@ -295,6 +296,7 @@ def _document(zac: requests.Session, zac_url: str, zaak: JsonObject, document: J
 
 
 # Intermittent: 2 in 12 tries on minikube.
+@pytest.mark.tc("ZAC-046")
 @pytest.mark.xfail(
     strict=False,
     reason="[zac-16] ZAC 5.9.1 indexes a completed taak again when a zaak update is indexed at the same moment, so it "
@@ -445,6 +447,7 @@ def test_advies_intern_offers_the_advies_referentietabel(  # fixtures
         assert sorted(strings(section(taak, "tabellen").get("ADVIES"))) == sorted(wanted)
 
 
+@pytest.mark.tc("ZAC-046")
 @ZAC_TEAM
 @THROWAWAY
 @TAKEN_ZAAKTYPE
@@ -481,6 +484,7 @@ def test_goedkeuren_signs_the_selected_document(
     expect_status(zac.patch(f"{zac_url}/rest/taken/complete", json=body), HTTPStatus.BAD_REQUEST)
 
 
+@pytest.mark.tc("ZAC-039", "ZAC-046")
 @ZAC_TEAM
 @THROWAWAY
 @TAKEN_ZAAKTYPE

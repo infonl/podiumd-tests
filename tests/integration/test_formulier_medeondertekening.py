@@ -103,7 +103,7 @@ def wait_for_cosigned_registration(
         assert omschrijving in received(mailpit, registry, timeout=TIMEOUT, to=registratie)
 
 
-@pytest.mark.tc("OF-011", "OF-012", "OF-043", "OF-044", "OF-045", "OF-046")
+@pytest.mark.tc("OF-011", "OF-012", "OF-013", "OF-043", "OF-044", "OF-045", "OF-046")
 @pytest.mark.source(regressietestscript("Formulier"), "Mede ondertekenen is mogelijk als de instructies gevolgd worden")
 @pytest.mark.parametrize(
     "route",

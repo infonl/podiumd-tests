@@ -92,6 +92,7 @@ def heading(page: Page) -> str:
     return page.locator("h1, h2").first.inner_text().strip()
 
 
+@pytest.mark.tc("OI-025")
 @pytest.mark.core
 @pytest.mark.source(
     "TA interaction/105-portaal-profiel-edit.spec.ts",
@@ -115,6 +116,7 @@ def test_profile_can_be_edited(page: Page, portal: str) -> None:
     expect(page.locator(", ".join(f"main [name={field!r}]" for field in naw))).to_have_count(0)
 
 
+@pytest.mark.tc("OI-019")
 @pytest.mark.requires("api-proxy")
 @pytest.mark.source(PORTAAL, "in een dropdown kan een burger ook 'mijn profiel' raadplegen")
 @pytest.mark.scenario("""
@@ -203,7 +205,7 @@ def test_profile_edit_refuses_malformed_contact_details(page: Page, portal: str)
     expect(errors.filter(has_text="Ongeldig Nederlands telefoonnummer")).to_be_visible()
 
 
-@pytest.mark.tc("OI-048")
+@pytest.mark.tc("OI-046", "OI-048")
 @pytest.mark.source(
     "TA regression/165-portaal-notif-save.spec.ts",
     "Switching off the zaak notification preference is saved and persists after a reload.",
@@ -311,6 +313,7 @@ def test_page_heading_matches_its_menu_item(  # fixtures and parameters
         assert crumbs["y"] < title["y"], (crumbs, title)
 
 
+@pytest.mark.tc("OI-004")
 @pytest.mark.requires("cluster", "openklant")
 @pytest.mark.xdist_group("inwoner2")
 @pytest.mark.source(
@@ -396,7 +399,7 @@ def _save_profile_contact(page: Page, podiumd_env: Environment, adres: str, tele
     page.wait_for_url(lambda url: "/mijn-profiel/edit/" not in url)
 
 
-@pytest.mark.tc("OI-023")
+@pytest.mark.tc("OI-021", "OI-023")
 @pytest.mark.core
 @pytest.mark.requires("cluster", "openklant")
 # The second inwoner: only this group logs in as inwoner2, one test at a time.
@@ -437,7 +440,7 @@ def test_profile_contact_details_reach_open_klant(
 
 
 @pytest.mark.requires("api-proxy", "cluster")
-@pytest.mark.tc("OI-083")
+@pytest.mark.tc("OI-056", "OI-057", "OI-083", "OI-084", "OI-085", "OI-086")
 @pytest.mark.source(
     "TA regression/118-portaal-vestigingsnaam-bedrijf.spec.ts",
     "The company profile shows the vestiging's name after an eHerkenning login.",

@@ -59,6 +59,7 @@ def test_test_zaaktype_is_published_and_complete(test_zaaktype: JsonObject, part
     assert {"initiator", "behandelaar", "belanghebbende"} <= set(parts.roltypen)
 
 
+@pytest.mark.tc("FB-012")
 @pytest.mark.source(
     "TA regression/167-fb-zaaktype-crud-api.spec.ts",
     "Functional management can create, version and delete zaaktypen through the Catalogi API.",
@@ -82,6 +83,7 @@ def test_concept_zaaktype_crud(openzaak: ApiClient, registry: ResourceRegistry, 
     openzaak.request("GET", str(concept["url"]), 404)
 
 
+@pytest.mark.tc("FB-010")
 @pytest.mark.source(
     "TA regression/167-fb-zaaktype-crud-api.spec.ts",
     "Functional management can create, version and delete zaaktypen through the Catalogi API.",

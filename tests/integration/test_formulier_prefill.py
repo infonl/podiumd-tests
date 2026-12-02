@@ -91,6 +91,7 @@ def prefill_after_login(
     return dict(step["data"])
 
 
+@pytest.mark.tc("INT-001")
 @pytest.mark.parametrize(("bsn", "expected"), INWONERS.values(), ids=INWONERS)
 @pytest.mark.source("TA regression/11-of-brp-prefill.spec.ts", "Open Formulieren prefills a form from the BRP.")
 @pytest.mark.scenario("""
@@ -107,6 +108,7 @@ def test_digid_login_prefills_the_form_from_the_brp(
     assert [data.get(str(field["key"])) for field in BRP_FIELDS] == expected
 
 
+@pytest.mark.tc("INT-007")
 @pytest.mark.parametrize("rechtsvorm", ["eenmanszaak", "stichting"])
 @pytest.mark.source("TA regression/57-kvk-prefill.spec.ts", "Open Formulieren prefills a form from KvK.")
 @pytest.mark.scenario("""

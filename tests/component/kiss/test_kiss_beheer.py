@@ -52,6 +52,7 @@ BEHEER = {
 }
 
 
+@pytest.mark.tc("KI-004")
 @pytest.mark.parametrize(
     "kind",
     [

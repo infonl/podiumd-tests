@@ -98,7 +98,7 @@ def _days(duration: object) -> int | None:
     return int(found.group(1)) if found else None
 
 
-@pytest.mark.tc("ZAC-006", "ZAC-010", "ZAC-019", "ZAC-022")
+@pytest.mark.tc("ZAC-005", "ZAC-006", "ZAC-010", "ZAC-019", "ZAC-022", "ZAC-023")
 @pytest.mark.source(
     "draaiboek ZAC-006",
     "A new zaak: the zaaktype, startdatum, communicatiekanaal and toelichting can be chosen (ZAC-006, -010, -019, -022).",
@@ -172,6 +172,7 @@ def test_status_change_unlinks_no_rol_in_the_historie(
     assert [line for line in lines if line.get("actie") == "ONTKOPPELD"] == []
 
 
+@pytest.mark.tc("ZAC-017", "ZAC-027")
 @pytest.mark.requires("opennotificaties")
 @pytest.mark.source(
     "podiumd-tests",
@@ -258,6 +259,7 @@ def test_zaak_without_startdatum_is_refused_or_starts_today(
             assert zaak.get("startdatum") == date.today().isoformat()  # noqa: DTZ011  # ZAC's dates are local dates
 
 
+@pytest.mark.tc("ZAC-007")
 @pytest.mark.requires("opennotificaties")
 @pytest.mark.source(
     "ZAC features/2-zaken-toevoegen.feature",
@@ -292,7 +294,7 @@ def test_zaak_with_an_initiator_is_in_the_werkvoorraad(
     wait_in_werkvoorraad(zac, urls["zac"], zaak)
 
 
-@pytest.mark.tc("ZAC-042", "ZAC-043")
+@pytest.mark.tc("ZAC-041", "ZAC-042", "ZAC-043")
 @pytest.mark.source(
     "draaiboek ZAC-042",
     "A suspended zaak can be resumed, and a resumed zaak cannot be suspended again (ZAC-042, -043).",
@@ -479,6 +481,7 @@ def test_extension_beyond_the_verlengingstermijn_is_refused(
     assert _dates(openzaak_productaanvraag, urls, zaak) == before
 
 
+@pytest.mark.tc("ZAC-020")
 @pytest.mark.source(
     "podiumd-tests",
     "ZAC team's regression scenarios: the streefdatum and fatale datum come from the zaaktype's doorlooptijden.",
