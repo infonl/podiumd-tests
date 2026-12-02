@@ -81,6 +81,8 @@ settings:
   zgw_client_id: formulier
   # podiumd-minikube's copy of accp-dimp's admin IP allowlist (NGF SnippetsFilter, RFC 1918 allowed).
   admin_allowlist_filter: keycloak-admin-allowlist
+  # NGF trusts X-Forwarded-For from the pod CIDR; an NL address, not on the allowlist.
+  admin_probe_address: 145.100.0.1
   # The inway's consumer tests: podiumd-minikube's test-only client CA (.crt and .key) and its consumer command;
   # paths relative to the directory that holds podiumd-tests.
   inway_client_ca: podiumd-minikube/.pki/client-ca

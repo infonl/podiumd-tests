@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import re
+import shlex
 
 from http import HTTPStatus
 from typing import TYPE_CHECKING
 from typing import cast
+from urllib.parse import urlsplit
 
 from podiumd_tests.components import ZGW_CONSUMER_APPS
 from podiumd_tests.json_data import entries
@@ -116,3 +118,30 @@ def has_snippets_filter(rule: JsonObject, name: str) -> bool:
     """Return True when the rule applies the NGF SnippetsFilter of that name."""
     refs = [section(each, "extensionRef") for each in entries(rule.get("filters"))]
     return ("SnippetsFilter", name) in [(ref.get("kind"), ref.get("name")) for ref in refs]
+
+
+def status_from_client(kube: Kube, deployment: str, edge: tuple[str, str], url: str, client: str) -> int:
+    """Return the status the edge Service (namespace, name) gives url for a request from client.
+
+    curl runs in the deployment's pod and sends client as X-Forwarded-For, which the edge trusts from pods.
+    """
+    namespace, name = edge
+    address = str(section(kube.get_json("service", name, namespace=namespace), "spec").get("clusterIP"))
+    parts = urlsplit(url)
+    host, port = parts.hostname or "", parts.port or 443
+    command = shlex.join(
+        [
+            "curl",
+            "-sk",
+            "-o",
+            "/dev/null",
+            "-w",
+            "%{http_code}",
+            "--resolve",
+            f"{host}:{port}:{address}",
+            "-H",
+            f"X-Forwarded-For: {client}",
+            url,
+        ]
+    )
+    return int(kube.exec(deployment, "sh", "-c", command).strip())

@@ -249,7 +249,8 @@ secret (never its value).
 | --- | --- | --- |
 | `admin_allowlist_filter` | Name of the NGF SnippetsFilter that limits the admins to an IP allowlist; the route test checks that every Django and Keycloak `/admin`, keycloak-admin and Grafana route applies it. | none: the test skips |
 | `edge_namespace` | Namespace of the edge's HTTPRoutes. | `ingress-basic` |
-| `admin_probe_proxy` | HTTP proxy at an address outside the allowlist; through it each admin must answer 403. | none: the test skips |
+| `admin_probe_address` | An EER address outside the allowlist; sent as `X-Forwarded-For` from the ZAC pod to the edge Service, each admin must answer 403. Needs an edge that trusts that header from pods. | none: the test skips |
+| `edge_service` | The edge's data plane Service in `edge_namespace`. | `public-gateway-nginx` |
 
 ## PodiumD versions
 

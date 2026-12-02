@@ -1,5 +1,7 @@
 """Unit tests for the edge: Frank!Gateway responses and HTTPRoutes."""
 
+import json
+
 import pytest
 
 from podiumd_tests import gateway
@@ -76,3 +78,15 @@ def test_serving_rule_refuses_rules_that_tie_on_the_path():
 def test_http_routes_are_none_without_the_gateway_api(fake_runner):
     fake_runner.answers["get httproutes"] = (1, 'error: the server doesn\'t have a resource type "httproutes"')
     assert gateway.http_routes(Kube("ctx", "ns", fake_runner), namespace="ingress-basic") == []
+
+
+def test_status_from_client_sends_the_client_to_the_edge_service(fake_runner):
+    fake_runner.answers["get service public-gateway-nginx"] = (0, json.dumps({"spec": {"clusterIP": "10.0.0.7"}}))
+    fake_runner.answers["exec deploy/zac"] = (0, "403")
+    kube = Kube("ctx", "podiumd", fake_runner)
+    edge = ("ingress-basic", "public-gateway-nginx")
+    status = gateway.status_from_client(kube, "zac", edge, "https://openzaak.local/admin/", "145.100.0.1")
+    assert status == 403
+    command = fake_runner.calls[-1][-1]
+    assert "--resolve openzaak.local:443:10.0.0.7" in command
+    assert "'X-Forwarded-For: 145.100.0.1'" in command
