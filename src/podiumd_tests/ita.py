@@ -14,6 +14,7 @@ from podiumd_tests.bootstrap.steps import KCC
 from podiumd_tests.json_data import entries
 from podiumd_tests.json_data import section
 from podiumd_tests.json_data import strings
+from podiumd_tests.kcc import add_klantcontact
 from podiumd_tests.kcc import kcc_login
 from podiumd_tests.responses import expect_status
 from podiumd_tests.responses import get_entries
@@ -125,6 +126,14 @@ def close_with_klantcontact(ita: requests.Session, ita_url: str, body: JsonObjec
     """Register the klantcontact of answer_body and set the internetaak verwerkt; ITA's result."""
     response = ita.post(f"{ita_url}/api/internetaken/close-with-klantcontact", json=body)
     return cast("JsonObject", expect_status(response, HTTPStatus.CREATED).json())
+
+
+def register_contactmoment(ita: requests.Session, ita_url: str, body: JsonObject, *, close: bool) -> None:
+    """Register the klantcontact of answer_body; with close, also set the internetaak verwerkt."""
+    if close:
+        close_with_klantcontact(ita, ita_url, body)
+    else:
+        add_klantcontact(ita, ita_url, body)
 
 
 def my_internetaken(ita: requests.Session, ita_url: str, *, afgerond: bool = False) -> list[JsonObject]:

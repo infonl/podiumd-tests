@@ -22,7 +22,7 @@ from podiumd_tests.bootstrap.steps import IDENTITIES
 from podiumd_tests.bootstrap.steps import ITA_GROEP
 from podiumd_tests.bootstrap.steps import KCC
 from podiumd_tests.ita import answer_body
-from podiumd_tests.ita import close_with_klantcontact
+from podiumd_tests.ita import register_contactmoment
 from podiumd_tests.json_data import entries
 from podiumd_tests.json_data import section
 from podiumd_tests.kcc import ita_detail_text
@@ -289,7 +289,7 @@ def _taak_of_kcc_groep(
     return taak
 
 
-def _close_with_answer(
+def _answer(
     ita: requests.Session,
     ita_url: str,
     openklant: ApiClient,
@@ -298,26 +298,29 @@ def _close_with_answer(
     taak: JsonObject,
     antwoord: str,
     kanaal: str,
+    *,
+    close: bool,
 ) -> str:
-    """Answer the question in ITA on a kanaal and close its taak; the uuid of the inwoner's partij."""
+    """Answer the question in ITA on a kanaal, closing its taak or not; the uuid of the inwoner's partij."""
     antwoord_body = klantcontact_body(registry, kanaal=kanaal, onderwerp=antwoord, inhoud=f"Antwoord {antwoord}")
     partij = str(section(expanded(openklant, str(question["url"]), "hadBetrokkenen")[0], "wasPartij")["uuid"])
     # ITA links the answer to this partij; Mijn vragen lists only klantcontacten of the inwoner's partij.
-    close_with_klantcontact(ita, ita_url, answer_body(taak, antwoord_body, partij))
+    register_contactmoment(ita, ita_url, answer_body(taak, antwoord_body, partij), close=close)
     return partij
 
 
-def _expect_answered(page: Page, podiumd_env: Environment, vraag: str, antwoord: str) -> None:
+def _expect_answered(page: Page, podiumd_env: Environment, vraag: str, antwoord: str, *, closed: bool) -> None:
     """Mijn vragen shows the question answered, and its page the answer."""
     page.context.clear_cookies()
     portal_login(page, podiumd_env, "digid", INWONER, MIJN_VRAGEN)
     card = page.locator(".card", has_text=vraag)
     # From 2.5.0 a question whose interne taken are all verwerkt shows Afgehandeld instead.
-    expect(card).to_contain_text(re.compile(r"Beantwoord|Afgehandeld"))
+    expect(card).to_contain_text(re.compile(r"Beantwoord|Afgehandeld" if closed else "Beantwoord"))
     card.locator("a").first.click()
     expect(page.locator("main")).to_contain_text(f"Antwoord {antwoord}")
 
 
+@pytest.mark.parametrize("close", [True, False], ids=["closed", "open"])
 @pytest.mark.tc("ITA-030")
 @pytest.mark.requires("ita", "objecten", "kiss")
 @pytest.mark.source(
@@ -335,6 +338,10 @@ def _expect_answered(page: Page, podiumd_env: Environment, vraag: str, antwoord:
     "upstream klantinteractie-servicesysteem/KISS-frontend docs/decision-record/contactverzoeken.md",
     "A klantcontact with an interne taak is a contactverzoek, listed on the klant's Contactverzoeken tab.",
 )
+@pytest.mark.source(
+    "Dimpact regressietestscript PodiumD 4.10 (Functionele tests ITA)",
+    "A contactmoment in ITA without closing answers the portal's contactverzoek: the portal shows it answered.",
+)
 @pytest.mark.scenario("""
     Given an inwoner asked a question in Mijn vragen
     And the question's taak is assigned to the KCC medewerker's groep
@@ -342,26 +349,29 @@ def _expect_answered(page: Page, podiumd_env: Environment, vraag: str, antwoord:
     Then KISS lists the question among the inwoner's contactverzoeken
     When the KCC medewerker opens it in ITA
     Then its detail page shows the question's text
-    When the KCC medewerker answers it by telephone in ITA and closes the taak
-    Then Mijn vragen shows the question as answered or afgehandeld
+    When the KCC medewerker answers it by telephone in ITA, closing the taak or not
+    Then Mijn vragen shows the question as answered, or afgehandeld when closed
     And its detail shows the answer
+    And the taak stays open in Open Klant unless closed
 """)
-def test_question_answered_in_ita_shows_as_answered(
+def test_question_answered_in_ita_shows_as_answered(  # fixtures and a parameter
     page: Page,
     podiumd_env: Environment,
     openklant: ApiClient,
     objecten: ApiClient,
     registry: ResourceRegistry,
     need_bootstrap: Callable[..., None],
+    close: bool,  # noqa: FBT001  # a parameter
 ) -> None:
     """KISS lists an inwoner's question; the KCC user sees it in ITA and answers it; Mijn vragen shows the answer."""
     need_bootstrap(INWONER.name, KCC.name, "openklant-actor-kcc", "objecten-medewerker-kcc", *PORTAL_WIRING)
-    vraag = registry.tagged("ita-vraag")
+    case, status = ("gesloten", "verwerkt") if close else ("open", "te_verwerken")
+    vraag = registry.tagged(f"ita-vraag-{case}")
     clean_up_question(podiumd_env, openklant, registry, vraag)
     ask_in_mijn_vragen(page, podiumd_env, vraag)
     question = question_in_open_klant(openklant, vraag)
     taak = _taak_of_kcc_groep(podiumd_env, openklant, objecten, registry, question)
-    antwoord = registry.tagged("ita-antwoord")
+    antwoord = registry.tagged(f"ita-antwoord-{case}")
     clean_up_klantcontacten(openklant, registry, antwoord)
     page.context.clear_cookies()
     kiss, kiss_url = kcc_login(page, podiumd_env, "kiss"), podiumd_env.profile.urls["kiss"]
@@ -373,9 +383,10 @@ def test_question_answered_in_ita_shows_as_answered(
     assert vraag in ita_detail_text(ita, ita_url, taak)
     # Open Inwoner before 2.5.0 lists only klantcontacten on its Mijn vragen kanaal.
     kanaal = question["kanaal"] if is_older_than(podiumd_env, "openinwoner", (2, 5, 0)) else ANSWER_KANAAL
-    partij = _close_with_answer(ita, ita_url, openklant, registry, question, taak, antwoord, str(kanaal))
+    partij = _answer(ita, ita_url, openklant, registry, question, taak, antwoord, str(kanaal), close=close)
     forget_questions(podiumd_env, partij)
-    _expect_answered(page, podiumd_env, vraag, antwoord)
+    _expect_answered(page, podiumd_env, vraag, antwoord, closed=close)
+    assert openklant.get(str(taak["url"]))["status"] == status
 
 
 @pytest.mark.tc("ZAC-067")

@@ -19,7 +19,7 @@ Scenarios: test functions; Tests: the runs pytest collects.
 | A productaanvraag becomes a zaak in ZAC | `productaanvraag` | 18 | 19 |
 | ZAC mails an ontvangstbevestiging for a productaanvraag | `ontvangstbevestiging` | 5 | 6 |
 | A zaak shows in Open Inwoner's Mijn zaken | `mijn-zaken` | 15 | 22 |
-| A question asked in Open Inwoner reaches the KCC | `portaal-vragen` | 6 | 6 |
+| A question asked in Open Inwoner reaches the KCC | `portaal-vragen` | 6 | 7 |
 | A zaak's status or document informs the inwoner through the portal and OMC | `portaal-notificaties` | 3 | 5 |
 | OMC informs the inwoner of a zaak through Notify | `omc-zaak` | 16 | 17 |
 | OMC delivers an Open VTB bericht to the Berichtenbox or by e-mail | `omc-bericht` | 5 | 5 |
@@ -421,9 +421,10 @@ Steps, the scenario of `tests/integration/test_portaal_openklant.py::test_questi
 - Then KISS lists the question among the inwoner's contactverzoeken
 - When the KCC medewerker opens it in ITA
 - Then its detail page shows the question's text
-- When the KCC medewerker answers it by telephone in ITA and closes the taak
-- Then Mijn vragen shows the question as answered or afgehandeld
+- When the KCC medewerker answers it by telephone in ITA, closing the taak or not
+- Then Mijn vragen shows the question as answered, or afgehandeld when closed
 - And its detail shows the answer
+- And the taak stays open in Open Klant unless closed
 
 | Test | Checks | Tier | Known issue |
 | --- | --- | --- | --- |

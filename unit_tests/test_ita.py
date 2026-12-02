@@ -57,6 +57,16 @@ def test_close_with_klantcontact_expects_created(fake_http):
         ita.close_with_klantcontact(requests.Session(), ITA, {})
 
 
+@pytest.mark.parametrize(
+    ("close", "path"),
+    [(False, "/api/klantcontacten/add-klantcontact"), (True, "/api/internetaken/close-with-klantcontact")],
+)
+def test_register_contactmoment_closes_only_when_asked(fake_http, close, path):
+    sent = fake_http({path: (201, {})})
+    ita.register_contactmoment(requests.Session(), ITA, {"a": 1}, close=close)
+    assert [urlsplit(s.url).path for s in sent] == [path]
+
+
 @pytest.mark.parametrize(("afgerond", "query"), [(False, "afgerond=false"), (True, "afgerond=true")])
 def test_my_internetaken_asks_open_or_afgerond(fake_http, afgerond, query):
     sent = fake_http({"/api/internetaken/aan-mij-toegewezen": (200, [{"uuid": "t-1"}])})

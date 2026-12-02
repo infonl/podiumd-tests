@@ -13,13 +13,13 @@ component and integration, without and with the destructive tests; the test suit
 | --- | --- | --- | --- |
 | smoke | 247 | 45 | 12 |
 | component | 1060 | 616 | 83 |
-| integration | 270 | 158 | 38 |
+| integration | 271 | 158 | 38 |
 | perf | 80 | 9 | 0 |
-| **full tier** | **1462** | **756** | **100** |
+| **full tier** | **1463** | **756** | **100** |
 | **chaos tier** | **115** | **63** | **33** |
-| **test suite** | **1657** | **828** | **133** |
+| **test suite** | **1658** | **828** | **133** |
 
-Unit tests (`unit_tests/`, functions): 1137. Perf endpoints (`perf/runs.py`): 32.
+Unit tests (`unit_tests/`, functions): 1138. Perf endpoints (`perf/runs.py`): 32.
 
 ## Per area
 
@@ -89,7 +89,7 @@ Unit tests (`unit_tests/`, functions): 1137. Perf endpoints (`perf/runs.py`): 32
 | integration | omc_bericht | 5 | 5 |
 | integration | omc_scenarios | 12 | 11 |
 | integration | portaal_notificaties | 5 | 3 |
-| integration | portaal_openklant | 6 | 6 |
+| integration | portaal_openklant | 7 | 6 |
 | integration | portaal_samenwerken | 2 | 1 |
 | integration | portaal_zaken | 18 | 13 |
 | integration | portaal_zichtbaarheid | 4 | 2 |
@@ -111,7 +111,7 @@ The origin of each test's first source marker (`sources.ORIGINS`).
 | Origin | Tests |
 | --- | --- |
 | DS | 11 |
-| Dimpact | 20 |
+| Dimpact | 22 |
 | EX | 19 |
 | Jira | 7 |
 | MK | 45 |
@@ -126,7 +126,7 @@ The origin of each test's first source marker (`sources.ORIGINS`).
 | external | 216 |
 | hosting | 40 |
 | podiumd-tests | 525 |
-| upstream | 279 |
+| upstream | 278 |
 
 ## Expected failures per known issue
 
