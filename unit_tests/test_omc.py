@@ -14,6 +14,7 @@ from podiumd_tests.omc import EMAIL
 from podiumd_tests.omc import make_inwoner_zaak
 from podiumd_tests.omc import notify_request
 from podiumd_tests.omc import portal_outcome
+from podiumd_tests.seed import opennotificaties as seed_opennotificaties
 from podiumd_tests.seed.openklant import onderwerpobjecten_about
 from podiumd_tests.seed.openklant import random_phone_number
 from podiumd_tests.seed.openzaak import ZaaktypeParts
@@ -99,16 +100,16 @@ def test_listen_posts_with_omcs_token(fake_http, env_factory, profile_factory, m
 
 
 def test_listen_answers_reads_open_notificaties_log_of_deliveries_to_omc(page_env):
-    env = page_env(omc)
+    env = page_env(seed_opennotificaties)
     env.snippet_result = [412, 202]
     assert omc.listen_answers(env, "https://oz.example.test/statussen/1") == [412, 202]
-    assert env.snippets == [
-        (
-            "opennotificaties",
-            "opennotificaties_deliveries",
-            {"resource_url": "https://oz.example.test/statussen/1", "callback_suffix": "/Events/Listen"},
-        )
-    ]
+    params = {
+        "callback_suffix": "/Events/Listen",
+        "resource_url": "https://oz.example.test/statussen/1",
+        "kanaal": "",
+        "last": 0,
+    }
+    assert env.snippets == [("opennotificaties", "opennotificaties_deliveries", params)]
 
 
 def test_zaak_notificatie_is_about_the_zaak_with_its_kenmerken():

@@ -10,12 +10,10 @@ from datetime import UTC
 from datetime import datetime
 from http import HTTPStatus
 from typing import TYPE_CHECKING
-from typing import cast
 
 from podiumd_tests.bootstrap.omc import LISTEN_PATH
 from podiumd_tests.bootstrap.omc import omc_token
 from podiumd_tests.config import comma_list
-from podiumd_tests.django_snippets import run_snippet
 from podiumd_tests.json_data import section
 from podiumd_tests.mock_server import NOTIFY_EMAIL
 from podiumd_tests.mock_server import NOTIFY_MESSAGEBOX
@@ -31,6 +29,7 @@ from podiumd_tests.seed.openklant import onderwerpobjecten_about
 from podiumd_tests.seed.openklant import partijen_of
 from podiumd_tests.seed.openklant import random_bsn
 from podiumd_tests.seed.openklant import set_voorkeursadres
+from podiumd_tests.seed.opennotificaties import delivery_statuses
 from podiumd_tests.seed.openzaak import make_rol
 from podiumd_tests.seed.openzaak import make_zaak
 from podiumd_tests.wait import wait_until
@@ -190,13 +189,8 @@ def listen(http: requests.Session, env: Environment, body: object, issued: float
 
 
 def listen_answers(env: Environment, resource_url: str) -> list[int | None]:
-    """Return OMC's HTTP statuses to Open Notificaties' deliveries of the notification about resource_url.
-
-    Oldest first; Open Notificaties logs them only with LOG_NOTIFICATIONS_IN_DB.
-    """
-    params: dict[str, object] = {"resource_url": resource_url, "callback_suffix": LISTEN_PATH}
-    answers = run_snippet(env.kube, env.deployment_for("opennotificaties"), "opennotificaties_deliveries", params)
-    return cast("list[int | None]", answers)
+    """Return OMC's HTTP statuses to Open Notificaties' deliveries of the notification about resource_url."""
+    return delivery_statuses(env, LISTEN_PATH, resource_url=resource_url)
 
 
 def expect_outcome(response: requests.Response, status: int, reason: str) -> None:

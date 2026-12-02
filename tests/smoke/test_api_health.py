@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import time
 
+from collections import Counter
 from http import HTTPStatus
 from typing import TYPE_CHECKING
 
@@ -16,9 +17,15 @@ import pytest
 
 from podiumd_tests.bootstrap.omc import notify_mock_missing
 from podiumd_tests.bootstrap.omc import omc_token
+from podiumd_tests.components import deployed_components
+from podiumd_tests.defects import DefectSymptomError
+from podiumd_tests.defects import symptom
 from podiumd_tests.pytest_plugin import requiring
 from podiumd_tests.responses import REFUSED
 from podiumd_tests.responses import expect_status
+from podiumd_tests.seed.opennotificaties import abonnementen
+from podiumd_tests.seed.opennotificaties import delivery_statuses
+from podiumd_tests.seed.opennotificaties import subscribed_kanalen
 from podiumd_tests.zgw_services import VIEW_CONFIG_APPS
 from podiumd_tests.zgw_services import view_config_problems
 
@@ -100,6 +107,7 @@ def test_health_endpoint(http: requests.Session, urls: dict[str, str], component
 # Non-strict: most estates add it in their own values, and minikube and kees00 follow them.
 ON_WITHOUT_AC_SUBSCRIPTION = pytest.mark.xfail(
     strict=False,
+    raises=DefectSymptomError,
     reason="[podiumd-chart-44] the podiumd chart (4.10.1) gives Open Notificaties no subscription on kanaal "
     "autorisaties, so its cached applicaties never refresh (view-config: Listens to AC notifications? Nee)",
 )
@@ -120,7 +128,60 @@ ON_WITHOUT_AC_SUBSCRIPTION = pytest.mark.xfail(
 """)
 def test_view_config_checks_pass(http: requests.Session, urls: dict[str, str], component: str) -> None:
     """The app's /view-config/ page marks no configuration check failed."""
-    assert view_config_problems(http, urls[component]) == []
+    problems = view_config_problems(http, urls[component])
+    with symptom():
+        assert problems == []
+
+
+# Open Notificaties' callback for its own abonnement on kanaal autorisaties.
+ON_CALLBACKS = "/api/v1/callbacks"
+RECENT_DELIVERIES = 20
+# Non-strict: the environment's abonnement decides.
+ON_CALLBACKS_REFUSED = pytest.mark.xfail(
+    strict=False,
+    raises=DefectSymptomError,
+    reason="[externalspodiumd-6] Open Notificaties' abonnement on kanaal autorisaties carries a Bearer token that does "
+    "not verify with its notificaties secret, so every callback answers 403; not reported upstream",
+)
+
+
+@pytest.mark.requires("cluster")
+@pytest.mark.source(
+    "upstream maykinmedia/commonground-api-common vng_api_common/views.py",
+    "/view-config/ asks 'Listens to AC notifications?': an app needs an abonnement on kanaal autorisaties.",
+)
+@pytest.mark.scenario("""
+    Given Open Notificaties is deployed
+    When its abonnementen and its latest deliveries to its own callback are read
+    Then it has an abonnement on kanaal autorisaties with its own callback
+    And its own callback accepted the latest deliveries
+""")
+def test_open_notificaties_receives_autorisatie_changes(
+    request: pytest.FixtureRequest, podiumd_env: Environment
+) -> None:
+    """Open Notificaties' own abonnement on kanaal autorisaties exists and its latest deliveries got a 2xx."""
+    if "opennotificaties" not in deployed_components(podiumd_env.deployment_names):
+        pytest.skip("Open Notificaties is not deployed")
+    subscribed = "autorisaties" in subscribed_kanalen(abonnementen(podiumd_env), ON_CALLBACKS)
+    if not subscribed:
+        request.applymarker(ON_WITHOUT_AC_SUBSCRIPTION)
+    with symptom():
+        assert subscribed, f"no abonnement on kanaal autorisaties with callback ...{ON_CALLBACKS}"
+    statuses = delivery_statuses(podiumd_env, ON_CALLBACKS, kanaal="autorisaties", last=RECENT_DELIVERIES)
+    if not statuses:
+        pytest.skip(
+            "Open Notificaties logged no delivery on kanaal autorisaties: no autorisatie changed since the install,"
+            " or LOG_NOTIFICATIONS_IN_DB is off"
+        )
+    refused = [
+        status for status in statuses if status is None or not HTTPStatus.OK <= status < HTTPStatus.MULTIPLE_CHOICES
+    ]
+    if refused:
+        request.applymarker(ON_CALLBACKS_REFUSED)
+    with symptom():
+        assert refused == [], (
+            f"latest {len(statuses)} deliveries to ...{ON_CALLBACKS} by status: {dict(Counter(statuses))}"
+        )
 
 
 @pytest.mark.source(

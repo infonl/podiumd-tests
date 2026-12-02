@@ -71,6 +71,25 @@ def abonnementen(env: Environment) -> list[JsonObject]:
     return cast("list[JsonObject]", found)
 
 
+def delivery_statuses(
+    env: Environment, callback_suffix: str, *, resource_url: str = "", kanaal: str = "", last: int = 0
+) -> list[int | None]:
+    """Return the HTTP statuses of Open Notificaties' deliveries to the abonnement whose callback URL ends with
+    callback_suffix, oldest first; None for a failed connection.
+
+    resource_url and kanaal narrow them to one resource or kanaal; last keeps the most recent ones. Open Notificaties
+    logs deliveries only with LOG_NOTIFICATIONS_IN_DB.
+    """
+    params: dict[str, object] = {
+        "callback_suffix": callback_suffix,
+        "resource_url": resource_url,
+        "kanaal": kanaal,
+        "last": last,
+    }
+    found = run_snippet(env.kube, env.deployment_for("opennotificaties"), "opennotificaties_deliveries", params)
+    return cast("list[int | None]", found)
+
+
 def subscribed_kanalen(listed: Sequence[JsonObject], callback_path: str) -> set[str]:
     """Return the kanalen of the listed abonnementen whose callback URL ends with callback_path."""
     return {
