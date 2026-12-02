@@ -300,7 +300,8 @@ KNOWN_ERRORS = (
     KnownError(r'"status": 4\d\d, "invalid_params"', "vng-api-common logs each refused request (4xx) at level error"),
     KnownError(r'"event": "invalid_jwt_signature"', "the authorisation tests send forged ZGW tokens"),
     KnownError(
-        r"\[ERROR\] Response 40[13]: ", "the Office Add-in backend logs the refusals the authorisation tests cause"
+        r"\[ERROR\] Response 40[134]: ",
+        "the Office Add-in backend logs the refusals and the unknown zaaknummers the tests cause",
     ),
     KnownError(
         r'"/etc/nginx/html/index\.html" is not found', "the api-proxy has no root page; the root check asks for one"
@@ -342,6 +343,36 @@ KNOWN_ERRORS = (
     KnownError(
         r'err(or)?="(rpc error: code = Canceled|context canceled)|error notifying scheduler about finished query',
         "Loki logs a query its client gave up on",
+    ),
+    KnownError(
+        r"Trying to delete zaak with archiefactiedatum in the future",
+        "the vernietiging test destroys a zaak that is not yet due",
+    ),
+    KnownError(
+        r'unique constraint "unique_user_case_(status|info_object)"',
+        "Open Inwoner drops a second delivery of a notification through this unique constraint",
+    ),
+    KnownError(
+        r"datamodel_(notificati_abonnement_id|scheduledn_sub_id)_\w+_fk|Internal Server Error: /api/v1/abonnement/"
+        r'|"code": 500, "request": "DELETE /api/v1/abonnement/|scheduled_notification_does_not_exist'
+        r"|send_to_sub\[\S+\] raised unexpected: DatabaseError|Save with update_fields did not affect any rows",
+        "[open-notificaties-2] an abonnement deleted while Open Notificaties delivers to it",
+    ),
+    KnownError(
+        r"KeyError\('selectielijstklasse'\)|get_selectielijstklasse\(",
+        "[open-archiefbeheer-16] a destruction after a test restored the empty Archiefinstellingen fails on its report",
+    ),
+    KnownError(r'cycle while evaluating variable "csp_headers"', "[open-archiefbeheer-17] the nginx CSP map"),
+    KnownError(r"name=frankgateway-alerts .*level=error", "[podiumd-chart-61] Grafana provider without its dashboard"),
+    KnownError(
+        r'msg="Failed to read response" err="read tcp \S+:3310: i/o timeout"',
+        "[podiumd-chart-62] the ClamAV exporter's scrape race",
+    ),
+    KnownError(
+        r"Could not retrieve status type config for url", "[open-inwoner-10] a statustype without configuration"
+    ),
+    KnownError(
+        r"CredentialFactory properties to use the new namespace", "[zaakbrug-6] ff-common's legacy CredentialFactory"
     ),
 )
 # Covers a tier run before this test; Loki on minikube answers a longer window too slowly.
