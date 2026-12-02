@@ -166,6 +166,8 @@ def test_wcag_violations_injects_axe_and_runs_the_aa_rules(monkeypatch, fake_pag
     options = page.actions[1][2]
     assert options["runOnly"]["values"] == accessibility.WCAG21_AA
     assert violation_line(violation) == "color-contrast (serious, 2 elements): Contrast"
+    violation["nodes"] = [{"target": [".logo > a"]}]
+    assert violation_line(violation) == "color-contrast (serious, 1 elements): Contrast [.logo > a]"
 
 
 def test_openbeheer_session_logs_in_through_the_oidc_login(monkeypatch, page_env):
