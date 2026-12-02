@@ -30,6 +30,7 @@ from podiumd_tests import config
 from podiumd_tests import doctor
 from podiumd_tests import estate_profile
 from podiumd_tests import estate_settings
+from podiumd_tests import gateway
 from podiumd_tests import hygiene
 from podiumd_tests import json_data
 from podiumd_tests import lock
@@ -123,20 +124,16 @@ def cmd_env_show(args: argparse.Namespace) -> int:
 
 
 def ingress_hosts(kube: Kube) -> list[str]:
-    """Hosts of all Ingresses and HTTPRoutes in the cluster; a kind the cluster lacks (no Gateway API) is skipped."""
-    hosts: list[str] = []
-    for kind in ("ingresses", "httproutes"):
-        try:
-            items = kube.items(kind, all_namespaces=True)
-        except KubeError as exc:
-            print(f"skipping {kind}: {exc}", file=sys.stderr)
-            continue
-        for item in items:
-            spec = json_data.section(item, "spec")
-            # Ingress rules are objects with a host; HTTPRoute hostnames are plain strings.
-            rule_hosts = json_data.strings([rule.get("host") for rule in json_data.entries(spec.get("rules"))])
-            hosts += rule_hosts + json_data.strings(spec.get("hostnames"))
-    return sorted(set(hosts))
+    """Hosts of all Ingresses and HTTPRoutes in the cluster; HTTPRoutes count only where the cluster has them."""
+    try:
+        ingresses = kube.items("ingresses", all_namespaces=True)
+    except KubeError as exc:
+        print(f"skipping ingresses: {exc}", file=sys.stderr)
+        ingresses = []
+    rules = [rule for item in ingresses for rule in json_data.entries(json_data.section(item, "spec").get("rules"))]
+    routes = gateway.http_routes(kube, all_namespaces=True)
+    hosts = json_data.strings([rule.get("host") for rule in rules])
+    return sorted({*hosts, *(name for route in routes for name in gateway.route_hostnames(route))})
 
 
 CONFIGURED_HOST = re.compile(r"https?://([a-z0-9-]+(?:\.[a-z0-9-]+){2,})")

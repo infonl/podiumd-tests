@@ -5,6 +5,7 @@ import pytest
 from podiumd_tests import gateway
 from podiumd_tests.gateway import is_no_route
 from podiumd_tests.json_data import JsonObject
+from podiumd_tests.kube import Kube
 
 
 @pytest.mark.parametrize(
@@ -50,3 +51,28 @@ def test_serving_rule_is_the_longest_prefix_of_the_host():
     assert gateway.serving_rule(ROUTES, "openzaak.example.test", "/administratie") is root
     assert gateway.serving_rule(ROUTES, "grafana.example.test", "/") == {"filters": []}
     assert gateway.serving_rule(ROUTES, "other.test", "/") is None
+
+
+def test_serving_rule_takes_the_most_specific_hostname_before_the_path():
+    wildcard_admin: JsonObject = {"matches": [{"path": {"type": "PathPrefix", "value": "/admin"}}]}
+    routes = [*ROUTES[:1], {"spec": {"hostnames": ["*.example.test"], "rules": [wildcard_admin]}}]
+    # The exact hostname's /admin rule, not the wildcard route's equally long one.
+    admin = gateway.serving_rule(routes, "openzaak.example.test", "/admin/")
+    assert admin
+    assert gateway.has_snippets_filter(admin, "allow")
+    # The exact hostname's routes take the host also where only the wildcard route has the longer prefix.
+    narrow: list[JsonObject] = [{"spec": {"hostnames": ["openzaak.example.test"], "rules": [{}]}}, routes[1]]
+    assert gateway.serving_rule(narrow, "openzaak.example.test", "/admin/") == {}
+    longer: list[JsonObject] = [{"spec": {"hostnames": ["*.a.example.test"], "rules": [{"filters": [ALLOWLIST]}]}}]
+    assert gateway.serving_rule([ROUTES[1], *longer], "x.a.example.test", "/") == {"filters": [ALLOWLIST]}
+
+
+def test_serving_rule_refuses_rules_that_tie_on_the_path():
+    route: JsonObject = {"spec": {"hostnames": ["openzaak.example.test"], "rules": [{}, {"filters": []}]}}
+    with pytest.raises(ValueError, match=r"2 HTTPRoute rules match openzaak\.example\.test/ equally"):
+        gateway.serving_rule([route], "openzaak.example.test", "/")
+
+
+def test_http_routes_are_none_without_the_gateway_api(fake_runner):
+    fake_runner.answers["get httproutes"] = (1, 'error: the server doesn\'t have a resource type "httproutes"')
+    assert gateway.http_routes(Kube("ctx", "ns", fake_runner), namespace="ingress-basic") == []

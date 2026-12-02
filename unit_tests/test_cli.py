@@ -68,11 +68,17 @@ def test_ingress_hosts_from_ingress_rules_and_httproute_hostnames(fake_runner):
     assert cli.ingress_hosts(Kube("ctx", "ns", fake_runner)) == ["mijn.example.test", "zac.example.test"]
 
 
-def test_ingress_hosts_skip_a_missing_gateway_api(fake_runner, capsys):
+def test_ingress_hosts_skip_a_missing_gateway_api(fake_runner):
     fake_runner.answers["get ingresses"] = (0, json.dumps({"items": [{"spec": {"rules": [{"host": "zac.local"}]}}]}))
     fake_runner.answers["get httproutes"] = (1, 'error: the server doesn\'t have a resource type "httproutes"')
     assert cli.ingress_hosts(Kube("ctx", "ns", fake_runner)) == ["zac.local"]
-    assert "skipping httproutes" in capsys.readouterr().err
+
+
+def test_ingress_hosts_skip_ingresses_the_user_may_not_list(fake_runner, capsys):
+    fake_runner.answers["get ingresses"] = (1, "Error from server (Forbidden): ingresses is forbidden")
+    fake_runner.answers["get httproutes"] = (0, json.dumps({"items": [{"spec": {"hostnames": ["zac.local"]}}]}))
+    assert cli.ingress_hosts(Kube("ctx", "ns", fake_runner)) == ["zac.local"]
+    assert "skipping ingresses" in capsys.readouterr().err
 
 
 def test_configured_hosts_from_deployments_and_config_maps(fake_runner):

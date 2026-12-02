@@ -19,6 +19,7 @@ from podiumd_tests.auth.keycloak_admin import realm_of
 from podiumd_tests.components import DJANGO_APPS
 from podiumd_tests.gateway import ADMIN_PATHS
 from podiumd_tests.gateway import has_snippets_filter
+from podiumd_tests.gateway import http_routes
 from podiumd_tests.gateway import serving_rule
 from podiumd_tests.pytest_plugin import requiring
 from podiumd_tests.responses import REFUSED
@@ -26,6 +27,7 @@ from podiumd_tests.responses import describe
 from podiumd_tests.responses import is_server_error
 from podiumd_tests.responses import url_host
 from podiumd_tests.seed.openzaak import ZAKEN
+from podiumd_tests.sessions import make_session
 from podiumd_tests.sources import regressietestscript
 
 if TYPE_CHECKING:
@@ -56,7 +58,7 @@ def test_django_admin_is_not_public(http: requests.Session, urls: dict[str, str]
 
     Redirects are followed: an edge can first send an old host to the current one (objecttypen to objecten).
     """
-    response = http.get(f"{urls[component]}/admin/")
+    response = http.get(f"{urls[component]}{ADMIN_PATHS[component]}")
     if response.history:
         assert LOGIN.search(response.url), f"{[r.url for r in response.history]} -> {response.url}"
         return
@@ -77,7 +79,7 @@ ADMIN_NOT_PUBLIC = pytest.mark.source(
     When the edge's routes are read
     Then the route that serves each Django and Keycloak /admin, keycloak-admin and Grafana applies the allowlist
 """)
-def test_admin_route_applies_the_ip_allowlist(podiumd_env: Environment, urls: dict[str, str], component: str) -> None:
+def test_admin_route_applies_the_ip_allowlist(podiumd_env: Environment, component: str) -> None:
     """The HTTPRoute rule serving the admin applies the profile's SnippetsFilter (settings.admin_allowlist_filter)."""
     settings = podiumd_env.profile.settings
     name = settings.get("admin_allowlist_filter")
@@ -86,8 +88,8 @@ def test_admin_route_applies_the_ip_allowlist(podiumd_env: Environment, urls: di
             f"{podiumd_env.profile.name} declares no admin IP allowlist (profile setting admin_allowlist_filter)"
         )
     namespace = settings.get("edge_namespace", "ingress-basic")
-    host, path = url_host(urls[component]), ADMIN_PATHS[component]
-    rule = serving_rule(podiumd_env.kube.items("httproutes", namespace=namespace), host, path)
+    host, path = url_host(podiumd_env.profile.urls[component]), ADMIN_PATHS[component]
+    rule = serving_rule(http_routes(podiumd_env.kube, namespace=namespace), host, path)
     assert rule, f"no HTTPRoute in {namespace} serves {host}{path}"
     assert has_snippets_filter(rule, name), f"the rule serving {host}{path} does not apply SnippetsFilter {name}"
 
@@ -99,16 +101,18 @@ def test_admin_route_applies_the_ip_allowlist(podiumd_env: Environment, urls: di
     When it opens each Django and Keycloak /admin, keycloak-admin and Grafana
     Then the edge refuses the request
 """)
-def test_admin_refuses_an_address_outside_the_allowlist(
-    podiumd_env: Environment, urls: dict[str, str], component: str
-) -> None:
-    """Through a proxy outside the allowlist (settings.admin_probe_proxy) the admin answers 403."""
+def test_admin_refuses_an_address_outside_the_allowlist(podiumd_env: Environment, component: str) -> None:
+    """Through a proxy outside the allowlist (settings.admin_probe_proxy) the admin answers 403.
+
+    The proxy resolves the public host itself: no host-header mode, which would send it to the ingress IP.
+    """
     proxy = podiumd_env.profile.settings.get("admin_probe_proxy")
     if not proxy:
         pytest.skip(f"{podiumd_env.profile.name} names no address outside the admin IP allowlist (admin_probe_proxy)")
-    http = podiumd_env.session()
-    http.proxies = {"http": proxy, "https": proxy}
-    response = http.get(f"{urls[component]}{ADMIN_PATHS[component]}", allow_redirects=False)
+    urls = podiumd_env.profile.urls
+    with make_session(urls, verify=podiumd_env.ca_file) as http:
+        http.proxies = {"http": proxy, "https": proxy}
+        response = http.get(f"{urls[component]}{ADMIN_PATHS[component]}", allow_redirects=False)
     assert response.status_code == HTTPStatus.FORBIDDEN, describe(response)
 
 
