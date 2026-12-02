@@ -147,9 +147,10 @@ Needs first: the candidate's results folders and a checkout of podiumd-known-iss
 Mastertestplan PodiumD (v1.3, ch. 4): no open finding Blokkerend, at most 2 Hoog, at most 5 Midden. A finding is open
 when a run xfails with its known-issue id, also when the index has it under Fixed or Won't fix; Fixed, not released and
 Fixed upstream, needs an upgrade are open sections. Its priority comes from the severity in the index (Critical
-Blokkerend, High Hoog, Medium Midden, Low and Info Laag), one lower in the section Mitigated. RUN is a results folder,
-its name or its run id; `--format md` writes Markdown for a release note. A Hoog finding also needs impact, plan,
-workaround and the acceptant's OK recorded; the output says only whether the index records a fix or next step.
+Blokkerend, High Hoog, Medium Midden, Low and Info Laag), one lower in the section Mitigated, unless the issue file's
+line-1 comment sets `mtp: Blokkerend|Hoog|Midden|Laag`. For each Hoog the output names which of the line-1 fields
+`impact:`, `plan:`, `workaround:` and `acceptant: <name> <date>` are missing. RUN is a results folder, its name or its
+run id; `--format md` writes Markdown for a release note.
 
 The verdict is undecided when the counts cannot tell: an xfailed id the index lacks, a failure or error that is no
 XPASS (listed as unexplained failures to investigate), a run without tests, an id in two index sections, or runs of

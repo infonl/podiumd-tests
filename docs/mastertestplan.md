@@ -40,7 +40,19 @@ Attributes the MTP gives less attention get some anyway, because a failure in th
 
 ## Findings
 
-The MTP registers findings in Jira with the priorities Blokkerend, Hoog, Midden and Laag. podiumd-tests registers
-them as known issues, each with an id that the test's xfail marker names. The MTP's acceptance criteria for a
-release (no Blokkerend, at most 2 Hoog, at most 5 Midden open) are checked against runs of the release candidate by
-`podiumd-tests release-criteria` ([README](../README.md#release-criteria)).
+The MTP registers findings in Jira with the priorities Blokkerend, Hoog, Midden and Laag. podiumd-tests registers them
+as known issues, each with an id that the test's xfail marker names, and rates each finding by the MTP's priorities:
+
+| MTP priority | MTP meaning | Known-issue severity |
+| --- | --- | --- |
+| Blokkerend | the process stagnates, no workaround | Critical |
+| Hoog | the process stagnates, a workaround exists | High |
+| Midden | the process does not stagnate (disturbing) | Medium |
+| Laag | cosmetic | Low, Info |
+
+A finding with a workaround in place (mitigated) counts one priority lower. An issue can set its MTP priority itself
+(`mtp:` in its line-1 comment) where the severity says otherwise. A Hoog records impact, plan, workaround and the
+acceptant's OK (`impact:`, `plan:`, `workaround:`, `acceptant:`), as the MTP asks.
+
+The MTP's acceptance criteria for a release (no Blokkerend, at most 2 Hoog, at most 5 Midden open) are checked against
+runs of the release candidate by `podiumd-tests release-criteria` ([README](../README.md#release-criteria)).

@@ -55,8 +55,8 @@ JUNIT = """<?xml version="1.0" encoding="utf-8"?>
 """
 
 
-def _issue(issue_id: str, severity: str = "High", section: str = "Needs triage", fix: str = "-") -> Issue:
-    return Issue(issue_id, severity, section, "component a", fix, "title one")
+def _issue(issue_id: str, severity: str = "High", section: str = "Needs triage", **fields: str) -> Issue:
+    return Issue(issue_id, severity, section, "component a", "title one", fields)
 
 
 def _index(*issues: Issue) -> Index:
@@ -87,11 +87,9 @@ def results(tmp_path):
 def test_read_index_keeps_rows_with_an_id_and_lists_open_rows_without_one(known_issues):
     index = read_index(known_issues)
     assert sorted(index.issues) == ["v-1", "w-1", "x-2", "x-3", "y-1", "z-1"]
-    fix = "- (not yet reported upstream)"
-    assert index.issues["x-2"] == Issue("x-2", "High", "Needs triage", "component a", fix, "title one")
+    assert index.issues["x-2"] == Issue("x-2", "High", "Needs triage", "component a", "title one")
     assert index.issues["y-1"].title == ""
     assert index.issues["z-1"].section == "Mitigated"
-    assert index.issues["x-3"].fix == "- (next step)"
     assert index.without_id == ["y H1"]
     assert index.duplicates == []
 
@@ -120,18 +118,23 @@ def test_priority_maps_the_severity_and_lowers_a_mitigated_issue(severity, secti
     assert _issue("x-1", severity, section).priority == priority
 
 
-@pytest.mark.parametrize(
-    ("fix", "recorded"),
-    [
-        ("-", False),
-        ("- (not yet reported upstream)", False),
-        ("- (not yet reported upstream); pr 1", True),
-        ("- (next step)", True),
-        ("pr 1", True),
-    ],
-)
-def test_step_recorded_ignores_a_dash_and_not_reported_upstream(fix, recorded):
-    assert _issue("x-1", fix=fix).has_step is recorded
+def test_issue_file_fields_set_the_priority_and_what_a_hoog_records(known_issues):
+    comment = "<!-- repo: r; status: s; mtp: Midden; impact: one zaak (a; b) -->"
+    (known_issues / "issues" / "x-3-a.md").write_text(f"{comment}\n\n# title two\n", encoding="utf-8")
+    comment = "<!-- status: s; impact: one zaak; plan: pr 1; workaround: by hand; acceptant: person a 2026-12-01 -->"
+    (known_issues / "issues" / "y-1-a.md").write_text(f"{comment}\n# title three\n", encoding="utf-8")
+    issues = read_index(known_issues).issues
+    assert issues["x-3"].priority == "Midden"
+    assert issues["x-3"].fields == {"mtp": "Midden", "impact": "one zaak (a; b)"}
+    assert issues["x-2"].missing == ["impact", "plan", "workaround", "acceptant"]
+    assert issues["y-1"].missing == []
+    assert issues["y-1"].fields["acceptant"] == "person a 2026-12-01"
+
+
+def test_issue_file_refuses_an_unknown_mtp(known_issues):
+    (known_issues / "issues" / "x-3-a.md").write_text("<!-- mtp: Hoogst -->\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="mtp Hoogst is none of Blokkerend, Hoog, Midden, Laag"):
+        read_index(known_issues)
 
 
 def test_assess_counts_an_id_open_when_any_run_shows_it_even_in_a_closed_section():
@@ -192,21 +195,28 @@ def test_find_run_by_path_name_or_run_id(results, tmp_path):
 
 def test_render_shows_counts_findings_and_lists():
     index = _index(
-        _issue("x-1", fix="- (not yet reported upstream)"),
+        _issue("x-1", impact="one zaak", plan="pr 1"),
+        _issue("x-4", "Low", mtp="Hoog", impact="i", plan="p", workaround="w", acceptant="a"),
         _issue("w-1", "Medium", "Mitigated"),
         _issue("x-2", "Low"),
         _issue("x-3", "Critical"),
-        Issue("x-5", "Low", "To do", "component a | b", "-", "title one"),
+        Issue("x-5", "Low", "To do", "component a | b", "title one"),
     )
     index.without_id.append("y H1")
-    runs = [_run({"x-1": [True], "w-1": [True], "x-2": [False], "x-5": [True], "x-9": [True]}, unexplained=("t: e",))]
+    runs = [
+        _run(
+            {"x-1": [True], "w-1": [True], "x-2": [False], "x-4": [True], "x-5": [True], "x-9": [True]},
+            unexplained=("t: e",),
+        )
+    ]
     result = assess(runs, index)
     text = render_text(runs, result)
     assert "- Run r (tier full, chart 1.0.0)" in text
     assert "Verdict: undecided" in text
     assert "Undecided because:" in text
     assert "- shown but not in the index: x-9" in text
-    assert "- Hoog x-1 (High); fix or next step recorded: no" in text
+    assert "- Hoog x-1 (High); missing: workaround, acceptant" in text
+    assert "- Hoog x-4 (Low, priority set by the issue); missing: none" in text
     assert "- Laag w-1 (Medium, mitigated: one priority lower)" in text
     assert "Unexplained failures, investigate:\n\n- r: t: e" in text
     assert "Did not show in these runs, not counted: x-2" in text
@@ -214,7 +224,7 @@ def test_render_shows_counts_findings_and_lists():
     assert "- Blokkerend: x-3" in text
     markdown = render_markdown(runs, result)
     assert "**Verdict: undecided**" in markdown
-    assert "| Hoog | x-1 | High | component a | title one | no |" in markdown
+    assert "| Hoog | x-1 | High | component a | title one | workaround, acceptant |" in markdown
     assert "| Laag | w-1 | Medium, mitigated: one priority lower | component a | title one | - |" in markdown
     assert r"| Laag | x-5 | Low | component a \| b | title one | - |" in markdown
 

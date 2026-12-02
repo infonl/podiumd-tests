@@ -25,6 +25,7 @@ from podiumd_tests.results import parse_junit
 
 if TYPE_CHECKING:
     from collections.abc import Callable
+    from collections.abc import Mapping
 
 # Mastertestplan priorities, most severe first.
 PRIORITIES = ("Blokkerend", "Hoog", "Midden", "Laag")
@@ -40,10 +41,14 @@ CELL = re.compile(r"(?<!\\)\|")
 ISSUE_ID = re.compile(r"^\[?([a-z0-9]+(?:-[a-z0-9]+)*-\d+)\b")
 ISSUE_LINK = re.compile(r"\((issues/[^)]+\.md)\)")
 LINK_TEXT = re.compile(r"\[([^\]]*)\]\([^)]*\)")
-# Index columns up to "Fix or next step": Severity, Issue, Component, What, Fix or next step.
-COLUMNS = 5
-# "Fix or next step" text that records no step.
-NO_STEP = re.compile(r"not (?:yet )?reported upstream")
+# Index columns: Severity, Issue, Component, What, Fix or next step, Last check, Source.
+COLUMNS = 7
+# What the Mastertestplan asks a Hoog finding to record; acceptant: name and date of the OK.
+HOOG_FIELDS = ("impact", "plan", "workaround", "acceptant")
+# The line-1 fields read here; mtp sets the priority in place of the map.
+ISSUE_FIELDS = frozenset(("mtp", *HOOG_FIELDS))
+# A "key: value" field of an issue file's line-1 comment; fields end at "; " or the comment's end.
+FIELD = re.compile(r"(?:<!--|;)\s*([a-z]+):\s*(.*?)\s*(?=;\s*[a-z]+:|-->)")
 MEETS = "meets"
 FAILS = "does not meet"
 UNDECIDED = "undecided"
@@ -57,19 +62,22 @@ class Issue:
     severity: str
     section: str
     component: str
-    fix: str
     title: str
+    # The issue file's line-1 fields mtp and HOOG_FIELDS that have a value.
+    fields: Mapping[str, str] = field(default_factory=dict[str, str])
 
     @property
     def priority(self) -> str:
-        """Return the Mastertestplan priority; a mitigated issue counts one lower."""
+        """Return the Mastertestplan priority: the mtp field, else the map; a mitigated issue counts one lower."""
+        if "mtp" in self.fields:
+            return self.fields["mtp"]
         level = PRIORITIES.index(PRIORITY[self.severity]) + (self.section == MITIGATED)
         return PRIORITIES[min(level, len(PRIORITIES) - 1)]
 
     @property
-    def has_step(self) -> bool:
-        """Whether the index records a fix, workaround or next step."""
-        return bool(NO_STEP.sub("", self.fix).strip(" -();.,"))
+    def missing(self) -> list[str]:
+        """Return the HOOG_FIELDS the issue file lacks."""
+        return [name for name in HOOG_FIELDS if name not in self.fields]
 
 
 def _order(issue: Issue) -> tuple[int, tuple[str, int]]:
@@ -135,13 +143,20 @@ class InputError(Exception):
     """A results folder or the index cannot be read."""
 
 
-def _title(root: Path, issue_cell: str) -> str:
+def _issue_file(root: Path, issue_cell: str) -> tuple[str, dict[str, str]]:
+    """Return the title and the line-1 fields of the issue file the cell links to; ValueError for a wrong mtp."""
     link = ISSUE_LINK.search(issue_cell)
     path = root / link.group(1) if link else None
     if path is None or not path.is_file():
-        return ""
-    lines = path.read_text(encoding="utf-8").splitlines()
-    return next((line.removeprefix("# ") for line in lines if line.startswith("# ")), "")
+        return "", {}
+    lines = path.read_text(encoding="utf-8").splitlines() or [""]
+    title = next((line.removeprefix("# ") for line in lines if line.startswith("# ")), "")
+    pairs = FIELD.findall(lines[0])
+    found = {name: value for name, value in pairs if value and name in ISSUE_FIELDS}
+    if found.get("mtp", PRIORITIES[0]) not in PRIORITIES:
+        msg = f"{path}: mtp {found['mtp']} is none of {', '.join(PRIORITIES)}"
+        raise ValueError(msg)
+    return title, found
 
 
 def _cells(line: str) -> list[str] | None:
@@ -160,8 +175,8 @@ def _add_row(index: Index, root: Path, section: str, cells: list[str]) -> None:
     issue_id = found.group(1)
     known = index.issues.get(issue_id)
     if known is None:
-        fix = cells[COLUMNS - 1]
-        index.issues[issue_id] = Issue(issue_id, severity, section, component, fix, _title(root, cell))
+        title, fields = _issue_file(root, cell)
+        index.issues[issue_id] = Issue(issue_id, severity, section, component, title, fields)
     elif known.section != section and issue_id not in index.duplicates:
         index.duplicates.append(issue_id)
 
@@ -276,7 +291,7 @@ def assess(runs: list[Run], index: Index) -> Assessment:
     return result
 
 
-HOOG_NOTE = "Hoog also needs impact, plan, workaround and the acceptant's OK recorded; the index records only the step."
+HOOG_NOTE = "A Hoog finding records impact, plan, workaround and acceptant (name, date) in its issue file's line 1."
 
 
 def _limit(priority: str) -> str:
@@ -285,13 +300,16 @@ def _limit(priority: str) -> str:
 
 
 def _severity(issue: Issue) -> str:
+    if "mtp" in issue.fields:
+        return f"{issue.severity}, priority set by the issue"
     return f"{issue.severity}, mitigated: one priority lower" if issue.section == MITIGATED else issue.severity
 
 
-def _step(issue: Issue) -> str:
+def _missing(issue: Issue) -> str:
+    """Return the HOOG_FIELDS a Hoog finding lacks, "none", or "" for another priority."""
     if issue.priority != "Hoog":
         return ""
-    return "yes" if issue.has_step else "no"
+    return ", ".join(issue.missing) or "none"
 
 
 def _ids_per_priority(issues: list[Issue]) -> list[str]:
@@ -336,8 +354,8 @@ def render_text(runs: list[Run], result: Assessment) -> str:
         lines.append(f"{priority:<11} {count:>4} {_limit(priority):>5}{over}")
     lines += ["", "Open findings:"]
     for issue in result.open:
-        step = _step(issue) and f"; fix or next step recorded: {_step(issue)}"
-        lines.append(f"- {issue.priority} {issue.id} ({_severity(issue)}){step}")
+        missing = _missing(issue) and f"; missing: {_missing(issue)}"
+        lines.append(f"- {issue.priority} {issue.id} ({_severity(issue)}){missing}")
         lines.append(f"  {issue.component}: {issue.title}")
     return "\n".join(lines + _tail(result))
 
@@ -347,8 +365,8 @@ def _cell(text: str) -> str:
 
 
 def _markdown_row(issue: Issue) -> tuple[str, ...]:
-    step = _step(issue) or "-"
-    cells = (issue.priority, issue.id, _severity(issue), issue.component, issue.title, step)
+    missing = _missing(issue) or "-"
+    cells = (issue.priority, issue.id, _severity(issue), issue.component, issue.title, missing)
     return tuple(map(_cell, cells))
 
 
@@ -362,6 +380,6 @@ def render_markdown(runs: list[Run], result: Assessment) -> str:
     lines = ["## Acceptance criteria (Mastertestplan PodiumD v1.3, ch. 4)", ""]
     lines += _head(runs, result, f"**Verdict: {result.verdict}**")
     lines += markdown_table(("Priority", "Open", "Limit"), map(partial(_count_row, result), PRIORITIES))
-    header = ("Priority", "Issue", "Severity", "Component", "Title", "Fix or next step recorded")
+    header = ("Priority", "Issue", "Severity", "Component", "Title", "Missing for Hoog")
     lines += markdown_table(header, map(_markdown_row, result.open))
     return "\n".join(lines[:-1] + _tail(result))
