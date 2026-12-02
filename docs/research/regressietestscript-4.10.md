@@ -12,7 +12,7 @@ Classes: **covered** (a test checks it), **extend** (add a step to the named tes
 | --- | --- | --- | --- | --- | --- |
 | Architectuurkaders | 20 | 6 | 0 | 0 | 14 |
 | Formulier | 70 | 52 | 0 | 0 | 18 |
-| Portaal | 98 | 72 | 0 | 3 | 23 |
+| Portaal | 98 | 72 | 0 | 0 | 26 |
 | Open Inwoner 2.5.0 | 37 | 27 | 0 | 0 | 10 |
 | Contact (KISS) | 62 | 36 | 0 | 0 | 26 |
 | ITA | 24 | 24 | 0 | 0 | 0 |
@@ -22,7 +22,7 @@ Classes: **covered** (a test checks it), **extend** (add a step to the named tes
 | FB (functioneel beheer) | 17 | 12 | 0 | 0 | 5 |
 | Continuïteit - Connectiviteit | 58 | 40 | 0 | 0 | 18 |
 | Integratieteam | 18 | 16 | 0 | 1 | 1 |
-| **Total** | **521** | **391** | **0** | **8** | **122** |
+| **Total** | **521** | **391** | **0** | **5** | **125** |
 
 Three scenario headings in the export have no body (rules without scenarios); they are left out.
 
