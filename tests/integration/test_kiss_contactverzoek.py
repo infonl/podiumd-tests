@@ -13,7 +13,10 @@ import pytest
 
 from podiumd_tests.bootstrap.steps import ITA_GROEP
 from podiumd_tests.bootstrap.steps import KCC
+from podiumd_tests.ita import answer_body
+from podiumd_tests.ita import register_contactmoment
 from podiumd_tests.json_data import entries
+from podiumd_tests.json_data import section
 from podiumd_tests.kcc import expect_ita_group_access_bug
 from podiumd_tests.kcc import ita_detail_text
 from podiumd_tests.kcc import kcc_login
@@ -22,6 +25,7 @@ from podiumd_tests.kcc import kiss_contactverzoek
 from podiumd_tests.kcc import kiss_contactverzoeken
 from podiumd_tests.kcc import kiss_contactverzoeken_by_adres
 from podiumd_tests.kcc import kiss_klant
+from podiumd_tests.kcc import kiss_klantcontacten
 from podiumd_tests.kcc import kiss_medewerkers
 from podiumd_tests.kcc import kiss_partijen
 from podiumd_tests.kcc import kiss_sync_cronjob
@@ -29,6 +33,8 @@ from podiumd_tests.mailpit import own_address
 from podiumd_tests.responses import expect_status
 from podiumd_tests.seed.objecten import make_object
 from podiumd_tests.seed.objecten import objecttype_url
+from podiumd_tests.seed.openklant import clean_up_klantcontacten
+from podiumd_tests.seed.openklant import klantcontact_body
 from podiumd_tests.seed.openklant import random_nummer
 from podiumd_tests.wait import wait_until
 from podiumd_tests.workloads import run_cronjob
@@ -141,28 +147,63 @@ def test_contactverzoek_from_kiss_shows_in_full_in_ita(  # noqa: FNE008  # the n
 
 
 @pytest.mark.parametrize("soort", ["persoon", "organisatie"])
+@pytest.mark.requires("ita", "objecten")
 @pytest.mark.source(
     f"{KISS_E2E} AnonymousContactVerzoekPersonCompany",
     "A contactverzoek for a person (BSN) or a vestiging shows on that klant's Contactverzoeken tab.",
 )
+@pytest.mark.source(
+    "Dimpact regressietestscript PodiumD 4.10 (Functionele tests ITA)",
+    "A contactmoment registered in ITA, closing or not, shows in Contact as a new contactmoment with its answer.",
+)
 @pytest.mark.scenario("""
     Given a person with a BSN or a company's vestiging, new to Open Klant
-    When the KCC medewerker registers a contactverzoek for that klant and an afdeling in KISS
+    When the KCC medewerker registers a contactverzoek for that klant, an afdeling and the medewerker's groep in KISS
     Then KISS finds the klant by the BSN, or by the vestigingsnummer and KvK-nummer
     And KISS lists the contactverzoek on the klant's Contactverzoeken tab
+    When the medewerker registers a contactmoment in ITA without closing, and then one that closes it
+    Then KISS lists each as a contactmoment of the klant with its informatie
+    And KISS shows the contactverzoek open after the first and verwerkt after the second
 """)
-def test_contactverzoek_for_a_klant_is_listed_for_that_klant(
-    kiss: requests.Session, urls: dict[str, str], openklant: ApiClient, registry: ResourceRegistry, soort: str
+def test_contactverzoek_for_a_klant_is_listed_for_that_klant(  # fixtures and a parameter
+    kiss: requests.Session,
+    ita: requests.Session,
+    urls: dict[str, str],
+    openklant: ApiClient,
+    registry: ResourceRegistry,
+    request: pytest.FixtureRequest,
+    podiumd_env: Environment,
+    soort: str,
 ) -> None:
-    """The internetaak is among those of the klantcontacten of the partij KISS finds by the klant's numbers."""
+    """KISS lists the klant's internetaak, then ITA's answers among the klant's klantcontacten with its status."""
+    expect_ita_group_access_bug(request, podiumd_env)
     partij, nummers = kiss_klant(kiss, urls["kiss"], openklant, registry, soort)
-    afdeling = kiss_actor(
-        kiss, urls["kiss"], openklant, registry, "afdeling", registry.tagged(f"kiss-afdeling-{soort}")
-    )
-    taak = kiss_contactverzoek(kiss, urls["kiss"], openklant, registry, [afdeling], _adres(registry, "email"), partij)
+    actoren = [
+        kiss_actor(kiss, urls["kiss"], openklant, registry, "afdeling", registry.tagged(f"kiss-afdeling-{soort}")),
+        kiss_actor(kiss, urls["kiss"], openklant, registry, "groep", ITA_GROEP),
+    ]
+    taak = kiss_contactverzoek(kiss, urls["kiss"], openklant, registry, actoren, _adres(registry, "email"), partij)
     found = kiss_partijen(kiss, urls["kiss"], nummers)
     assert [klant.get("url") for klant in found] == [partij["url"]]
     assert kiss_contactverzoeken(kiss, urls["kiss"], partij) == [taak["uuid"]]
+    onderwerp = registry.tagged(f"ita-antwoord-{soort}")
+    clean_up_klantcontacten(openklant, registry, onderwerp)
+    for close, status in ((False, "te_verwerken"), (True, "verwerkt")):
+        informatie = registry.tagged(f"informatie-{status}-{soort}")
+        body = answer_body(
+            taak, klantcontact_body(registry, onderwerp=onderwerp, inhoud=informatie), str(partij["uuid"])
+        )
+        register_contactmoment(ita, urls["ita"], body, close=close)
+        listed = kiss_klantcontacten(
+            kiss, urls["kiss"], hadBetrokkene__wasPartij__url=str(partij["url"]), expand="leiddeTotInterneTaken"
+        )
+        assert informatie in [klantcontact.get("inhoud") for klantcontact in listed]
+        statussen = [
+            internetaak.get("status")
+            for klantcontact in listed
+            for internetaak in entries(section(klantcontact, "_expand").get("leiddeTotInterneTaken"))
+        ]
+        assert statussen == [status]
 
 
 @pytest.mark.requires("kiss", "openklant", "keycloak", "objecten", "ita", "cluster")

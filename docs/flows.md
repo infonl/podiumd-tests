@@ -586,7 +586,7 @@ Steps, the scenario of `tests/integration/test_kiss_contactverzoek.py::test_cont
 
 | Test | Checks | Tier | Known issue |
 | --- | --- | --- | --- |
-| [test_kiss_contactverzoek.py::test_contactverzoek_for_a_klant_is_listed_for_that_klant](../tests/integration/test_kiss_contactverzoek.py) | The internetaak is among those of the klantcontacten of the partij KISS finds by the klant's numbers. | core |  |
+| [test_kiss_contactverzoek.py::test_contactverzoek_for_a_klant_is_listed_for_that_klant](../tests/integration/test_kiss_contactverzoek.py) | KISS lists the klant's internetaak, then ITA's answers among the klant's klantcontacten with its status. | core |  |
 | [test_kiss_contactverzoek.py::test_contactverzoek_from_kiss_is_found_by_the_klants_adres](../tests/integration/test_kiss_contactverzoek.py) | postklantcontacten and postinternetaak with an actor; KISS's search by digitaal adres finds the internetaak. | core |  |
 | [test_kiss_contactverzoek.py::test_contactverzoek_from_kiss_shows_in_full_in_ita](../tests/integration/test_kiss_contactverzoek.py) | A contactverzoek registered through KISS for ITA_GROEP shows in full in ITA. | core |  |
 | [test_kiss_contactverzoek.py::test_contactverzoek_to_a_medewerker_from_the_smoelenboek](../tests/integration/test_kiss_contactverzoek.py) | KISS's medewerker search finds a smoelenboek entry by afdeling and groep; the internetaak goes to it and ITA_GROEP. | core |  |

@@ -15,14 +15,14 @@ Classes: **covered** (a test checks it), **extend** (add a step to the named tes
 | Portaal | 98 | 41 | 27 | 10 | 20 |
 | Open Inwoner 2.5.0 | 37 | 2 | 10 | 15 | 10 |
 | Contact (KISS) | 62 | 31 | 4 | 1 | 26 |
-| ITA | 24 | 16 | 8 | 0 | 0 |
+| ITA | 24 | 24 | 0 | 0 | 0 |
 | ZAC | 66 | 56 | 0 | 4 | 6 |
 | ABC (Open Archiefbeheer) | 42 | 40 | 0 | 1 | 1 |
 | Office Add-in | 9 | 7 | 2 | 0 | 0 |
 | FB (functioneel beheer) | 17 | 12 | 0 | 0 | 5 |
 | Continuïteit - Connectiviteit | 58 | 24 | 14 | 2 | 18 |
 | Integratieteam | 18 | 11 | 1 | 5 | 1 |
-| **Total** | **521** | **285** | **77** | **40** | **119** |
+| **Total** | **521** | **293** | **69** | **40** | **119** |
 
 Three scenario headings in the export have no body (rules without scenarios); they are left out.
 
@@ -30,7 +30,7 @@ Three scenario headings in the export have no body (rules without scenarios); th
 
 Work in this order; each batch is one or a few commits, each test gets `@pytest.mark.source("Dimpact regressietestscript PodiumD 4.10 (<tab>)", "<scenario>")`.
 
-1. **ITA logboek and answers** (8 extend, no new setup): `test_ita_zaak.py::test_logboek_lists_each_action` (empty logboek, contactmoment without closing, forward, notitie); `test_ita_herinnering.py::test_new_contactverzoek_is_mailed_to_its_actor` (toewijzen aan jezelf sends no mail); `test_portaal_openklant.py::test_question_answered_in_ita_shows_as_answered` (close no); `test_kiss_contactverzoek.py::test_contactverzoek_for_a_klant_is_listed_for_that_klant` (ITA answer shows in KISS, closed and not closed).
+1. **ITA logboek and answers** (8 extend, no new setup, done): `test_ita_zaak.py::test_logboek_lists_each_action` (empty logboek, contactmoment without closing, forward, notitie); `test_ita_herinnering.py::test_new_contactverzoek_is_mailed_to_its_actor` (toewijzen aan jezelf sends no mail); `test_portaal_openklant.py::test_question_answered_in_ita_shows_as_answered` (close no); `test_kiss_contactverzoek.py::test_contactverzoek_for_a_klant_is_listed_for_that_klant` (ITA answer shows in KISS, closed and not closed).
 2. **ZAC and Open Archiefbeheer extends** (12, done): refusals without groep or reden, vertrouwelijkheid from the zaaktype, omschrijving required, status Intake, second locatie, Excel and PowerPoint edits, closed zaak in the afgehandelde zaken search; co-reviewer mail, partial and full agreement with proposals.
 3. **Portaal extends, inwoner and bedrijf** (27 + 10 of Open Inwoner 2.5.0): mostly a bedrijf parameter on `test_portaal_zaken.py` tests (strict xfail open-inwoner-2 where the detail page is involved), closed zaken and the status filter in Mijn zaken, question click-through and listing on the zaak page, two answers and Afgehandeld after the last interne taak, phone number in the profile, vestigingsnummer, onderwerp search, page 2 after reload.
 4. **Formulier productaanvraag route** (10 extend, 2 new): DigiD and eHerkenning variants that register through Objecten to ZAC, zaakdata, toelichting, dates and vertrouwelijkheid, co-signing and unpaid forms on that route, PDF text content (needs a PDF text helper), point/line/polygon locations (line and polygon: strict xfail if the chain carries one point).
@@ -243,16 +243,16 @@ Work in this order; each batch is one or a few commits, each test gets `@pytest.
 | --- | --- | --- | --- | --- |
 | 1792, 1814 | Forward to a medewerker, mail | covered | `ita/test_ita_doorsturen.py::test_forward_to_a_medewerker_mails_one_party` | |
 | 1797, 1802 | Forward to afdeling, groep | covered | `ita/test_ita_doorsturen.py::test_forwarded_internetaak_is_assigned_to_the_afdeling_or_groep` | |
-| 1809 | Toewijzen aan jezelf, no mail | extend | `ita/test_ita_herinnering.py::test_new_contactverzoek_is_mailed_to_its_actor` | |
+| 1809 | Toewijzen aan jezelf, no mail | covered | `ita/test_ita_herinnering.py::test_new_contactverzoek_is_mailed_to_its_actor` | the poller mails the medewerker nothing |
 | 1821, 1828 | Contactmoment gelukt, niet gelukt | covered | `ita/test_ita_internetaken.py::test_answering_an_internetaak_registers_a_klantcontact` | |
 | 1835 | Close, Mijn historie | covered | `ita/test_ita_afsluiten.py::test_closing_a_contactverzoek_moves_it_to_mijn_historie` | |
-| 1842-1857 | Logboek: empty, contactmoment, forward, notitie | extend | `ita/test_ita_zaak.py::test_logboek_lists_each_action` | |
+| 1842-1857 | Logboek: empty, contactmoment, forward, notitie | covered | `ita/test_ita_zaak.py::test_logboek_lists_each_action` | ITA refuses a forward it cannot mail about, so the test requires mailpit |
 | 1862 | Logboek on closing | covered | same | |
 | 1869-1897 | Tabs | covered | `ita/test_ita_beheer.py`, `ita/test_ita_afsluiten.py`, `ita/test_ita_internetaken.py` | |
 | 1904, 1910 | Portal contactverzoek in ITA, closed | covered | `int/test_portaal_openklant.py::test_question_answered_in_ita_shows_as_answered` | |
-| 1917 | Not closed | extend | same | close yes/no parameter |
+| 1917 | Not closed | covered | same | Mijn vragen shows Beantwoord; the taak stays te_verwerken |
 | 1926 | From Contact in full | covered | `int/test_kiss_contactverzoek.py::test_contactverzoek_from_kiss_shows_in_full_in_ita` | |
-| 1931, 1938 | ITA answer in Contact | extend | `int/test_kiss_contactverzoek.py::test_contactverzoek_for_a_klant_is_listed_for_that_klant` | |
+| 1931, 1938 | ITA answer in Contact | covered | `int/test_kiss_contactverzoek.py::test_contactverzoek_for_a_klant_is_listed_for_that_klant` | the contactverzoek also goes to the KCC groep, so ITA may answer it |
 
 ## ZAC (lines 1944-2330)
 
