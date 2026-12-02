@@ -15,6 +15,7 @@ from podiumd_tests.openformulieren import json_of_variables
 from podiumd_tests.openformulieren import map_component
 from podiumd_tests.openformulieren import productaanvraag_registration
 from podiumd_tests.seed.catalogi import ZaaktypeTypes
+from podiumd_tests.seed.objecten import TYPE_VERSIONS
 from podiumd_tests.seed.objecten import forget_productaanvraag
 from podiumd_tests.seed.registry import ResourceRegistry
 
@@ -216,3 +217,11 @@ def test_handled_zaak_ends_the_process_at_cleanup_and_waits_for_the_intake(monke
     found = zac_productaanvraag.handled_zaak(requests.Session(), API, openzaak, ResourceRegistry("ptest-x"), "OF-1")
     assert found["k"] == "OF-1"
     assert calls == [("end", "z1"), (INTAKE, "z1")]
+
+
+def test_registration_uses_the_objecttype_version_new_objects_get(monkeypatch, profile_factory, env_factory):
+    env = env_factory(profile_factory(urls={"objecten": API}))
+    objecttype = f"{API}/objecttypes/ot1"
+    assert section(productaanvraag_registration(env, objecttype, "t"), "options")["objecttype_version"] == 1
+    monkeypatch.setitem(TYPE_VERSIONS, objecttype, 2)
+    assert section(productaanvraag_registration(env, objecttype, "t"), "options")["objecttype_version"] == 2

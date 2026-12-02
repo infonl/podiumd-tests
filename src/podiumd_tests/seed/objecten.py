@@ -193,14 +193,16 @@ def make_productaanvraag(
     return make_object(objecten, registry, objecttype, data)
 
 
+def productaanvragen(objecten: ApiClient, kenmerk: str) -> list[JsonObject]:
+    """Return the productaanvraag objects with this kenmerk."""
+    return objecten.list("objects", {"data_attr": f"bron__kenmerk__exact__{kenmerk}"})
+
+
 def forget_productaanvraag(objecten: ApiClient, registry: ResourceRegistry, kenmerk: str) -> None:
     """Register the deletion of the productaanvraag objects a form registered with this kenmerk."""
     registry.add(
         f"productaanvraag {kenmerk}",
-        lambda: [
-            objecten.delete(str(found["url"]))
-            for found in objecten.list("objects", {"data_attr": f"bron__kenmerk__exact__{kenmerk}"})
-        ],
+        lambda: [objecten.delete(str(found["url"])) for found in productaanvragen(objecten, kenmerk)],
     )
 
 

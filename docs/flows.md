@@ -9,11 +9,11 @@ Scenarios: test functions; Tests: the runs pytest collects.
 
 | Flow | Marker | Scenarios | Tests |
 | --- | --- | --- | --- |
-| Inwoner or company logs in with DigiD or eHerkenning | `inwoner-login` | 7 | 11 |
+| Inwoner or company logs in with DigiD or eHerkenning | `inwoner-login` | 7 | 13 |
 | Medewerker single sign-on through Keycloak | `medewerker-sso` | 3 | 17 |
 | A form submission becomes a zaak in Open Zaak | `formulier-zaak` | 8 | 10 |
-| A form with a payment | `formulier-betaling` | 6 | 19 |
-| Open Formulieren mails a submission and asks a co-signer | `formulier-mail` | 3 | 3 |
+| A form with a payment | `formulier-betaling` | 6 | 21 |
+| Open Formulieren mails a submission and asks a co-signer | `formulier-mail` | 3 | 4 |
 | Open Formulieren prefills a form from the BRP, KvK or Objecten | `formulier-prefill` | 3 | 6 |
 | Open Formulieren's klantprofiel reads and writes Open Klant | `klantprofiel` | 1 | 1 |
 | A productaanvraag becomes a zaak in ZAC | `productaanvraag` | 19 | 21 |
@@ -49,10 +49,11 @@ flowchart LR
 
 Steps, the scenario of `tests/integration/test_formulier_login.py::test_digid_submission_has_the_inwoner_as_initiator`:
 
-- Given an inwoner logs in to the test form in Open Formulieren with DigiD
+- Given an inwoner logs in with DigiD to a form in Open Formulieren
+- And the form registers a zaak in Open Zaak, or a productaanvraag from which ZAC starts the zaak
 - When the inwoner submits the form
-- Then a zaak in Open Zaak gets the form as document
-- And its initiator is the inwoner, by BSN
+- Then the zaak's initiator is the inwoner, by BSN
+- And a zaak the form registers itself gets the form as document
 
 | Test | Checks | Tier | Known issue |
 | --- | --- | --- | --- |
@@ -61,7 +62,7 @@ Steps, the scenario of `tests/integration/test_formulier_login.py::test_digid_su
 | [test_portaal_login.py::test_logout_ends_the_session](../tests/component/openinwoner/test_portaal_login.py) | Logged in, Mijn zaken opens; after logging out it asks for a login again (TA reg-84). | core |  |
 | [test_portaal_login.py::test_second_login_reuses_the_account](../tests/component/openinwoner/test_portaal_login.py) | A first login makes the account, known as one partij in Open Klant; a second login reuses the account. | core |  |
 | [test_formulier_login.py::test_cancelled_login_returns_to_the_form_with_a_message](../tests/integration/test_formulier_login.py) | A cancel at the identity provider ends on the form's start page with its 'geannuleerd' message. | core |  |
-| [test_formulier_login.py::test_digid_submission_has_the_inwoner_as_initiator](../tests/integration/test_formulier_login.py) | The zaak of a DigiD submission has a natuurlijk-persoon initiator with the inwoner's BSN and the PDF (TA reg-183). | core |  |
+| [test_formulier_login.py::test_digid_submission_has_the_inwoner_as_initiator](../tests/integration/test_formulier_login.py) | The zaak of a DigiD submission has a natuurlijk-persoon initiator with the inwoner's BSN (TA reg-183). | core |  |
 | [test_formulier_login.py::test_eherkenning_submission_has_the_vestiging_as_initiator](../tests/integration/test_formulier_login.py) | The zaak of an eHerkenning submission has the company's vestiging as initiator (TA reg-158, reg-159). | core |  |
 
 ## Medewerker single sign-on through Keycloak
@@ -157,7 +158,7 @@ Steps, the scenario of `tests/integration/test_formulier_betaling.py::test_paid_
 | [test_formulier_betaling.py::test_form_asks_for_a_payment](../tests/integration/test_formulier_betaling.py) | The completed form sends the inwoner to the provider with the price; unpaid, it stops there. | full |  |
 | [test_formulier_betaling.py::test_paid_form_registers_a_zaak](../tests/integration/test_formulier_betaling.py) | Once paid, the form shows the payment completed, and the zaak is registered. | full |  |
 | [test_formulier_betaling.py::test_uncertain_payment_registers_once_the_provider_confirms_it](../tests/integration/test_formulier_betaling.py) | After an uncertain payment, the provider's webhook reports it completed: then the zaak is registered. | full |  |
-| [test_formulier_betaling.py::test_unpaid_form_leaves_no_zaak](../tests/integration/test_formulier_betaling.py) | A completed form that is not paid creates no zaak, so ZAC shows none. | full | open-formulieren-5 |
+| [test_formulier_betaling.py::test_unpaid_form_leaves_no_zaak](../tests/integration/test_formulier_betaling.py) | A completed form that is not paid creates no zaak and no productaanvraag, so ZAC shows none. | full | open-formulieren-5 |
 | [test_formulier_betaling.py::test_unpaid_form_tells_the_inwoner_and_registers_nothing](../tests/integration/test_formulier_betaling.py) | The form is told the payment's status, to show a message or the payment again; the registration waits. | full |  |
 | [test_formulier_betaling.py::test_zaak_of_a_paid_form_is_marked_paid](../tests/integration/test_formulier_betaling.py) | The zaak of a paid form shows it is fully paid, which ZAC displays. | full | open-formulieren-4 |
 
@@ -179,12 +180,12 @@ flowchart LR
 
 Steps, the scenario of `tests/integration/test_formulier_medeondertekening.py::test_cosigned_form_is_registered`:
 
-- Given a form in Open Formulieren that needs a co-signer
+- Given a form in Open Formulieren that needs a co-signer and registers by e-mail, or a productaanvraag for ZAC
 - When an inwoner submits the form with the co-signer's e-mail address
 - Then the confirmation page offers to co-sign right away
 - And the co-signer receives a mail with a link, and the form is not registered yet
 - When the co-signer logs in with DigiD, enters the code mailed to them and signs
-- Then the form is registered by e-mail
+- Then the form is registered by e-mail, or ZAC starts a zaak for its productaanvraag
 
 | Test | Checks | Tier | Known issue |
 | --- | --- | --- | --- |

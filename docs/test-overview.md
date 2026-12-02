@@ -13,13 +13,13 @@ component and integration, without and with the destructive tests; the test suit
 | --- | --- | --- | --- |
 | smoke | 247 | 45 | 12 |
 | component | 1061 | 616 | 84 |
-| integration | 282 | 159 | 45 |
+| integration | 287 | 159 | 45 |
 | perf | 80 | 9 | 0 |
-| **full tier** | **1475** | **757** | **108** |
+| **full tier** | **1480** | **757** | **108** |
 | **chaos tier** | **115** | **63** | **33** |
-| **test suite** | **1670** | **829** | **141** |
+| **test suite** | **1675** | **829** | **141** |
 
-Unit tests (`unit_tests/`, functions): 1151. Perf endpoints (`perf/runs.py`): 32.
+Unit tests (`unit_tests/`, functions): 1152. Perf endpoints (`perf/runs.py`): 32.
 
 ## Per area
 
@@ -64,12 +64,12 @@ Unit tests (`unit_tests/`, functions): 1151. Perf endpoints (`perf/runs.py`): 32
 | integration | continuiteit_opslag | 12 | 12 |
 | integration | continuiteit_taakbericht | 6 | 1 |
 | integration | continuiteit_zoekindex | 6 | 3 |
-| integration | formulier_betaling | 19 | 6 |
+| integration | formulier_betaling | 21 | 6 |
 | integration | formulier_klantprofiel | 1 | 1 |
 | integration | formulier_logica | 1 | 1 |
-| integration | formulier_login | 4 | 3 |
+| integration | formulier_login | 6 | 3 |
 | integration | formulier_mail | 2 | 2 |
-| integration | formulier_medeondertekening | 1 | 1 |
+| integration | formulier_medeondertekening | 2 | 1 |
 | integration | formulier_objecten | 1 | 1 |
 | integration | formulier_opschonen | 1 | 1 |
 | integration | formulier_pauzeren | 1 | 1 |
@@ -111,7 +111,7 @@ The origin of each test's first source marker (`sources.ORIGINS`).
 | Origin | Tests |
 | --- | --- |
 | DS | 11 |
-| Dimpact | 52 |
+| Dimpact | 62 |
 | EX | 18 |
 | Jira | 7 |
 | MK | 45 |
@@ -120,9 +120,9 @@ The origin of each test's first source marker (`sources.ORIGINS`).
 | PI | 53 |
 | POO | 10 |
 | PZW | 46 |
-| TA | 283 |
+| TA | 281 |
 | ZAC | 10 |
-| draaiboek | 76 |
+| draaiboek | 73 |
 | external | 216 |
 | hosting | 40 |
 | podiumd-tests | 525 |

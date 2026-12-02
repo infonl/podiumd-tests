@@ -17,6 +17,7 @@ from podiumd_tests.openformulieren import productaanvraag_registration
 from podiumd_tests.openformulieren import submit
 from podiumd_tests.responses import expect_status
 from podiumd_tests.seed.objecten import forget_productaanvraag
+from podiumd_tests.seed.objecten import productaanvragen
 from podiumd_tests.seed.openzaak import ZAKEN
 from podiumd_tests.seed.openzaak import delete_zaak
 from podiumd_tests.seed.zac_zaaktype import make_zac_zaaktype
@@ -234,7 +235,7 @@ def zaakgeometrie(geometry: JsonObject) -> JsonObject:
 def registered_productaanvraag(objecten: ApiClient, registry: ResourceRegistry, kenmerk: str) -> JsonObject:
     """Return the data of the one productaanvraag Open Formulieren registered in Objecten; cleanup deletes it."""
     forget_productaanvraag(objecten, registry, kenmerk)
-    found = objecten.list("objects", {"data_attr": f"bron__kenmerk__exact__{kenmerk}"})
+    found = productaanvragen(objecten, kenmerk)
     if len(found) != 1:
         msg = f"{len(found)} productaanvraag objects with kenmerk {kenmerk}"
         raise AssertionError(msg)

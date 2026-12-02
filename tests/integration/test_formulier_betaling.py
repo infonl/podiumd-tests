@@ -25,6 +25,7 @@ from podiumd_tests.defects import DefectSymptomError
 from podiumd_tests.defects import symptom
 from podiumd_tests.openformulieren import form_and_headers
 from podiumd_tests.openformulieren import make_form
+from podiumd_tests.openformulieren import productaanvraag_registration
 from podiumd_tests.openformulieren import registered_zaken
 from podiumd_tests.openformulieren import registration_state
 from podiumd_tests.openformulieren import submit
@@ -40,8 +41,11 @@ from podiumd_tests.payments import start_payment
 from podiumd_tests.payments import worldline_return_url
 from podiumd_tests.payments import worldline_webhook
 from podiumd_tests.responses import expect_status
+from podiumd_tests.seed.objecten import productaanvragen
+from podiumd_tests.sources import regressietestscript
 from podiumd_tests.wait import wait_until
 from podiumd_tests.workloads import component_versions
+from podiumd_tests.zac_productaanvraag import productaanvraag_zaken
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -60,6 +64,9 @@ pytestmark = [
 ]
 
 REGISTRATION_TIMEOUT = 90
+ZGW, PRODUCTAANVRAAG = "zgw", "productaanvraag"
+# The fixtures of the productaanvraag objecttype and the productaanvraagtype ZAC starts zaken of.
+AANVRAAG_FIXTURES = ("productaanvraag_objecttype", "productaanvraagtype")
 PRICE = "12.50"
 OGONE, WORLDLINE = "ogone-legacy", "worldline"
 OGONE_REMOVED = (4,)
@@ -158,12 +165,19 @@ class Payer:
         return self.openzaak.get(str(self.zaak["url"]))
 
 
+@pytest.fixture(name="route")
+def fixture_route() -> str:
+    """How the payment form registers: zgw, or productaanvraag where a test parametrizes route."""
+    return ZGW
+
+
 @pytest.fixture(name="payment_form")
 def fixture_payment_form(
     request: pytest.FixtureRequest,
     podiumd_env: Environment,
     registry: ResourceRegistry,
     need_bootstrap: Callable[..., None],
+    route: str,
 ) -> tuple[str, str]:
     """The payment backend (the test's parameter), and the slug of a form with a price paid through its merchant."""
     if not podiumd_env.profile.is_allowed("of_wait_for_payment"):
@@ -178,7 +192,11 @@ def fixture_payment_form(
     slug = registry.tagged(f"betaling-{secrets.token_hex(3)}")
     field = {"type": "textfield", "key": "omschrijving", "label": "Omschrijving"}
     payment = {"backend": backend, "merchant": MERCHANTS[backend], "price": PRICE}
-    make_form(podiumd_env, registry, slug, [field, *NAW], ZGW_REGISTRATION, payment=payment)
+    registration = ZGW_REGISTRATION
+    if route == PRODUCTAANVRAAG:
+        objecttype, aanvraagtype = (request.getfixturevalue(name) for name in AANVRAAG_FIXTURES)
+        registration = productaanvraag_registration(podiumd_env, objecttype, aanvraagtype)
+    make_form(podiumd_env, registry, slug, [field, *NAW], registration, payment=payment)
     return backend, slug
 
 
@@ -331,25 +349,47 @@ def test_uncertain_payment_registers_once_the_provider_confirms_it(
     assert payer.registered()["status"]
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=DefectSymptomError,
-    reason="[open-formulieren-5] Open Formulieren's (3.5.5, 3.5.8, 4.0.2) ZGW registration creates the zaak when the form is completed, before the"
-    " payment (pre-registration), also with wait_for_payment_to_register; the draaiboek expects no zaak",
+@pytest.mark.parametrize(
+    "route",
+    [
+        pytest.param(
+            ZGW,
+            marks=pytest.mark.xfail(
+                strict=True,
+                raises=DefectSymptomError,
+                reason="[open-formulieren-5] Open Formulieren's (3.5.5, 3.5.8, 4.0.2) ZGW registration creates the zaak"
+                " when the form is completed, before the payment (pre-registration), also with"
+                " wait_for_payment_to_register; the draaiboek expects no zaak",
+            ),
+        ),
+        pytest.param(PRODUCTAANVRAAG, marks=pytest.mark.requires("objecten", "opennotificaties", "zac")),
+    ],
 )
 @pytest.mark.parametrize("payment_form", [OGONE, WORLDLINE], indirect=True)
 @pytest.mark.tc("OF-022")
 @pytest.mark.source("draaiboek OF-022", "A form that is not paid does not end up as a zaak in ZAC.")
+@pytest.mark.source(regressietestscript("Formulier"), "Een niet betaald formulier komt niet terecht in ZAC")
 @pytest.mark.scenario("""
-    Given a form in Open Formulieren with a price
+    Given a form in Open Formulieren with a price that registers a zaak, or a productaanvraag for ZAC
     When an inwoner completes the form without paying
     Then no zaak exists in Open Zaak
+    And no productaanvraag exists in Objecten, from which ZAC would start one
 """)
 def test_unpaid_form_leaves_no_zaak(
-    podiumd_env: Environment, openzaak: ApiClient, registry: ResourceRegistry, payment_form: tuple[str, str]
+    request: pytest.FixtureRequest,
+    podiumd_env: Environment,
+    openzaak: ApiClient,
+    registry: ResourceRegistry,
+    payment_form: tuple[str, str],
+    route: str,
 ) -> None:
-    """A completed form that is not paid creates no zaak, so ZAC shows none."""
+    """A completed form that is not paid creates no zaak and no productaanvraag, so ZAC shows none."""
     payer = Payer(podiumd_env, openzaak, registry, payment_form)
+    if route == PRODUCTAANVRAAG:
+        kenmerk = str(payer.status["publicReference"])
+        assert payer.registration_status() == "pending"
+        assert productaanvragen(request.getfixturevalue("objecten"), kenmerk) == []
+        assert productaanvraag_zaken(request.getfixturevalue("openzaak_productaanvraag"), kenmerk) == []
     with symptom():
         assert [zaak["identificatie"] for zaak in payer.zaken] == []
 
