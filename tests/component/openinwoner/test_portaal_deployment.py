@@ -1,4 +1,4 @@
-"""Open Inwoner's deployment: setup_configuration, the web server, celery-beat and upgrade-check, read from the cluster."""
+"""Open Inwoner's deployment: setup_configuration, the web server, celery-beat, upgrade-check and the version it shows."""
 
 from __future__ import annotations
 
@@ -10,18 +10,25 @@ from typing import cast
 
 import pytest
 
+from podiumd_tests.auth.django_admin import footer_release
+from podiumd_tests.auth.keycloak import form_login
+from podiumd_tests.bootstrap.steps import ADMIN
 from podiumd_tests.django_snippets import run_snippet
 from podiumd_tests.json_data import entries
 from podiumd_tests.json_data import section
 from podiumd_tests.json_data import strings
 from podiumd_tests.kube import metadata_name
+from podiumd_tests.oidc import LOGIN_PATHS
 from podiumd_tests.openinwoner import OI_TESTSCRIPT
-from podiumd_tests.workloads import component_versions
-from podiumd_tests.workloads import parse_version
+from podiumd_tests.responses import expect_status
+from podiumd_tests.sources import regressietestscript
+from podiumd_tests.workloads import deployed_release
 from podiumd_tests.workloads import pod_containers
 from podiumd_tests.workloads import workload_pods
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+
     from podiumd_tests.environment import Environment
     from podiumd_tests.json_data import JsonObject
 
@@ -87,6 +94,26 @@ def test_beat_publishes_the_sentinel_every_minute(podiumd_env: Environment) -> N
     assert age < SENTINEL_MAX_AGE
 
 
+@pytest.mark.source(regressietestscript("Portaal"), "Komt de OIP versie overeen met wat verwacht werd?")
+@pytest.mark.requires("keycloak")
+@pytest.mark.scenario("""
+    Given Open Inwoner runs from a release image
+    When the beheerder opens Open Inwoner's admin
+    Then its footer names the version of that image
+""")
+def test_admin_shows_the_deployed_version(
+    podiumd_env: Environment, urls: dict[str, str], need_bootstrap: Callable[..., None]
+) -> None:
+    """The admin footer, shown to staff, names the version of the openinwoner Deployment's image."""
+    need_bootstrap(ADMIN.name)
+    deployed = deployed_release(podiumd_env, "openinwoner")
+    http = podiumd_env.session()
+    start = urls["openinwoner"] + LOGIN_PATHS["openinwoner"]
+    form_login(http, start, ADMIN.username, podiumd_env.credentials.get(ADMIN.store_key))
+    admin = expect_status(http.get(f"{urls['openinwoner']}/admin/"), 200)
+    assert footer_release(admin.text) == deployed
+
+
 @pytest.mark.source(OI_TESTSCRIPT, "F17 Controleer of django-upgrade-check actief is op de omgeving.")
 @pytest.mark.scenario("""
     Given Open Inwoner runs
@@ -98,7 +125,7 @@ def test_upgrade_check_records_the_running_version(podiumd_env: Environment) -> 
     web = podiumd_env.deployment_for("openinwoner")
     found = cast("JsonObject", run_snippet(podiumd_env.kube, web, "oi_upgrade_check", {}))
     release = str(found["release"])
-    assert parse_version(release.removeprefix("v")) == component_versions(podiumd_env, ["openinwoner"])["openinwoner"]
+    assert release.removeprefix("v") == deployed_release(podiumd_env, "openinwoner")
     records = entries(found["records"])
     assert (records[0]["version"], records[0]["git_sha"]) == (release, found["git_sha"])
     recorded = {str(record["machine_name"]) for record in records if record["version"] == release}

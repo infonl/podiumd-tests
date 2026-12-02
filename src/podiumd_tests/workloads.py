@@ -204,6 +204,14 @@ def expect_defect(  # noqa: PLR0913  # one marker
         request.applymarker(pytest.mark.xfail(strict=strict, raises=raises, reason=reason))
 
 
+def deployed_release(env: Environment, component: str) -> str:
+    """Return the version of the component's deployed image, e.g. "2.5.1"; skips when its deployment states none."""
+    version = component_versions(env, [component]).get(component)
+    if version is None:
+        pytest.skip(f"the {component} Deployment states no version: no version tag or label")
+    return ".".join(map(str, version))
+
+
 def is_older_than(env: Environment, component: str, version: tuple[int, ...]) -> bool:
     """Return whether the deployed component is older than `version`; False when its version is unknown."""
     found = component_versions(env, [component]).get(component)

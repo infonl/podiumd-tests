@@ -16,6 +16,7 @@ from podiumd_tests.accessibility import violation_line
 from podiumd_tests.accessibility import wcag_violations
 from podiumd_tests.auth.django_admin import AdminLoginError
 from podiumd_tests.auth.django_admin import admin_login
+from podiumd_tests.auth.django_admin import footer_release
 from podiumd_tests.auth.django_admin import is_logged_in
 from podiumd_tests.browser import NETWORK_CHANGED
 from podiumd_tests.browser import browser_session
@@ -216,6 +217,13 @@ def test_is_logged_in_wants_the_username_and_no_login_form(response_factory):
     assert is_logged_in(response_factory(body=b"Welkom, <strong>admin</strong>"), "admin")
     assert not is_logged_in(response_factory(body=b'<strong>admin</strong><input name="auth-username">'), "admin")
     assert not is_logged_in(response_factory(status=500, body=b"<strong>admin</strong>"), "admin")
+
+
+def test_footer_release_reads_the_maykin_common_footer():
+    footer = '<span class="version__release">\n        versie 1.31.1\n    </span>'
+    assert footer_release(footer) == "1.31.1"
+    assert footer_release(footer.replace("versie 1.31.1", "version v2.5.1")) == "2.5.1"
+    assert footer_release("<footer></footer>") is None
 
 
 def test_goto_and_reload_are_repeated_after_a_network_change_and_warn(fake_page):

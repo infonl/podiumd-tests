@@ -30,6 +30,8 @@ CSRF = re.compile(r'name="csrfmiddlewaretoken" value="([^"]+)"')
 STEP = re.compile(r'name="admin_login_view-current_step" value="([^"]+)"')
 NEXT = re.compile(r'name="next" value="([^"]*)"')
 TOTP_STEP, TOTP_DIGITS = 30, 6
+# maykin-common's admin footer, shown to staff: "version v2.5.1", or in Dutch "versie 1.31.1".
+FOOTER_RELEASE = re.compile(r'class="version__release">\s*\S+ v?(\S+)\s*<')
 # Apps whose user model logs in with the email instead of a username.
 EMAIL_LOGIN = frozenset(("openinwoner",))
 
@@ -89,6 +91,12 @@ def totp(key_hex: str, now: float | None = None) -> str:
     offset = digest[-1] & 0xF
     code = struct.unpack(">I", digest[offset : offset + 4])[0] & 0x7FFFFFFF
     return f"{code % 10**TOTP_DIGITS:0{TOTP_DIGITS}d}"
+
+
+def footer_release(page: str) -> str | None:
+    """Return the release a Maykin app's admin page names in its footer, without a leading v; None without one."""
+    found = FOOTER_RELEASE.search(page)
+    return found[1] if found else None
 
 
 def is_logged_in(response: requests.Response, username: str) -> bool:

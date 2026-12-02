@@ -22,6 +22,7 @@ from podiumd_tests.workloads import chart_version
 from podiumd_tests.workloads import component_versions
 from podiumd_tests.workloads import cronjob_ending
 from podiumd_tests.workloads import deployed_build
+from podiumd_tests.workloads import deployed_release
 from podiumd_tests.workloads import disruptions
 from podiumd_tests.workloads import failed_jobs
 from podiumd_tests.workloads import is_chart_older_than
@@ -476,6 +477,13 @@ def test_skip_older_than_runs_a_newer_or_unknown_version(monkeypatch, env_factor
             skip_older_than(env_factory(), "zac", (5, 9, 1), "rules")
     else:
         skip_older_than(env_factory(), "zac", (5, 9, 1), "rules")
+
+
+def test_deployed_release_is_dotted_or_skips(monkeypatch, env_factory):
+    monkeypatch.setattr(workloads, "component_versions", lambda _env, _components: {"zac": (5, 13, 0)})
+    assert deployed_release(env_factory(), "zac") == "5.13.0"
+    with pytest.raises(pytest.skip.Exception, match="the openinwoner Deployment states no version"):
+        deployed_release(env_factory(), "openinwoner")
 
 
 def test_one_off_job_sets_env_in_each_container():

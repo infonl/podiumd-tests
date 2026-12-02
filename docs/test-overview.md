@@ -12,14 +12,14 @@ component and integration, without and with the destructive tests; the test suit
 | Tier | Tests | Scenarios | Expected failures |
 | --- | --- | --- | --- |
 | smoke | 249 | 47 | 12 |
-| component | 1107 | 631 | 83 |
+| component | 1108 | 632 | 83 |
 | integration | 292 | 164 | 45 |
 | perf | 80 | 9 | 0 |
-| **full tier** | **1529** | **775** | **108** |
+| **full tier** | **1530** | **776** | **108** |
 | **chaos tier** | **119** | **67** | **32** |
-| **test suite** | **1728** | **851** | **140** |
+| **test suite** | **1729** | **852** | **140** |
 
-Unit tests (`unit_tests/`, functions): 1187. Perf endpoints (`perf/runs.py`): 32.
+Unit tests (`unit_tests/`, functions): 1189. Perf endpoints (`perf/runs.py`): 32.
 
 ## Per area
 
@@ -47,7 +47,7 @@ Unit tests (`unit_tests/`, functions): 1187. Perf endpoints (`perf/runs.py`): 32
 | component | openarchiefbeheer | 42 | 34 |
 | component | openbeheer | 4 | 4 |
 | component | openformulieren | 12 | 9 |
-| component | openinwoner | 50 | 37 |
+| component | openinwoner | 51 | 38 |
 | component | openklant | 15 | 11 |
 | component | opennotificaties | 12 | 8 |
 | component | openvtb | 16 | 9 |
@@ -111,7 +111,7 @@ The origin of each test's first source marker (`sources.ORIGINS`).
 | Origin | Tests |
 | --- | --- |
 | DS | 11 |
-| Dimpact | 137 |
+| Dimpact | 138 |
 | EX | 18 |
 | Jira | 7 |
 | MK | 45 |
