@@ -71,6 +71,10 @@ PRODUCTAANVRAAG_FLOW = (
 )
 # ZAC's user manual; a test names the section in the reason.
 MANUAL = "upstream infonl/dimpact-zaakafhandelcomponent docs/manuals/ZAC-gebruikershandleiding"
+INRICHTING_MANUAL = (
+    "upstream infonl/dimpact-zaakafhandelcomponent docs/manuals/inrichting-zaakafhandelcomponent/"
+    "inrichting-zaakafhandelcomponent.md"
+)
 # The communicatiekanaal of a zaak from a productaanvraag.
 E_FORMULIER = "E-formulier"
 # ZAC indexes a zaak in Solr after Open Notificaties tells it about the change.

@@ -16,6 +16,7 @@ import pytest
 
 from podiumd_tests.basisregistraties import EREBOS
 from podiumd_tests.basisregistraties import KVK_TEST_NUMMER
+from podiumd_tests.bootstrap.bpmn import PROCESS_KEY
 from podiumd_tests.bootstrap.bpmn import uuid_of
 from podiumd_tests.bootstrap.names import BPMN_PRODUCTAANVRAAGTYPE
 from podiumd_tests.bootstrap.steps import ADMIN
@@ -30,6 +31,8 @@ from podiumd_tests.seed import zac_zaaktype
 from podiumd_tests.seed.openzaak import CATALOGI
 from podiumd_tests.seed.openzaak import today
 from podiumd_tests.workloads import expect_defect
+from podiumd_tests.workloads import skip_older_than
+from podiumd_tests.zac import INRICHTING_MANUAL
 from podiumd_tests.zac import PRODUCTAANVRAAG_FLOW
 from podiumd_tests.zac import assignment
 from podiumd_tests.zac import behandelaar_groups
@@ -529,3 +532,52 @@ def test_zaakafhandelparameters_list_the_zaaktypen_of_zacs_catalogus(
     assert set(listed) == {uuid_of(zaaktype["url"]) for zaaktype in zaaktypen[:100]}
     saved = {uuid: read_zaakafhandelparameters(zac, urls["zac"], uuid).get("id") is not None for uuid in listed}
     assert {uuid: row.get("creatiedatum") is not None for uuid, row in listed.items()} == saved
+
+
+# The ZAC release that lets the beheerder change the procesmodel until the first zaak.
+PROCESMODEL_FIXED_BY_FIRST_ZAAK = (5, 13, 0)
+
+
+@pytest.mark.source(
+    INRICHTING_MANUAL,
+    "Procesmodel: another CMMN model or BPMN process until the first zaak of the zaaktype version, fixed after it.",
+)
+@THROWAWAY
+@pytest.mark.scenario("""
+    Given a zaaktype configured in ZAC with its CMMN model and no zaak yet
+    When the beheerder chooses the BPMN process and then the CMMN model again
+    Then ZAC saves both
+    When a behandelaar starts a zaak of it
+    And the beheerder chooses the BPMN process
+    Then ZAC refuses it: the procesmodel is fixed
+""")
+def test_procesmodel_is_fixed_by_the_first_zaak(
+    podiumd_env: Environment,
+    urls: dict[str, str],
+    openzaak: ApiClient,
+    test_zaaktype: JsonObject,
+    registry: ResourceRegistry,
+    need_bootstrap: Callable[..., None],
+) -> None:
+    """PUT zaakafhandelparameters with another processDefinition answers 400 msg.error.process.definition.cannot.change
+    once the zaaktype version has a zaak."""
+    skip_older_than(podiumd_env, "zac", PROCESMODEL_FIXED_BY_FIRST_ZAAK, "the procesmodel is fixed from the first save")
+    need_bootstrap("zac-bpmn-process")
+    cmmn = zac_zaaktype.make_zac_zaaktype(podiumd_env, openzaak, registry, test_zaaktype)
+    # A session from after the grant of the zaaktype.
+    zac, zac_url = zac_zaaktype.zac_as_admin(podiumd_env), urls["zac"]
+    bpmn = {"processDefinition": {"processEngine": "BPMN", "key": PROCESS_KEY}}
+    saved = save_zaakafhandelparameters(zac, zac_url, {**cmmn, **bpmn})
+    assert section(saved, "processDefinition").get("processEngine") == "BPMN"
+    cmmn = save_zaakafhandelparameters(zac, zac_url, {**saved, "processDefinition": cmmn["processDefinition"]})
+    assert cmmn.get("isProcessDefinitionChangeable") is True
+
+    zaak = create_zaak(zac, zac_url, cmmn, omschrijving=registry.tagged("procesmodel"))
+    clean_up_zaak(zac, zac_url, openzaak, registry, zaak, with_documents=False)
+    fixed = read_zaakafhandelparameters(zac, zac_url, _uuid(cmmn))
+    response = put_zaakafhandelparameters(zac, zac_url, {**fixed, **bpmn})
+    assert (response.status_code, response.json().get("message")) == (
+        HTTPStatus.BAD_REQUEST,
+        "msg.error.process.definition.cannot.change",
+    ), describe(response)
+    assert fixed.get("isProcessDefinitionChangeable") is False
