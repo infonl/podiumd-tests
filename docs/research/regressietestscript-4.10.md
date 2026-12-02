@@ -13,16 +13,16 @@ Classes: **covered** (a test checks it), **extend** (add a step to the named tes
 | Architectuurkaders | 20 | 5 | 1 | 0 | 14 |
 | Formulier | 70 | 52 | 0 | 0 | 18 |
 | Portaal | 98 | 71 | 0 | 4 | 23 |
-| Open Inwoner 2.5.0 | 37 | 26 | 0 | 1 | 10 |
+| Open Inwoner 2.5.0 | 37 | 27 | 0 | 0 | 10 |
 | Contact (KISS) | 62 | 32 | 4 | 0 | 26 |
 | ITA | 24 | 24 | 0 | 0 | 0 |
 | ZAC | 66 | 56 | 0 | 4 | 6 |
-| ABC (Open Archiefbeheer) | 42 | 40 | 0 | 1 | 1 |
+| ABC (Open Archiefbeheer) | 42 | 41 | 0 | 0 | 1 |
 | Office Add-in | 9 | 7 | 2 | 0 | 0 |
 | FB (functioneel beheer) | 17 | 12 | 0 | 0 | 5 |
 | Continuïteit - Connectiviteit | 58 | 40 | 0 | 0 | 18 |
 | Integratieteam | 18 | 12 | 0 | 5 | 1 |
-| **Total** | **521** | **377** | **7** | **15** | **122** |
+| **Total** | **521** | **379** | **7** | **13** | **122** |
 
 Three scenario headings in the export have no body (rules without scenarios); they are left out.
 
@@ -35,11 +35,11 @@ Work in this order; each batch is one or a few commits, each test gets `@pytest.
 3. **Portaal extends, inwoner and bedrijf** (27 + 10 of Open Inwoner 2.5.0, done; 742, 747, 789, 1022, 1027 and 1333 followed once bootstrap set Open Inwoner as on Dimpact's acceptance, see 9): mostly a bedrijf parameter on `test_portaal_zaken.py` tests (strict xfail open-inwoner-2 where the detail page is involved), closed zaken and the status filter in Mijn zaken, question click-through and listing on the zaak page, two answers and Afgehandeld after the last interne taak, phone number in the profile, vestigingsnummer, onderwerp search, page 2 after reload.
 4. **Formulier productaanvraag route** (10 extend, 2 new, done): DigiD and eHerkenning variants that register through Objecten to ZAC, zaakdata, toelichting, dates and vertrouwelijkheid, co-signing and unpaid forms on that route, PDF text content (needs a PDF text helper), point/line/polygon locations (line and polygon: strict xfail if the chain carries one point).
 5. **Continuïteit extends** (14, 2 new, done): Prometheus shows a stopped component (available replicas 0, one assertion for four scenarios), KISS zaak lookup and ZAC writes while Open Zaak is down, a form completes without Open Klant or Open Notificaties or Objecten, ZAC finds zaken made while Open Notificaties was down, BAG through a stopped outway; new: a form submitted while Open Zaak is down becomes a zaak afterwards, portal login and pages while Open Klant is down.
-6. **Open Inwoner admin and deployment** (done): `tests/component/openinwoner/test_portaal_beheer.py` (admin menu groups, CMS draft discard, configuration checks incl. fetch_cases, zaaktypeconfig search on a statustype; the Keycloak test admin is made superuser for the test and back at cleanup) and `test_portaal_deployment.py` (setup_configuration from YAML, beat sentinel, upgrade-check, uWSGI lazy-apps and segfaults); B2 and B12 in `test_portaal_zaken.py`. User menu and side navigation were done with 9. Left: F5 (plan 7).
+6. **Open Inwoner admin and deployment** (done): `tests/component/openinwoner/test_portaal_beheer.py` (admin menu groups, CMS draft discard, configuration checks incl. fetch_cases, zaaktypeconfig search on a statustype; the Keycloak test admin is made superuser for the test and back at cleanup) and `test_portaal_deployment.py` (setup_configuration from YAML, beat sentinel, upgrade-check, uWSGI lazy-apps and segfaults); B2 and B12 in `test_portaal_zaken.py`. User menu and side navigation were done with 9. F5 was done with 7.
 7. **Larger new work, needs a decision or setup first**:
-   - Partial Open Klant failure message (F5): Cilium L7 deny, serial.
+   - Partial Open Klant failure message (F5, done): destructive `test_portaal_openklant.py::test_mijn_vragen_warns_when_replies_are_missing`. Open Inwoner warns only when looking the replies up times out or errors (a missing parent, 404, counts as complete), so the test gives the inwoner 40 questions and limits the lookup to one worker for 1 s (OpenKlant2Config, set back afterwards and by sweep). A Cilium L7 deny is not possible: minikube and the estates run Cilium without the L7 proxy.
    - Metrics RED and Loki error-log check (3184-3201) in `tests/smoke/test_metrics.py`.
-   - Open Inwoner version check (620), Open Archiefbeheer zaak link to ZAC (2573).
+   - Open Inwoner version check (620). Open Archiefbeheer zaak link to ZAC (2573, done): the link comes from `OAB_ZAAK_URL_TEMPLATE`, deployment configuration that minikube sets to ZAC; no bootstrap step.
    - SmartDocuments through a WireMock on minikube (3177): changes ZAC's deployment; the earlier decision keeps SmartDocuments off.
    - ZAC UI prefills (2027, 2038, 2155, 2161): Playwright only; `zac-scenario-gaps.md` marks the ZAP default prefills "not planned". Recommendation: leave them.
 8. **Correct `docs/draaiboek-coverage.md`**: it cites tests that no longer exist (`test_document_can_be_deleted`, `test_aborted_zaak_is_closed_and_listed_among_the_closed_zaken`, `test_short_procedure_skips_the_archivist`) and file-only matches that assert nothing of the case (ARCH-013, ARCH-020, OF-001, OF-003, OF-004, OF-006, OF-031, OF-033, FB-007, ZAC-003, ABC-007, ABC-014, ABC-042, CONT-024, CONT-030, CONT-035). Mark the tests with `@pytest.mark.tc` for the 4.10 cases and regenerate, or move the generator to this sheet.
@@ -192,7 +192,7 @@ Work in this order; each batch is one or a few commits, each test gets `@pytest.
 | 1221 | F1 answer on another kanaal | covered | `int/test_portaal_openklant.py::test_question_answered_in_ita_shows_as_answered` | |
 | 1226, 1231 | F2 several answers, F3 afgehandeld after all taken | covered | same | |
 | 1236 | F4 answer on question and zaak shown once | covered | `int/test_portaal_zaken.py::test_question_about_a_zaak_reaches_open_klant` | |
-| 1241 | F5 message on partly failed answers | new | `int/test_portaal_openklant.py` | Cilium L7 deny, serial |
+| 1241 | F5 message on partly failed answers | covered | `int/test_portaal_openklant.py::test_mijn_vragen_warns_when_replies_are_missing` | destructive: reply lookup limited to one worker for 1 s |
 | 1251 | F7 show cases from date everywhere | covered | `int/test_portaal_zichtbaarheid.py::test_mijn_zaken_lists_only_zaken_the_inwoner_may_see` | search and direct link; notifications not checked |
 | 1256 | F8 delete unpublished CMS version | covered | `oi/test_portaal_beheer.py::test_unpublished_page_version_can_be_discarded` | throwaway page; the draft is discarded through the admin's discard form |
 | 1271, 1358 | F11 config checks, B10 fetch_cases | covered | `oi/test_portaal_beheer.py::test_configuration_checks_pass` | run in a Django shell as the admin runs them: podiumd leaves `settings.enableInteractiveChecks` (ENABLE_INTERACTIVE_CHECKS) off, so the admin lists no checks; the userfeed check from the user admin not checked |
@@ -289,14 +289,14 @@ Work in this order; each batch is one or a few commits, each test gets `@pytest.
 
 ## ABC: Open Archiefbeheer (lines 2333-2576)
 
-`oab/` = `tests/component/openarchiefbeheer/`. 37 of 42 are covered by `oab/test_vernietigingslijst.py` and `oab/test_vernietiging.py`.
+`oab/` = `tests/component/openarchiefbeheer/`. 38 of 42 are covered by `oab/test_vernietigingslijst.py` and `oab/test_vernietiging.py`.
 
 | line | scenario | class | test or target | note |
 | --- | --- | --- | --- | --- |
 | 2374 | Co-reviewer gets a notification | covered | `oab/test_vernietiging.py::test_reviewer_and_record_manager_get_their_mails` | the sheet's nok (DRT-589) does not show: the reviewer assigns a co-reviewer, who gets the mail |
 | 2416 | Record manager agrees to some reviewer proposals | covered | `oab/test_vernietigingslijst.py::test_record_manager_takes_the_proposals_over` | |
 | 2448 | Record manager agrees to all archivist proposals | covered | `oab/test_vernietigingslijst.py::test_record_manager_takes_archivist_proposals_over` | the sheet's nok (DRT-588) does not show on minikube |
-| 2573 | Zaaknummer opens the zaak in ZAC | new | `oab/test_vernietigingslijst.py` | zaak link setting to ZAC |
+| 2573 | Zaaknummer opens the zaak in ZAC | covered | `oab/test_vernietigingslijst.py::test_record_manager_creates_a_list_in_the_ui` | link from `OAB_ZAAK_URL_TEMPLATE`; ZAC finds the zaak by its identificatie |
 | 2352 | Selection traceable | not feasible | - | not in Open Archiefbeheer 2.0.0 |
 | 2500 | Co-reviewer niet akkoord | covered | `oab/test_vernietigingslijst.py::test_coreviewer_feedback_reaches_the_reviewer` | Open Archiefbeheer refuses a co-reviewer decision; the sheet expects otherwise |
 
