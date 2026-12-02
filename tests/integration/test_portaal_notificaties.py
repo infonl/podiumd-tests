@@ -102,7 +102,10 @@ def fixture_inwoner_zaak(  # fixtures
         forget_mails(podiumd_env, registry, f"to:{quoted(adres)}")
         zaak, bsn = make_inwoner_zaak(openzaak, openklant, registry, own, adres)
         make_account(podiumd_env, registry, bsn, adres, notifications=voorkeur)
-        make_status(openzaak, zaak, str(own.statustypen[0]["url"]))
+        first = make_status(openzaak, zaak, str(own.statustypen[0]["url"]))
+        # Open Inwoner skips the initial status only while it is the zaak's sole status; handled later, it would
+        # report the next status, and the next status's own notification becomes a duplicate.
+        portal_outcome(podiumd_env, str(first["url"]))
         return InwonerZaak(own, zaak, adres)
 
     return make
