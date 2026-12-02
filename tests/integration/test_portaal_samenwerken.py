@@ -20,6 +20,7 @@ from podiumd_tests.bootstrap.steps import OI_BEGELEIDER
 from podiumd_tests.mailpit import forget_mails
 from podiumd_tests.mailpit import quoted
 from podiumd_tests.openinwoner import LOGINS
+from podiumd_tests.openinwoner import OI_TESTSCRIPT
 from podiumd_tests.openinwoner import begeleider_login
 from podiumd_tests.openinwoner import portal_login
 from podiumd_tests.openinwoner import reset_begeleider
@@ -44,6 +45,12 @@ pytestmark = [
 ]
 
 CONTACTS = "/mijn-profiel/contacts/"
+# Files of each type the samenwerking takes, with the content type a browser sends for them.
+UPLOADS = {
+    "pdf": "application/pdf",
+    "docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    "png": "image/png",
+}
 SAMENWERKEN = "/samenwerken/"
 
 
@@ -99,6 +106,26 @@ def _make_plan(page: Page, podiumd_env: Environment, title: str) -> None:
     page.context.clear_cookies()
 
 
+def _upload_files(page: Page, title: str) -> list[str]:
+    """Open the samenwerking from Samenwerken and upload a file of each type of UPLOADS; their names."""
+    page.locator("main a", has_text=title).first.click()
+    names = []
+    for extension, content_type in UPLOADS.items():
+        name = f"{title}-{extension}.{extension}"
+        # htmx loads the upload form once its place scrolls into view.
+        page.locator("#form_upload_wrapper").scroll_into_view_if_needed()
+        upload = page.locator("#document-upload")
+        upload.locator('input[name="file"]').set_input_files(
+            files=[{"name": name, "mimeType": content_type, "buffer": f"podiumd-tests {extension}".encode()}]
+        )
+        with page.expect_navigation():
+            upload.get_by_role("button", name="Upload document").click()
+        # The message sits in a web component's slot, which Playwright counts as hidden.
+        expect(page.get_by_text("succesvol geüpload")).to_be_attached()
+        names.append(name)
+    return names
+
+
 @pytest.mark.tc("OI-089", "OI-090")
 @pytest.mark.parametrize("who", sorted(LOGINS))
 @pytest.mark.scenario("""
@@ -107,11 +134,14 @@ def _make_plan(page: Page, podiumd_env: Environment, title: str) -> None:
     And the inwoner or company approves the contact
     And the begeleider makes a samenwerking with the contact
     Then the inwoner or company sees the samenwerking in Samenwerken
+    When the inwoner or company uploads a pdf, docx and png file to the samenwerking
+    Then each upload succeeds and the samenwerking lists the file
 """)
+@pytest.mark.source(OI_TESTSCRIPT, "B3 Upload in Samenwerkingen bestanden van verschillende typen (pdf, docx, png).")
 def test_begeleider_starts_a_samenwerking(
     page: Page, podiumd_env: Environment, registry: ResourceRegistry, need_bootstrap: Callable[..., None], who: str
 ) -> None:
-    """A plan the begeleider makes with the identity as contact shows in the identity's Samenwerken."""
+    """A plan the begeleider makes with the identity as contact shows in its Samenwerken and takes pdf, docx and png."""
     identity, method = LOGINS[who]
     need_bootstrap(identity.name, OI_BEGELEIDER.name, "openinwoner-oidc-mock", "openinwoner-cms-pages")
     _prepare(page, podiumd_env, registry, method, identity)
@@ -121,3 +151,7 @@ def test_begeleider_starts_a_samenwerking(
     _make_plan(page, podiumd_env, title)
     portal_login(page, podiumd_env, method, identity, SAMENWERKEN)
     expect(page.locator("main")).to_contain_text(title)
+    names = _upload_files(page, title)
+    # The newest file is a web component that holds its name in an attribute.
+    html = page.content()
+    assert [name for name in names if name.rsplit(".", 1)[0] not in html] == []

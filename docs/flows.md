@@ -18,9 +18,9 @@ Scenarios: test functions; Tests: the runs pytest collects.
 | Open Formulieren's klantprofiel reads and writes Open Klant | `klantprofiel` | 1 | 1 |
 | A productaanvraag becomes a zaak in ZAC | `productaanvraag` | 19 | 21 |
 | ZAC mails an ontvangstbevestiging for a productaanvraag | `ontvangstbevestiging` | 5 | 6 |
-| A zaak shows in Open Inwoner's Mijn zaken | `mijn-zaken` | 15 | 22 |
-| A question asked in Open Inwoner reaches the KCC | `portaal-vragen` | 6 | 7 |
-| A zaak's status or document informs the inwoner through the portal and OMC | `portaal-notificaties` | 3 | 5 |
+| A zaak shows in Open Inwoner's Mijn zaken | `mijn-zaken` | 15 | 28 |
+| A question asked in Open Inwoner reaches the KCC | `portaal-vragen` | 6 | 9 |
+| A zaak's status or document informs the inwoner through the portal and OMC | `portaal-notificaties` | 3 | 6 |
 | OMC informs the inwoner of a zaak through Notify | `omc-zaak` | 16 | 17 |
 | OMC delivers an Open VTB bericht to the Berichtenbox or by e-mail | `omc-bericht` | 5 | 5 |
 | A contactverzoek registered in KISS reaches ITA | `kiss-contactverzoek` | 4 | 8 |
@@ -59,7 +59,7 @@ Steps, the scenario of `tests/integration/test_formulier_login.py::test_digid_su
 | [test_portaal_login.py::test_cancelled_login_returns_to_the_login_page_with_a_message](../tests/component/openinwoner/test_portaal_login.py) | A cancel at the identity provider ends on Open Inwoner's login page with its 'geannuleerd' message. | core |  |
 | [test_portaal_login.py::test_login_through_the_keycloak_mock_starts_a_session](../tests/component/openinwoner/test_portaal_login.py) | The test identity logs in and lands on the portal, not on a login or failure page. | core |  |
 | [test_portaal_login.py::test_logout_ends_the_session](../tests/component/openinwoner/test_portaal_login.py) | Logged in, Mijn zaken opens; after logging out it asks for a login again (TA reg-84). | core |  |
-| [test_portaal_login.py::test_second_login_reuses_the_account](../tests/component/openinwoner/test_portaal_login.py) | Two logins of the same BSN or KvK number in fresh sessions leave one Open Inwoner account. | core |  |
+| [test_portaal_login.py::test_second_login_reuses_the_account](../tests/component/openinwoner/test_portaal_login.py) | A first login makes the account, known as one partij in Open Klant; a second login reuses the account. | core |  |
 | [test_formulier_login.py::test_cancelled_login_returns_to_the_form_with_a_message](../tests/integration/test_formulier_login.py) | A cancel at the identity provider ends on the form's start page with its 'geannuleerd' message. | core |  |
 | [test_formulier_login.py::test_digid_submission_has_the_inwoner_as_initiator](../tests/integration/test_formulier_login.py) | The zaak of a DigiD submission has a natuurlijk-persoon initiator with the inwoner's BSN and the PDF (TA reg-183). | core |  |
 | [test_formulier_login.py::test_eherkenning_submission_has_the_vestiging_as_initiator](../tests/integration/test_formulier_login.py) | The zaak of an eHerkenning submission has the company's vestiging as initiator (TA reg-158, reg-159). | core |  |
@@ -372,26 +372,26 @@ Steps, the scenario of `tests/integration/test_portaal_zaken.py::test_zaak_start
 
 - Given a behandelaar starts a zaak of an extern zaaktype in ZAC
 - And completes its intake
-- And makes the inwoner its initiator
-- When the inwoner logs in to Open Inwoner with DigiD
+- And makes the inwoner or the company's vestiging its initiator
+- When the inwoner or company logs in to Open Inwoner with DigiD or eHerkenning
 - Then Mijn zaken lists the zaak
 
 | Test | Checks | Tier | Known issue |
 | --- | --- | --- | --- |
-| [test_portaal_zaken.py::test_bedrijfs_zaak_is_in_mijn_zaken](../tests/integration/test_portaal_zaken.py) | A zaak of the company's vestiging is listed after an eHerkenning login (TA int-141). | full |  |
 | [test_portaal_zaken.py::test_gemachtigde_sees_the_zaak_in_mijn_zaken](../tests/integration/test_portaal_zaken.py) | Mijn zaken lists a zaak where the logged-in identity is belanghebbende, gemachtigde of the initiator. | full |  |
 | [test_portaal_zaken.py::test_infected_upload_is_refused](../tests/integration/test_portaal_zaken.py) | With ClamAV on, an upload of the EICAR test file does not reach the zaak (TA reg-123). | full | open-inwoner-2 |
 | [test_portaal_zaken.py::test_inwoners_zaak_is_in_mijn_zaken](../tests/integration/test_portaal_zaken.py) | Mijn zaken lists a zaak with the inwoner as initiator and fits the screen width (TA int-21, reg-95, 61). | core, full |  |
 | [test_portaal_zaken.py::test_only_openbaar_zac_mail_shows_in_the_portal](../tests/integration/test_portaal_zaken.py) | Open Inwoner shows a zaak's documents up to its document_max_confidentiality, openbaar by default. | full |  |
-| [test_portaal_zaken.py::test_question_about_a_zaak_reaches_open_klant](../tests/integration/test_portaal_zaken.py) | A question asked on the zaak's status page becomes a klantcontact about the zaak (TA int-164). | core |  |
+| [test_portaal_zaken.py::test_open_and_closed_zaken_are_in_mijn_zaken](../tests/integration/test_portaal_zaken.py) | Mijn zaken lists open and closed zaken, and a reload keeps its second page (TA int-141). | full | open-inwoner-2 |
+| [test_portaal_zaken.py::test_question_about_a_zaak_reaches_open_klant](../tests/integration/test_portaal_zaken.py) | A question asked on the zaak's status page is a klantcontact about the zaak, listed on and linked to it. | core | open-inwoner-2 |
 | [test_portaal_zaken.py::test_refused_file_type_cannot_be_uploaded](../tests/integration/test_portaal_zaken.py) | The upload form keeps its button disabled for a file type outside the allowed list, such as .html (TA reg-178). | full |  |
 | [test_portaal_zaken.py::test_search_on_a_zaaknummer_opens_the_zaak](../tests/integration/test_portaal_zaken.py) | A logged-in inwoner who searches on the number of one of their zaken lands on that zaak. | full |  |
 | [test_portaal_zaken.py::test_upload_is_refused_while_clamav_is_down](../tests/integration/test_portaal_zaken.py) | Without ClamAV, Open Inwoner does not pass an unscanned upload to the zaak. | chaos |  |
-| [test_portaal_zaken.py::test_uploaded_document_reaches_the_zaak](../tests/integration/test_portaal_zaken.py) | A file uploaded on the zaak's status page becomes a document of the zaak (TA int-111, int-162). | core |  |
-| [test_portaal_zaken.py::test_zaak_document_can_be_downloaded](../tests/integration/test_portaal_zaken.py) | Only a definitief, openbaar document of the zaak is on its status page and downloads (TA int-31, reg-143). | full |  |
+| [test_portaal_zaken.py::test_uploaded_document_reaches_the_zaak](../tests/integration/test_portaal_zaken.py) | The upload names each document type by its omschrijving; an uploaded file becomes a document of the zaak. | core | open-inwoner-2 |
+| [test_portaal_zaken.py::test_zaak_document_can_be_downloaded](../tests/integration/test_portaal_zaken.py) | Only a definitief, openbaar document of the zaak is on its status page and downloads (TA int-31, reg-143). | full | open-inwoner-2 |
 | [test_portaal_zaken.py::test_zaak_shows_its_current_status](../tests/integration/test_portaal_zaken.py) | The zaak's status page shows the status Open Zaak (and so ZAC) has now, not an earlier one. | full | open-inwoner-2 |
-| [test_portaal_zaken.py::test_zaak_started_in_zac_shows_in_mijn_zaken](../tests/integration/test_portaal_zaken.py) | A zaak started in ZAC with the inwoner as initiator is listed in the inwoner's Mijn zaken. | full |  |
-| [test_portaal_zichtbaarheid.py::test_mijn_zaken_lists_only_zaken_the_inwoner_may_see](../tests/integration/test_portaal_zichtbaarheid.py) | Mijn zaken leaves out a zaak without status, of an intern zaaktype, above openbaar or before Toon zaken vanaf. | full |  |
+| [test_portaal_zaken.py::test_zaak_started_in_zac_shows_in_mijn_zaken](../tests/integration/test_portaal_zaken.py) | A zaak started in ZAC with the inwoner or vestiging as initiator is listed in its Mijn zaken. | full |  |
+| [test_portaal_zichtbaarheid.py::test_mijn_zaken_lists_only_zaken_the_inwoner_may_see](../tests/integration/test_portaal_zichtbaarheid.py) | Mijn zaken and a direct link leave out a zaak without status, intern, above openbaar or before Toon zaken vanaf. | full | open-inwoner-2 |
 | [test_portaal_zichtbaarheid.py::test_zaak_page_offers_only_what_the_zaaktype_switches_on](../tests/integration/test_portaal_zichtbaarheid.py) | The contact form follows the zaaktype's setting, the upload those of its informatieobjecttype and statustype. | full |  |
 
 ## A question asked in Open Inwoner reaches the KCC
@@ -419,24 +419,25 @@ flowchart LR
 
 Steps, the scenario of `tests/integration/test_portaal_openklant.py::test_question_answered_in_ita_shows_as_answered`:
 
-- Given an inwoner asked a question in Mijn vragen
+- Given an inwoner asked a question in Mijn vragen, with a second interne taak when it is to be closed
 - And the question's taak is assigned to the KCC medewerker's groep
 - When the KCC medewerker looks the inwoner up by BSN in KISS
 - Then KISS lists the question among the inwoner's contactverzoeken
 - When the KCC medewerker opens it in ITA
 - Then its detail page shows the question's text
-- When the KCC medewerker answers it by telephone in ITA, closing the taak or not
-- Then Mijn vragen shows the question as answered, or afgehandeld when closed
-- And its detail shows the answer
+- When the KCC medewerker answers it twice by telephone in ITA, the second time closing the taak or not
+- Then Mijn vragen shows the question as answered, not afgehandeld, and its detail every answer
 - And the taak stays open in Open Klant unless closed
+- When the second interne taak is verwerkt too
+- Then Mijn vragen shows the question as afgehandeld
 
 | Test | Checks | Tier | Known issue |
 | --- | --- | --- | --- |
 | [test_portaal_openklant.py::test_anonymous_question_reaches_open_klant](../tests/integration/test_portaal_openklant.py) | Without a login, the contact form sends the question to Open Klant with the name and e-mail address, no partij. | core |  |
 | [test_portaal_openklant.py::test_company_question_reaches_open_klant](../tests/integration/test_portaal_openklant.py) | After an eHerkenning login, the contact form sends the question to Open Klant as the vestiging's (TA reg-108, reg-109). | core |  |
-| [test_portaal_openklant.py::test_mijn_vragen_shows_more_than_one_page_of_questions](../tests/integration/test_portaal_openklant.py) | Mijn vragen lists every question of the inwoner, also beyond the 25th. | core |  |
+| [test_portaal_openklant.py::test_mijn_vragen_shows_more_than_one_page_of_questions](../tests/integration/test_portaal_openklant.py) | Mijn vragen lists every question of the inwoner or vestiging, also beyond the 25th. | core |  |
 | [test_portaal_openklant.py::test_question_answered_in_ita_shows_as_answered](../tests/integration/test_portaal_openklant.py) | KISS lists an inwoner's question; the KCC user sees it in ITA and answers it; Mijn vragen shows the answer. | core |  |
-| [test_portaal_openklant.py::test_question_from_the_portal_shows_in_zac](../tests/integration/test_portaal_openklant.py) | A question the inwoner asks in Mijn vragen is among the inwoner's contactmomenten in ZAC. | core |  |
+| [test_portaal_openklant.py::test_question_from_the_portal_shows_in_zac](../tests/integration/test_portaal_openklant.py) | A question the inwoner asks in Mijn vragen or on a zaak is among the inwoner's contactmomenten in ZAC. | core |  |
 | [test_portaal_openklant.py::test_question_shows_in_mijn_vragen](../tests/integration/test_portaal_openklant.py) | A question asked in Mijn vragen becomes a klantcontact with a taak in Open Klant, listed unanswered (TA int-182). | core |  |
 
 ## A zaak's status or document informs the inwoner through the portal and OMC
@@ -468,12 +469,13 @@ Steps, the scenario of `tests/integration/test_portaal_notificaties.py::test_por
 - Then OMC asks Notify to send the zaak-updated e-mail
 - And the portal mails the initiator that the zaak was updated
 - And with Actie nodig the mail asks for documents by today plus 15 days
+- And the portal's record of the notification has a UUID and says it mailed one user
 
 | Test | Checks | Tier | Known issue |
 | --- | --- | --- | --- |
 | [test_portaal_notificaties.py::test_new_document_mails_through_the_portal](../tests/integration/test_portaal_notificaties.py) | A definitive, public document on the zaak makes the portal mail the initiator. | full |  |
 | [test_portaal_notificaties.py::test_portal_and_omc_both_inform](../tests/integration/test_portaal_notificaties.py) | With the portal's notifications on for the zaaktype, both OMC and the portal inform of a status change. | full |  |
-| [test_portaal_notificaties.py::test_portal_does_not_mail_a_status_it_does_not_report](../tests/integration/test_portaal_notificaties.py) | With the portal's notifications off for the zaaktype, or informeren off, the portal mails nothing. | full |  |
+| [test_portaal_notificaties.py::test_portal_does_not_mail_a_status_it_does_not_report](../tests/integration/test_portaal_notificaties.py) | With the portal's notifications off for the zaaktype, informeren off or the inwoner's preference off, no mail. | full |  |
 
 ## OMC informs the inwoner of a zaak through Notify
 

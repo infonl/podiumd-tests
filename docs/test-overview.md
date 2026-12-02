@@ -12,14 +12,14 @@ component and integration, without and with the destructive tests; the test suit
 | Tier | Tests | Scenarios | Expected failures |
 | --- | --- | --- | --- |
 | smoke | 247 | 45 | 12 |
-| component | 1060 | 616 | 83 |
-| integration | 273 | 159 | 40 |
+| component | 1061 | 616 | 84 |
+| integration | 282 | 159 | 45 |
 | perf | 80 | 9 | 0 |
-| **full tier** | **1465** | **757** | **102** |
+| **full tier** | **1475** | **757** | **108** |
 | **chaos tier** | **115** | **63** | **33** |
-| **test suite** | **1660** | **829** | **135** |
+| **test suite** | **1670** | **829** | **141** |
 
-Unit tests (`unit_tests/`, functions): 1144. Perf endpoints (`perf/runs.py`): 32.
+Unit tests (`unit_tests/`, functions): 1151. Perf endpoints (`perf/runs.py`): 32.
 
 ## Per area
 
@@ -47,7 +47,7 @@ Unit tests (`unit_tests/`, functions): 1144. Perf endpoints (`perf/runs.py`): 32
 | component | openarchiefbeheer | 42 | 34 |
 | component | openbeheer | 4 | 4 |
 | component | openformulieren | 12 | 9 |
-| component | openinwoner | 36 | 25 |
+| component | openinwoner | 37 | 25 |
 | component | openklant | 15 | 11 |
 | component | opennotificaties | 12 | 8 |
 | component | openvtb | 16 | 9 |
@@ -88,11 +88,11 @@ Unit tests (`unit_tests/`, functions): 1144. Perf endpoints (`perf/runs.py`): 32
 | integration | omc | 5 | 5 |
 | integration | omc_bericht | 5 | 5 |
 | integration | omc_scenarios | 12 | 11 |
-| integration | portaal_notificaties | 5 | 3 |
-| integration | portaal_openklant | 7 | 6 |
+| integration | portaal_notificaties | 6 | 3 |
+| integration | portaal_openklant | 9 | 6 |
 | integration | portaal_samenwerken | 2 | 1 |
-| integration | portaal_zaken | 18 | 13 |
-| integration | portaal_zichtbaarheid | 4 | 2 |
+| integration | portaal_zaken | 23 | 13 |
+| integration | portaal_zichtbaarheid | 5 | 2 |
 | integration | productaanvraag | 11 | 10 |
 | integration | productaanvraag_bevestiging | 6 | 5 |
 | integration | productaanvraag_fouten | 6 | 5 |
@@ -111,8 +111,8 @@ The origin of each test's first source marker (`sources.ORIGINS`).
 | Origin | Tests |
 | --- | --- |
 | DS | 11 |
-| Dimpact | 28 |
-| EX | 19 |
+| Dimpact | 52 |
+| EX | 18 |
 | Jira | 7 |
 | MK | 45 |
 | PC | 3 |
@@ -120,13 +120,13 @@ The origin of each test's first source marker (`sources.ORIGINS`).
 | PI | 53 |
 | POO | 10 |
 | PZW | 46 |
-| TA | 289 |
+| TA | 283 |
 | ZAC | 10 |
-| draaiboek | 81 |
+| draaiboek | 76 |
 | external | 216 |
 | hosting | 40 |
 | podiumd-tests | 525 |
-| upstream | 276 |
+| upstream | 274 |
 
 ## Expected failures per known issue
 
@@ -167,8 +167,9 @@ Ids of infonl/podiumd-known-issues.
 | open-formulieren-8 | 1 |
 | open-formulieren-9 | 1 |
 | open-inwoner-1 | 1 |
-| open-inwoner-2 | 2 |
+| open-inwoner-2 | 7 |
 | open-inwoner-3 | 1 |
+| open-inwoner-9 | 1 |
 | open-notificaties-1 | 1 |
 | open-zaak-2 | 1 |
 | open-zaak-3 | 1 |
