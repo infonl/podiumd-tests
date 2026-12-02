@@ -175,8 +175,7 @@ def make_digitaal_adres(  # noqa: PLR0913  # the address and its owner
 def set_voorkeursadres(openklant: ApiClient, bsn: str, adres: str) -> None:
     """Make the digitaal adres with this value the voorkeursDigitaalAdres of the partij with this BSN."""
     partij = partijen_of(openklant, bsn)[0]
-    adressen = openklant.list("digitaleadressen", {"verstrektDoorPartij__url": partij})
-    found = next(digitaal for digitaal in adressen if digitaal["adres"] == adres)
+    found = next(digitaal for digitaal in digitale_adressen_of(openklant, partij) if digitaal["adres"] == adres)
     openklant.patch(partij, {"voorkeursDigitaalAdres": {"uuid": found["uuid"]}})
 
 
@@ -381,10 +380,20 @@ def clean_up_klantcontacten(
     )
 
 
+def digitale_adressen_of(openklant: ApiClient, partij: str) -> list[JsonObject]:
+    """Return the digitale adressen the partij at this URL provided."""
+    return openklant.list("digitaleadressen", {"verstrektDoorPartij__uuid": partij.rsplit("/", 1)[-1]})
+
+
+def delete_digitale_adressen(openklant: ApiClient, partij: str) -> None:
+    """Delete the digitale adressen the partij at this URL provided."""
+    for adres in digitale_adressen_of(openklant, partij):
+        openklant.delete(str(adres["url"]))
+
+
 def delete_partij(openklant: ApiClient, partij: str) -> None:
     """Delete a partij with its digitale adressen and identificatoren."""
-    for adres in openklant.list("digitaleadressen", {"verstrektDoorPartij__uuid": partij.rsplit("/", 1)[-1]}):
-        openklant.delete(str(adres["url"]))
+    delete_digitale_adressen(openklant, partij)
     identificatoren = [
         openklant.get(str(ref["url"])) for ref in entries(openklant.get(partij).get("partijIdentificatoren"))
     ]

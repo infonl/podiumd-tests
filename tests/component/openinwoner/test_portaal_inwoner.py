@@ -27,13 +27,14 @@ from podiumd_tests.json_data import section
 from podiumd_tests.openinwoner import OI_TESTSCRIPT
 from podiumd_tests.openinwoner import PORTAAL
 from podiumd_tests.openinwoner import add_page
-from podiumd_tests.openinwoner import delete_phone_numbers
 from podiumd_tests.openinwoner import kvk_api_root
 from podiumd_tests.openinwoner import openklant_settings
 from podiumd_tests.openinwoner import portal_login
+from podiumd_tests.openinwoner import register_anew
 from podiumd_tests.openinwoner import set_account
 from podiumd_tests.openinwoner import sidenav_items
 from podiumd_tests.responses import expect_status
+from podiumd_tests.seed.openklant import digitale_adressen_of
 from podiumd_tests.seed.openklant import partijen_of
 from podiumd_tests.seed.openklant import random_phone_number
 from podiumd_tests.seed.openzaak import today
@@ -74,6 +75,16 @@ def fixture_portal(page: Page, podiumd_env: Environment, need_bootstrap: Callabl
     need_bootstrap(INWONER.name, "openinwoner-oidc-mock", "openinwoner-cms-pages")
     portal_login(page, podiumd_env, "digid", INWONER)
     return podiumd_env.profile.urls["openinwoner"]
+
+
+@pytest.fixture(name="inwoner2")
+def fixture_inwoner2(
+    page: Page, podiumd_env: Environment, openklant: ApiClient, need_bootstrap: Callable[..., None]
+) -> str:
+    """The second inwoner's BSN, its account registered anew: the tests of group inwoner2 change it."""
+    need_bootstrap(INWONER2.name, "openinwoner-oidc-mock", "openinwoner-cms-pages", "openinwoner-openklant")
+    register_anew(page, podiumd_env, openklant, INWONER2)
+    return INWONER2.attributes["bsn"][0]
 
 
 def heading(page: Page) -> str:
@@ -300,6 +311,7 @@ def test_page_heading_matches_its_menu_item(  # fixtures and parameters
         assert crumbs["y"] < title["y"], (crumbs, title)
 
 
+@pytest.mark.requires("cluster", "openklant")
 @pytest.mark.xdist_group("inwoner2")
 @pytest.mark.source(
     "TA regression/114-portaal-multi-user-digid.spec.ts",
@@ -316,11 +328,9 @@ def test_page_heading_matches_its_menu_item(  # fixtures and parameters
     Then the second inwoner sees Mijn profiel with their own e-mail address
     And not the first inwoner's
 """)
-def test_second_inwoner_sees_own_profile(
-    page: Page, podiumd_env: Environment, portal: str, need_bootstrap: Callable[..., None]
-) -> None:
+@pytest.mark.usefixtures("inwoner2")
+def test_second_inwoner_sees_own_profile(page: Page, podiumd_env: Environment, portal: str) -> None:
     """After logging out, a second inwoner logs in to their own profile, without the first one's data (TA reg-114)."""
-    need_bootstrap(INWONER2.name)
     page.goto(f"{portal}/digid-oidc/logout/")
     page.context.clear_cookies()
     portal_login(page, podiumd_env, "digid", INWONER2, "/mijn-profiel/")
@@ -330,6 +340,7 @@ def test_second_inwoner_sees_own_profile(
     expect(main).not_to_contain_text(user_email(INWONER.username))
 
 
+@pytest.mark.requires("cluster", "openklant")
 @pytest.mark.xdist_group("inwoner2")
 @pytest.mark.parametrize(
     "fields",
@@ -360,14 +371,13 @@ def test_second_inwoner_sees_own_profile(
 def test_disabled_account_cannot_log_in(
     page: Page,
     podiumd_env: Environment,
+    inwoner2: str,
     portal: str,
     registry: ResourceRegistry,
-    need_bootstrap: Callable[..., None],
     fields: dict[str, object],
 ) -> None:
     """An inactive or deactivated account cannot log in with DigiD (TA reg-160)."""
-    need_bootstrap(INWONER2.name)
-    bsn = INWONER2.attributes["bsn"][0]
+    bsn = inwoner2
     old = set_account(podiumd_env, bsn, **fields)
     registry.add(f"account {bsn}", lambda: set_account(podiumd_env, bsn, **old))
     page.context.clear_cookies()
@@ -388,9 +398,8 @@ def _save_profile_contact(page: Page, podiumd_env: Environment, adres: str, tele
 
 @pytest.mark.tc("OI-023")
 @pytest.mark.core
-@pytest.mark.requires("openklant")
-# The second inwoner: logins of other tests (the inwoner logs in everywhere) would sync the changed address
-# back between this test's cleanup steps; only this group logs in as inwoner2.
+@pytest.mark.requires("cluster", "openklant")
+# The second inwoner: only this group logs in as inwoner2, one test at a time.
 @pytest.mark.xdist_group("inwoner2")
 @pytest.mark.source(
     "TA regression/179-portaal-profiel-naar-openklant.spec.ts",
@@ -407,27 +416,16 @@ def test_profile_contact_details_reach_open_klant(
     podiumd_env: Environment,
     openklant: ApiClient,
     registry: ResourceRegistry,
-    need_bootstrap: Callable[..., None],
+    inwoner2: str,
 ) -> None:
     """An e-mail address and phone number saved in the profile become digitale adressen of the partij (TA reg-179)."""
-    need_bootstrap(INWONER2.name, "openinwoner-oidc-mock", "openinwoner-cms-pages", "openinwoner-openklant")
-    bsn = INWONER2.attributes["bsn"][0]
     adres = f"{registry.tagged('profiel')}@example.invalid"
     telefoon = random_phone_number()
-    # The partij may predate the test (an earlier login made it); its new adres goes anyway. The
-    # account keeps the address and every later login sends it again: set it back, after the adres
-    # is gone (cleanup runs last-added first).
-    registry.add(f"e-mail of account {bsn}", lambda: set_account(podiumd_env, bsn, email=user_email(INWONER2.username)))
-    registry.add(f"phone numbers of account {bsn}", lambda: delete_phone_numbers(podiumd_env, bsn))
     # Open Klant gets the phone number as Open Inwoner normalises it (+316... becomes 00316...).
     nummer = telefoon[-9:]
 
     def stored() -> list[JsonObject]:
-        return [
-            a
-            for partij in partijen_of(openklant, bsn)
-            for a in openklant.list("digitaleadressen", {"verstrektDoorPartij__uuid": partij.rsplit("/", 1)[-1]})
-        ]
+        return [a for partij in partijen_of(openklant, inwoner2) for a in digitale_adressen_of(openklant, partij)]
 
     def ours() -> list[str]:
         return [str(a["url"]) for a in stored() if a.get("adres") == adres or str(a.get("adres")).endswith(nummer)]

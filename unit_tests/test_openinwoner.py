@@ -167,13 +167,23 @@ def test_snippet_helpers_pass_their_parameters(env):
     assert env.snippets[3][2] == {"action": "read", "tag": "ptest", "products": []}
 
 
-def test_account_deletions_name_the_bsn(env):
+def test_account_deletion_names_the_bsn(env):
     openinwoner.delete_account(env, "999")
-    openinwoner.delete_phone_numbers(env, "999")
-    assert [sent[1:] for sent in env.snippets] == [
-        ("oi_account", {"delete": "999"}),
-        ("oi_account", {"delete_phones": "999"}),
-    ]
+    assert [sent[1:] for sent in env.snippets] == [("oi_account", {"delete": "999"})]
+
+
+def test_register_anew_forgets_the_account_and_its_addresses_before_the_login(monkeypatch, fake_page, env):
+    user, method = LOGINS["inwoner"]
+    deleted = []
+    monkeypatch.setattr(openinwoner, "partijen_of", lambda _client, bsn: [f"p-{bsn}"])
+    monkeypatch.setattr(openinwoner, "delete_digitale_adressen", lambda _client, partij: deleted.append(partij))
+    page = fake_page(landings=[f"{PORTAL}/"])
+    openinwoner.register_anew(page, env, ApiClient(requests.Session(), "https://openklant.example.test", {}), user)
+    bsn = user.attributes["bsn"][0]
+    assert env.snippets == [("openinwoner", "oi_account", {"delete": bsn})]
+    assert deleted == [f"p-{bsn}"]
+    assert page.actions[0] == ("goto", f"{PORTAL}/{method}-oidc/authenticate/?next=/")
+    assert page.actions[-1] == ("clear_cookies",)
 
 
 def test_count_accounts_asks_the_account_snippet_for_a_count(env):

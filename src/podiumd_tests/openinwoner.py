@@ -38,6 +38,8 @@ from podiumd_tests.django_snippets import set_solo_fields
 from podiumd_tests.json_data import entries
 from podiumd_tests.oidc import LOGIN_PATHS
 from podiumd_tests.responses import expect_status
+from podiumd_tests.seed.openklant import delete_digitale_adressen
+from podiumd_tests.seed.openklant import partijen_of
 from podiumd_tests.seed.openzaak import make_rol
 from podiumd_tests.seed.openzaak import make_status
 from podiumd_tests.seed.openzaak import make_zaak
@@ -404,9 +406,18 @@ def delete_account(env: Environment, bsn: str) -> None:
     run_snippet(env.kube, env.deployment_for("openinwoner"), "oi_account", {"delete": bsn})
 
 
-def delete_phone_numbers(env: Environment, bsn: str) -> None:
-    """Delete the phone numbers of the Open Inwoner account with this BSN."""
-    run_snippet(env.kube, env.deployment_for("openinwoner"), "oi_account", {"delete_phones": bsn})
+def register_anew(page: Page, env: Environment, openklant: ApiClient, user: KeycloakUser) -> None:
+    """Delete the DigiD identity's account and its partij's digitale adressen, then register it by a login.
+
+    The account then has one e-mail address, the identity's, in Open Inwoner and Open Klant. The partij stays: Open
+    Inwoner caches its uuid (OpenKlant2Config.partij_cache_timeout).
+    """
+    bsn = user.attributes["bsn"][0]
+    delete_account(env, bsn)
+    for partij in partijen_of(openklant, bsn):
+        delete_digitale_adressen(openklant, partij)
+    portal_login(page, env, "digid", user)
+    page.context.clear_cookies()
 
 
 def count_accounts(env: Environment, **lookup: str) -> int:

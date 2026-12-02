@@ -190,7 +190,9 @@ class FakePage:  # pylint: disable=too-many-instance-attributes  # one per Page 
         self._evaluated: list[object] = list(evaluated)
         self.actions: list[tuple[object, ...]] = []
         self.waits: list[object] = []
-        self.context: SimpleNamespace = SimpleNamespace(cookies=lambda: list(cookies))
+        self.context: SimpleNamespace = SimpleNamespace(
+            cookies=lambda: list(cookies), clear_cookies=lambda: self.actions.append(("clear_cookies",))
+        )
 
     def locator(self, selector):
         return FakeLocator(self, selector)
