@@ -12,8 +12,8 @@ Classes: **covered** (a test checks it), **extend** (add a step to the named tes
 | --- | --- | --- | --- | --- | --- |
 | Architectuurkaders | 20 | 5 | 1 | 0 | 14 |
 | Formulier | 70 | 40 | 10 | 2 | 18 |
-| Portaal | 98 | 41 | 27 | 10 | 20 |
-| Open Inwoner 2.5.0 | 37 | 2 | 10 | 15 | 10 |
+| Portaal | 98 | 63 | 5 | 10 | 20 |
+| Open Inwoner 2.5.0 | 37 | 11 | 1 | 15 | 10 |
 | Contact (KISS) | 62 | 31 | 4 | 1 | 26 |
 | ITA | 24 | 24 | 0 | 0 | 0 |
 | ZAC | 66 | 56 | 0 | 4 | 6 |
@@ -22,7 +22,7 @@ Classes: **covered** (a test checks it), **extend** (add a step to the named tes
 | FB (functioneel beheer) | 17 | 12 | 0 | 0 | 5 |
 | Continuïteit - Connectiviteit | 58 | 24 | 14 | 2 | 18 |
 | Integratieteam | 18 | 11 | 1 | 5 | 1 |
-| **Total** | **521** | **293** | **69** | **40** | **119** |
+| **Total** | **521** | **324** | **38** | **40** | **119** |
 
 Three scenario headings in the export have no body (rules without scenarios); they are left out.
 
@@ -32,7 +32,7 @@ Work in this order; each batch is one or a few commits, each test gets `@pytest.
 
 1. **ITA logboek and answers** (8 extend, no new setup, done): `test_ita_zaak.py::test_logboek_lists_each_action` (empty logboek, contactmoment without closing, forward, notitie); `test_ita_herinnering.py::test_new_contactverzoek_is_mailed_to_its_actor` (toewijzen aan jezelf sends no mail); `test_portaal_openklant.py::test_question_answered_in_ita_shows_as_answered` (close no); `test_kiss_contactverzoek.py::test_contactverzoek_for_a_klant_is_listed_for_that_klant` (ITA answer shows in KISS, closed and not closed).
 2. **ZAC and Open Archiefbeheer extends** (12, done): refusals without groep or reden, vertrouwelijkheid from the zaaktype, omschrijving required, status Intake, second locatie, Excel and PowerPoint edits, closed zaak in the afgehandelde zaken search; co-reviewer mail, partial and full agreement with proposals.
-3. **Portaal extends, inwoner and bedrijf** (27 + 10 of Open Inwoner 2.5.0): mostly a bedrijf parameter on `test_portaal_zaken.py` tests (strict xfail open-inwoner-2 where the detail page is involved), closed zaken and the status filter in Mijn zaken, question click-through and listing on the zaak page, two answers and Afgehandeld after the last interne taak, phone number in the profile, vestigingsnummer, onderwerp search, page 2 after reload.
+3. **Portaal extends, inwoner and bedrijf** (27 + 10 of Open Inwoner 2.5.0, done but 742, 747, 1022, 1027 (status filter off, shared OpenZaakConfig), 789 (BRP wiring, plan 7) and 1333 (no inbox page)): mostly a bedrijf parameter on `test_portaal_zaken.py` tests (strict xfail open-inwoner-2 where the detail page is involved), closed zaken and the status filter in Mijn zaken, question click-through and listing on the zaak page, two answers and Afgehandeld after the last interne taak, phone number in the profile, vestigingsnummer, onderwerp search, page 2 after reload.
 4. **Formulier productaanvraag route** (10 extend, 2 new): DigiD and eHerkenning variants that register through Objecten to ZAC, zaakdata, toelichting, dates and vertrouwelijkheid, co-signing and unpaid forms on that route, PDF text content (needs a PDF text helper), point/line/polygon locations (line and polygon: strict xfail if the chain carries one point).
 5. **Continuïteit extends** (14, 2 new): Prometheus shows a stopped component (available replicas 0, one assertion for four scenarios), KISS zaak lookup and ZAC writes while Open Zaak is down, a form completes without Open Klant or Open Notificaties or Objecten, ZAC finds zaken made while Open Notificaties was down, BAG through a stopped outway; new: a form submitted while Open Zaak is down becomes a zaak afterwards, portal login and pages while Open Klant is down.
 6. **Open Inwoner admin and deployment** (new modules `tests/component/openinwoner/test_portaal_beheer.py` and `test_portaal_deployment.py`): admin menu groups, CMS draft delete, config checks incl. fetch_cases, zaaktypeconfig search on statustype, beat sentinel, upgrade-check, uwsgi lazy-apps, setup_configuration from YAML, user menu and side navigation (needs the mijn_vragen redirect page in bootstrap).
@@ -132,51 +132,51 @@ Work in this order; each batch is one or a few commits, each test gets `@pytest.
 | 620 | Portal version | new | `oi/test_portaal_versie.py` | as `zac/test_zac_versie.py` |
 | 625, 766 | E-mail in profile, Open Klant | covered | `oi/test_portaal_inwoner.py::test_profile_email_reaches_open_klant` | |
 | 635 | Homepage after login | covered | `oi/test_portaal_login.py::test_login_through_the_keycloak_mock_starts_a_session` | |
-| 640 | Other DigiD, no data mix | extend | `oi/test_portaal_inwoner.py::test_second_inwoner_sees_own_profile` | assert profile name/BSN, not only the URL |
-| 646 | Unknown inwoner gets a profile in Open Klant | extend | `oi/test_portaal_login.py::test_second_login_reuses_the_account` | delete the account first, assert the partij |
+| 640 | Other DigiD, no data mix | covered | `oi/test_portaal_inwoner.py::test_second_inwoner_sees_own_profile` | own e-mail address, not the first inwoner's (the profile shows no BSN) |
+| 646 | Unknown inwoner gets a profile in Open Klant | covered | `oi/test_portaal_login.py::test_second_login_reuses_the_account[digid]` | account deleted first, one partij after the login; the partij stays (Open Inwoner caches its uuid) |
 | 652 | E-mail verification | new | `oi/test_portaal_inwoner.py` | shared SiteConfiguration, serial group |
 | 660, 665, 675 | Open forms in the portal, resume | new | `int/test_portaal_formulieren.py` | new Open Formulieren to Open Inwoner wiring |
 | 670 | Aanvraagformulier leads to a zaak | covered | `int/test_formulier_login.py::test_digid_submission_has_the_inwoner_as_initiator` | |
-| 683 | Open and closed zaken | extend | `int/test_portaal_zaken.py::test_inwoners_zaak_is_in_mijn_zaken` | add a closed zaak |
+| 683 | Open and closed zaken | covered | `int/test_portaal_zaken.py::test_open_and_closed_zaken_are_in_mijn_zaken[inwoner]` | |
 | 688 | ZAC zaken shown | covered | `int/test_portaal_zaken.py::test_zaak_started_in_zac_shows_in_mijn_zaken` | |
 | 698, 703 | Upload, EICAR | covered | `int/test_portaal_zaken.py::test_uploaded_document_reaches_the_zaak`, `::test_infected_upload_is_refused` | |
 | 715 | ZAC documents | covered | `int/test_portaal_zaken.py::test_zaak_document_can_be_downloaded` | |
 | 725 | Status as in ZAC | covered | `int/test_portaal_zaken.py::test_zaak_shows_its_current_status` | |
 | 730 | No information without right | covered | `int/test_portaal_zichtbaarheid.py::test_mijn_zaken_lists_only_zaken_the_inwoner_may_see` | |
 | 736, 1017 | Gemachtigde | covered | `int/test_portaal_zaken.py::test_gemachtigde_sees_the_zaak_in_mijn_zaken` | |
-| 742, 747 | Filter (desktop, phone) | extend | `int/test_portaal_zaken.py::test_inwoners_zaak_is_in_mijn_zaken` | status filter keeps open, drops closed |
+| 742, 747 | Filter (desktop, phone) | extend | `int/test_portaal_zaken.py::test_open_and_closed_zaken_are_in_mijn_zaken` | skipped in batch 3: the filter needs OpenZaakConfig.zaken_filter_enabled, off on minikube (shared configuration); query `status=Lopende aanvragen` on Mijn zaken |
 | 755 | Profile shows BRP data | new | `oi/test_portaal_inwoner.py` | needs Open Inwoner BRP wiring (plan 7) |
-| 778 | Phone in profile to Open Klant | extend | `oi/test_portaal_inwoner.py::test_profile_email_reaches_open_klant` | telefoonnummer digitaal adres |
-| 789 | BRP NAW read-only | extend | `oi/test_portaal_inwoner.py::test_profile_can_be_edited` | after the BRP wiring |
+| 778 | Phone in profile to Open Klant | covered | `oi/test_portaal_inwoner.py::test_profile_contact_details_reach_open_klant` | Open Klant gets +316... as 00316... |
+| 789 | BRP NAW read-only | extend | `oi/test_portaal_inwoner.py::test_profile_can_be_edited` | skipped in batch 3: needs the BRP wiring (plan 7) |
 | 806, 834 | Contact form, question becomes contactverzoek | covered | `int/test_portaal_openklant.py::test_question_shows_in_mijn_vragen` | |
 | 811 | Menu item and heading | covered | `oi/test_portaal_inwoner.py::test_page_heading_matches_its_menu_item` | |
 | 821 | Contact in ZAC | covered | `int/test_portaal_openklant.py::test_question_from_the_portal_shows_in_zac` | |
 | 840 | Question about a zaak | covered | `int/test_portaal_zaken.py::test_question_about_a_zaak_reaches_open_klant` | |
-| 846 | Question about a zaak in ZAC | extend | `int/test_portaal_openklant.py::test_question_from_the_portal_shows_in_zac` | ask from the zaak page |
-| 852, 858 | Click-through, listed on the zaak page | extend | `int/test_portaal_zaken.py::test_question_about_a_zaak_reaches_open_klant` | |
+| 846 | Question about a zaak in ZAC | covered | `int/test_portaal_openklant.py::test_question_from_the_portal_shows_in_zac[zaak]` | |
+| 852, 858 | Click-through, listed on the zaak page | covered | `int/test_portaal_zaken.py::test_question_about_a_zaak_reaches_open_klant` | |
 | 863, 1063 | Anonymous question | covered | `int/test_portaal_openklant.py::test_anonymous_question_reaches_open_klant` | |
 | 876 | More than 25 contactmomenten | covered | `int/test_portaal_openklant.py::test_mijn_vragen_shows_more_than_one_page_of_questions` | |
 | 883-898 | Notifications status, document, source, both | covered | `int/test_portaal_notificaties.py` | |
 | 904 | Preference at registration | new | `oi/test_portaal_inwoner.py` | identity without an Open Inwoner account |
 | 910 | Preference in profile | covered | `oi/test_portaal_inwoner.py::test_notification_setting_is_saved` | |
-| 922 | Preference off, no mail | extend | `int/test_portaal_notificaties.py::test_portal_does_not_mail_a_status_it_does_not_report` | |
+| 922 | Preference off, no mail | covered | `int/test_portaal_notificaties.py::test_portal_does_not_mail_a_status_it_does_not_report[voorkeur]` | |
 | 934 | Historic contactmomenten | covered | `int/test_portaal_openklant.py::test_question_answered_in_ita_shows_as_answered` | |
-| 941, 948 | KvK, vestiging | covered | `int/test_portaal_zaken.py::test_bedrijfs_zaak_is_in_mijn_zaken` | |
-| 965 | Bedrijf: open and closed zaken | extend | `int/test_portaal_zaken.py::test_bedrijfs_zaak_is_in_mijn_zaken` | |
-| 970 | Bedrijf: ZAC zaken | extend | `int/test_portaal_zaken.py::test_zaak_started_in_zac_shows_in_mijn_zaken` | bedrijf parameter |
-| 980, 996 | Bedrijf upload, documents | extend | `int/test_portaal_zaken.py::test_uploaded_document_reaches_the_zaak`, `::test_zaak_document_can_be_downloaded` | bedrijf parameter, strict xfail open-inwoner-2 |
+| 941, 948 | KvK, vestiging | covered | `int/test_portaal_zaken.py::test_gemachtigde_sees_the_zaak_in_mijn_zaken[bedrijf]` | listed by kvkNummer and vestigingsNummer |
+| 965 | Bedrijf: open and closed zaken | covered | `int/test_portaal_zaken.py::test_open_and_closed_zaken_are_in_mijn_zaken[bedrijf]` | strict xfail open-inwoner-2 (the Mijn zaken search) |
+| 970 | Bedrijf: ZAC zaken | covered | `int/test_portaal_zaken.py::test_zaak_started_in_zac_shows_in_mijn_zaken[bedrijf]` | |
+| 980, 996 | Bedrijf upload, documents | covered | `int/test_portaal_zaken.py::test_uploaded_document_reaches_the_zaak[bedrijf]`, `::test_zaak_document_can_be_downloaded[bedrijf]` | strict xfail open-inwoner-2 |
 | 985, 1006 | Bedrijf EICAR, status | covered | `int/test_portaal_zaken.py` `[bedrijf]` | strict xfail open-inwoner-2 |
-| 1011 | Bedrijf: no information without right | extend | `int/test_portaal_zichtbaarheid.py::test_mijn_zaken_lists_only_zaken_the_inwoner_may_see` | eHerkenning parameter |
-| 1022, 1027 | Bedrijf filter | extend | `int/test_portaal_zaken.py::test_bedrijfs_zaak_is_in_mijn_zaken` | |
+| 1011 | Bedrijf: no information without right | covered | `int/test_portaal_zichtbaarheid.py::test_mijn_zaken_lists_only_zaken_the_inwoner_may_see[bedrijf]` | strict xfail open-inwoner-2 (the Mijn zaken search) |
+| 1022, 1027 | Bedrijf filter | extend | `int/test_portaal_zaken.py::test_open_and_closed_zaken_are_in_mijn_zaken` | skipped in batch 3: as 742 |
 | 1035 | Bedrijf question | covered | `int/test_portaal_openklant.py::test_company_question_reaches_open_klant` | |
-| 1040-1057 | Bedrijf question about a zaak, click-through | extend | `int/test_portaal_zaken.py::test_question_about_a_zaak_reaches_open_klant` | bedrijf parameter |
-| 1075 | Bedrijf more than 25 | extend | `int/test_portaal_openklant.py::test_mijn_vragen_shows_more_than_one_page_of_questions` | eHerkenning parameter |
+| 1040-1057 | Bedrijf question about a zaak, click-through | covered | `int/test_portaal_zaken.py::test_question_about_a_zaak_reaches_open_klant[bedrijf]` | strict xfail open-inwoner-2 |
+| 1075 | Bedrijf more than 25 | covered | `int/test_portaal_openklant.py::test_mijn_vragen_shows_more_than_one_page_of_questions[bedrijf]` | |
 | 1083, 1089, 1100 | Bedrijfsprofiel handelsnaam, KvK, vestigingsnaam | covered | `oi/test_portaal_inwoner.py::test_company_profile_shows_kvk_names` | |
-| 1094 | Vestigingsnummer | extend | same | |
+| 1094 | Vestigingsnummer | covered | same | |
 | 1108, 1113 | Samenwerking | covered | `int/test_portaal_samenwerken.py::test_begeleider_starts_a_samenwerking` | |
 | 1120, 1147 | Search on zaaknummer | covered | `int/test_portaal_zaken.py::test_search_on_a_zaaknummer_opens_the_zaak` | klantcontacten are not indexed |
 | 1125 | Search products | covered | `oi/test_portaal_zoeken.py::test_search_finds_a_product` | |
-| 1130 | Search onderwerpen | extend | same | query on the category name |
+| 1130 | Search onderwerpen | covered | `oi/test_portaal_zoeken.py::test_search_finds_a_product[onderwerp]` | strict xfail open-inwoner-9: the search leaves out onderwerp names |
 | 1136, 1141, 1153, 1159, 1164 | Feedback, filter, suggestions, switched off | covered | `oi/test_portaal_zoeken.py` | |
 
 ## Open Inwoner 2.5.0 (lines 1176-1370)
@@ -184,29 +184,29 @@ Work in this order; each batch is one or a few commits, each test gets `@pytest.
 | line | scenario | class | test or target | note |
 | --- | --- | --- | --- | --- |
 | 1184 | D1 admin menu groups | new | `oi/test_portaal_beheer.py` | staff login |
-| 1189 | D2 notification records with UUID | extend | `int/test_portaal_notificaties.py::test_portal_and_omc_both_inform` | |
+| 1189 | D2 notification records with UUID | covered | `int/test_portaal_notificaties.py::test_portal_and_omc_both_inform` | |
 | 1194 | D3 setup_configuration from YAML | new | `oi/test_portaal_deployment.py` | read-only kubectl |
-| 1199 | D4 Open Klant api_key | extend | `oi/test_portaal_inwoner.py::test_mijn_vragen_answers` | auth_type via snippet |
+| 1199 | D4 Open Klant api_key | covered | `oi/test_portaal_inwoner.py::test_mijn_vragen_answers` | auth_type and header_key via snippet |
 | 1204 | D5 javascript:/ftp: links removed by migration | not feasible | - | needs pre-upgrade data |
 | 1209 | D6 contrast | covered | `platform/test_toegankelijkheid.py::test_page_has_no_critical_wcag_violation[openinwoner]` | |
 | 1214, 1246, 1261 | D7, F6, F9 user menu and side navigation | new | `oi/test_portaal_inwoner.py::test_user_menu_and_side_navigation` | needs the mijn_vragen redirect page in bootstrap |
 | 1221 | F1 answer on another kanaal | covered | `int/test_portaal_openklant.py::test_question_answered_in_ita_shows_as_answered` | |
-| 1226, 1231 | F2 several answers, F3 afgehandeld after all taken | extend | same | |
-| 1236 | F4 answer on question and zaak shown once | extend | `int/test_portaal_zaken.py::test_question_about_a_zaak_reaches_open_klant` | |
+| 1226, 1231 | F2 several answers, F3 afgehandeld after all taken | covered | same | |
+| 1236 | F4 answer on question and zaak shown once | covered | `int/test_portaal_zaken.py::test_question_about_a_zaak_reaches_open_klant` | |
 | 1241 | F5 message on partly failed answers | new | `int/test_portaal_openklant.py` | Cilium L7 deny, serial |
-| 1251 | F7 show cases from date everywhere | extend | `int/test_portaal_zichtbaarheid.py::test_mijn_zaken_lists_only_zaken_the_inwoner_may_see` | direct link and search |
+| 1251 | F7 show cases from date everywhere | covered | `int/test_portaal_zichtbaarheid.py::test_mijn_zaken_lists_only_zaken_the_inwoner_may_see` | search and direct link; notifications not checked |
 | 1256 | F8 delete unpublished CMS version | new | `oi/test_portaal_beheer.py` | throwaway page |
 | 1271, 1358 | F11 config checks, B10 fetch_cases | new | `oi/test_portaal_beheer.py::test_configuration_checks_pass` | |
 | 1281 | F13 zaaktypeconfig search on statustype | new | `oi/test_portaal_beheer.py` | |
-| 1286 | F14 notification record outcome | extend | `int/test_portaal_notificaties.py::test_portal_and_omc_both_inform` | |
+| 1286 | F14 notification record outcome | covered | `int/test_portaal_notificaties.py::test_portal_and_omc_both_inform` | outcome only; payload search, is_valid and retention are admin checks (plan 6) |
 | 1291 | F15 beat sentinel | new | `oi/test_portaal_deployment.py` | |
 | 1301 | F17 upgrade-check | new | `oi/test_portaal_deployment.py` | |
 | 1313 | B1 uwsgi lazy-apps, no segfaults | new | `oi/test_portaal_deployment.py` | |
 | 1318 | B2 loading indicator on timeout | new | `int/test_portaal_zaken.py` | Playwright `page.route` |
-| 1323 | B3 pdf/docx/png in samenwerking | extend | `int/test_portaal_samenwerken.py::test_begeleider_starts_a_samenwerking` | |
-| 1328 | B4 upload choice without catalogus URL | extend | `int/test_portaal_zaken.py::test_uploaded_document_reaches_the_zaak` | |
-| 1333 | B5 inbox breadcrumb | extend | `oi/test_portaal_inwoner.py::test_page_heading_matches_its_menu_item` | |
-| 1348 | B8 page 2 after reload | extend | `int/test_portaal_zaken.py::test_inwoners_zaak_is_in_mijn_zaken` | |
+| 1323 | B3 pdf/docx/png in samenwerking | covered | `int/test_portaal_samenwerken.py::test_begeleider_starts_a_samenwerking` | |
+| 1328 | B4 upload choice without catalogus URL | covered | `int/test_portaal_zaken.py::test_uploaded_document_reaches_the_zaak` | |
+| 1333 | B5 inbox breadcrumb | extend | `oi/test_portaal_inwoner.py::test_page_heading_matches_its_menu_item` | skipped in batch 3: no inbox CMS page (InboxApphook) on minikube; needs it in bootstrap openinwoner-cms-pages |
+| 1348 | B8 page 2 after reload | covered | `int/test_portaal_zaken.py::test_open_and_closed_zaken_are_in_mijn_zaken` | |
 | 1368 | B12 upload API error in the log | new | `int/test_portaal_zaken.py` | |
 | 1266, 1276, 1296, 1306, 1338, 1343, 1353, 1363 | F10, F12, F16, F18, B6, B7, B9, B11 | not feasible | - | see table above |
 
