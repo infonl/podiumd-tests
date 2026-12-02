@@ -12,6 +12,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 
+from podiumd_tests.openinwoner import HOMEPAGE_TITLE
 from podiumd_tests.responses import expect_status
 
 if TYPE_CHECKING:
@@ -49,7 +50,7 @@ def test_homepage_is_the_portal(
     need_bootstrap("openinwoner-cms-pages")
     html = expect_status(http.get(f"{urls['openinwoner']}/"), HTTPStatus.OK).text
     assert "openinwoner-theme" in html
-    assert re.search(r"welkom|podiumd", title(html), re.IGNORECASE), title(html)
+    assert HOMEPAGE_TITLE.search(title(html)), title(html)
 
 
 @pytest.mark.source(

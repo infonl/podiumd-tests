@@ -111,8 +111,8 @@ The origin of each test's first source marker (`sources.ORIGINS`).
 | Origin | Tests |
 | --- | --- |
 | DS | 11 |
-| Dimpact | 148 |
-| EX | 18 |
+| Dimpact | 150 |
+| EX | 16 |
 | Jira | 7 |
 | MK | 45 |
 | PC | 3 |

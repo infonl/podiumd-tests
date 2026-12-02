@@ -87,6 +87,10 @@ MIJN_ZAKEN = "/mijn-zaken/"
 MIJN_VRAGEN = "/mijn-zaken/contactmomenten/"
 # Mijn zaken shows this many zaken a page.
 PAGE_SIZE = 9
+# The title of the portal's homepage: bootstrap's Welkom bij PodiumD, or the environment owner's.
+HOMEPAGE_TITLE = re.compile(r"welkom|podiumd", re.IGNORECASE)
+# The header's menu of the logged-in user.
+USER_MENU = "nav.primary-navigation__authenticated"
 # Mijn zaken loads its list and a zaak's status after the page itself, slower with much data.
 LIST_TIMEOUT_MS = 30_000
 # Mijn zaken loads its list and a zaak's status as htmx fragments; the list answers 400 without this header.

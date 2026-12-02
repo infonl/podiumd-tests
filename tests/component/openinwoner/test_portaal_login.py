@@ -14,11 +14,14 @@ import pytest
 from playwright.sync_api import expect
 
 from podiumd_tests.auth.keycloak_admin import user_email
+from podiumd_tests.bootstrap.openinwoner import OI_PAGES
 from podiumd_tests.bootstrap.steps import IDENTITIES
 from podiumd_tests.browser import cancel_login
 from podiumd_tests.mailpit import received_message
+from podiumd_tests.openinwoner import HOMEPAGE_TITLE
 from podiumd_tests.openinwoner import OI_TESTSCRIPT
 from podiumd_tests.openinwoner import PORTAAL
+from podiumd_tests.openinwoner import USER_MENU
 from podiumd_tests.openinwoner import count_accounts
 from podiumd_tests.openinwoner import delete_account
 from podiumd_tests.openinwoner import follow_verification_link
@@ -49,9 +52,11 @@ pytestmark = [
 INWONER, INWONER2, BEDRIJF = IDENTITIES
 NOTIFICATIES = "/mijn-profiel/notificaties/"
 FAILED = re.compile(r"/(accounts/login|login/failure)/")
+# The page of bootstrap step openinwoner-cms-pages for Mijn zaken.
+MIJN_ZAKEN_TITLE = str(OI_PAGES[1]["title"])
 
 
-@pytest.mark.tc("OI-001", "OI-059")
+@pytest.mark.tc("OI-001", "OI-003", "OI-059")
 @pytest.mark.parametrize(
     ("method", "user"), [("digid", INWONER), ("eherkenning", BEDRIJF)], ids=["digid", "eherkenning"]
 )
@@ -63,11 +68,15 @@ FAILED = re.compile(r"/(accounts/login|login/failure)/")
     "EX tests/smoke/99-portaal-eherkenning-login.spec.ts",
     "The test company logs in through the Keycloak eHerkenning-OIDC mock and gets a session.",
 )
+@pytest.mark.source("draaiboek OI-003", "After the login the portal shows a homepage.")
+@pytest.mark.source(PORTAAL, "Na inloggen wordt een homepage getoond")
 @pytest.mark.scenario("""
     Given a test identity for DigiD or eHerkenning
     When the identity logs in to Open Inwoner through Keycloak's DigiD or eHerkenning mock
     Then the portal does not show a login or failure page
     And the browser has an Open Inwoner session
+    And the portal shows its homepage with the user menu of the logged-in user
+    And the side navigation offers Mijn zaken
 """)
 def test_login_through_the_keycloak_mock_starts_a_session(
     page: Page,
@@ -76,12 +85,16 @@ def test_login_through_the_keycloak_mock_starts_a_session(
     method: str,
     user: KeycloakUser,
 ) -> None:
-    """The test identity logs in and lands on the portal, not on a login or failure page."""
-    need_bootstrap(user.name, "openinwoner-oidc-mock")
+    """The test identity logs in and lands on the portal's homepage, logged in, not on a login or failure page."""
+    need_bootstrap(user.name, "openinwoner-oidc-mock", "openinwoner-cms-pages")
     portal_login(page, podiumd_env, method, user)
     expect(page).not_to_have_url(FAILED)
     cookies = [c.get("name") for c in page.context.cookies()]
     assert "open_inwoner_sessionid" in cookies, "no Open Inwoner session cookie"
+    expect(page).to_have_url(f"{podiumd_env.profile.urls['openinwoner']}/")
+    expect(page).to_have_title(HOMEPAGE_TITLE)
+    expect(page.locator(USER_MENU)).to_be_visible()
+    assert MIJN_ZAKEN_TITLE in [item["label"] for item in sidenav_items(page)]
 
 
 @pytest.mark.source(

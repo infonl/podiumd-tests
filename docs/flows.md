@@ -58,7 +58,7 @@ Steps, the scenario of `tests/integration/test_formulier_login.py::test_digid_su
 | Test | Checks | Tier | Known issue |
 | --- | --- | --- | --- |
 | [test_portaal_login.py::test_cancelled_login_returns_to_the_login_page_with_a_message](../tests/component/openinwoner/test_portaal_login.py) | A cancel at the identity provider ends on Open Inwoner's login page with its 'geannuleerd' message. | core |  |
-| [test_portaal_login.py::test_login_through_the_keycloak_mock_starts_a_session](../tests/component/openinwoner/test_portaal_login.py) | The test identity logs in and lands on the portal, not on a login or failure page. | core |  |
+| [test_portaal_login.py::test_login_through_the_keycloak_mock_starts_a_session](../tests/component/openinwoner/test_portaal_login.py) | The test identity logs in and lands on the portal's homepage, logged in, not on a login or failure page. | core |  |
 | [test_portaal_login.py::test_logout_ends_the_session](../tests/component/openinwoner/test_portaal_login.py) | Logged in, Mijn zaken opens; after logging out it asks for a login again (TA reg-84). | core |  |
 | [test_portaal_login.py::test_new_inwoner_verifies_email_and_chooses_notifications](../tests/component/openinwoner/test_portaal_login.py) | A new account chooses its notification channel at registration and verifies its e-mail address by mail. | chaos |  |
 | [test_portaal_login.py::test_second_login_reuses_the_account](../tests/component/openinwoner/test_portaal_login.py) | A first login makes the account, known as one partij in Open Klant; a second login reuses the account. | core |  |

@@ -26,6 +26,7 @@ from podiumd_tests.bootstrap.steps import IDENTITIES
 from podiumd_tests.json_data import section
 from podiumd_tests.openinwoner import OI_TESTSCRIPT
 from podiumd_tests.openinwoner import PORTAAL
+from podiumd_tests.openinwoner import USER_MENU
 from podiumd_tests.openinwoner import add_page
 from podiumd_tests.openinwoner import kvk_api_root
 from podiumd_tests.openinwoner import openklant_settings
@@ -143,7 +144,7 @@ def test_profile_shows_the_brp_data(
 
 def open_user_menu(page: Page) -> Locator:
     """Open the logged-in user's menu in the header; return it."""
-    menu = page.locator("nav.primary-navigation__authenticated")
+    menu = page.locator(USER_MENU)
     menu.locator("button").first.click()
     return menu
 
