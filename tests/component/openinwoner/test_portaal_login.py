@@ -164,7 +164,10 @@ def fixture_new_inwoner2(
     need_bootstrap(INWONER2.name, "openinwoner-oidc-mock", "openinwoner-cms-pages")
     old = set_site_configuration(podiumd_env, email_verification_required=True, enable_notification_channel_choice=True)
     registry.add("Open Inwoner's SiteConfiguration", lambda: set_site_configuration(podiumd_env, **old))
-    delete_account(podiumd_env, INWONER2.attributes["bsn"][0])
+    bsn = INWONER2.attributes["bsn"][0]
+    delete_account(podiumd_env, bsn)
+    # The test registers the inwoner again, with a verified e-mail address and a channel choice.
+    registry.add(f"Open Inwoner account of {INWONER2.name}", lambda: delete_account(podiumd_env, bsn))
 
 
 # Switches e-mail verification on for every account without a verified address.

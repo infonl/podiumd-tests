@@ -179,7 +179,7 @@ def test_inwoners_zaak_is_in_mijn_zaken(
     need_bootstrap: Callable[..., None],
     screen: str,
 ) -> None:
-    """Mijn zaken lists the inwoner's zaak, offers the status filter and fits the screen width (TA int-21, reg-95, 61)."""
+    """Mijn zaken lists the inwoner's zaak, has the status filter and fits the screen (TA int-21, reg-95, 61)."""
     need_bootstrap(INWONER.name, *oi.MIJN_ZAKEN_WIRING)
     zaak = oi.portal_zaak(openzaak, registry, parts)
     oi.mijn_zaken_login(page, podiumd_env)
@@ -207,8 +207,7 @@ def test_inwoners_zaak_is_in_mijn_zaken(
 @pytest.mark.source(PORTAAL, "Een bedrijf kan met een PC filteren in zijn zakenoverzicht.")
 @pytest.mark.scenario("""
     Given an open and a closed zaak in Open Zaak of an inwoner or of a company's vestiging, and a second page of zaken
-    When the inwoner or company logs in to Open Inwoner with DigiD or eHerkenning
-    And searches Mijn zaken for each zaaknummer
+    When the inwoner or company logs in with DigiD or eHerkenning and searches Mijn zaken for each zaaknummer
     Then Mijn zaken lists both zaken
     And the status filter Lopende zaken lists only the open zaak, Afgeronde zaken only the closed one
     When the inwoner or company goes to the second page of Mijn zaken and reloads it
@@ -223,7 +222,7 @@ def test_open_and_closed_zaken_are_in_mijn_zaken(  # fixtures and a parameter
     need_bootstrap: Callable[..., None],
     who: str,
 ) -> None:
-    """Mijn zaken lists open and closed zaken, filters them on status, and a reload keeps its second page (TA int-141)."""
+    """Mijn zaken lists open and closed zaken, filters on status; a reload keeps its second page (TA int-141)."""
     identity = oi.LOGINS[who][0]
     need_bootstrap(identity.name, *oi.MIJN_ZAKEN_WIRING)
     lopend = oi.portal_zaak(openzaak, registry, parts, identity)
@@ -535,7 +534,7 @@ def test_refused_file_type_cannot_be_uploaded(
     parts: ZaaktypeParts,
     need_bootstrap: Callable[..., None],
 ) -> None:
-    """The upload form keeps its button disabled for a file type outside the allowed list, such as .html (TA reg-178)."""
+    """The upload form keeps its button disabled for a file type outside the allowed list (.html; TA reg-178)."""
     need_bootstrap(INWONER.name, *oi.MIJN_ZAKEN_WIRING, "openinwoner-zaaktype-config")
     zaak = oi.portal_zaak(openzaak, registry, parts)
     oi.open_zaak_status(page, podiumd_env, zaak)

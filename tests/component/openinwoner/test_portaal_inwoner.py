@@ -146,8 +146,7 @@ def open_user_menu(page: Page) -> Locator:
 )
 @pytest.mark.source(OI_TESTSCRIPT, "F9 Bekijk als ingelogde inwoner een aantal reguliere pagina's.")
 @pytest.mark.scenario("""
-    Given the portal's pages, with Mijn Contactmomenten redirecting to Mijn vragen
-    And an inwoner logged in with DigiD
+    Given an inwoner logged in with DigiD, and Mijn Contactmomenten redirecting to Mijn vragen
     When the inwoner opens the user menu
     Then it offers Mijn profiel, and none of the portal's pages
     And the side navigation of Mijn zaken, Onderwerpen and the contact form lists the portal's pages
@@ -289,7 +288,7 @@ def test_mijn_vragen_answers(page: Page, podiumd_env: Environment, portal: str) 
 def test_page_heading_matches_its_menu_item(  # fixtures and parameters
     page: Page, podiumd_env: Environment, registry: ResourceRegistry, portal: str, path: str, words: str
 ) -> None:
-    """Each page's heading names what its menu item promises; the inbox has its breadcrumb on top (TA reg-163, reg-96)."""
+    """Each page's heading names what its menu item promises; the inbox has a breadcrumb on top (TA reg-163, 96)."""
     if path == INBOX["slug"]:
         add_page(podiumd_env, registry, INBOX)
         path = f"/{path}/"

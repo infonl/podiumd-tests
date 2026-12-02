@@ -99,7 +99,7 @@ def test_kcc_user_is_a_klantcontactmedewerker(kiss: requests.Session, urls: dict
 def test_kennisbank_user_may_only_search(
     kiss_session: Callable[[KeycloakUser], requests.Session], urls: dict[str, str]
 ) -> None:
-    """A Kennisbank-only user is no klantcontactmedewerker; KISS allows the search and refuses klantcontact and beheer."""
+    """A Kennisbank-only user is no klantcontactmedewerker: KISS allows the search, refuses klantcontact and beheer."""
     kiss, api = kiss_session(KISS_KENNISBANK), f"{urls['kiss']}/api"
     me = expect_status(kiss.get(f"{api}/me"), HTTPStatus.OK).json()
     assert (me["isLoggedIn"], me["isKcm"]) == (True, False)

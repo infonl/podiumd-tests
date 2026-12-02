@@ -89,7 +89,7 @@ def test_mijn_zaken_lists_only_zaken_the_inwoner_may_see(  # fixtures and a para
     need_bootstrap: Callable[..., None],
     who: str,
 ) -> None:
-    """Mijn zaken lists zaken without status and up to beperkt openbaar; it leaves out intern, vertrouwelijk and early ones."""
+    """Mijn zaken lists zaken without status and up to beperkt openbaar, not intern, vertrouwelijk or early ones."""
     identity = LOGINS[who][0]
     need_bootstrap(identity.name, *MIJN_ZAKEN_WIRING)
     types = ZaaktypeTypes(informatieobjecttypen=(parts.informatieobjecttype,))
