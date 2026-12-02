@@ -159,6 +159,7 @@ def test_make_inwoner_gives_an_existing_partij_the_addresses_and_restores_its_vo
 def test_random_phone_number_is_a_dutch_mobile_number_in_international_form():
     number = random_phone_number()
     assert number.startswith("+316")
+    assert number[4] not in "079"
     assert len(number) == 12
     assert number[1:].isdigit()
 

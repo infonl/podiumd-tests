@@ -24,6 +24,8 @@ if TYPE_CHECKING:
 _rng = random.SystemRandom()
 # A remainder of 10 has no single-digit check digit.
 _NO_CHECK_DIGIT = 10
+# Second digits of 06 numbers that libphonenumber accepts as Dutch mobile numbers; Open Inwoner refuses the others.
+_MOBILE_RANGES = "1234568"
 
 
 def random_bsn() -> str:
@@ -39,7 +41,7 @@ def random_bsn() -> str:
 
 def random_phone_number() -> str:
     """Return a random Dutch mobile number in international form, as OMC sends a national 06 number (+316)."""
-    return f"+316{secrets.randbelow(10**8):08d}"
+    return f"+316{secrets.choice(_MOBILE_RANGES)}{secrets.randbelow(10**7):07d}"
 
 
 def random_kvk_nummer() -> str:
