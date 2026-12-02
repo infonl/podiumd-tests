@@ -447,6 +447,15 @@ def fixture_productaanvraag_objecttype(  # noqa: WPS118  # fixture_<name> of fix
     return versioned_objecttype_url(podiumd_env, objecttypen, names.PRODUCTAANVRAAG_OBJECTTYPE)
 
 
+@pytest.fixture(name="bpmn_productaanvraagtype")
+def fixture_bpmn_productaanvraagtype(  # noqa: WPS118  # fixture_<name> of fixture bpmn_productaanvraagtype
+    need_bootstrap: Callable[..., None],
+) -> str:
+    """Return the productaanvraagtype ZAC starts zaken of the BPMN test zaaktype for."""
+    need_bootstrap("zac-bpmn-process", "zac-bpmn-productaanvraag")
+    return names.BPMN_PRODUCTAANVRAAGTYPE
+
+
 @pytest.fixture(name="ontvangstbevestiging")
 def fixture_ontvangstbevestiging(
     zac: requests.Session, podiumd_env: Environment, need_bootstrap: Callable[..., None]

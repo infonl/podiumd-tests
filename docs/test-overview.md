@@ -13,13 +13,13 @@ component and integration, without and with the destructive tests; the test suit
 | --- | --- | --- | --- |
 | smoke | 247 | 45 | 12 |
 | component | 1060 | 616 | 83 |
-| integration | 271 | 158 | 38 |
+| integration | 273 | 159 | 40 |
 | perf | 80 | 9 | 0 |
-| **full tier** | **1463** | **756** | **100** |
+| **full tier** | **1465** | **757** | **102** |
 | **chaos tier** | **115** | **63** | **33** |
-| **test suite** | **1658** | **828** | **133** |
+| **test suite** | **1660** | **829** | **135** |
 
-Unit tests (`unit_tests/`, functions): 1139. Perf endpoints (`perf/runs.py`): 32.
+Unit tests (`unit_tests/`, functions): 1144. Perf endpoints (`perf/runs.py`): 32.
 
 ## Per area
 
@@ -93,7 +93,7 @@ Unit tests (`unit_tests/`, functions): 1139. Perf endpoints (`perf/runs.py`): 32
 | integration | portaal_samenwerken | 2 | 1 |
 | integration | portaal_zaken | 18 | 13 |
 | integration | portaal_zichtbaarheid | 4 | 2 |
-| integration | productaanvraag | 9 | 9 |
+| integration | productaanvraag | 11 | 10 |
 | integration | productaanvraag_bevestiging | 6 | 5 |
 | integration | productaanvraag_fouten | 6 | 5 |
 | integration | productaanvraag_inbox | 4 | 4 |
@@ -111,7 +111,7 @@ The origin of each test's first source marker (`sources.ORIGINS`).
 | Origin | Tests |
 | --- | --- |
 | DS | 11 |
-| Dimpact | 25 |
+| Dimpact | 28 |
 | EX | 19 |
 | Jira | 7 |
 | MK | 45 |
@@ -121,7 +121,7 @@ The origin of each test's first source marker (`sources.ORIGINS`).
 | POO | 10 |
 | PZW | 46 |
 | TA | 289 |
-| ZAC | 11 |
+| ZAC | 10 |
 | draaiboek | 81 |
 | external | 216 |
 | hosting | 40 |
@@ -196,6 +196,7 @@ Ids of infonl/podiumd-known-issues.
 | podiumd-chart-49 | 1 |
 | podiumd-chart-56 | 11 |
 | podiumd-chart-57 | 2 |
+| podiumd-chart-59 | 2 |
 | zaakbrug-5 | 2 |
 | zac-3 | 1 |
 | zac-7 | 1 |

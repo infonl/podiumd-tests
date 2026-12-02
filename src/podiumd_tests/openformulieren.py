@@ -7,6 +7,7 @@ import re
 import secrets
 
 from http import HTTPStatus
+from itertools import starmap
 from typing import TYPE_CHECKING
 from typing import cast
 
@@ -417,8 +418,14 @@ def make_form(  # noqa: PLR0913, PLR0917  # mirrors the snippet's parameters
     registry.add_snippet(f"form {slug}", env.kube, deployment, "openformulieren_form", _removal(slug))
 
 
-# The authenticated BSN in Open Formulieren's registration templates.
-AUTH_BSN = "{{ variables.auth_bsn }}"
+# Per login method, the logged-in user as betrokkene in Open Formulieren's registration templates.
+LOGIN_BETROKKENEN = {
+    "digid_oidc": {"inpBsn": "{{ variables.auth_bsn }}"},
+    "eherkenning_oidc": {
+        "kvkNummer": "{{ variables.auth_kvk }}",
+        "vestigingsNummer": "{{ variables.auth_context_branch_number }}",
+    },
+}
 
 
 # The productaanvraag's pdf and bijlagen: the documents Open Formulieren stored in the Documenten API.
@@ -430,22 +437,27 @@ def productaanvraag_registration(
     objecttype: str,
     aanvraagtype: str,
     *,
-    auth_initiator: bool = False,
+    login: str = "",
     documenttype: tuple[str, str, str] | None = None,
+    **fields: str,
 ) -> dict[str, object]:
     """Return a registration of a productaanvraag in Objecten, with Open Formulieren's productaanvraag template.
 
-    auth_initiator: the logged-in inwoner's BSN as initiator in betrokkenen, which ZAC 5.12 reads it from.
+    login: the login method (LOGIN_BETROKKENEN) whose user is the initiator in betrokkenen, where ZAC 5.12 reads it.
     documenttype: (catalogus domein, rsin, informatieobjecttype omschrijving) of the form's PDF and uploads.
+    fields: further fields of the productaanvraag, each the template of its JSON value (json_of_variables).
     """
-    initiator = [{"inpBsn": AUTH_BSN, "rolOmschrijvingGeneriek": "initiator"}]
-    betrokkenen = f', "betrokkenen": {json.dumps(initiator)}' if auth_initiator else ""
+    betrokkenen = ""
+    if login:
+        initiator = {**LOGIN_BETROKKENEN[login], "rolOmschrijvingGeneriek": "initiator"}
+        betrokkenen = f', "betrokkenen": {json.dumps([initiator])}'
     documenten = DOCUMENTEN if documenttype else ""
     domein, rsin, omschrijving = documenttype or ("", "", "")
+    further = "".join(starmap(_template_field, fields.items()))
     content = (
         '{"bron": {"naam": "Open Formulieren", "kenmerk": "{{ submission.public_reference }}"},'
         f' "type": {json.dumps(aanvraagtype)}, "aanvraaggegevens": {{% json_summary %}}, "taal": "nld"'
-        f"{betrokkenen}{documenten}}}"
+        f"{betrokkenen}{documenten}{further}}}"
     )
     return {
         "backend": "objects_api",
@@ -464,6 +476,16 @@ def productaanvraag_registration(
             "iot_attachment": omschrijving,
         },
     }
+
+
+def _template_field(name: str, value: str) -> str:
+    return f", {json.dumps(name)}: {value}"
+
+
+def json_of_variables(**keys: str) -> str:
+    """Return the registration template of a JSON object whose fields get the values of these form variables."""
+    fields = [f"{json.dumps(field)}: {{% as_json variables.{key} %}}" for field, key in keys.items()]
+    return f"{{{', '.join(fields)}}}"
 
 
 def remove_form(env: Environment, slug: str) -> None:
@@ -485,6 +507,20 @@ def tagged_forms(env: Environment) -> list[str]:
 
 # A Form.io text field, shown in the submission's summary.
 OMSCHRIJVING = {"type": "textfield", "key": "omschrijving", "label": "Omschrijving", "showInSummary": True}
+
+
+def map_component(interaction: str) -> dict[str, object]:
+    """Return a Form.io map component, key locatie, with one interaction: marker, polyline or polygon."""
+    interactions = dict.fromkeys(("marker", "polyline", "polygon"), False)
+    return {
+        "type": "map",
+        "key": "locatie",
+        "label": "Locatie",
+        "useConfigDefaultMapSettings": True,
+        "interactions": {**interactions, interaction: True},
+    }
+
+
 # A Form.io file field of one upload of at most 20 kB.
 BIJLAGE: dict[str, object] = {
     "type": "file",

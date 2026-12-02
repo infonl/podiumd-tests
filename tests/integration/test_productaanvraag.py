@@ -25,13 +25,14 @@ from podiumd_tests.bootstrap import names
 from podiumd_tests.bootstrap.bpmn import bpmn_link
 from podiumd_tests.bootstrap.bpmn import link_assignment
 from podiumd_tests.bootstrap.bpmn import uuid_of
+from podiumd_tests.defects import DefectSymptomError
 from podiumd_tests.defects import symptom
 from podiumd_tests.json_data import section
 from podiumd_tests.json_data import strings
 from podiumd_tests.responses import expect_status
+from podiumd_tests.seed import openzaak as openzaak_seed
 from podiumd_tests.seed.objecten import created_notificatie
 from podiumd_tests.seed.objecten import expect_kvk_vestiging_refused
-from podiumd_tests.seed.objecten import forget_productaanvraag
 from podiumd_tests.seed.objecten import make_productaanvraag
 from podiumd_tests.seed.openklant import klantcontacten_about
 from podiumd_tests.seed.openklant import make_submission_contact
@@ -39,6 +40,7 @@ from podiumd_tests.seed.openklant import onderwerpobjecten_about
 from podiumd_tests.seed.openzaak import ZAKEN
 from podiumd_tests.seed.openzaak import make_document
 from podiumd_tests.seed.openzaak import zaaktype_parts
+from podiumd_tests.sources import regressietestscript
 from podiumd_tests.wait import wait_until
 from podiumd_tests.zac import E_FORMULIER
 from podiumd_tests.zac import NOTIFICATION_TIMEOUT
@@ -47,12 +49,10 @@ from podiumd_tests.zac import PRODUCTAANVRAAG_SOURCE
 from podiumd_tests.zac import PRODUCTAANVRAAG_TIMEOUT
 from podiumd_tests.zac import assignment
 from podiumd_tests.zac import deliver_notificatie
-from podiumd_tests.zac import end_process_at_cleanup
 from podiumd_tests.zac import read_zaak
 from podiumd_tests.zac import zaak_historie
 from podiumd_tests.zac_documents import inbox_documenten
 from podiumd_tests.zac_search import wait_in_werkvoorraad
-from podiumd_tests.zac_taken import open_task
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -102,14 +102,46 @@ def test_productaanvraag_becomes_a_zaak(
     aanvraag.productaanvraag_zaak(openzaak_productaanvraag, registry, kenmerk)
 
 
+# Latitude first, as Open Formulieren's map component writes it; GeoJSON has longitude first.
+PUNT = {"type": "Point", "coordinates": [52.36673, 4.89316]}
+# A Form.io text area, shown in the submission's summary.
+TOELICHTING = {"type": "textarea", "key": "toelichting", "label": "Toelichting", "showInSummary": True}
+# A line and a polygon on the map, with the map interaction that draws them.
+VORMEN = {
+    "polyline": {"type": "LineString", "coordinates": [[52.36673, 4.89316], [52.37, 4.9]]},
+    "polygon": {
+        "type": "Polygon",
+        "coordinates": [[[52.36673, 4.89316], [52.37, 4.9], [52.37, 4.89316], [52.36673, 4.89316]]],
+    },
+}
+
+
+LIJN_EN_VLAK = (
+    "[podiumd-chart-59] the Productaanvraag-Dimpact objecttype (podiumd chart 4.10.0 to 4.11.0) allows only a Point"
+    " as zaakgegevens.geometry: Objecten refuses a line or polygon (400) and ZAC 5.13.0 takes only a Point;"
+    " not yet reported upstream"
+)
+
+
 @pytest.mark.tc("FB-008")
 @pytest.mark.requires("openformulieren")
 @pytest.mark.source("draaiboek FB-008", "A new form can be set up that links to ZAC.")
 @pytest.mark.source("ZAC features/3-open-formulieren.feature", "A submitted form becomes a zaak in ZAC's werkvoorraad.")
+@pytest.mark.source(regressietestscript("Formulier"), "Een formulier (ingevuld door een burger) leidt tot een zaak ZAC")
+@pytest.mark.source(
+    regressietestscript("Formulier"),
+    '"Toelichting" zaak moet dynamisch gevuld kunnen worden op basis van formuliergegevens',
+)
+@pytest.mark.source(
+    regressietestscript("Formulier"), "Er kan een locatie van de aanvraag worden meegegeven in het formulier, punt"
+)
+@pytest.mark.source(regressietestscript("Formulier"), "Doorgegeven data worden in de ZAC overgenomen.")
 @pytest.mark.scenario("""
     Given a new form in Open Formulieren that registers a productaanvraag in Objecten
-    When an inwoner submits the form
-    Then ZAC starts a zaak for it in Open Zaak
+    And takes the zaak's toelichting and location from the form
+    When an inwoner submits the form with a toelichting and a point on the map
+    Then ZAC starts a zaak for it in Open Zaak with that toelichting and point, in the zaaktype's first status
+    And ZAC shows the filled-in values as zaakdata
     And the zaak is in ZAC's werkvoorraad
 """)
 def test_new_form_becomes_a_zac_zaak(
@@ -117,49 +149,87 @@ def test_new_form_becomes_a_zac_zaak(
     http: requests.Session,
     zac: requests.Session,
     objecten: ApiClient,
+    openzaak: ApiClient,
     openzaak_productaanvraag: ApiClient,
     registry: ResourceRegistry,
     productaanvraagtype: str,
     productaanvraag_objecttype: str,
 ) -> None:
-    """A new form registered as a productaanvraag in Objecten, as the gemeente sets it up, makes ZAC start a zaak."""
-    slug = registry.tagged("zac-formulier")
-    registration = formulier.productaanvraag_registration(podiumd_env, productaanvraag_objecttype, productaanvraagtype)
-    formulier.make_form(podiumd_env, registry, slug, [formulier.OMSCHRIJVING], registration)
-    status = formulier.submit(
-        podiumd_env, http, registry, slug, {"omschrijving": slug}, timeout=PRODUCTAANVRAAG_TIMEOUT
+    """A new form registered as a productaanvraag makes ZAC start a zaak with its toelichting, point, zaakdata and status.
+
+    The status is the zaaktype's first statustype.
+    """
+    zaakgegevens = formulier.json_of_variables(toelichting="toelichting", geometry="locatie")
+    registration = formulier.productaanvraag_registration(
+        podiumd_env, productaanvraag_objecttype, productaanvraagtype, zaakgegevens=zaakgegevens
     )
+    slug = registry.tagged("zac-formulier")
+    toelichting = f"{slug} toelichting"
+    components = [formulier.OMSCHRIJVING, TOELICHTING, formulier.map_component("marker")]
+    data: dict[str, object] = {"omschrijving": slug, "toelichting": toelichting, "locatie": PUNT}
+    status = aanvraag.submit_form_aanvraag(podiumd_env, http, objecten, registry, registration, components, data)
     kenmerk = str(status["publicReference"])
-    forget_productaanvraag(objecten, registry, kenmerk)
     zaak = aanvraag.productaanvraag_zaak(openzaak_productaanvraag, registry, kenmerk)
+    assert f"{kenmerk!r}. {toelichting}" in str(zaak["toelichting"])
+    assert section(zaak, "zaakgeometrie") == aanvraag.zaakgeometrie(PUNT)
+    shown = read_zaak(zac, podiumd_env.profile.urls["zac"], str(zaak["uuid"]))
+    zaakdata = section(shown, "zaakdata")
+    assert (zaakdata.get("omschrijving"), zaakdata.get("toelichting")) == (slug, toelichting)
+    intake = zaaktype_parts(openzaak, openzaak.get(str(zaak["zaaktype"]))).statustypen[0]
+    assert section(shown, "status").get("naam") == intake["omschrijving"]
     wait_in_werkvoorraad(zac, podiumd_env.profile.urls["zac"], zaak)
 
 
-# The first user task of podiumd-tests' BPMN process; ZAC starts the process after it handled the productaanvraag.
-INTAKE = "Intake"
+@pytest.mark.xfail(strict=True, raises=DefectSymptomError, reason=LIJN_EN_VLAK)
+@pytest.mark.requires("openformulieren")
+@pytest.mark.source(
+    regressietestscript("Formulier"), "Er kan een locatie van de aanvraag worden meegegeven in het formulier, lijn"
+)
+@pytest.mark.source(
+    regressietestscript("Formulier"), "Er kan een locatie van de aanvraag worden meegegeven in het formulier, polygoon"
+)
+@pytest.mark.parametrize("interaction", list(VORMEN))
+@pytest.mark.scenario("""
+    Given a new form in Open Formulieren that registers a productaanvraag in Objecten
+    And takes the zaak's location from a map on which the inwoner draws a line or a polygon
+    When an inwoner submits the form with a line or a polygon
+    Then the productaanvraag is registered in Objecten
+    And ZAC starts a zaak in Open Zaak with that line or polygon as location
+""")
+def test_line_or_polygon_from_a_form_becomes_the_zaak_location(  # fixtures
+    podiumd_env: Environment,
+    http: requests.Session,
+    objecten: ApiClient,
+    openzaak_productaanvraag: ApiClient,
+    registry: ResourceRegistry,
+    productaanvraagtype: str,
+    productaanvraag_objecttype: str,
+    interaction: str,
+) -> None:
+    """A line or polygon drawn on the form's map reaches the zaak's zaakgeometrie through Objecten and ZAC."""
+    registration = formulier.productaanvraag_registration(
+        podiumd_env,
+        productaanvraag_objecttype,
+        productaanvraagtype,
+        zaakgegevens=formulier.json_of_variables(geometry="locatie"),
+    )
+    data: dict[str, object] = {"omschrijving": registry.tagged(f"zac-{interaction}"), "locatie": VORMEN[interaction]}
+    components = [formulier.OMSCHRIJVING, formulier.map_component(interaction)]
+    status = aanvraag.submit_form_aanvraag(
+        podiumd_env, http, objecten, registry, registration, components, data, registers=False
+    )
+    with symptom():
+        formulier.wait_for_registration(podiumd_env, str(status["submission"]), timeout=PRODUCTAANVRAAG_TIMEOUT)
+    zaak = aanvraag.productaanvraag_zaak(openzaak_productaanvraag, registry, str(status["publicReference"]))
+    assert section(zaak, "zaakgeometrie") == aanvraag.zaakgeometrie(VORMEN[interaction])
+
+
 # The length of a zaak's toelichting in the ZGW APIs; ZAC cuts a productaanvraag's to it.
 TOELICHTING_MAX = 1000
 # The historie's name of the system user ZAC handles productaanvragen as (LoggedInUserProvider.PRODUCTAANVRAAG_GEBRUIKER).
 PRODUCTAANVRAAG_GEBRUIKER = "Productaanvraag"
 # The KvK test company a productaanvraag names as betrokkene.
 BEDRIJF = KVK_RECHTSVORMEN["bv"]
-
-
-@pytest.fixture(name="bpmn_productaanvraagtype")
-def fixture_bpmn_productaanvraagtype(need_bootstrap: Callable[..., None]) -> str:
-    """Return the productaanvraagtype ZAC starts zaken of the BPMN test zaaktype for."""
-    need_bootstrap("zac-bpmn-process", "zac-bpmn-productaanvraag")
-    return names.BPMN_PRODUCTAANVRAAGTYPE
-
-
-def handled_zaak(
-    zac: requests.Session, zac_url: str, openzaak: ApiClient, registry: ResourceRegistry, kenmerk: str
-) -> JsonObject:
-    """Return the BPMN zaak ZAC starts for the productaanvraag, once ZAC has handled it (its process started)."""
-    zaak = aanvraag.productaanvraag_zaak(openzaak, registry, kenmerk)
-    end_process_at_cleanup(zac, zac_url, registry, zaak)
-    open_task(zac, zac_url, str(zaak["uuid"]), INTAKE)
-    return zaak
 
 
 @pytest.mark.source(PRODUCTAANVRAAG_SOURCE, "ZAC adds the productaanvraag's betrokkenen as rollen of their roltype.")
@@ -196,7 +266,7 @@ def test_betrokkenen_of_a_productaanvraag_become_rollen(
     make_productaanvraag(
         objecten, registry, productaanvraag_objecttype, bpmn_productaanvraagtype, kenmerk, betrokkenen=genoemd
     )
-    zaak = handled_zaak(zac, urls["zac"], openzaak, registry, kenmerk)
+    zaak = aanvraag.handled_zaak(zac, urls["zac"], openzaak, registry, kenmerk)
     assert aanvraag.productaanvraag_rollen(openzaak, zaak) == {
         ("initiator", "natuurlijk_persoon", EREBOS),
         ("belanghebbende", "natuurlijk_persoon", KIERKEGAARD),
@@ -241,13 +311,14 @@ def test_company_betrokkene_at_vestiging_level_becomes_a_rol(  # fixtures
         make_productaanvraag(
             objecten, registry, productaanvraag_objecttype, bpmn_productaanvraagtype, kenmerk, betrokkenen=[betrokkene]
         )
-    zaak = handled_zaak(zac, urls["zac"], openzaak, registry, kenmerk)
+    zaak = aanvraag.handled_zaak(zac, urls["zac"], openzaak, registry, kenmerk)
     rollen = openzaak.list(f"{ZAKEN}/rollen", {"zaak": str(zaak["url"])})
     vestigingen = [section(rol, "betrokkeneIdentificatie").get("vestigingsNummer") for rol in rollen]
     assert KVK_TEST_VESTIGING in vestigingen
 
 
 @pytest.mark.source(PRODUCTAANVRAAG_SOURCE, "ZAC takes the zaak's details, location and documents from the aanvraag.")
+@pytest.mark.source(regressietestscript("Formulier"), "Doorgegeven data worden in de ZAC overgenomen.")
 @pytest.mark.source(
     PRODUCTAANVRAAG_FLOW, "Steps 2.3 to 2.6: ZAC links the productaanvraag, its PDF and its bijlagen to the zaak."
 )
@@ -257,6 +328,7 @@ def test_company_betrokkene_at_vestiging_level_becomes_a_rol(  # fixtures
     And one bijlage has an informatieobjecttype the zaaktype does not have
     Then ZAC starts a zaak with that omschrijving and location, and the toelichting after the kenmerk, cut at 1000
     And the zaak came in through E-formulier and has the zaaktype's groep and default behandelaar
+    And it is registered and started today, with the fatale datum, streefdatum and vertrouwelijkheid of its zaaktype
     And the PDF, the other bijlage and the productaanvraag are each linked to the zaak once
     And the bijlage of the other informatieobjecttype stays in the Inbox documenten
     And the zaak's historie names the Productaanvraag system user for these steps
@@ -272,7 +344,10 @@ def test_productaanvraag_zaak_takes_the_details_and_documents(
     bpmn_zaaktype: JsonObject,
     parts: ZaaktypeParts,
 ) -> None:
-    """The zaak has the aanvraag's omschrijving, toelichting, point and documents, kanaal E-formulier and the link's assignment."""
+    """The zaak has the aanvraag's omschrijving, toelichting, point and documents, kanaal E-formulier and the link's assignment.
+
+    Its dates and vertrouwelijkheid follow the zaaktype.
+    """
     kenmerk = registry.tagged("gegevens")
     informatieobjecttype = zaaktype_parts(openzaak, bpmn_zaaktype).informatieobjecttype
     pdf = make_document(openzaak, registry, informatieobjecttype, bestandsnaam="aanvraag.pdf")
@@ -280,12 +355,7 @@ def test_productaanvraag_zaak_takes_the_details_and_documents(
     # The test zaaktype's informatieobjecttype, which the BPMN test zaaktype does not have.
     vreemd = make_document(openzaak, registry, parts.informatieobjecttype, titel=f"{kenmerk}-vreemd")
     toelichting = "toelichting van de aanvrager ".ljust(TOELICHTING_MAX, "x")
-    # Latitude first, as Open Formulieren's map component writes it; GeoJSON has longitude first.
-    zaakgegevens = {
-        "omschrijving": kenmerk,
-        "toelichting": toelichting,
-        "geometry": {"type": "Point", "coordinates": [52.36673, 4.89316]},
-    }
+    zaakgegevens = {"omschrijving": kenmerk, "toelichting": toelichting, "geometry": PUNT}
     created = make_productaanvraag(
         objecten,
         registry,
@@ -296,11 +366,17 @@ def test_productaanvraag_zaak_takes_the_details_and_documents(
         pdf=pdf["url"],
         bijlagen=[bijlage["url"], vreemd["url"]],
     )
-    zaak = handled_zaak(zac, urls["zac"], openzaak, registry, kenmerk)
+    zaak = aanvraag.handled_zaak(zac, urls["zac"], openzaak, registry, kenmerk)
     assert (zaak["omschrijving"], zaak["communicatiekanaalNaam"]) == (kenmerk, E_FORMULIER)
+    start, servicenorm = str(zaak["startdatum"]), bpmn_zaaktype.get("servicenorm")
+    assert (zaak["registratiedatum"], start) == (openzaak_seed.today(), openzaak_seed.today())
+    fatale_datum = openzaak_seed.after_period(start, str(bpmn_zaaktype["doorlooptijd"]))
+    streefdatum = openzaak_seed.after_period(start, str(servicenorm)) if servicenorm else None
+    assert (zaak["uiterlijkeEinddatumAfdoening"], zaak.get("einddatumGepland")) == (fatale_datum, streefdatum)
+    assert zaak["vertrouwelijkheidaanduiding"] == bpmn_zaaktype["vertrouwelijkheidaanduiding"]
     assert len(str(zaak["toelichting"])) == TOELICHTING_MAX
     assert f"{kenmerk!r}. {toelichting[:100]}" in str(zaak["toelichting"])
-    assert section(zaak, "zaakgeometrie") == {"type": "Point", "coordinates": [4.89316, 52.36673]}
+    assert section(zaak, "zaakgeometrie") == aanvraag.zaakgeometrie(PUNT)
     link = bpmn_link(zac, urls["zac"], uuid_of(bpmn_zaaktype["url"]))
     assert link is not None
     assigned = assignment(read_zaak(zac, urls["zac"], str(zaak["uuid"])))
@@ -366,7 +442,7 @@ def test_form_pdf_and_bijlage_become_documents_of_the_zaak(  # fixtures
     )
     kenmerk = str(status["publicReference"])
     stored = aanvraag.registered_productaanvraag(objecten, registry, kenmerk)
-    zaak = handled_zaak(zac, urls["zac"], openzaak, registry, kenmerk)
+    zaak = aanvraag.handled_zaak(zac, urls["zac"], openzaak, registry, kenmerk)
     pdf, bijlagen = str(stored.get("pdf")), strings(stored.get("bijlagen"))
     links = openzaak.list(f"{ZAKEN}/zaakinformatieobjecten", {"zaak": str(zaak["url"])})
     linked = {str(link["informatieobject"]): openzaak.get(str(link["informatieobject"])) for link in links}
@@ -438,7 +514,7 @@ def test_zaakspecifiek_e_mail_address_stays_when_the_initiator_changes(
     adres = f"{kenmerk}@example.invalid"
     make_submission_contact(openklant, registry, kenmerk, adres)
     make_productaanvraag(objecten, registry, productaanvraag_objecttype, bpmn_productaanvraagtype, kenmerk)
-    zaak = handled_zaak(zac, urls["zac"], openzaak, registry, kenmerk)
+    zaak = aanvraag.handled_zaak(zac, urls["zac"], openzaak, registry, kenmerk)
     uuid = str(zaak["uuid"])
     aanvraag.zaak_with_contactgegevens(zac, urls["zac"], uuid)
     # ZAC needs a toelichting to replace an initiator.
@@ -473,5 +549,5 @@ def test_repeated_notifications_start_one_zaak(
     created = make_productaanvraag(objecten, registry, productaanvraag_objecttype, bpmn_productaanvraagtype, kenmerk)
     statuses = deliver_notificatie(podiumd_env, created_notificatie(created), 3)
     assert statuses == [HTTPStatus.NO_CONTENT for _ in range(3)]
-    handled_zaak(zac, urls["zac"], openzaak, registry, kenmerk)
+    aanvraag.handled_zaak(zac, urls["zac"], openzaak, registry, kenmerk)
     assert len(aanvraag.productaanvraag_zaken(openzaak, kenmerk)) == 1
