@@ -239,6 +239,7 @@ def by_message(entries: list[Entry], *, named: bool = True) -> list[str]:
 # Known-defect reasons start with their bug report id, e.g. "[open-zaak-1] ...".
 REPORT_ID = re.compile(r"^\[([a-z0-9-]+)\]")
 STRICT_XPASS = "[XPASS(strict)] "
+NO_REPORT_ID = "no report id"
 
 
 def _shown_first(report: tuple[str, list[bool]]) -> tuple[bool, str]:
@@ -246,14 +247,31 @@ def _shown_first(report: tuple[str, list[bool]]) -> tuple[bool, str]:
     return all(report[1]), report[0]
 
 
+def defect_outcomes(details: Details) -> dict[str, list[bool]]:
+    """Per bug report id, per test whether its defect showed: xfailed or a failure naming the id; not an XPASS.
+
+    An xfail or XPASS without an id counts under NO_REPORT_ID; a plain failure without one is no known defect.
+    """
+    shown: dict[str, list[bool]] = {}
+
+    def add(message: str, *, showed: bool) -> None:
+        match = REPORT_ID.match(message)
+        shown.setdefault(match.group(1) if match else NO_REPORT_ID, []).append(showed)
+
+    for entry in details.xfailed:
+        add(entry.message, showed=True)
+    for entry in details.xpassed:
+        add(entry.message, showed=False)
+    for failure in details.failures:
+        message = failure.message.removeprefix(STRICT_XPASS)
+        if message != failure.message or REPORT_ID.match(message):
+            add(message, showed=message == failure.message)
+    return shown
+
+
 def known_defects(details: Details) -> list[str]:
     """Table rows per bug report: whether its tests still fail; reports whose defect did not show first."""
-    shown: dict[str, list[bool]] = {}
-    xpassed = [*details.xpassed, *(failure for failure in details.failures if failure.message.startswith(STRICT_XPASS))]
-    for entries, failed in ((details.xfailed, True), (xpassed, False)):
-        for entry in entries:
-            match = REPORT_ID.match(entry.message.removeprefix(STRICT_XPASS))
-            shown.setdefault(match.group(1) if match else "no report id", []).append(failed)
+    shown = defect_outcomes(details)
 
     def result(outcomes: list[bool]) -> str:
         if all(outcomes):

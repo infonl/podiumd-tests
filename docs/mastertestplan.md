@@ -42,4 +42,5 @@ Attributes the MTP gives less attention get some anyway, because a failure in th
 
 The MTP registers findings in Jira with the priorities Blokkerend, Hoog, Midden and Laag. podiumd-tests registers
 them as known issues, each with an id that the test's xfail marker names. The MTP's acceptance criteria for a
-release (no Blokkerend, at most 2 Hoog, at most 5 Midden open) can be checked against a run of the release candidate.
+release (no Blokkerend, at most 2 Hoog, at most 5 Midden open) are checked against runs of the release candidate by
+`podiumd-tests release-criteria` ([README](../README.md#release-criteria)).

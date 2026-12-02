@@ -11,7 +11,6 @@ import contextlib
 import inspect
 import io
 import json
-import re
 import sys
 
 from collections import Counter
@@ -27,6 +26,7 @@ from podiumd_tests.config import REPO_ROOT
 from podiumd_tests.flows import FLOWS
 from podiumd_tests.flows import LABELS
 from podiumd_tests.perf.runs import ENDPOINTS
+from podiumd_tests.results import REPORT_ID
 from podiumd_tests.scenarios import scenario
 from podiumd_tests.tiers import TIERS
 
@@ -42,7 +42,6 @@ FLOWS_OUT = REPO_ROOT / "docs" / "flows.md"
 TIER_ORDER = ("smoke", "component", "integration", "perf", "chaos")
 # tests/<tier>/<area>/<module>; a module straight under the tier is its own area.
 AREA_DEPTH = 4
-KNOWN_ISSUE = re.compile(r"^\[([a-z0-9-]+)\]")
 LINKS = (
     ("docs/flows.md", "per chain across components, its steps and the tests that follow it"),
     ("docs/draaiboek-coverage.md", "per case of the PodiumD test draaiboek, which test covers it"),
@@ -105,7 +104,7 @@ def case_of(item: pytest.Item) -> Case:
     sources = [str(marker.args[0]) for marker in item.iter_markers("source") if marker.args]
     origins = tuple(source.split()[0] for source in sources)
     reasons = [str(marker.kwargs.get("reason", "")) for marker in item.iter_markers("xfail")]
-    known_issues = tuple(found.group(1) for found in map(KNOWN_ISSUE.match, reasons) if found)
+    known_issues = tuple(found.group(1) for found in map(REPORT_ID.match, reasons) if found)
     name = getattr(item, "originalname", item.name)
     doc = inspect.getdoc(getattr(item, "function", None)) or ""
     return Case(
@@ -162,7 +161,8 @@ def issue_key(issue: str) -> tuple[str, int]:
     return component, int(number) if number.isdigit() else 0
 
 
-def _table(header: tuple[str, ...], rows: Iterable[tuple[object, ...]]) -> list[str]:
+def markdown_table(header: tuple[str, ...], rows: Iterable[tuple[object, ...]]) -> list[str]:
+    """Return a Markdown table's lines and a blank line; the cells are not escaped."""
     lines = [f"| {' | '.join(header)} |", f"|{' --- |' * len(header)}"]
     lines.extend(f"| {' | '.join(str(cell) for cell in row)} |" for row in rows)
     return [*lines, ""]
@@ -210,16 +210,16 @@ def render(cases: list[Case], unit_tests: int, perf_endpoints: int) -> str:
     by_issue = sorted(known_issues, key=issue_key)
     without_scenario = sum(not case.scenario for case in cases)
     lines = [HEADER, "## Per tier", ""]
-    lines += _table(("Tier", "Tests", "Scenarios", "Expected failures"), _tier_rows(cases, tiers))
+    lines += markdown_table(("Tier", "Tests", "Scenarios", "Expected failures"), _tier_rows(cases, tiers))
     lines += [
         f"Unit tests (`unit_tests/`, functions): {unit_tests}. Perf endpoints (`perf/runs.py`): {perf_endpoints}."
     ]
     lines += ["", "## Per area", ""]
-    lines += _table(("Tier", "Area", "Tests", "Scenarios"), _area_rows(cases, tiers))
+    lines += markdown_table(("Tier", "Area", "Tests", "Scenarios"), _area_rows(cases, tiers))
     lines += ["## Per source", "", "The origin of each test's first source marker (`sources.ORIGINS`).", ""]
-    lines += _table(("Origin", "Tests"), sorted(origins.items()))
+    lines += markdown_table(("Origin", "Tests"), sorted(origins.items()))
     lines += ["## Expected failures per known issue", "", "Ids of infonl/podiumd-known-issues.", ""]
-    lines += _table(("Known issue", "Tests"), [(issue, known_issues[issue]) for issue in by_issue])
+    lines += markdown_table(("Known issue", "Tests"), [(issue, known_issues[issue]) for issue in by_issue])
     lines += [f"Tests without a scenario: {without_scenario}.", ""]
     lines += ["## Coverage elsewhere", ""]
     lines += [f"- {_link(path, path)}: {what}." for path, what in LINKS]
@@ -304,7 +304,7 @@ def _flow_section(name: str, of_flow: list[Case]) -> list[str]:
     lines += [f"- {line.strip()}" for line in steps.splitlines() if line.strip()]
     lines.append("")
     rows = [_test_row(runs) for _, runs in sorted(by_test.items())]
-    return lines + _table(("Test", "Checks", "Tier", "Known issue"), rows)
+    return lines + markdown_table(("Test", "Checks", "Tier", "Known issue"), rows)
 
 
 def _gaps() -> list[str]:
@@ -327,7 +327,7 @@ def render_flows(cases: list[Case]) -> str:
     sections = [line for item in of_flows.items() for line in _flow_section(*item)]
     in_flow = {case.module for case in cases if case.flows}
     unassigned = sorted({case.module for case in cases if case.tier == "integration"} - in_flow)
-    lines = [FLOWS_HEADER, *_table(("Flow", "Marker", "Scenarios", "Tests"), rows), *sections]
+    lines = [FLOWS_HEADER, *markdown_table(("Flow", "Marker", "Scenarios", "Tests"), rows), *sections]
     lines += [
         "## Not covered by tests",
         "",

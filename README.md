@@ -84,8 +84,8 @@ podiumd-tests run --env <name> --tier smoke   # results in results/<YYYY-MM>/<ru
    `podiumd-tests sweep --env <name>` deletes what it left behind. When an
    environment no longer needs testing, `podiumd-tests unbootstrap --env <name>`.
 
-Exit codes: 0 pass, 1 test failures (check-env: a finding), 2 configuration or preflight error,
-3 tier not allowed for the environment, 4 environment locked by another run.
+Exit codes: 0 pass, 1 test failures (check-env: a finding; release-criteria: not met), 2 configuration or
+preflight error, 3 tier not allowed for the environment, 4 environment locked by another run.
 
 ## Which command answers what
 
@@ -97,6 +97,7 @@ In the order of a first run against an environment:
 | `doctor --env <name>` | Can podiumd-tests run here: kube access, every URL and secret, the bootstrapped test users? | no |
 | `check-env --env <name>` | Is the environment healthy and set up right? See [check-env](#check-env). | no |
 | `standards --env <name>` | Does each workload meet the PodiumD hosting standards? See [standards](#standards). | no |
+| `release-criteria RUN…` | Do a release candidate's runs meet the Mastertestplan's acceptance criteria? See [release-criteria](#release-criteria). | no |
 | `estate-profile export`, `check`, `report` | Does an estate have a setting that a known upgrade hazard needs? See [estate-profile](#estate-profile). | no |
 | `estate-profile apply`, `restore` | Give a test environment an estate profile's Keycloak master settings, and undo it. | yes: Keycloak master realm |
 | `lock status`, `break` | Who holds the environment's lock; `break` removes a podiumd-tests hold. See [lock](#lock). | `break`: the lock |
@@ -136,6 +137,20 @@ with its COMP number: no literal secrets, probes, a startup probe, memory limits
 filesystem, 2 or more replicas, a PodDisruptionBudget, spread over nodes and an autoscaler. `--output <file>` writes
 it to a Markdown file. The standards and the results per component live in the private podiumd-known-issues
 repository, `hosting-standards/`.
+
+### release-criteria
+
+Needs first: the candidate's results folders and a checkout of podiumd-known-issues (default
+`../podiumd-known-issues`).
+
+`release-criteria RUN [RUN…]` tells whether runs of a release candidate meet the acceptance criteria of Dimpact's
+Mastertestplan PodiumD (v1.3, ch. 4): no open finding Blokkerend, at most 2 Hoog, at most 5 Midden. A finding is open
+when a run shows its known-issue id: an xfail, or a failure naming the id. Its priority comes from the severity in
+the index (Critical Blokkerend, High Hoog, Medium Midden, Low and Info Laag), one lower in the section Mitigated. RUN
+is a results folder or its run id; `--format md` writes Markdown for a release note. A Hoog finding also needs impact,
+plan, workaround and the acceptant's OK recorded; the output says only whether the index records a fix or next step.
+It also lists the ids that did not show, and the open ids of the index that no run tested; neither counts. Exit 0
+meets, 1 does not meet, 2 an id not in the index or a missing file.
 
 ### estate-profile
 

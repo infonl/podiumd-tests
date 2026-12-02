@@ -3,6 +3,7 @@
 Exit codes: 0 pass, 1 test failures, 2 configuration or preflight error,
 3 tier not allowed for the environment, 4 another agent holds the environment's lock.
 check-env: 1 a finding.
+release-criteria: 1 the criteria are not met.
 estate-profile check and report: 1 action needed. estate-profile apply and restore: 2 invalid profile, refused
 environment or lock held, 3 Keycloak admin access failed, 4 state file missing or unreadable.
 """
@@ -26,6 +27,7 @@ import pytest
 import yaml
 
 from podiumd_tests import check_env
+from podiumd_tests import components
 from podiumd_tests import config
 from podiumd_tests import doctor
 from podiumd_tests import estate_profile
@@ -34,6 +36,7 @@ from podiumd_tests import gateway
 from podiumd_tests import hygiene
 from podiumd_tests import json_data
 from podiumd_tests import lock
+from podiumd_tests import release_criteria
 from podiumd_tests import release_rules
 from podiumd_tests import results
 from podiumd_tests import tiers
@@ -47,8 +50,6 @@ from podiumd_tests.bootstrap.steps import STEPS
 from podiumd_tests.capabilities import CLUSTER
 from podiumd_tests.ci import group
 from podiumd_tests.ci import publish_summary
-from podiumd_tests.components import COMPONENTS
-from podiumd_tests.components import component_for_host
 from podiumd_tests.environment import Environment
 from podiumd_tests.kube import Kube
 from podiumd_tests.kube import KubeError
@@ -156,7 +157,7 @@ def draft_profile(estate: str, context: str, namespace: str, hosts: list[str], s
     """Draft profile from the cluster's hosts; smoke-only until reviewed."""
     urls: dict[str, str] = {}
     for host in hosts:
-        component = component_for_host(host)
+        component = components.component_for_host(host)
         if component and component not in urls:
             urls[component] = f"{scheme}://{host}"
     return {
@@ -178,13 +179,13 @@ def cmd_env_init(args: argparse.Namespace) -> int:
         return EXIT_CONFIG
     kube = Kube(args.context, args.namespace)
     hosts = ingress_hosts(kube)
-    if not any(component_for_host(host) for host in hosts):
+    if not any(components.component_for_host(host) for host in hosts):
         hosts = configured_hosts(kube)
     draft = draft_profile(args.estate, args.context, args.namespace, hosts, args.scheme)
     header = "# Draft from `podiumd-tests env init`; review urls, add secrets and allowed_tiers.\n"
     target.parent.mkdir(parents=True, exist_ok=True)
     target.write_text(header + yaml.safe_dump(draft, sort_keys=False), encoding="utf-8")
-    unmapped = [host for host in hosts if component_for_host(host) is None]
+    unmapped = [host for host in hosts if components.component_for_host(host) is None]
     print(f"wrote {target} ({len(draft['urls'])} component URLs)")  # pyright: ignore[reportArgumentType]
     if unmapped:
         print(f"hosts not mapped to a component: {', '.join(unmapped)}")
@@ -549,7 +550,7 @@ def selected_steps(names: list[str] | None) -> tuple[Step, ...]:
 def _versions(env: Environment) -> dict[str, str]:
     """Return the deployed components' versions for run.json; none when the cluster is unreachable."""
     try:
-        found = workloads.component_versions(env, sorted(COMPONENTS))
+        found = workloads.component_versions(env, sorted(components.COMPONENTS))
     except KubeError:
         return {}
     return {name: ".".join(map(str, version)) for name, version in found.items()}
@@ -653,6 +654,20 @@ def cmd_check_env(args: argparse.Namespace) -> int:
     results.LocalDirSink(Path(args.results_dir)).write_text(f"{directory}/findings.md", text)
     print(text, end="")
     return EXIT_TESTS_FAILED if found else EXIT_OK
+
+
+def cmd_release_criteria(args: argparse.Namespace) -> int:
+    """Print whether the runs meet the Mastertestplan's acceptance criteria; 1 when not, 2 when undecided."""
+    try:
+        runs, index = release_criteria.read(args.runs, Path(args.results_dir), Path(args.known_issues))
+    except OSError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return EXIT_CONFIG
+    result = release_criteria.assess(runs, index)
+    render = release_criteria.render_markdown if args.format == "md" else release_criteria.render_text
+    print(render(runs, result), end="")
+    verdicts = {release_criteria.MEETS: EXIT_OK, release_criteria.FAILS: EXIT_TESTS_FAILED}
+    return verdicts.get(result.verdict, EXIT_CONFIG)
 
 
 def _cluster_state(env: Environment) -> workloads.ClusterState | None:
@@ -789,6 +804,20 @@ def _add_check_env_command(add_parser: _AddParser) -> None:
     check.set_defaults(func=cmd_check_env, keep_data=False, pytest_args=[])
 
 
+def _add_release_criteria_command(add_parser: _AddParser) -> None:
+    """Add the release-criteria subcommand."""
+    criteria = add_parser("release-criteria", help="do runs of a release candidate meet the Mastertestplan criteria")
+    criteria.add_argument("runs", nargs="+", metavar="RUN", help="results folder, or its run id under --results-dir")
+    _add_results_dir(criteria)
+    criteria.add_argument(
+        "--known-issues",
+        default=str(config.REPO_ROOT.parent / "podiumd-known-issues"),
+        help="podiumd-known-issues checkout (default: ../podiumd-known-issues)",
+    )
+    criteria.add_argument("--format", choices=("text", "md"), default="text", help="output format (default: text)")
+    criteria.set_defaults(func=cmd_release_criteria)
+
+
 def _add_estate_profile_commands(add_parser: _AddParser) -> None:
     """Add the estate-profile subcommands."""
     estate = add_parser("estate-profile", help="the settings of an environment that decide how an upgrade goes")
@@ -860,6 +889,7 @@ def build_parser() -> argparse.ArgumentParser:
         _add_sweep_command,
         _add_run_command,
         _add_check_env_command,
+        _add_release_criteria_command,
         _add_estate_profile_commands,
     ):
         add_commands(add_parser)

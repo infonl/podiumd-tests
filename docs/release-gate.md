@@ -10,6 +10,9 @@ Before a PodiumD release goes to an estate (an environment that a customer or a 
 `estate-profile report` runs export and check over many estates, so the hosting party learns before an upgrade what
 each estate must do.
 
+Whether the candidate itself is good enough to release, by the Mastertestplan's limits on open findings, is
+`podiumd-tests release-criteria` ([README](../README.md#release-criteria)).
+
 Whether an environment is healthy and set up right today is `podiumd-tests check-env`; whether podiumd-tests can run
 there is `doctor` ([README](../README.md#which-command-answers-what)).
 
