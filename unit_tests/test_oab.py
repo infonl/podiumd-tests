@@ -62,13 +62,23 @@ def test_snippet_helpers_pass_their_parameters(page_env):
     ]
 
 
-@pytest.mark.parametrize(("version", "xfail"), [((2, 0, 0), False), ((2, 1, 2), True), (None, False)])
-def test_admin_logout_bug_is_expected_from_2_1(monkeypatch, version, xfail):
+@pytest.mark.parametrize(
+    ("expect", "version", "xfail"),
+    [
+        (oab.expect_admin_logout_bug, (2, 0, 0), False),
+        (oab.expect_admin_logout_bug, (2, 1, 2), True),
+        (oab.expect_admin_logout_bug, None, False),
+        (oab.expect_audit_log_lag, (2, 1, 2), False),
+        (oab.expect_audit_log_lag, (2, 2, 0), True),
+        (oab.expect_audit_log_lag, None, False),
+    ],
+)
+def test_defect_is_expected_from_its_version(monkeypatch, expect, version, xfail):
     monkeypatch.setattr(
         workloads, "component_versions", lambda _env, _c: {} if version is None else {"openarchiefbeheer": version}
     )
     markers = []
-    oab.expect_admin_logout_bug(SimpleNamespace(applymarker=markers.append), None)  # pyright: ignore[reportArgumentType]
+    expect(SimpleNamespace(applymarker=markers.append), None)
     assert bool(markers) is xfail
 
 

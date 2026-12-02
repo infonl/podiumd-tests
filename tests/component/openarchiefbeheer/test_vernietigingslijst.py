@@ -568,6 +568,7 @@ def main_reviewer(oab: Callable[[str], requests.Session], api: str, lijst: str) 
     Then the list asks the record manager for changes
     And the record manager can assign it back to the first reviewer
 """)
+@pytest.mark.usefixtures("audit_log_lags")
 def test_record_manager_assigns_another_reviewer(
     oab: Callable[[str], requests.Session], api: str, zaak: JsonObject, registry: ResourceRegistry
 ) -> None:
@@ -588,22 +589,23 @@ def test_record_manager_assigns_another_reviewer(
     assert str(main_reviewer(oab, api, lijst)).endswith("-beheerder")
     params = {"destruction_list": lijst, "event": "destruction_list_updated_assignees"}
     logged = rows(oab("recordmanager").get(f"{api}/logs/", params=params))
-    assert [
-        {
-            "user": section(log, "user").get("username"),
-            "logged after the change began": datetime.fromisoformat(str(log["timestamp"])) >= before,
-            "reason": section(log, "extraData").get("comment"),
-            "reviewer": section(section(section(log, "extraData"), "assignee"), "user").get("username"),
-        }
-        for log in logged
-    ] == [
-        {
-            "user": f"{PREFIX}-recordmanager",
-            "logged after the change began": True,
-            "reason": reason,
-            "reviewer": f"{PREFIX}-beheerder",
-        }
-    ]
+    with symptom():
+        assert [
+            {
+                "user": section(log, "user").get("username"),
+                "logged after the change began": datetime.fromisoformat(str(log["timestamp"])) >= before,
+                "reason": section(log, "extraData").get("comment"),
+                "reviewer": section(section(section(log, "extraData"), "assignee"), "user").get("username"),
+            }
+            for log in logged
+        ] == [
+            {
+                "user": f"{PREFIX}-recordmanager",
+                "logged after the change began": True,
+                "reason": reason,
+                "reviewer": f"{PREFIX}-beheerder",
+            }
+        ]
     reject(oab, api, "beheerder", lijst, [zaak])
     assert list_status(oab, api, lijst) == "changes_requested"
     assign("reviewer")

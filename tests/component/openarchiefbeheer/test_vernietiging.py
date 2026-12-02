@@ -128,6 +128,7 @@ def fixture_destruction_fails_before_1_31(request: pytest.FixtureRequest, podium
 REPORT_COLUMNS = ("Zaak Identificatie", "Zaaktype Identificatie", "Resultaat", "Zaak Startdatum", "Zaak Einddatum")
 
 
+# Also takes a failed destruction (open-archiefbeheer-4, -15); the short-procedure test marks those.
 @pytest.mark.xfail(
     strict=True,
     raises=DefectSymptomError,
@@ -411,7 +412,7 @@ def test_short_procedure_list_cannot_go_to_the_archivist(
 
 
 @pytest.mark.destructive
-@pytest.mark.usefixtures("destruction_fails_before_1_31")
+@pytest.mark.usefixtures("destruction_fails_before_1_31", "audit_log_lags")
 @pytest.mark.tc("ABC-039", "ABC-040", "ABC-041")
 @pytest.mark.source(
     "draaiboek ABC-039",

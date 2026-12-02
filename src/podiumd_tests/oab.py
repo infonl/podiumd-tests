@@ -48,6 +48,8 @@ if TYPE_CHECKING:
 API = "/api/v1"
 # Open Archiefbeheer from 2.1 runs on Django 5.2, whose admin logout accepts only POST.
 ADMIN_LOGOUT_POST_ONLY = (2, 1)
+# Open Archiefbeheer from 2.2 writes its audit log through a buffered handler (open-archiefbeheer-15).
+AUDIT_LOG_BUFFERED = (2, 2)
 # Zaken per Django shell: caching GETs each zaak from Open Zaak within run_snippet's timeout.
 CACHE_CHUNK = 200
 # Zaken created at a time.
@@ -180,6 +182,21 @@ def expect_admin_logout_bug(request: pytest.FixtureRequest, env: Environment) ->
         lambda version: version >= ADMIN_LOGOUT_POST_ONLY,
         reason="[open-archiefbeheer-7] Open Archiefbeheer 2.1.2: the admin's 'Log out' link sends a GET,"
         " which Django 5.2's logout answers with 405; not yet reported upstream",
+    )
+
+
+def expect_audit_log_lag(request: pytest.FixtureRequest, env: Environment) -> None:
+    """Mark the test a non-strict xfail when the deployed Open Archiefbeheer is 2.2 or newer."""
+    # Failed 2026-12-02 on minikube in 15 of 16 first destructions and 2 of 2 reassignments.
+    expect_defect(
+        request,
+        env,
+        "openarchiefbeheer",
+        lambda version: version >= AUDIT_LOG_BUFFERED,
+        reason="[open-archiefbeheer-15] Open Archiefbeheer 2.2.0 stores an audit log entry only with the 5th of its"
+        " uwsgi process (timeline_logger buffer_size 5): the report crashes on the missing 'deletion triggered' entry"
+        " and /logs lacks the newest change; not yet reported upstream",
+        strict=False,
     )
 
 

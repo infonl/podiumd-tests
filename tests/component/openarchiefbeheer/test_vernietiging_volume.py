@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 
+from podiumd_tests.defects import symptom
 from podiumd_tests.oab import destroy
 from podiumd_tests.oab import destroy_now
 from podiumd_tests.oab import due_zaken
@@ -60,6 +61,7 @@ INTERRUPTED_ZAKEN = 200
     And Open Archiefbeheer and Open Zaak did not restart and stayed within their memory limits
     And Open Zaak answered throughout
 """)
+@pytest.mark.usefixtures("audit_log_lags")
 def test_large_list_is_destroyed_without_disruption(  # fixtures
     request: pytest.FixtureRequest,
     podiumd_env: Environment,
@@ -78,7 +80,7 @@ def test_large_list_is_destroyed_without_disruption(  # fixtures
     zaken = due_zaken(podiumd_env, openzaak, parts, registry, count)
     lijst = ready_to_delete(oab, api, zaken, registry)
     timeout = DESTRUCTION_BASE + DESTRUCTION_PER_ZAAK * count
-    with watched(podiumd_env, urls, ["openarchiefbeheer", "openzaak"]) as watch:
+    with watched(podiumd_env, urls, ["openarchiefbeheer", "openzaak"]) as watch, symptom():
         text = destroy(podiumd_env, oab, api, lijst, openzaak=openzaak, parts=parts, registry=registry, timeout=timeout)
     record_property("destruction_seconds", round(watch.ended - watch.started))
     record_property("report", report(watch, ""))

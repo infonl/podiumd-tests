@@ -13,6 +13,7 @@ import pytest
 from podiumd_tests.oab import API
 from podiumd_tests.oab import cache_for_test
 from podiumd_tests.oab import due_date
+from podiumd_tests.oab import expect_audit_log_lag
 from podiumd_tests.oab import login
 from podiumd_tests.oab import set_config
 from podiumd_tests.seed.openzaak import close_zaak
@@ -43,6 +44,12 @@ def fixture_oab(podiumd_env: Environment, need_bootstrap: Callable[..., None]) -
         return sessions[role]
 
     return session
+
+
+@pytest.fixture(name="audit_log_lags")
+def fixture_audit_log_lags(request: pytest.FixtureRequest, podiumd_env: Environment) -> None:
+    """Expect open-archiefbeheer-15 from Open Archiefbeheer 2.2 on."""
+    expect_audit_log_lag(request, podiumd_env)
 
 
 @pytest.fixture(name="api")
