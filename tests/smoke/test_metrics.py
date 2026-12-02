@@ -10,7 +10,6 @@ from __future__ import annotations
 
 from datetime import UTC
 from datetime import datetime
-from http import HTTPStatus
 from typing import TYPE_CHECKING
 from typing import cast
 
@@ -21,8 +20,8 @@ from podiumd_tests.components import deployed_components
 from podiumd_tests.grafana import LOKI_LAG
 from podiumd_tests.grafana import MONITOR_POOLS
 from podiumd_tests.grafana import Grafana
+from podiumd_tests.grafana import connected_grafana
 from podiumd_tests.grafana import down_targets
-from podiumd_tests.grafana import grafana_auth
 from podiumd_tests.grafana import is_logged_before
 from podiumd_tests.grafana import monitors_without_targets
 from podiumd_tests.grafana import otel_jobs_query
@@ -32,8 +31,6 @@ from podiumd_tests.grafana import target_count
 from podiumd_tests.grafana import without_metrics
 from podiumd_tests.json_data import section
 from podiumd_tests.kube import metadata_name
-from podiumd_tests.responses import REFUSED
-from podiumd_tests.responses import expect_status
 from podiumd_tests.workloads import component_variables
 from podiumd_tests.workloads import is_chart_older_than
 
@@ -82,12 +79,9 @@ OTEL_SDK_DISABLED = "OTEL_SDK_DISABLED"
 @pytest.fixture(scope="module", name="grafana")
 def fixture_grafana(http: requests.Session, urls: dict[str, str], credentials: SecretResolver) -> Grafana:
     """Grafana with its datasources loaded; skip when Grafana needs a login the profile does not provide."""
-    auth = grafana_auth(credentials)
-    grafana = Grafana(http, urls["grafana"], auth)
-    response = grafana.load_datasources()
-    if response.status_code in REFUSED and auth is None:
+    grafana = connected_grafana(http, urls["grafana"], credentials)
+    if grafana is None:
         pytest.skip("Grafana needs a login: add secrets grafana_username and grafana_password to the profile")
-    expect_status(response, HTTPStatus.OK)
     return grafana
 
 

@@ -16,6 +16,7 @@ from podiumd_tests.json_data import entries
 from podiumd_tests.json_data import section
 from podiumd_tests.kube import metadata_name
 from podiumd_tests.kube import metadata_namespace
+from podiumd_tests.responses import REFUSED
 from podiumd_tests.responses import expect_status
 from podiumd_tests.wait import parse_duration
 
@@ -83,6 +84,30 @@ def grafana_auth(credentials: SecretResolver) -> tuple[str, str] | None:
     username = credentials.optional("grafana_username")
     password = credentials.optional("grafana_password")
     return (username, password) if username and password else None
+
+
+def connected_grafana(http: requests.Session, url: str, credentials: SecretResolver) -> Grafana | None:
+    """Return Grafana with its datasources loaded; None when it needs a login the profile does not provide."""
+    auth = grafana_auth(credentials)
+    grafana = Grafana(http, url, auth)
+    response = grafana.load_datasources()
+    if response.status_code in REFUSED and auth is None:
+        return None
+    expect_status(response, HTTPStatus.OK)
+    return grafana
+
+
+def available_replicas(grafana: Grafana, namespace: str, deployment: str) -> int | None:
+    """Return the Deployment's available replicas in Prometheus; None where Prometheus scrapes no kube-state-metrics."""
+    if grafana.uid("prometheus") is None:
+        return None
+    query = f"kube_deployment_status_replicas_available{{namespace={namespace!r},deployment={deployment!r}}}"
+    body = grafana.proxy("prometheus", "/api/v1/query", {"query": query})
+    results = entries(section(body, "data").get("result"))
+    if not results:
+        return None
+    _, value = cast("list[object]", results[0]["value"])
+    return int(float(str(value)))
 
 
 def _active_targets(targets_response: JsonObject) -> list[JsonObject]:

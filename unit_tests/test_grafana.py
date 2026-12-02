@@ -3,6 +3,7 @@
 from datetime import UTC
 from datetime import datetime
 from datetime import timedelta
+from urllib.parse import unquote
 
 import pytest
 import requests
@@ -10,6 +11,8 @@ import requests
 from podiumd_tests.credentials import env_var_name
 from podiumd_tests.grafana import Grafana
 from podiumd_tests.grafana import GrafanaError
+from podiumd_tests.grafana import available_replicas
+from podiumd_tests.grafana import connected_grafana
 from podiumd_tests.grafana import down_targets
 from podiumd_tests.grafana import grafana_auth
 from podiumd_tests.grafana import is_logged_before
@@ -69,6 +72,34 @@ def test_proxy_errors(fake_http):
         grafana.proxy("tempo", "/api/search")
     with pytest.raises(UnexpectedStatusError, match="HTTP 404, expected 200"):
         grafana.proxy("prometheus", "/api/v1/targets")
+
+
+def test_connected_grafana_is_none_without_the_login_it_needs(fake_http, env_factory):
+    fake_http({"/api/datasources": (401, {"message": "Unauthorized"})})
+    assert connected_grafana(requests.Session(), BASE, env_factory().credentials) is None
+
+
+def test_connected_grafana_has_its_datasources(fake_http, env_factory):
+    fake_http({"/api/datasources": (200, DATASOURCES)})
+    grafana = connected_grafana(requests.Session(), BASE, env_factory().credentials)
+    assert grafana is not None
+    assert grafana.uid("prometheus") == "prom-1"
+
+
+def test_available_replicas_reads_kube_state_metrics(fake_http):
+    query = "/api/datasources/proxy/uid/prom-1/api/v1/query"
+    shown = {"data": {"result": [{"metric": {"deployment": "zac"}, "value": [1796219764.9, "0"]}]}}
+    sent = fake_http({"/api/datasources": (200, DATASOURCES), query: (200, shown)})
+    assert available_replicas(grafana_with(sent), "podiumd", "zac") == 0
+    assert "deployment='zac'" in unquote(sent[-1].url)
+
+
+def test_available_replicas_is_none_without_the_series(fake_http):
+    query = "/api/datasources/proxy/uid/prom-1/api/v1/query"
+    sent = fake_http({"/api/datasources": (200, DATASOURCES), query: (200, {"data": {"result": []}})})
+    assert available_replicas(grafana_with(sent), "podiumd", "zac") is None
+    no_prometheus = fake_http({"/api/datasources": (200, DATASOURCES[1:])})
+    assert available_replicas(grafana_with(no_prometheus), "podiumd", "zac") is None
 
 
 def test_down_targets():
