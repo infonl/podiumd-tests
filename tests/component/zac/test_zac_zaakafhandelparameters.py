@@ -16,11 +16,11 @@ import pytest
 
 from podiumd_tests.basisregistraties import EREBOS
 from podiumd_tests.basisregistraties import KVK_TEST_NUMMER
-from podiumd_tests.bootstrap.bpmn import PROCESS_KEY
 from podiumd_tests.bootstrap.bpmn import uuid_of
 from podiumd_tests.bootstrap.names import BPMN_PRODUCTAANVRAAGTYPE
 from podiumd_tests.bootstrap.steps import ADMIN
 from podiumd_tests.bootstrap.zac import EMAIL_CONFIRMATION
+from podiumd_tests.defects import DefectSymptomError
 from podiumd_tests.defects import symptom
 from podiumd_tests.json_data import differences
 from podiumd_tests.json_data import entries
@@ -31,7 +31,6 @@ from podiumd_tests.seed import zac_zaaktype
 from podiumd_tests.seed.openzaak import CATALOGI
 from podiumd_tests.seed.openzaak import today
 from podiumd_tests.workloads import expect_defect
-from podiumd_tests.workloads import skip_older_than
 from podiumd_tests.zac import INRICHTING_MANUAL
 from podiumd_tests.zac import PRODUCTAANVRAAG_FLOW
 from podiumd_tests.zac import assignment
@@ -198,6 +197,10 @@ def _fill_in(zac: requests.Session, zac_url: str, parameters: JsonObject) -> dic
     return wanted
 
 
+# The longest streefdatum waarschuwingsvenster in days (ZAC inrichting manual).
+WAARSCHUWINGSVENSTER_MAX = 31
+
+
 def _uuid(parameters: JsonObject) -> str:
     return str(section(parameters, "zaaktype")["uuid"])
 
@@ -209,19 +212,35 @@ def _uuid(parameters: JsonObject) -> str:
     "PZW Sprint 83 PZ-13072",
     "ZAC's new cache refresh: the zaakafhandelparameters still work, no regression.",
 )
+@pytest.mark.source(INRICHTING_MANUAL, "Streefdatum waarschuwingsvenster: at most 31 calendar days.")
+@pytest.mark.xfail(
+    strict=True,
+    raises=DefectSymptomError,
+    reason="[zac-61] ZAC 5.13.0 stores a streefdatum waarschuwingsvenster of 32 days (HTTP 200); only the UI checks "
+    "the maximum of 31; not yet reported upstream",
+)
 @pytest.mark.scenario("""
     Given a zaaktype configured in ZAC
     When the beheerder saves a default behandelaar, waarschuwingsvensters of 0 and 31 days and a zaakbeeindig reden
     And statusmails, an afzender with reply-to, the ontvangstbevestiging and the BRP and KvK koppelingen
     Then ZAC gives back every saved value when the zaakafhandelparameters are read again
+    When the beheerder saves a streefdatum waarschuwingsvenster of 32 days
+    Then ZAC refuses it
 """)
 def test_saved_zaakafhandelparameters_are_read_back(
     zac: requests.Session, urls: dict[str, str], zac_eigen_zaaktype: JsonObject
 ) -> None:
-    """Every part of the zaakafhandelparameters the beheerder saves is read back unchanged."""
-    uuid = _uuid(zac_eigen_zaaktype)
-    wanted = _fill_in(zac, urls["zac"], read_zaakafhandelparameters(zac, urls["zac"], uuid))
-    assert differences(wanted, read_zaakafhandelparameters(zac, urls["zac"], uuid)) == []
+    """Every part of the zaakafhandelparameters the beheerder saves is read back unchanged; a streefdatum
+    waarschuwingsvenster above WAARSCHUWINGSVENSTER_MAX days is refused."""
+    zac_url, uuid = urls["zac"], _uuid(zac_eigen_zaaktype)
+    wanted = _fill_in(zac, zac_url, read_zaakafhandelparameters(zac, zac_url, uuid))
+    assert differences(wanted, read_zaakafhandelparameters(zac, zac_url, uuid)) == []
+
+    te_ruim = {"einddatumGeplandWaarschuwing": WAARSCHUWINGSVENSTER_MAX + 1}
+    response = put_zaakafhandelparameters(zac, zac_url, {**read_zaakafhandelparameters(zac, zac_url, uuid), **te_ruim})
+    save_zaakafhandelparameters(zac, zac_url, {**read_zaakafhandelparameters(zac, zac_url, uuid), **wanted})
+    with symptom():
+        assert response.status_code == HTTPStatus.BAD_REQUEST, describe(response)
 
 
 def _zaak(
@@ -532,52 +551,3 @@ def test_zaakafhandelparameters_list_the_zaaktypen_of_zacs_catalogus(
     assert set(listed) == {uuid_of(zaaktype["url"]) for zaaktype in zaaktypen[:100]}
     saved = {uuid: read_zaakafhandelparameters(zac, urls["zac"], uuid).get("id") is not None for uuid in listed}
     assert {uuid: row.get("creatiedatum") is not None for uuid, row in listed.items()} == saved
-
-
-# The ZAC release that lets the beheerder change the procesmodel until the first zaak.
-PROCESMODEL_FIXED_BY_FIRST_ZAAK = (5, 13, 0)
-
-
-@pytest.mark.source(
-    INRICHTING_MANUAL,
-    "Procesmodel: another CMMN model or BPMN process until the first zaak of the zaaktype version, fixed after it.",
-)
-@THROWAWAY
-@pytest.mark.scenario("""
-    Given a zaaktype configured in ZAC with its CMMN model and no zaak yet
-    When the beheerder chooses the BPMN process and then the CMMN model again
-    Then ZAC saves both
-    When a behandelaar starts a zaak of it
-    And the beheerder chooses the BPMN process
-    Then ZAC refuses it: the procesmodel is fixed
-""")
-def test_procesmodel_is_fixed_by_the_first_zaak(
-    podiumd_env: Environment,
-    urls: dict[str, str],
-    openzaak: ApiClient,
-    test_zaaktype: JsonObject,
-    registry: ResourceRegistry,
-    need_bootstrap: Callable[..., None],
-) -> None:
-    """PUT zaakafhandelparameters with another processDefinition answers 400 msg.error.process.definition.cannot.change
-    once the zaaktype version has a zaak."""
-    skip_older_than(podiumd_env, "zac", PROCESMODEL_FIXED_BY_FIRST_ZAAK, "the procesmodel is fixed from the first save")
-    need_bootstrap("zac-bpmn-process")
-    cmmn = zac_zaaktype.make_zac_zaaktype(podiumd_env, openzaak, registry, test_zaaktype)
-    # A session from after the grant of the zaaktype.
-    zac, zac_url = zac_zaaktype.zac_as_admin(podiumd_env), urls["zac"]
-    bpmn = {"processDefinition": {"processEngine": "BPMN", "key": PROCESS_KEY}}
-    saved = save_zaakafhandelparameters(zac, zac_url, {**cmmn, **bpmn})
-    assert section(saved, "processDefinition").get("processEngine") == "BPMN"
-    cmmn = save_zaakafhandelparameters(zac, zac_url, {**saved, "processDefinition": cmmn["processDefinition"]})
-    assert cmmn.get("isProcessDefinitionChangeable") is True
-
-    zaak = create_zaak(zac, zac_url, cmmn, omschrijving=registry.tagged("procesmodel"))
-    clean_up_zaak(zac, zac_url, openzaak, registry, zaak, with_documents=False)
-    fixed = read_zaakafhandelparameters(zac, zac_url, _uuid(cmmn))
-    response = put_zaakafhandelparameters(zac, zac_url, {**fixed, **bpmn})
-    assert (response.status_code, response.json().get("message")) == (
-        HTTPStatus.BAD_REQUEST,
-        "msg.error.process.definition.cannot.change",
-    ), describe(response)
-    assert fixed.get("isProcessDefinitionChangeable") is False

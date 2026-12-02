@@ -1,4 +1,5 @@
-"""ZAC's beheer of BPMN procesdefinities and their form.io forms, on a throwaway copy of podiumd-tests' process."""
+"""ZAC's beheer of BPMN procesdefinities and their form.io forms, on a throwaway copy of podiumd-tests' process, and
+the choice of procesmodel for a zaaktype."""
 
 from __future__ import annotations
 
@@ -17,13 +18,25 @@ from podiumd_tests.bootstrap.bpmn import deployed_files
 from podiumd_tests.bootstrap.bpmn import process_files
 from podiumd_tests.json_data import entries
 from podiumd_tests.json_data import section
+from podiumd_tests.responses import describe
 from podiumd_tests.responses import expect_status
+from podiumd_tests.seed.zac_zaaktype import make_zac_zaaktype
+from podiumd_tests.seed.zac_zaaktype import zac_as_admin
+from podiumd_tests.workloads import skip_older_than
+from podiumd_tests.zac import INRICHTING_MANUAL
+from podiumd_tests.zac import clean_up_zaak
+from podiumd_tests.zac import create_zaak
+from podiumd_tests.zac import put_zaakafhandelparameters
+from podiumd_tests.zac import read_zaakafhandelparameters
+from podiumd_tests.zac import save_zaakafhandelparameters
 
 if TYPE_CHECKING:
     from collections.abc import Callable
 
     import requests
 
+    from podiumd_tests.clients.api import ApiClient
+    from podiumd_tests.environment import Environment
     from podiumd_tests.json_data import JsonObject
     from podiumd_tests.seed.registry import ResourceRegistry
 
@@ -140,3 +153,52 @@ def test_procesdefinitie_in_use_is_not_deleted(
     in_use = _definition(zac, zac_url, PROCESS_KEY)
     assert in_use is not None
     assert section(in_use, "details").get("inUse") is True
+
+
+# The ZAC release that lets the beheerder change the procesmodel until the first zaak.
+PROCESMODEL_FIXED_BY_FIRST_ZAAK = (5, 13, 0)
+
+
+@pytest.mark.source(
+    INRICHTING_MANUAL,
+    "Procesmodel: another CMMN model or BPMN process until the first zaak of the zaaktype version, fixed after it.",
+)
+@pytest.mark.requires("cluster")
+@pytest.mark.scenario("""
+    Given a zaaktype configured in ZAC with its CMMN model and no zaak yet
+    When the beheerder chooses the BPMN process and then the CMMN model again
+    Then ZAC saves both
+    When a behandelaar starts a zaak of it
+    And the beheerder chooses the BPMN process
+    Then ZAC refuses it: the procesmodel is fixed
+""")
+def test_procesmodel_is_fixed_by_the_first_zaak(
+    podiumd_env: Environment,
+    urls: dict[str, str],
+    openzaak: ApiClient,
+    test_zaaktype: JsonObject,
+    registry: ResourceRegistry,
+    need_bootstrap: Callable[..., None],
+) -> None:
+    """PUT zaakafhandelparameters with another processDefinition answers 400 msg.error.process.definition.cannot.change
+    once the zaaktype version has a zaak."""
+    skip_older_than(podiumd_env, "zac", PROCESMODEL_FIXED_BY_FIRST_ZAAK, "the procesmodel is fixed from the first save")
+    need_bootstrap("zac-bpmn-process")
+    cmmn = make_zac_zaaktype(podiumd_env, openzaak, registry, test_zaaktype)
+    # A session from after the grant of the zaaktype.
+    zac, zac_url = zac_as_admin(podiumd_env), urls["zac"]
+    bpmn = {"processDefinition": {"processEngine": "BPMN", "key": PROCESS_KEY}}
+    saved = save_zaakafhandelparameters(zac, zac_url, {**cmmn, **bpmn})
+    assert section(saved, "processDefinition").get("processEngine") == "BPMN"
+    cmmn = save_zaakafhandelparameters(zac, zac_url, {**saved, "processDefinition": cmmn["processDefinition"]})
+    assert cmmn.get("isProcessDefinitionChangeable") is True
+
+    zaak = create_zaak(zac, zac_url, cmmn, omschrijving=registry.tagged("procesmodel"))
+    clean_up_zaak(zac, zac_url, openzaak, registry, zaak, with_documents=False)
+    fixed = read_zaakafhandelparameters(zac, zac_url, str(section(cmmn, "zaaktype")["uuid"]))
+    response = put_zaakafhandelparameters(zac, zac_url, {**fixed, **bpmn})
+    assert (response.status_code, response.json().get("message")) == (
+        HTTPStatus.BAD_REQUEST,
+        "msg.error.process.definition.cannot.change",
+    ), describe(response)
+    assert fixed.get("isProcessDefinitionChangeable") is False
