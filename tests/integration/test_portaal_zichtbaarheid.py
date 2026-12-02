@@ -22,6 +22,7 @@ from podiumd_tests.openinwoner import LOGINS
 from podiumd_tests.openinwoner import MIJN_ZAKEN_WIRING
 from podiumd_tests.openinwoner import OI_MANUAL
 from podiumd_tests.openinwoner import OI_TESTSCRIPT
+from podiumd_tests.openinwoner import PORTAAL
 from podiumd_tests.openinwoner import WHO
 from podiumd_tests.openinwoner import configure_zaaktype
 from podiumd_tests.openinwoner import mijn_zaken_link
@@ -31,7 +32,6 @@ from podiumd_tests.openinwoner import portal_zaak
 from podiumd_tests.seed.catalogi import ZaaktypeTypes
 from podiumd_tests.seed.catalogi import make_published_zaaktype
 from podiumd_tests.seed.openzaak import zaaktype_parts
-from podiumd_tests.sources import regressietestscript
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -62,7 +62,7 @@ INWONER = IDENTITIES[0]
     " raised to beperkt openbaar, also a zaak without status and a beperkt openbare zaak.",
 )
 @pytest.mark.source(
-    regressietestscript("Portaal"),
+    PORTAAL,
     "Informatie waar een bedrijf geen recht op heeft om te zien, zijn niet zichtbaar (bijv. interne zaken, zoals"
     " incassotrajecten)",
 )

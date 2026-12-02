@@ -13,6 +13,7 @@ from typing import cast
 
 from podiumd_tests.bootstrap.omc import LISTEN_PATH
 from podiumd_tests.bootstrap.omc import omc_token
+from podiumd_tests.config import comma_list
 from podiumd_tests.django_snippets import run_snippet
 from podiumd_tests.json_data import section
 from podiumd_tests.mock_server import NOTIFY_EMAIL
@@ -196,7 +197,7 @@ def expect_outcome(response: requests.Response, status: int, reason: str) -> Non
 
 def is_listed(env: Environment, setting: str, value: str) -> bool:
     """Return whether OMC's comma-separated setting lists value or EVERY."""
-    listed = {item.strip() for item in env.variable("omc", setting).split(",")}
+    listed = comma_list(env.variable("omc", setting))
     return value in listed or EVERY in listed
 
 

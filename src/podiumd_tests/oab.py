@@ -11,7 +11,6 @@ from datetime import date
 from datetime import timedelta
 from http import HTTPStatus
 from typing import TYPE_CHECKING
-from typing import cast
 
 from playwright.sync_api import expect
 
@@ -19,6 +18,7 @@ from podiumd_tests.bootstrap.names import PREFIX
 from podiumd_tests.bootstrap.names import TEST_CATALOGUS_RSIN
 from podiumd_tests.bootstrap.steps import django_secret_key
 from podiumd_tests.django_snippets import run_snippet
+from podiumd_tests.django_snippets import set_solo_fields
 from podiumd_tests.json_data import entries
 from podiumd_tests.json_data import section
 from podiumd_tests.responses import expect_status
@@ -54,6 +54,11 @@ AUDIT_LOG_BUFFERED = (2, 2)
 CACHE_CHUNK = 200
 # Zaken created at a time.
 PARALLEL = 8
+# The global configs that set_config changes, by model name.
+CONFIG_MODELS = {
+    "ArchiveConfig": "openarchiefbeheer.config.models.ArchiveConfig",
+    "EmailConfig": "openarchiefbeheer.emails.models.EmailConfig",
+}
 
 
 def _credentials(env: Environment, role: str) -> dict[str, str]:
@@ -149,10 +154,12 @@ def forget_zaken(env: Environment, urls: list[str]) -> None:
 
 
 def set_config(env: Environment, model: str, fields: dict[str, object]) -> dict[str, object]:
-    """Set fields of OAB's global ArchiveConfig or EmailConfig; their old values, to set back."""
-    params: dict[str, object] = {"model": model, "fields": fields}
-    old = run_snippet(env.kube, env.deployment_for("openarchiefbeheer"), "oab_config", params)
-    return cast("dict[str, object]", old)
+    """Set fields of OAB's global ArchiveConfig or EmailConfig; the old values of those it changed, to set back.
+
+    ArchiveConfig: the destruction report goes to a zaak of zaaktype; zaaktypes in zaaktypes_short_process skip the
+    archivist. EmailConfig: OAB sends no mail whose subject or a body is empty.
+    """
+    return set_solo_fields(env.kube, env.deployment_for("openarchiefbeheer"), CONFIG_MODELS[model], fields)
 
 
 def destroy_now(env: Environment, lijst: str) -> None:

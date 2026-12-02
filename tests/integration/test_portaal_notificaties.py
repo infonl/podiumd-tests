@@ -27,6 +27,7 @@ from podiumd_tests.omc import make_inwoner_zaak
 from podiumd_tests.omc import notify_request
 from podiumd_tests.openinwoner import OI_MANUAL
 from podiumd_tests.openinwoner import OI_TESTSCRIPT
+from podiumd_tests.openinwoner import PORTAAL
 from podiumd_tests.openinwoner import action_deadline
 from podiumd_tests.openinwoner import configure_zaaktype
 from podiumd_tests.openinwoner import make_account
@@ -37,7 +38,6 @@ from podiumd_tests.seed.openzaak import link_document
 from podiumd_tests.seed.openzaak import make_document
 from podiumd_tests.seed.openzaak import make_status
 from podiumd_tests.seed.openzaak import zaaktype_parts
-from podiumd_tests.sources import regressietestscript
 from podiumd_tests.wait import wait_until
 
 if TYPE_CHECKING:
@@ -142,9 +142,7 @@ def portal_outcome(env: Environment, resource_url: str) -> JsonObject:
             False,
             "no users have case notifications enabled",
             id="voorkeur",
-            marks=pytest.mark.source(
-                regressietestscript("Portaal"), "Notificaitevoorkeur mogelijkheid uit kunnnen schakelen"
-            ),
+            marks=pytest.mark.source(PORTAAL, "Notificaitevoorkeur mogelijkheid uit kunnnen schakelen"),
         ),
     ],
 )

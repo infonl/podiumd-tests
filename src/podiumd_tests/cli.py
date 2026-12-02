@@ -280,7 +280,7 @@ def cmd_estate_check(args: argparse.Namespace) -> int:
 def _estate_envs(args: argparse.Namespace) -> list[str]:
     """Return the profile names of --envs, or of every profile of --estate."""
     if args.envs:
-        return [name.strip() for name in args.envs.split(",") if name.strip()]
+        return list(config.comma_list(args.envs))
     envs_dir = Path(args.envs_dir)
     return [
         name for name in config.list_profiles(envs_dir) if config.load_profile(name, envs_dir).estate == args.estate

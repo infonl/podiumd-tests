@@ -17,6 +17,7 @@ import re
 
 from importlib import resources
 from typing import TYPE_CHECKING
+from typing import cast
 
 from podiumd_tests.kube import django_values
 
@@ -71,3 +72,10 @@ def try_snippets(kube: Kube, deployment: str, calls: Sequence[SnippetCall]) -> l
 def run_snippet(kube: Kube, deployment: str, name: str, params: dict[str, object], timeout: int = 120) -> object:
     """Run snippets/<name>.py in a Django deployment; its run() result, parsed from JSON."""
     return run_snippets(kube, deployment, [(name, params)], timeout)[0]
+
+
+def set_solo_fields(kube: Kube, deployment: str, model: str, fields: dict[str, object]) -> dict[str, object]:
+    """Set fields of a django-solo model (snippet solo_config); the old values of those it changed, to set back."""
+    params: dict[str, object] = {"action": "apply", "configs": {model: fields}}
+    result = cast("dict[str, dict[str, dict[str, object]]]", run_snippet(kube, deployment, "solo_config", params))
+    return result["record"]["old"]

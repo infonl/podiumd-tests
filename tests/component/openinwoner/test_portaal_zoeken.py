@@ -20,11 +20,11 @@ from podiumd_tests import defects
 from podiumd_tests.defects import DefectSymptomError
 from podiumd_tests.json_data import entries
 from podiumd_tests.json_data import section
+from podiumd_tests.openinwoner import PORTAAL
 from podiumd_tests.openinwoner import search_data
 from podiumd_tests.openinwoner import search_page
 from podiumd_tests.openinwoner import set_site_configuration
 from podiumd_tests.responses import expect_status
-from podiumd_tests.sources import regressietestscript
 from podiumd_tests.wait import wait_until
 
 if TYPE_CHECKING:
@@ -110,7 +110,7 @@ def test_search_answers(http: requests.Session, urls: dict[str, str], query: str
             BURGERZAKEN,
             id="onderwerp",
             marks=[
-                pytest.mark.source(regressietestscript("Portaal"), "Er kan gezocht worden op onderwerpen"),
+                pytest.mark.source(PORTAAL, "Er kan gezocht worden op onderwerpen"),
                 pytest.mark.xfail(
                     strict=True,
                     raises=DefectSymptomError,

@@ -24,7 +24,6 @@ from podiumd_tests.bootstrap.oidc_mock import oidc_params
 from podiumd_tests.bootstrap.omc import OMC_BERICHT_OBJECTTYPE
 from podiumd_tests.bootstrap.omc import OMC_TAAK_OBJECTTYPE
 from podiumd_tests.bootstrap.omc import OmcAbonnement
-from podiumd_tests.bootstrap.openinwoner import BRP_SERVICE
 from podiumd_tests.bootstrap.openinwoner import OI_CMS_PAGES
 from podiumd_tests.bootstrap.openinwoner import OI_SETTINGS
 from podiumd_tests.bootstrap.openinwoner import OI_VIRUS_SCAN
@@ -418,7 +417,7 @@ OF_PREFILL = SnippetStep(
     {
         "configs": {
             "openforms.contrib.haal_centraal.models.HaalCentraalConfig": {
-                "brp_personen_service": {"service": BRP_SERVICE}
+                "brp_personen_service": {"service": names.BRP_SERVICE}
             },
             "openforms.contrib.kvk.models.KVKConfig": {"profile_service": {"service": "kvk-api"}},
         }

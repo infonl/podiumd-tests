@@ -17,6 +17,7 @@ from playwright.sync_api import expect
 
 from podiumd_tests.auth.keycloak_admin import user_email
 from podiumd_tests.bootstrap.kiss import KANALEN
+from podiumd_tests.bootstrap.kiss import KANALEN_BEHEER
 from podiumd_tests.bootstrap.steps import KCC
 from podiumd_tests.bootstrap.steps import KISS_KENNISBANK
 from podiumd_tests.json_data import entries
@@ -106,7 +107,7 @@ def test_kennisbank_user_may_only_search(
     kiss_search_hits(kiss, urls["kiss"], "podiumd")
     refused = {
         path: kiss.get(f"{urls['kiss']}{path}").status_code
-        for path in (f"{KISS_KLANTINTERACTIES}/klantcontacten", "/api/KanalenBeheerOverzicht")
+        for path in (f"{KISS_KLANTINTERACTIES}/klantcontacten", KANALEN_BEHEER)
     }
     assert set(refused.values()) <= {HTTPStatus.UNAUTHORIZED, HTTPStatus.FORBIDDEN}, refused
 

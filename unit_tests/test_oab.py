@@ -11,6 +11,7 @@ from types import SimpleNamespace
 import pytest
 import requests
 
+from podiumd_tests import django_snippets
 from podiumd_tests import oab
 from podiumd_tests import workloads
 from podiumd_tests.bootstrap.names import PREFIX
@@ -48,16 +49,16 @@ def test_login_echoes_the_csrf_token_and_takes_the_rotated_one(fake_http, page_e
 
 
 def test_snippet_helpers_pass_their_parameters(page_env):
-    env = page_env(oab)
-    env.snippet_result = {"old": True}
+    env = page_env(oab, django_snippets)
+    env.snippet_result = {"record": {"old": {"x": 0}, "applied": {"x": 1}}}
     oab.cache_zaken(env, ["z1"], cached=True)
     oab.cache_zaken(env, ["z1"], cached=False)
-    assert oab.set_config(env, "EmailConfig", {"x": 1}) == {"old": True}
+    assert oab.set_config(env, "EmailConfig", {"x": 1}) == {"x": 0}
     oab.destroy_now(env, "u-1")
     assert [(n, p) for _, n, p in env.snippets] == [
         ("oab_zaken", {"action": "cache", "urls": ["z1"]}),
         ("oab_zaken", {"action": "uncache", "urls": ["z1"]}),
-        ("oab_config", {"model": "EmailConfig", "fields": {"x": 1}}),
+        ("solo_config", {"action": "apply", "configs": {"openarchiefbeheer.emails.models.EmailConfig": {"x": 1}}}),
         ("oab_destroy_now", {"uuid": "u-1"}),
     ]
 

@@ -25,6 +25,7 @@ from podiumd_tests.bootstrap.openinwoner import OI_SETTINGS
 from podiumd_tests.bootstrap.steps import IDENTITIES
 from podiumd_tests.json_data import section
 from podiumd_tests.openinwoner import OI_TESTSCRIPT
+from podiumd_tests.openinwoner import PORTAAL
 from podiumd_tests.openinwoner import add_page
 from podiumd_tests.openinwoner import delete_phone_numbers
 from podiumd_tests.openinwoner import kvk_api_root
@@ -36,7 +37,6 @@ from podiumd_tests.responses import expect_status
 from podiumd_tests.seed.openklant import partijen_of
 from podiumd_tests.seed.openklant import random_phone_number
 from podiumd_tests.seed.openzaak import today
-from podiumd_tests.sources import regressietestscript
 from podiumd_tests.wait import wait_until
 
 if TYPE_CHECKING:
@@ -59,7 +59,6 @@ pytestmark = [
 ]
 
 INWONER, INWONER2, BEDRIJF = IDENTITIES
-PORTAAL = regressietestscript("Portaal")
 INBOX = {
     "slug": "berichten",
     "title": "Berichten",

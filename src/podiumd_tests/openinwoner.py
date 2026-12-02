@@ -32,6 +32,7 @@ from podiumd_tests.browser import keycloak_login
 from podiumd_tests.browser import leave_login_callback
 from podiumd_tests.browser import refuse_cookies
 from podiumd_tests.django_snippets import run_snippet
+from podiumd_tests.django_snippets import set_solo_fields
 from podiumd_tests.json_data import entries
 from podiumd_tests.responses import expect_status
 from podiumd_tests.seed.openzaak import make_rol
@@ -89,6 +90,7 @@ HTMX = {"HX-Request": "true"}
 OI_MANUAL = "upstream maykinmedia/open-inwoner docs/beheerhandleiding"
 # Source marker origin of the regression sheet's tab for the Open Inwoner 2.5.0 upgrade.
 OI_TESTSCRIPT = regressietestscript("Open Inwoner 2.5.0", "Testscript")
+PORTAAL = regressietestscript("Portaal")
 # Open Inwoner's default action_required_deadline_days.
 ACTION_DEADLINE_DAYS = 15
 # Django's Dutch month names, as Open Inwoner's mails write a date: "16 december 2026".
@@ -455,8 +457,7 @@ def notification_outcome(env: Environment, resource_url: str) -> JsonObject | No
 
 def set_site_configuration(env: Environment, **fields: object) -> dict[str, object]:
     """Set fields of Open Inwoner's SiteConfiguration; the old values of those it changed, to set back."""
-    record = cast("dict[str, dict[str, object]]", solo_config(env, "apply", SITE_CONFIGURATION, fields)["record"])
-    return record["old"]
+    return set_solo_fields(env.kube, env.deployment_for("openinwoner"), SITE_CONFIGURATION, fields)
 
 
 def search_data(env: Environment, action: str, tag: str, products: list[dict[str, object]] | None = None) -> JsonObject:

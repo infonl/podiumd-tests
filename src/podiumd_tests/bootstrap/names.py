@@ -1,8 +1,10 @@
-"""Names of what bootstrap creates: clients, store keys, test catalogus and types, objecttypes."""
+"""Names of what bootstrap creates or links: clients, store keys, test catalogus and types, objecttypes, services."""
 
 from __future__ import annotations
 
 PREFIX = "ptest-bootstrap"
+# The environment's zgw_consumers Service for the BRP, which Open Inwoner and Open Formulieren link.
+BRP_SERVICE = "brp-api"
 # The suite's own ZGW client in Open Zaak, and its test catalogus: the client may only touch
 # zaken, documenten and besluiten of zaaktypen in that catalogus.
 ZGW_CLIENT_ID = "ptest-bootstrap-zgw"

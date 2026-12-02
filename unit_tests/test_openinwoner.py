@@ -9,6 +9,7 @@ import pytest
 import requests
 
 from podiumd_tests import browser
+from podiumd_tests import django_snippets
 from podiumd_tests import openinwoner
 from podiumd_tests.auth.keycloak_admin import user_email
 from podiumd_tests.bootstrap.openinwoner import SITE_CONFIGURATION
@@ -50,7 +51,7 @@ def no_login_lock(monkeypatch):
 
 @pytest.fixture
 def env(page_env):
-    return page_env(openinwoner)
+    return page_env(openinwoner, django_snippets)
 
 
 def test_portal_login_logs_in_and_closes_the_cookie_banner(fake_page, env):

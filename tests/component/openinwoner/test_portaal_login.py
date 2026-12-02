@@ -18,6 +18,7 @@ from podiumd_tests.bootstrap.steps import IDENTITIES
 from podiumd_tests.browser import cancel_login
 from podiumd_tests.mailpit import received_message
 from podiumd_tests.openinwoner import OI_TESTSCRIPT
+from podiumd_tests.openinwoner import PORTAAL
 from podiumd_tests.openinwoner import count_accounts
 from podiumd_tests.openinwoner import delete_account
 from podiumd_tests.openinwoner import follow_verification_link
@@ -26,7 +27,6 @@ from podiumd_tests.openinwoner import portal_login_url
 from podiumd_tests.openinwoner import set_site_configuration
 from podiumd_tests.openinwoner import sidenav_items
 from podiumd_tests.seed.openklant import partijen_of
-from podiumd_tests.sources import regressietestscript
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -47,7 +47,6 @@ pytestmark = [
 ]
 
 INWONER, INWONER2, BEDRIJF = IDENTITIES
-PORTAAL = regressietestscript("Portaal")
 NOTIFICATIES = "/mijn-profiel/notificaties/"
 FAILED = re.compile(r"/(accounts/login|login/failure)/")
 

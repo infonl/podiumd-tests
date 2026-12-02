@@ -9,8 +9,6 @@ SITE_CONFIGURATION = "open_inwoner.configurations.models.SiteConfiguration"
 OPENZAAK_CONFIG = "open_inwoner.openzaak.models.OpenZaakConfig"
 HAALCENTRAAL_CONFIG = "open_inwoner.haalcentraal.models.HaalCentraalConfig"
 KVK_CONFIG = "open_inwoner.kvk.models.KvKConfig"
-# The environment's BRP service; Open Formulieren's prefill links it too.
-BRP_SERVICE = "brp-api"
 # The "Mijn vragen" page of Open Inwoner's setup_configuration (reverse_id mijn-vragen).
 MIJN_VRAGEN = {
     "slug": "contactmomenten",
@@ -90,7 +88,7 @@ ACCEPTANCE_SETTINGS = {
         "document_max_confidentiality": "beperkt_openbaar",
     },
     SITE_CONFIGURATION: {"login_allow_registration": True},
-    HAALCENTRAAL_CONFIG: {"service": {"service": BRP_SERVICE}},
+    HAALCENTRAAL_CONFIG: {"service": {"service": names.BRP_SERVICE}},
 }
 OI_SETTINGS = SnippetStep(
     "openinwoner-settings",

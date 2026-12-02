@@ -242,6 +242,7 @@ def test_anonymous_question_reaches_open_klant(
 @pytest.mark.source(
     "draaiboek OI-040, OI-081", "Since PodiumD 3.3.0: more than 25 contactmomenten are shown correctly."
 )
+# openinwoner.PORTAAL would be this module's 51st imported name (WPS203).
 @pytest.mark.source(
     regressietestscript("Portaal"),
     "nav PodiumD v3.3.0: meer dan 25 contactmomenten worden correct weergegeven (Contacten van bedrijf inzien)",

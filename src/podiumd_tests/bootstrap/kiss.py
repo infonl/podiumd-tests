@@ -25,6 +25,7 @@ if TYPE_CHECKING:
 
 STORE_KEY = "ptest_bootstrap_kiss_kanalen_record"
 KANALEN = ("Balie", "Telefoon", "Internet")
+KANALEN_BEHEER = "/api/KanalenBeheerOverzicht"
 
 
 @dataclass(frozen=True)
@@ -79,7 +80,7 @@ class KissKanalen:
 
 
 def _current(http: requests.Session, kiss: str) -> dict[str, str]:
-    found = get_entries(http, f"{kiss}/api/KanalenBeheerOverzicht")
+    found = get_entries(http, f"{kiss}{KANALEN_BEHEER}")
     return {str(kanaal["naam"]): str(kanaal["id"]) for kanaal in found}
 
 

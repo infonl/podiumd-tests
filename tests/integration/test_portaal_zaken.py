@@ -40,7 +40,6 @@ from podiumd_tests.seed.openzaak import make_document
 from podiumd_tests.seed.openzaak import make_rol
 from podiumd_tests.seed.openzaak import make_status
 from podiumd_tests.seed.openzaak import zaaktype_parts
-from podiumd_tests.sources import regressietestscript
 from podiumd_tests.wait import is_never
 from podiumd_tests.wait import wait_until
 from podiumd_tests.workloads import scaled
@@ -64,7 +63,6 @@ if TYPE_CHECKING:
     from podiumd_tests.seed.openzaak import ZaaktypeParts
     from podiumd_tests.seed.registry import ResourceRegistry
 
-PORTAAL = regressietestscript("Portaal")
 
 pytestmark = [
     pytest.mark.integration,
@@ -162,7 +160,7 @@ PHONES = {
     "TA interaction/10-cross-component-zaak-portaal.spec.ts",
     "A zaak with the inwoner's BSN as initiator is found by the rol filter the portal uses.",
 )
-@pytest.mark.source(PORTAAL, "Een burger kan in mobiele weergave filteren in zijn zakenoverzicht.")
+@pytest.mark.source(oi.PORTAAL, "Een burger kan in mobiele weergave filteren in zijn zakenoverzicht.")
 @pytest.mark.scenario("""
     Given an inwoner with a zaak in Open Zaak
     When the inwoner logs in to Open Inwoner with DigiD on a desktop or phone screen
@@ -197,14 +195,14 @@ def test_inwoners_zaak_is_in_mijn_zaken(
     "After an eHerkenning login a company sees its zaak in Mijn zaken.",
 )
 @pytest.mark.source(
-    PORTAAL, "Na het inloggen kan de burger alle zaken van de burger inzien: lopende en afgeronde zaken"
+    oi.PORTAAL, "Na het inloggen kan de burger alle zaken van de burger inzien: lopende en afgeronde zaken"
 )
 @pytest.mark.source(
-    PORTAAL, "Na het inloggen kan de bedrijf alle zaken van de bedrijf inzien: lopende en afgeronde zaken"
+    oi.PORTAAL, "Na het inloggen kan de bedrijf alle zaken van de bedrijf inzien: lopende en afgeronde zaken"
 )
 @pytest.mark.source(oi.OI_TESTSCRIPT, "B8 Ga in de zakenlijst naar pagina 2 of hoger en herlaad de pagina.")
-@pytest.mark.source(PORTAAL, "Een burger kan met een PC filteren in zijn zakenoverzicht.")
-@pytest.mark.source(PORTAAL, "Een bedrijf kan met een PC filteren in zijn zakenoverzicht.")
+@pytest.mark.source(oi.PORTAAL, "Een burger kan met een PC filteren in zijn zakenoverzicht.")
+@pytest.mark.source(oi.PORTAAL, "Een bedrijf kan met een PC filteren in zijn zakenoverzicht.")
 @pytest.mark.scenario("""
     Given an open and a closed zaak in Open Zaak of an inwoner or of a company's vestiging, and a second page of zaken
     When the inwoner or company logs in with DigiD or eHerkenning and searches Mijn zaken for each zaaknummer
@@ -314,7 +312,7 @@ def test_zaak_shows_its_current_status(
 
 @pytest.mark.parametrize("who", oi.WHO)
 @pytest.mark.source(
-    PORTAAL,
+    oi.PORTAAL,
     "Alle beschikbare documenten van een relevante zaak, uit ZAC zijn zichtbaar in Portaal (Zaken van bedrijf zien)",
 )
 @pytest.mark.source(
@@ -399,7 +397,7 @@ def test_zaak_document_can_be_downloaded(  # fixtures and a parameter
     "Documents can be uploaded from the portal's zaak detail page.",
 )
 @pytest.mark.source(
-    PORTAAL,
+    oi.PORTAAL,
     "Documenten zijn te uploaden vanuit Portaal: De documenten van een zaak in ZAC komen in ZAC in de juiste zaak"
     " terecht (Zaken van bedrijf zien)",
 )
@@ -559,16 +557,16 @@ def documents_of(openzaak: ApiClient, zaak: JsonObject) -> list[str]:
     "A question asked from the zaak detail page lands in Open Klant as a contactmoment linked to the zaak.",
 )
 @pytest.mark.source(
-    PORTAAL,
+    oi.PORTAAL,
     "Een burger kan bij de zaak terechtkomen door op het ingeschoten contactverzoek te klikken",
 )
-@pytest.mark.source(PORTAAL, "Een burger kan het contactverzoek zien in het overzicht van de zaak")
-@pytest.mark.source(PORTAAL, "Een bedrijf kan een vraag stellen aan de gemeente naar aanleiding van een zaak")
-@pytest.mark.source(PORTAAL, "Een bedrijf kan een vraag stellen naar aanleiding van een zaak")
+@pytest.mark.source(oi.PORTAAL, "Een burger kan het contactverzoek zien in het overzicht van de zaak")
+@pytest.mark.source(oi.PORTAAL, "Een bedrijf kan een vraag stellen aan de gemeente naar aanleiding van een zaak")
+@pytest.mark.source(oi.PORTAAL, "Een bedrijf kan een vraag stellen naar aanleiding van een zaak")
 @pytest.mark.source(
-    PORTAAL, "Een bedrijf kan bij de zaak terechtkomen door op het ingeschoten contactverzoek te klikken"
+    oi.PORTAAL, "Een bedrijf kan bij de zaak terechtkomen door op het ingeschoten contactverzoek te klikken"
 )
-@pytest.mark.source(PORTAAL, "Een bedrijf kan het contactverzoek zien in het overzicht van de zaak")
+@pytest.mark.source(oi.PORTAAL, "Een bedrijf kan het contactverzoek zien in het overzicht van de zaak")
 @pytest.mark.source(
     oi.OI_TESTSCRIPT,
     "F4 Open de zaakpagina van een zaak met een reactie die naar de vraag én de zaak verwijst.",
@@ -650,7 +648,7 @@ def _reply_about_question_and_zaak(
 @pytest.mark.parametrize("who", sorted(oi.LOGINS))
 @pytest.mark.source("draaiboek ZAC-066", "The portal shows zaken from ZAC correctly.")
 @pytest.mark.source(
-    PORTAAL,
+    oi.PORTAAL,
     "Na het inloggen kan de bedrijf alle zaken van de bedrijf inzien: Er worden ZAC zaken èn eSuite zaken getoond",
 )
 @pytest.mark.scenario("""
