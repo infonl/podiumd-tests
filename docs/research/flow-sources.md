@@ -103,10 +103,9 @@ section in the reason. Gaps closed:
 | Zaakafhandelparameters (inrichting manual) | A streefdatum waarschuwingsvenster above 31 days is refused (zac-61: ZAC stores it) | `test_zac_zaakafhandelparameters.py::test_saved_zaakafhandelparameters_are_read_back` (extended) |
 | Besluit vastleggen | A document of a type the besluittype does not allow is refused (Open Zaak; zac-62: the besluit stays) | `test_zac_besluiten.py::test_besluit_links_a_document_of_the_zaak` (extended) |
 | Documenten | Selected documents download as one zip: `<zaak>/<inkomend or intern>/<naam>-<identificatie>` and a samenvatting | `test_zac_document_uploads.py::test_selected_documents_download_as_one_zip` (new) |
+| BAG-objecten | Nummeraanduiding, pand, openbare ruimte and woonplaats are linked once, unlinked with a reden, and in the historie | `test_zac_bag.py::test_bag_object_is_linked_once_and_unlinked` (extended) |
 | Intake afronden | Not offered while an Aanvullende informatie taak is open | `test_zac_taken.py::test_aanvullende_informatie_with_opschorten_suspends_once_until_hervatten` (extended) |
 | Werk verdelen, vrijgeven | The reden is the toelichting in the zaak's historie | `test_zac_toekennen.py::test_zaken_from_the_list_are_assigned_and_released` (extended) |
-
-Gaps left: BAG pand, openbare ruimte and woonplaats.
 
 ZAC 5.13.0's API differs from the manual where only the UI holds the rule; each is a known issue with a strict xfail:
 

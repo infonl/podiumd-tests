@@ -8,10 +8,12 @@ from typing import TYPE_CHECKING
 import pytest
 
 from podiumd_tests.basisregistraties import BAG_DAM
+from podiumd_tests.json_data import entries
 from podiumd_tests.json_data import section
 from podiumd_tests.responses import describe
 from podiumd_tests.responses import expect_status
 from podiumd_tests.zac import DAM
+from podiumd_tests.zac import MANUAL
 from podiumd_tests.zac import attempt_zaak
 from podiumd_tests.zac import attribuut_historie
 from podiumd_tests.zac import bag_object
@@ -129,32 +131,46 @@ def test_locatie_is_set_kept_and_removed_with_a_reden(
     ]
 
 
+def _part_of_dam(zac: requests.Session, zac_url: str, soort: str) -> str:
+    """Return the identificatie of the BAG object of this soort that the adres Dam 1 belongs to."""
+    adres = bag_object(zac, zac_url, "ADRES", BAG_DAM)
+    parts = {"ADRES": adres, "PAND": entries(adres.get("panden"))[0]}
+    parts |= {"NUMMERAANDUIDING": section(adres, "nummeraanduiding")}
+    parts |= {"OPENBARE_RUIMTE": section(adres, "openbareRuimte"), "WOONPLAATS": section(adres, "woonplaats")}
+    return str(parts[soort]["identificatie"])
+
+
 @ZAC_TEAM
+@pytest.mark.source(MANUAL, "BAG-objecten: nummeraanduiding, openbare ruimte, woonplaats and pand are offered.")
+@pytest.mark.parametrize("soort", ["ADRES", "NUMMERAANDUIDING", "PAND", "OPENBARE_RUIMTE", "WOONPLAATS"])
 @pytest.mark.scenario("""
-    Given the adres Dam 1 in Amsterdam in the BAG, and a zaak in ZAC
-    When the behandelaar links the adres to the zaak, twice
-    Then the zaak lists the adres once among its BAG objects
+    Given the adres Dam 1 in Amsterdam in the BAG, its nummeraanduiding, pand, openbare ruimte or woonplaats, and a zaak
+    When the behandelaar links that BAG object to the zaak, twice
+    Then the zaak lists it once among its BAG objects
     When the behandelaar unlinks it with a reden
     Then the zaak lists no BAG object
-    And the historie records the adres linked once and unlinked with the reden
+    And the historie records it linked once and unlinked with the reden
 """)
-def test_bag_adres_is_linked_once_and_unlinked(
-    zac: requests.Session, urls: dict[str, str], zac_zaak: Callable[..., JsonObject]
+def test_bag_object_is_linked_once_and_unlinked(
+    zac: requests.Session, urls: dict[str, str], zac_zaak: Callable[..., JsonObject], soort: str
 ) -> None:
     """POST /rest/bag twice gives one zaakobject; DELETE with redenWijzigen removes it; the historie has both.
 
-    Open Zaak fetches the adres's URL from the BAG to validate the zaakobject.
+    Open Zaak fetches the BAG object's URL to validate the zaakobject.
     """
     zac_url, zaak = urls["zac"], zac_zaak()
-    adres = bag_object(zac, zac_url, "ADRES", BAG_DAM)
+    identificatie = _part_of_dam(zac, zac_url, soort)
+    gekozen = bag_object(zac, zac_url, soort, identificatie)
     for _ in range(2):
-        expect_status(koppel_bag_object(zac, zac_url, zaak, adres), HTTPStatus.OK, HTTPStatus.NO_CONTENT)
+        expect_status(koppel_bag_object(zac, zac_url, zaak, gekozen), HTTPStatus.OK, HTTPStatus.NO_CONTENT)
     linked = zaak_bag_objecten(zac, zac_url, zaak)
-    assert [section(item, "zaakobject").get("identificatie") for item in linked] == [BAG_DAM]
+    assert [section(item, "zaakobject").get("identificatie") for item in linked] == [identificatie]
     unlinked = ontkoppel_bag_object(zac, zac_url, zaak, linked[0], "podiumd-tests")
     expect_status(unlinked, HTTPStatus.OK, HTTPStatus.NO_CONTENT)
     assert zaak_bag_objecten(zac, zac_url, zaak) == []
-    assert attribuut_historie(zac, zac_url, zaak, "objecttype.ADRES") == [
-        (BAG_DAM, None, "podiumd-tests"),
-        (None, BAG_DAM, ""),
+    # ZAC stores a nummeraanduiding as zaakobject of objectType overige, named in objectTypeOverige.
+    label = "nummeraanduiding" if soort == "NUMMERAANDUIDING" else soort
+    assert attribuut_historie(zac, zac_url, zaak, f"objecttype.{label}") == [
+        (identificatie, None, "podiumd-tests"),
+        (None, identificatie, ""),
     ]
