@@ -47,6 +47,7 @@ from podiumd_tests.seed.openklant import make_actor
 from podiumd_tests.seed.openklant import make_betrokkene
 from podiumd_tests.seed.openklant import make_klantcontact
 from podiumd_tests.seed.openklant import partijen_of
+from podiumd_tests.sources import regressietestscript
 from podiumd_tests.wait import wait_until
 from podiumd_tests.workloads import is_older_than
 
@@ -339,7 +340,7 @@ def _expect_answered(page: Page, podiumd_env: Environment, vraag: str, antwoord:
     "A klantcontact with an interne taak is a contactverzoek, listed on the klant's Contactverzoeken tab.",
 )
 @pytest.mark.source(
-    "Dimpact regressietestscript PodiumD 4.10 (Functionele tests ITA)",
+    regressietestscript("ITA"),
     "A contactmoment in ITA without closing answers the portal's contactverzoek: the portal shows it answered.",
 )
 @pytest.mark.scenario("""

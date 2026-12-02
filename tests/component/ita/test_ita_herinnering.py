@@ -41,6 +41,7 @@ from podiumd_tests.seed.openklant import make_actor
 from podiumd_tests.seed.openklant import make_betrokkene
 from podiumd_tests.seed.openklant import make_internetaak
 from podiumd_tests.seed.openklant import make_klantcontact
+from podiumd_tests.sources import regressietestscript
 from podiumd_tests.workloads import run_cronjob
 
 if TYPE_CHECKING:
@@ -209,7 +210,7 @@ def test_afdeling_gets_one_reminder_for_its_overdue_contactverzoeken(
     "Notificeren van nieuwe Contactverzoeken: the poller mails each new contactverzoek to its actoren.",
 )
 @pytest.mark.source(
-    "Dimpact regressietestscript PodiumD 4.10 (Functionele tests ITA)",
+    regressietestscript("ITA"),
     "'Toewijzen aan jezelf' puts a contactverzoek on the medewerker's name and sends no notification.",
 )
 @pytest.mark.scenario("""

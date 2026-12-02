@@ -36,6 +36,7 @@ from podiumd_tests.seed.objecten import objecttype_url
 from podiumd_tests.seed.openklant import clean_up_klantcontacten
 from podiumd_tests.seed.openklant import klantcontact_body
 from podiumd_tests.seed.openklant import random_nummer
+from podiumd_tests.sources import regressietestscript
 from podiumd_tests.wait import wait_until
 from podiumd_tests.workloads import run_cronjob
 
@@ -153,7 +154,7 @@ def test_contactverzoek_from_kiss_shows_in_full_in_ita(  # noqa: FNE008  # the n
     "A contactverzoek for a person (BSN) or a vestiging shows on that klant's Contactverzoeken tab.",
 )
 @pytest.mark.source(
-    "Dimpact regressietestscript PodiumD 4.10 (Functionele tests ITA)",
+    regressietestscript("ITA"),
     "A contactmoment registered in ITA, closing or not, shows in Contact as a new contactmoment with its answer.",
 )
 @pytest.mark.scenario("""

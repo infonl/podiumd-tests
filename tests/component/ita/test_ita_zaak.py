@@ -28,6 +28,7 @@ from podiumd_tests.seed.openklant import klantcontact_body
 from podiumd_tests.seed.openklant import make_actor
 from podiumd_tests.seed.openklant import make_onderwerpobject
 from podiumd_tests.seed.openzaak import make_zaak
+from podiumd_tests.sources import regressietestscript
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -45,7 +46,6 @@ pytestmark = [pytest.mark.component, pytest.mark.ui, pytest.mark.requires("ita",
 # ITA's refusal to link a zaak to a klantcontact that is about two or more zaken already.
 MEERDERE_ZAKEN = "er al meerdere zaken gekoppeld zijn"
 ITA_E2E = "upstream interne-taak-afhandeling/ITA InterneTaakAfhandeling.EndToEndTest/Contactverzoek"
-REGRESSIE = "Dimpact regressietestscript PodiumD 4.10 (Functionele tests ITA)"
 
 
 @pytest.fixture(name="groep_taak")
@@ -133,10 +133,12 @@ def test_zaak_is_linked_and_replaced_by_zaaknummer(  # fixtures
 )
 # ITA mails every forward: to the afdeling's mailbox, or it refuses one without.
 @pytest.mark.requires("mailpit")
-@pytest.mark.source(REGRESSIE, "A new contactverzoek has an empty logboek.")
-@pytest.mark.source(REGRESSIE, "A contactmoment without closing the contactverzoek adds a logboek entry.")
-@pytest.mark.source(REGRESSIE, "Forwarding the contactverzoek to an afdeling adds a logboek entry.")
-@pytest.mark.source(REGRESSIE, "An extra interne toelichting adds a logboek entry.")
+@pytest.mark.source(regressietestscript("ITA"), "A new contactverzoek has an empty logboek.")
+@pytest.mark.source(
+    regressietestscript("ITA"), "A contactmoment without closing the contactverzoek adds a logboek entry."
+)
+@pytest.mark.source(regressietestscript("ITA"), "Forwarding the contactverzoek to an afdeling adds a logboek entry.")
+@pytest.mark.source(regressietestscript("ITA"), "An extra interne toelichting adds a logboek entry.")
 @pytest.mark.scenario("""
     Given the KCC medewerker is logged in to ITA
     And a new contactverzoek, whose logboek is empty, and two zaken
