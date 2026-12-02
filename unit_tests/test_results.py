@@ -80,12 +80,12 @@ def test_known_defects_lists_reports_whose_defect_did_not_show_first():
 def test_defect_outcomes_counts_a_failure_naming_an_id_as_shown():
     details = Details(
         failures=[
-            Entry("t1", "[zac-4] ZAC unready"),
+            Entry("t1", "[x-4] symptom"),
             Entry("t2", "[XPASS(strict)] no id"),
             Entry("t3", "assert 500 == 200"),
         ]
     )
-    assert defect_outcomes(details) == {"zac-4": [True], "no report id": [False]}
+    assert defect_outcomes(details) == {"x-4": [True], "no report id": [False]}
 
 
 def test_write_run_redacts_secrets(tmp_path):
