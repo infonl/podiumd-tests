@@ -308,13 +308,15 @@ def kiss_contactverzoek(  # noqa: PLR0913, PLR0917  # one flow
     actoren: list[JsonObject],
     adres: str,
     partij: JsonObject | None = None,
+    **fields: object,
 ) -> JsonObject:
     """Register a contactverzoek as KISS's frontend does; its internetaak in Open Klant.
 
-    The klant leaves a phone number, or an e-mail address when adres has an @. Cleanup is the klantcontact's.
+    The klant leaves a phone number, or an e-mail address when adres has an @; fields override the klantcontact's
+    (klantcontact_body). Cleanup is the klantcontact's.
     """
     onderwerp = registry.tagged("contactverzoek")
-    body = klantcontact_body(registry, onderwerp=onderwerp, inhoud=f"Vraag {onderwerp}")
+    body = klantcontact_body(registry, onderwerp=onderwerp, inhoud=f"Vraag {onderwerp}", **fields)
     klantcontact = kiss_klantcontact(kiss, kiss_url, openklant, registry, body)
     betrokkene = kiss_betrokkene(kiss, kiss_url, klantcontact, partij)
     register = kiss_register(kiss, kiss_url)

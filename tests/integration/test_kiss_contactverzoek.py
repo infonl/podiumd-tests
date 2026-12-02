@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 
+from podiumd_tests.bootstrap.kiss import KANALEN
 from podiumd_tests.bootstrap.steps import ITA_GROEP
 from podiumd_tests.bootstrap.steps import KCC
 from podiumd_tests.ita import answer_body
@@ -57,6 +58,7 @@ if TYPE_CHECKING:
     from podiumd_tests.seed.registry import ResourceRegistry
 
 KISS_E2E = "upstream KISS-frontend Kiss.Bff.EndToEndTest"
+BALIE = KANALEN[0]
 
 pytestmark = [
     pytest.mark.integration,
@@ -92,7 +94,7 @@ def _adres(registry: ResourceRegistry, soort: str) -> str:
     return own_address(registry) if soort == "email" else f"06{random_nummer()[-8:]}"
 
 
-@pytest.mark.tc("KI-034", "KI-036")
+@pytest.mark.tc("KI-033", "KI-034", "KI-036")
 @pytest.mark.parametrize(
     ("actor", "adres"),
     [("afdeling", "telefoonnummer"), ("afdeling", "email"), ("groep", "telefoonnummer"), ("groep", "email")],
@@ -101,10 +103,14 @@ def _adres(registry: ResourceRegistry, soort: str) -> str:
     f"{KISS_E2E} AnonymousContactVerzoekScenarios",
     "A contactverzoek to an afdeling or groep, with a phone number or e-mail address, is found by that address.",
 )
+@pytest.mark.source("draaiboek KI-033", "A contactverzoek registered on kanaal Balie arrives in Open Klant exactly.")
+@pytest.mark.source(regressietestscript("Contact"), "Registreer Contactverzoek op kanaal 'Balie'")
 @pytest.mark.scenario("""
     Given the KCC medewerker is logged in to KISS
-    When the medewerker registers a contactverzoek for an afdeling or groep, with the klant's phone or e-mail
+    When the medewerker registers a contactverzoek on kanaal Balie for an afdeling or groep
+    And the klant leaves a phone number or e-mail address
     Then the contactverzoek is assigned to that afdeling or groep
+    And its klantcontact in Open Klant has kanaal Balie
     And KISS's contactverzoek search finds it by that phone number or e-mail address
 """)
 def test_contactverzoek_from_kiss_is_found_by_the_klants_adres(
@@ -118,8 +124,9 @@ def test_contactverzoek_from_kiss_is_found_by_the_klants_adres(
     """postklantcontacten and postinternetaak with an actor; KISS's search by digitaal adres finds the internetaak."""
     eenheid = kiss_actor(kiss, urls["kiss"], openklant, registry, actor, registry.tagged(f"kiss-{actor}-{adres}"))
     klant_adres = _adres(registry, adres)
-    taak = kiss_contactverzoek(kiss, urls["kiss"], openklant, registry, [eenheid], klant_adres)
+    taak = kiss_contactverzoek(kiss, urls["kiss"], openklant, registry, [eenheid], klant_adres, kanaal=BALIE)
     assert _actoren_of(taak) == [eenheid["uuid"]]
+    assert openklant.get(str(section(taak, "aanleidinggevendKlantcontact")["url"]))["kanaal"] == BALIE
     assert kiss_contactverzoeken_by_adres(kiss, urls["kiss"], klant_adres) == [taak["uuid"]]
 
 
