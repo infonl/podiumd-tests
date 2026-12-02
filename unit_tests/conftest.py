@@ -151,6 +151,9 @@ class FakeLocator:
     def click(self):
         self.page.actions.append(("click", self.key))
 
+    def wait_for(self):
+        self.page.actions.append(("wait", self.key))
+
     def select_option(self, label):
         self.page.actions.append(("select", self.key, label))
 
@@ -215,8 +218,8 @@ class FakePage:  # pylint: disable=too-many-instance-attributes  # one per Page 
     def wait_for_timeout(self, ms):
         self.actions.append(("pause", ms))
 
-    def wait_for_load_state(self):
-        self.actions.append(("load",))
+    def wait_for_load_state(self, *state):
+        self.actions.append(("load", *state))
 
     def title(self):
         return self.texts.get("title", "")

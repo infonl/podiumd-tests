@@ -194,6 +194,31 @@ def test_chart_objecttype_schemas_are_the_json_files_of_the_charts_configmap(
     assert objecten_module.chart_objecttype_schemas(env_factory()) == expected
 
 
+def test_reply_is_a_klantcontact_of_the_partij_that_points_at_the_question(fake_http):
+    sent = fake_http({**created("klantcontacten"), **created("betrokkenen"), **created("onderwerpobjecten")})
+    openklant.make_reply(api(), ResourceRegistry("run1"), {"uuid": "q"}, {"uuid": "p"}, inhoud="Antwoord")
+    assert calls(sent) == [("POST", "/klantcontacten"), ("POST", "/betrokkenen"), ("POST", "/onderwerpobjecten")]
+    assert body(sent[0])["inhoud"] == "Antwoord"
+    assert section(body(sent[1]), "wasPartij") == {"uuid": "p"}
+    assert body(sent[2]) == {"klantcontact": {"uuid": "u-new"}, "wasKlantcontact": {"uuid": "q"}}
+
+
+def test_klantcontacten_about_an_object_are_deleted_with_their_trees_at_cleanup(fake_http):
+    about = {"klantcontact": {"url": f"{API}/klantcontacten/k1"}, "onderwerpobjectidentificator": {"objectId": "z1"}}
+    other = {"klantcontact": {"url": f"{API}/klantcontacten/k2"}, "onderwerpobjectidentificator": {"objectId": "z2"}}
+    sent = fake_http(
+        {
+            "GET /v1/onderwerpobjecten": results(about, other),
+            "GET /v1/klantcontacten/k1": (404, {}),
+        }
+    )
+    assert openklant.object_klantcontacten(api(), "z1") == [f"{API}/klantcontacten/k1"]
+    registry = ResourceRegistry("run1")
+    openklant.clean_up_object_klantcontacten(api(), registry, "z1")
+    registry.cleanup()
+    assert calls(sent)[-1] == ("GET", "/klantcontacten/k1")
+
+
 def test_digitaal_adres_of_a_partij_is_its_standard_address_unless_told_otherwise(fake_http):
     sent = fake_http(created("digitaleadressen"))
     registry = ResourceRegistry("run1")

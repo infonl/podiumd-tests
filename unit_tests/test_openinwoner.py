@@ -3,6 +3,7 @@
 from contextlib import nullcontext
 from datetime import UTC
 from datetime import datetime
+from types import SimpleNamespace
 
 import pytest
 import requests
@@ -14,6 +15,7 @@ from podiumd_tests.bootstrap.steps import OI_ZAAKTYPE_CONFIG
 from podiumd_tests.clients.api import ApiClient
 from podiumd_tests.openinwoner import LOGINS
 from podiumd_tests.openinwoner import MIJN_ZAKEN
+from podiumd_tests.openinwoner import ask_about_zaak
 from podiumd_tests.openinwoner import ask_anonymously
 from podiumd_tests.openinwoner import begeleider_login
 from podiumd_tests.openinwoner import configure_zaaktype
@@ -73,6 +75,15 @@ def test_a_first_eherkenning_login_completes_the_registration(fake_page, env):
     assert not page.waits[1](f"{PORTAL}/register/necessary/")
 
 
+def test_a_first_digid_login_without_brp_registers_a_name(fake_page, env):
+    user, method = LOGINS["inwoner"]
+    names = {"input[name='first_name']": "", "input[name='last_name']": "Bestaand"}
+    page = fake_page(landings=[f"{PORTAL}/register/necessary/", f"{PORTAL}/"], texts=names)
+    portal_login(page, env, method, user, "/zaken")
+    filled = [action[1] for action in page.actions if action[0] == "fill"]
+    assert filled[-2:] == ['input[name="email"]', "input[name='first_name']"]
+
+
 def test_ask_anonymously_fills_the_contact_form_and_solves_the_captcha(fake_page, env):
     page = fake_page(texts={".captcha__check": "Wat is 6 - 3?"})
     ask_anonymously(page, env, "Afval", "Wanneer?", "a@example.test")
@@ -111,6 +122,23 @@ def test_upload_document_waits_for_the_post_to_the_document_form(fake_page):
     assert page.waits[0](posted)
 
 
+def test_ask_about_zaak_waits_for_the_form_and_sends_the_question(monkeypatch, fake_page):
+    checked = []
+    monkeypatch.setattr(
+        openinwoner, "expect", lambda locator: SimpleNamespace(not_to_have_class=lambda _c: checked.append(locator.key))
+    )
+    page = fake_page()
+    ask_about_zaak(page, "Waar blijft mijn zaak?")
+    question = '#contact-form textarea[name="question"]'
+    assert page.actions == [
+        ("wait", question),
+        ("load", "networkidle"),
+        ("fill", question, "Waar blijft mijn zaak?"),
+        ("click", "#submit_contact"),
+    ]
+    assert checked == ["#submit_contact"]
+
+
 def test_snippet_helpers_pass_their_parameters(env):
     env.snippet_result = {"old": 1}
     reset_begeleider(env)
@@ -131,6 +159,15 @@ def test_snippet_helpers_pass_their_parameters(env):
     assert env.snippets[3][2] == {"action": "read", "tag": "ptest", "products": []}
 
 
+def test_account_deletions_name_the_bsn(env):
+    openinwoner.delete_account(env, "999")
+    openinwoner.delete_phone_numbers(env, "999")
+    assert [sent[1:] for sent in env.snippets] == [
+        ("oi_account", {"delete": "999"}),
+        ("oi_account", {"delete_phones": "999"}),
+    ]
+
+
 def test_count_accounts_asks_the_account_snippet_for_a_count(env):
     env.snippet_result = 1
     assert count_accounts(env, kvk="68750110") == 1
@@ -139,8 +176,9 @@ def test_count_accounts_asks_the_account_snippet_for_a_count(env):
 
 def test_make_account_registers_its_deletion(env):
     registry = ResourceRegistry("ptest-x", keep=True)
-    make_account(env, registry, "999", "a@example.invalid")
-    assert env.snippets == [("openinwoner", "oi_account", {"create": {"bsn": "999", "email": "a@example.invalid"}})]
+    make_account(env, registry, "999", "a@example.invalid", notifications=False)
+    account = {"bsn": "999", "email": "a@example.invalid", "cases_notifications": False}
+    assert env.snippets == [("openinwoner", "oi_account", {"create": account})]
     assert registry.cleanup() == ["Open Inwoner account 999"]
 
 
@@ -151,6 +189,15 @@ def test_configure_zaaktype_sets_notify_and_registers_the_undo(env):
     sent = env.snippets[0][2]
     assert (sent["identificatie"], sent["notify"], sent["action"]) == ("ptest-x-zaaktype", False, "apply")
     assert sent["iot_omschrijving"] == OI_ZAAKTYPE_CONFIG.params["iot_omschrijving"]
+    assert registry.cleanup() == ["Open Inwoner zaaktype ptest-x-zaaktype"]
+
+
+def test_configure_informatieobjecttype_names_its_omschrijving(env):
+    env.snippet_result = {"present": True, "record": {}}
+    registry = ResourceRegistry("ptest-x", keep=True)
+    openinwoner.configure_informatieobjecttype(env, registry, "ptest-x-zaaktype", "ptest-iot")
+    sent = env.snippets[0][2]
+    assert (sent["iot_omschrijving"], sent["fields"]) == ("ptest-iot", {})
     assert registry.cleanup() == ["Open Inwoner zaaktype ptest-x-zaaktype"]
 
 
@@ -220,10 +267,14 @@ def test_search_page_fails_when_open_inwoner_says_search_is_down(fake_http, page
         assert openinwoner.search_page(requests.Session(), PORTAL, query="x") == page.decode()
 
 
-@pytest.mark.parametrize(("fragment", "listed"), [(b'<a href="/mijn-zaken/2/u-1/status/">', True), (b"<p></p>", False)])
-def test_is_zaak_listed_searches_mijn_zaken_on_the_identificatie(fake_http, env, fragment, listed):
+@pytest.mark.parametrize(
+    ("fragment", "link"),
+    [(b'<a href="/mijn-zaken/2/u-1/status/">', f"{PORTAL}/mijn-zaken/2/u-1/status/"), (b"<p></p>", None)],
+)
+def test_mijn_zaken_link_searches_mijn_zaken_on_the_identificatie(fake_http, env, fragment, link):
     sent = fake_http({"/mijn-zaken/content/": (200, fragment)})
-    assert openinwoner.is_zaak_listed(requests.Session(), env, {"uuid": "u-1", "identificatie": "ZAAK-1"}) is listed
+    zaak = {"uuid": "u-1", "identificatie": "ZAAK-1"}
+    assert openinwoner.mijn_zaken_link(requests.Session(), env, zaak) == link
     assert sent[0].url == f"{PORTAL}/mijn-zaken/content/?search=ZAAK-1"
     assert sent[0].headers["HX-Request"] == "true"
 

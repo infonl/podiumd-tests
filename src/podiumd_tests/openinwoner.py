@@ -12,6 +12,10 @@ from typing import TYPE_CHECKING
 from typing import cast
 from urllib.parse import urljoin
 
+import pytest
+
+from playwright.sync_api import expect
+
 from podiumd_tests.auth.keycloak import form_login
 from podiumd_tests.auth.keycloak_admin import user_email
 from podiumd_tests.bootstrap.steps import IDENTITIES
@@ -25,6 +29,7 @@ from podiumd_tests.responses import expect_status
 from podiumd_tests.seed.openzaak import make_rol
 from podiumd_tests.seed.openzaak import make_status
 from podiumd_tests.seed.openzaak import make_zaak
+from podiumd_tests.sources import regressietestscript
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -44,15 +49,36 @@ if TYPE_CHECKING:
 INWONER, _, BEDRIJF = IDENTITIES
 # The portal's kinds of user: their test identity and login method.
 LOGINS = {"inwoner": (INWONER, "digid"), "bedrijf": (BEDRIJF, "eherkenning")}
+# The kinds of user of a test that opens a zaak's detail or searches Mijn zaken.
+WHO = [
+    "inwoner",
+    pytest.param(
+        "bedrijf",
+        marks=pytest.mark.xfail(
+            strict=True,
+            reason="[open-inwoner-2] Open Inwoner 2.4.3 to 2.5.1: with fetch_eherkenning_zaken_with_openzaak_120_params"
+            " Mijn zaken lists a zaak by nietNatuurlijkPersoon.vestigingsNummer, but its detail and the search of"
+            " Mijn zaken accept only a vestiging rol (fetch_roles_for_zaak_and_vestigingsnummer): the detail answers"
+            " 404, the search finds nothing; not yet reported upstream",
+        ),
+    ),
+]
+# The name a first login without BRP registers, as the test identities' accounts have it.
+REGISTRATION_NAME = {"first_name": "PodiumD", "last_name": "test"}
 # Bootstrap steps of Mijn zaken: the logins (wiring W1), pages (W5) and zaken (W4).
 MIJN_ZAKEN_WIRING = ("openinwoner-oidc-mock", "openinwoner-cms-pages", "openinwoner-zgw-group")
 MIJN_ZAKEN = "/mijn-zaken/"
+MIJN_VRAGEN = "/mijn-zaken/contactmomenten/"
+# Mijn zaken shows this many zaken a page.
+PAGE_SIZE = 9
 # Mijn zaken loads its list and a zaak's status after the page itself, slower with much data.
 LIST_TIMEOUT_MS = 30_000
 # Mijn zaken loads its list and a zaak's status as htmx fragments; the list answers 400 without this header.
 HTMX = {"HX-Request": "true"}
 # Source marker origin of Open Inwoner's beheerhandleiding; the reason starts with the chapter.
 OI_MANUAL = "upstream maykinmedia/open-inwoner docs/beheerhandleiding"
+# Source marker origin of the regression sheet's tab for the Open Inwoner 2.5.0 upgrade.
+OI_TESTSCRIPT = regressietestscript("Open Inwoner 2.5.0", "Testscript")
 # Open Inwoner's default action_required_deadline_days.
 ACTION_DEADLINE_DAYS = 15
 # Django's Dutch month names, as Open Inwoner's mails write a date: "16 december 2026".
@@ -85,12 +111,20 @@ def portal_login(page: Page, env: Environment, method: str, user: KeycloakUser, 
     leave_login_callback(page, portal, "-oidc/callback")
     refuse_cookies(page)
     if "/register/necessary/" in page.url:
-        # A first eHerkenning login makes a new account that still needs an e-mail address.
-        page.locator('input[name="email"]').fill(user_email(user.username))
-        page.get_by_role("button", name="Voltooi registratie").click()
-        page.wait_for_url(lambda url: "/register/necessary/" not in url)
+        _complete_registration(page, user)
         # Open Inwoner ignores `next` after the registration.
         page.goto(portal + next_path)
+
+
+def _complete_registration(page: Page, user: KeycloakUser) -> None:
+    """Complete the registration a first login asks for: an e-mail address, and without BRP a name."""
+    page.locator('input[name="email"]').fill(user_email(user.username))
+    for field, value in REGISTRATION_NAME.items():
+        name = page.locator(f"input[name={field!r}]")
+        if name.count() and not name.input_value():
+            name.fill(value)
+    page.get_by_role("button", name="Voltooi registratie").click()
+    page.wait_for_url(lambda url: "/register/necessary/" not in url)
 
 
 def mijn_zaken_login(page: Page, env: Environment, who: str = "inwoner") -> None:
@@ -158,15 +192,14 @@ def zaak_status_url(fragment: str, list_url: str, zaak: JsonObject) -> str:
     return urljoin(list_url, match[1])
 
 
-def is_zaak_listed(portal: requests.Session, env: Environment, zaak: JsonObject) -> bool:
-    """Whether the logged-in portal session's Mijn zaken, searched on the zaak's identificatie, lists the zaak."""
+def mijn_zaken_link(portal: requests.Session, env: Environment, zaak: JsonObject) -> str | None:
+    """Return the zaak's status page URL in Mijn zaken searched on its identificatie; None when not listed."""
     list_url = f"{env.profile.urls['openinwoner']}{MIJN_ZAKEN}content/"
     found = portal.get(list_url, params={"search": str(zaak["identificatie"])}, headers=HTMX)
     try:
-        zaak_status_url(expect_status(found, HTTPStatus.OK).text, list_url, zaak)
+        return zaak_status_url(expect_status(found, HTTPStatus.OK).text, list_url, zaak)
     except LookupError:
-        return False
-    return True
+        return None
 
 
 def ask_anonymously(page: Page, env: Environment, subject: str, vraag: str, email: str) -> None:
@@ -225,6 +258,18 @@ def solve_captcha(page: Page) -> None:
     page.locator('input[name="captcha"]').fill(str(answer))
 
 
+def ask_about_zaak(page: Page, vraag: str) -> None:
+    """Ask the question with the contact form of the zaak status page the browser shows."""
+    # htmx loads the form after the page (status/content/); typing before that settles leaves the button disabled.
+    question = page.locator('#contact-form textarea[name="question"]')
+    question.wait_for()
+    page.wait_for_load_state("networkidle")
+    question.fill(vraag)
+    submit = page.locator("#submit_contact")
+    expect(submit).not_to_have_class(re.compile(r"button--disabled"))
+    submit.click()
+
+
 def choose_document(page: Page, name: str, content: bytes) -> Locator:
     """Choose a file in the upload form on the zaak status page; returns the form's upload button."""
     upload = page.locator("#document-upload")
@@ -268,16 +313,29 @@ def set_account(env: Environment, bsn: str, **fields: object) -> dict[str, objec
     return cast("dict[str, object]", run_snippet(env.kube, env.deployment_for("openinwoner"), "oi_account", params))
 
 
+def delete_account(env: Environment, bsn: str) -> None:
+    """Delete the Open Inwoner accounts with this BSN."""
+    run_snippet(env.kube, env.deployment_for("openinwoner"), "oi_account", {"delete": bsn})
+
+
+def delete_phone_numbers(env: Environment, bsn: str) -> None:
+    """Delete the phone numbers of the Open Inwoner account with this BSN."""
+    run_snippet(env.kube, env.deployment_for("openinwoner"), "oi_account", {"delete_phones": bsn})
+
+
 def count_accounts(env: Environment, **lookup: str) -> int:
     """How many Open Inwoner accounts match the lookup, e.g. bsn=... or kvk=..."""
     params: dict[str, object] = {"count": lookup}
     return int(str(run_snippet(env.kube, env.deployment_for("openinwoner"), "oi_account", params)))
 
 
-def make_account(env: Environment, registry: ResourceRegistry, bsn: str, email: str) -> None:
-    """Create an Open Inwoner DigiD account with this BSN and e-mail address, case notifications on."""
+def make_account(
+    env: Environment, registry: ResourceRegistry, bsn: str, email: str, *, notifications: bool = True
+) -> None:
+    """Create an Open Inwoner DigiD account with this BSN and e-mail address, its case notifications on or off."""
     deployment = env.deployment_for("openinwoner")
-    run_snippet(env.kube, deployment, "oi_account", {"create": {"bsn": bsn, "email": email}})
+    account = {"bsn": bsn, "email": email, "cases_notifications": notifications}
+    run_snippet(env.kube, deployment, "oi_account", {"create": account})
     registry.add_snippet(f"Open Inwoner account {bsn}", env.kube, deployment, "oi_account", {"delete": bsn})
 
 
@@ -295,16 +353,29 @@ def configure_zaaktype(
     configures each statustype. fields zaaktype, iot and statustype: fields of the zaaktype's, the test
     informatieobjecttype's and (with notify) each statustype's configuration, such as zaken_visible_from.
     """
-    deployment = env.deployment_for("openinwoner")
     params = {**OI_ZAAKTYPE_CONFIG.params, "identificatie": identificatie, "fields": fields}
     if notify is not None:
         params["notify"] = notify
+    _apply_zaaktype_config(env, registry, params)
+
+
+def configure_informatieobjecttype(
+    env: Environment, registry: ResourceRegistry, identificatie: str, omschrijving: str
+) -> None:
+    """Configure another informatieobjecttype of a zaaktype of the test catalogus in Open Inwoner, uploads on."""
+    params = {**OI_ZAAKTYPE_CONFIG.params, "identificatie": identificatie, "iot_omschrijving": omschrijving}
+    _apply_zaaktype_config(env, registry, {**params, "fields": {}})
+
+
+def _apply_zaaktype_config(env: Environment, registry: ResourceRegistry, params: dict[str, object]) -> None:
+    """Apply the zaaktype configuration snippet with params and register its undo."""
+    deployment = env.deployment_for("openinwoner")
     applied = cast(
         "JsonObject", run_snippet(env.kube, deployment, OI_ZAAKTYPE_CONFIG.snippet, {**params, "action": "apply"})
     )
     undo = {**params, "action": "remove", "record": applied["record"]}
     registry.add_snippet(
-        f"Open Inwoner zaaktype {identificatie}", env.kube, deployment, OI_ZAAKTYPE_CONFIG.snippet, undo
+        f"Open Inwoner zaaktype {params['identificatie']}", env.kube, deployment, OI_ZAAKTYPE_CONFIG.snippet, undo
     )
 
 
@@ -315,7 +386,7 @@ def action_deadline(now: datetime | None = None) -> str:
 
 
 def notification_outcome(env: Environment, resource_url: str) -> JsonObject | None:
-    """Status and processing output of Open Inwoner's latest notification about the resource; None before one."""
+    """Id, status and processing output of Open Inwoner's latest notification about the resource; None before one."""
     params: dict[str, object] = {"resource_url": resource_url}
     found = run_snippet(env.kube, env.deployment_for("openinwoner"), "oi_notification_record", params)
     return cast("JsonObject | None", found)

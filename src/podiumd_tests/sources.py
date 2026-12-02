@@ -43,9 +43,9 @@ ORIGINS = {
 }
 
 
-def regressietestscript(tab: str) -> str:
-    """Return the origin of a scenario of the tab "Functionele tests <tab>" of the PodiumD 4.10 regression sheet."""
-    return f"Dimpact regressietestscript PodiumD 4.10 (Functionele tests {tab})"
+def regressietestscript(tab: str, kind: str = "Functionele tests") -> str:
+    """Return the origin of a scenario of the tab "<kind> <tab>" of the PodiumD 4.10 regression sheet."""
+    return f"Dimpact regressietestscript PodiumD 4.10 ({kind} {tab})"
 
 
 def sources(item: pytest.Item) -> list[str]:

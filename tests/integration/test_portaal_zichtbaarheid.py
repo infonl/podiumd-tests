@@ -8,6 +8,7 @@ from __future__ import annotations
 from datetime import UTC
 from datetime import datetime
 from datetime import timedelta
+from http import HTTPStatus
 from typing import TYPE_CHECKING
 
 import pytest
@@ -15,17 +16,22 @@ import pytest
 from playwright.sync_api import expect
 
 from podiumd_tests.bootstrap.steps import IDENTITIES
+from podiumd_tests.browser import browser_session
 from podiumd_tests.openinwoner import LIST_TIMEOUT_MS
+from podiumd_tests.openinwoner import LOGINS
 from podiumd_tests.openinwoner import MIJN_ZAKEN_WIRING
 from podiumd_tests.openinwoner import OI_MANUAL
+from podiumd_tests.openinwoner import OI_TESTSCRIPT
+from podiumd_tests.openinwoner import WHO
 from podiumd_tests.openinwoner import configure_zaaktype
-from podiumd_tests.openinwoner import is_zaak_listed
+from podiumd_tests.openinwoner import mijn_zaken_link
+from podiumd_tests.openinwoner import mijn_zaken_login
 from podiumd_tests.openinwoner import open_zaak_status
-from podiumd_tests.openinwoner import portal_session
 from podiumd_tests.openinwoner import portal_zaak
 from podiumd_tests.seed.catalogi import ZaaktypeTypes
 from podiumd_tests.seed.catalogi import make_published_zaaktype
 from podiumd_tests.seed.openzaak import zaaktype_parts
+from podiumd_tests.sources import regressietestscript
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -47,28 +53,44 @@ pytestmark = [
 INWONER = IDENTITIES[0]
 
 
+@pytest.mark.ui
+@pytest.mark.parametrize("who", WHO)
 @pytest.mark.source(
     OI_MANUAL,
     "14.1.8: Mijn zaken shows a zaak only with a status, of an extern zaaktype, up to the maximum vertrouwelijkheid"
     " (openbaar by default, 14.3.1) and from its zaaktype's Toon zaken vanaf (14.10.1).",
 )
+@pytest.mark.source(
+    regressietestscript("Portaal"),
+    "Informatie waar een bedrijf geen recht op heeft om te zien, zijn niet zichtbaar (bijv. interne zaken, zoals"
+    " incassotrajecten)",
+)
+@pytest.mark.source(
+    OI_TESTSCRIPT,
+    "F7 Stel bij een zaaktypeconfiguratie 'Show cases from date' in. Controleer 'Mijn zaken', zoekresultaten en de"
+    " directe link naar een zaak van vóór die datum.",
+)
 @pytest.mark.scenario("""
-    Given an inwoner with a zaak that Mijn zaken shows
-    And zaken of the inwoner without status, of an intern zaaktype, geheim, and started before Toon zaken vanaf
-    When the inwoner searches Mijn zaken for each zaaknummer
+    Given an inwoner or company with a zaak that Mijn zaken shows
+    And zaken of the inwoner or company without status, of an intern zaaktype, geheim, and started before Toon zaken vanaf
+    When the inwoner or company searches Mijn zaken for each zaaknummer
     Then Mijn zaken lists the first zaak
     And none of the others
+    And the portal refuses a direct link to each of the others
 """)
-def test_mijn_zaken_lists_only_zaken_the_inwoner_may_see(
+def test_mijn_zaken_lists_only_zaken_the_inwoner_may_see(  # fixtures and a parameter
+    page: Page,
     podiumd_env: Environment,
     openzaak: ApiClient,
     registry: ResourceRegistry,
     parts: ZaaktypeParts,
     selectielijst_zaaktype: JsonObject,
     need_bootstrap: Callable[..., None],
+    who: str,
 ) -> None:
-    """Mijn zaken leaves out a zaak without status, of an intern zaaktype, above openbaar or before Toon zaken vanaf."""
-    need_bootstrap(INWONER.name, *MIJN_ZAKEN_WIRING)
+    """Mijn zaken and a direct link leave out a zaak without status, intern, above openbaar or before Toon zaken vanaf."""
+    identity = LOGINS[who][0]
+    need_bootstrap(identity.name, *MIJN_ZAKEN_WIRING)
     types = ZaaktypeTypes(informatieobjecttypen=(parts.informatieobjecttype,))
     intern = make_published_zaaktype(
         podiumd_env, openzaak, registry, selectielijst_zaaktype, types, indicatieInternOfExtern="intern"
@@ -77,16 +99,24 @@ def test_mijn_zaken_lists_only_zaken_the_inwoner_may_see(
     tomorrow = (datetime.now(tz=UTC).date() + timedelta(days=1)).isoformat()
     configure_zaaktype(podiumd_env, registry, str(later["identificatie"]), zaaktype={"zaken_visible_from": tomorrow})
     hidden = {
-        "without status": portal_zaak(openzaak, registry, parts, first_status=False),
-        "intern zaaktype": portal_zaak(openzaak, registry, zaaktype_parts(openzaak, intern)),
+        "without status": portal_zaak(openzaak, registry, parts, identity, first_status=False),
+        "intern zaaktype": portal_zaak(openzaak, registry, zaaktype_parts(openzaak, intern), identity),
         # Above openbaar, Open Inwoner's default maximum.
-        "geheim": portal_zaak(openzaak, registry, parts, vertrouwelijkheidaanduiding="geheim"),
-        "before Toon zaken vanaf": portal_zaak(openzaak, registry, zaaktype_parts(openzaak, later)),
+        "geheim": portal_zaak(openzaak, registry, parts, identity, vertrouwelijkheidaanduiding="geheim"),
+        "before Toon zaken vanaf": portal_zaak(openzaak, registry, zaaktype_parts(openzaak, later), identity),
     }
-    shown = portal_zaak(openzaak, registry, parts)
-    portal = portal_session(podiumd_env, "digid", INWONER)
-    assert is_zaak_listed(portal, podiumd_env, shown), f"Mijn zaken does not list zaak {shown['identificatie']}"
-    assert [reason for reason, zaak in hidden.items() if is_zaak_listed(portal, podiumd_env, zaak)] == []
+    shown = portal_zaak(openzaak, registry, parts, identity)
+    # A browser login: a first eHerkenning login completes a registration form.
+    mijn_zaken_login(page, podiumd_env, who)
+    portal = browser_session(page, podiumd_env)
+    link = mijn_zaken_link(portal, podiumd_env, shown)
+    assert link, f"Mijn zaken does not list zaak {shown['identificatie']}"
+    assert [reason for reason, zaak in hidden.items() if mijn_zaken_link(portal, podiumd_env, zaak)] == []
+    opened = {
+        reason: portal.get(link.replace(str(shown["uuid"]), str(zaak["uuid"]))).status_code
+        for reason, zaak in hidden.items()
+    }
+    assert {reason: status for reason, status in opened.items() if status == HTTPStatus.OK} == {}, opened
 
 
 # The parts of a zaak's status page that the settings switch.

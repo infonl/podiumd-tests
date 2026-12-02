@@ -16,6 +16,7 @@ import pytest
 
 from playwright.sync_api import expect
 
+from podiumd_tests import openinwoner as oi
 from podiumd_tests.basisregistraties import EREBOS
 from podiumd_tests.bootstrap.bpmn import complete_intake
 from podiumd_tests.bootstrap.steps import ADMIN
@@ -23,32 +24,30 @@ from podiumd_tests.bootstrap.steps import IDENTITIES
 from podiumd_tests.browser import browser_session
 from podiumd_tests.json_data import section
 from podiumd_tests.mailpit import received_message
-from podiumd_tests.openinwoner import LIST_TIMEOUT_MS
-from podiumd_tests.openinwoner import LOGINS
-from podiumd_tests.openinwoner import MIJN_ZAKEN_WIRING
-from podiumd_tests.openinwoner import OI_MANUAL
-from podiumd_tests.openinwoner import choose_document
-from podiumd_tests.openinwoner import is_virus_scan_enabled
-from podiumd_tests.openinwoner import mijn_zaken_login
-from podiumd_tests.openinwoner import open_zaak_status
-from podiumd_tests.openinwoner import portal_zaak
-from podiumd_tests.openinwoner import upload_document
 from podiumd_tests.responses import expect_status
-from podiumd_tests.seed.openklant import delete_klantcontact_tree
-from podiumd_tests.seed.openklant import onderwerpobjecten_about
+from podiumd_tests.seed import catalogi
+from podiumd_tests.seed.openklant import clean_up_object_klantcontacten
+from podiumd_tests.seed.openklant import expanded
+from podiumd_tests.seed.openklant import make_onderwerpobject
+from podiumd_tests.seed.openklant import make_reply
+from podiumd_tests.seed.openklant import object_klantcontacten
 from podiumd_tests.seed.openklant import random_bsn
 from podiumd_tests.seed.openzaak import ZAKEN
 from podiumd_tests.seed.openzaak import clean_up_new_documents
+from podiumd_tests.seed.openzaak import close_zaak
 from podiumd_tests.seed.openzaak import link_document
 from podiumd_tests.seed.openzaak import make_document
 from podiumd_tests.seed.openzaak import make_rol
 from podiumd_tests.seed.openzaak import make_status
+from podiumd_tests.seed.openzaak import zaaktype_parts
+from podiumd_tests.sources import regressietestscript
 from podiumd_tests.wait import is_never
 from podiumd_tests.wait import wait_until
 from podiumd_tests.workloads import scaled
 from podiumd_tests.workloads import workload_ref
 from podiumd_tests.zac import send_mail
 from podiumd_tests.zac_betrokkenen import make_person_initiator
+from podiumd_tests.zac_betrokkenen import wijzig_initiator
 from podiumd_tests.zac_documents import zaak_documents
 
 if TYPE_CHECKING:
@@ -56,6 +55,7 @@ if TYPE_CHECKING:
 
     import requests
 
+    from playwright.sync_api import Locator
     from playwright.sync_api import Page
 
     from podiumd_tests.clients.api import ApiClient
@@ -63,6 +63,8 @@ if TYPE_CHECKING:
     from podiumd_tests.json_data import JsonObject
     from podiumd_tests.seed.openzaak import ZaaktypeParts
     from podiumd_tests.seed.registry import ResourceRegistry
+
+PORTAAL = regressietestscript("Portaal")
 
 pytestmark = [
     pytest.mark.integration,
@@ -79,25 +81,10 @@ MAIL_TIMEOUT = 60
 UPLOAD_TIMEOUT = 30
 
 
-# The company parameter of tests that open a zaak's detail.
-WHO = [
-    "inwoner",
-    pytest.param(
-        "bedrijf",
-        marks=pytest.mark.xfail(
-            strict=True,
-            reason="[open-inwoner-2] Open Inwoner 2.4.3 and 2.5.0: with fetch_eherkenning_zaken_with_openzaak_120_params Mijn zaken lists"
-            " a zaak by nietNatuurlijkPersoon.vestigingsNummer, but its detail accepts only a vestiging rol"
-            " (fetch_roles_for_zaak_and_vestigingsnummer) and answers 404; not yet reported upstream",
-        ),
-    ),
-]
-
-
 @pytest.fixture(scope="module", name="virus_scan")
 def fixture_virus_scan(podiumd_env: Environment) -> None:
     """Skips unless Open Inwoner scans uploads with ClamAV."""
-    if not is_virus_scan_enabled(podiumd_env):
+    if not oi.is_virus_scan_enabled(podiumd_env):
         pytest.skip(
             "Open Inwoner scans no uploads: set profile setting clamav and run bootstrap step openinwoner-virus-scan"
         )
@@ -121,9 +108,9 @@ def test_search_on_a_zaaknummer_opens_the_zaak(
     need_bootstrap: Callable[..., None],
 ) -> None:
     """A logged-in inwoner who searches on the number of one of their zaken lands on that zaak."""
-    need_bootstrap(INWONER.name, *MIJN_ZAKEN_WIRING, "openinwoner-cms-pages")
-    zaak = portal_zaak(openzaak, registry, parts)
-    mijn_zaken_login(page, podiumd_env)
+    need_bootstrap(INWONER.name, *oi.MIJN_ZAKEN_WIRING, "openinwoner-cms-pages")
+    zaak = oi.portal_zaak(openzaak, registry, parts)
+    oi.mijn_zaken_login(page, podiumd_env)
     page.goto(f"{podiumd_env.profile.urls['openinwoner']}/search/?query={zaak['identificatie']}")
     expect(page).to_have_url(re.compile(str(zaak["uuid"])))
 
@@ -191,36 +178,60 @@ def test_inwoners_zaak_is_in_mijn_zaken(
     screen: str,
 ) -> None:
     """Mijn zaken lists a zaak with the inwoner as initiator and fits the screen width (TA int-21, reg-95, 61)."""
-    need_bootstrap(INWONER.name, *MIJN_ZAKEN_WIRING)
-    zaak = portal_zaak(openzaak, registry, parts)
-    mijn_zaken_login(page, podiumd_env)
+    need_bootstrap(INWONER.name, *oi.MIJN_ZAKEN_WIRING)
+    zaak = oi.portal_zaak(openzaak, registry, parts)
+    oi.mijn_zaken_login(page, podiumd_env)
     expect_listed(page, zaak)
     overflow = page.evaluate("document.documentElement.scrollWidth - document.documentElement.clientWidth")
     assert overflow <= 0, f"{screen}: page {overflow}px wider than the screen"
 
 
+@pytest.mark.parametrize("who", oi.WHO)
 @pytest.mark.source(
     "TA interaction/141-bedrijf-eherkenning-mijn-zaken.spec.ts",
     "After an eHerkenning login a company sees its zaak in Mijn zaken.",
 )
+@pytest.mark.source(
+    PORTAAL, "Na het inloggen kan de burger alle zaken van de burger inzien: lopende en afgeronde zaken"
+)
+@pytest.mark.source(
+    PORTAAL, "Na het inloggen kan de bedrijf alle zaken van de bedrijf inzien: lopende en afgeronde zaken"
+)
+@pytest.mark.source(oi.OI_TESTSCRIPT, "B8 Ga in de zakenlijst naar pagina 2 of hoger en herlaad de pagina.")
 @pytest.mark.scenario("""
-    Given a zaak in Open Zaak of a company's vestiging
-    When the company logs in to Open Inwoner with eHerkenning
-    Then Mijn zaken lists the zaak
+    Given an open and a closed zaak in Open Zaak of an inwoner or of a company's vestiging, and a second page of zaken
+    When the inwoner or company logs in to Open Inwoner with DigiD or eHerkenning
+    And searches Mijn zaken for each zaaknummer
+    Then Mijn zaken lists both zaken
+    When the inwoner or company goes to the second page of Mijn zaken and reloads it
+    Then Mijn zaken still shows the second page
 """)
-def test_bedrijfs_zaak_is_in_mijn_zaken(
+def test_open_and_closed_zaken_are_in_mijn_zaken(  # fixtures and a parameter
     page: Page,
     podiumd_env: Environment,
     openzaak: ApiClient,
     registry: ResourceRegistry,
     parts: ZaaktypeParts,
     need_bootstrap: Callable[..., None],
+    who: str,
 ) -> None:
-    """A zaak of the company's vestiging is listed after an eHerkenning login (TA int-141)."""
-    need_bootstrap(BEDRIJF.name, *MIJN_ZAKEN_WIRING)
-    zaak = portal_zaak(openzaak, registry, parts, BEDRIJF)
-    mijn_zaken_login(page, podiumd_env, "bedrijf")
-    expect_listed(page, zaak)
+    """Mijn zaken lists open and closed zaken, and a reload keeps its second page (TA int-141)."""
+    identity = oi.LOGINS[who][0]
+    need_bootstrap(identity.name, *oi.MIJN_ZAKEN_WIRING)
+    lopend = oi.portal_zaak(openzaak, registry, parts, identity)
+    afgerond = close_zaak(openzaak, oi.portal_zaak(openzaak, registry, parts, identity), parts)
+    for _ in range(oi.PAGE_SIZE - 1):
+        oi.portal_zaak(openzaak, registry, parts, identity)
+    oi.mijn_zaken_login(page, podiumd_env, who)
+    portal = browser_session(page, podiumd_env)
+    missing = [
+        str(zaak["identificatie"]) for zaak in (lopend, afgerond) if not oi.mijn_zaken_link(portal, podiumd_env, zaak)
+    ]
+    assert missing == [], "Mijn zaken does not list these zaken"
+    page.locator("a.pagination__link", has_text=re.compile(r"^\s*2\s*$")).first.click(timeout=oi.LIST_TIMEOUT_MS)
+    expect(page).to_have_url(re.compile(r"[?&]page=2\b"))
+    page.reload()
+    expect(page.locator(".pagination__item--active")).to_contain_text("2", timeout=oi.LIST_TIMEOUT_MS)
 
 
 @pytest.mark.parametrize("who", ["inwoner", "bedrijf"])
@@ -248,16 +259,16 @@ def test_gemachtigde_sees_the_zaak_in_mijn_zaken(
     Open Inwoner 2.5.0 has no DigiD Machtigen login; it lists every zaak with a rol of the logged-in identity.
     Open Zaak allows one initiator per zaak.
     """
-    need_bootstrap(LOGINS[who][0].name, *MIJN_ZAKEN_WIRING)
-    zaak = portal_zaak(openzaak, registry, parts, LOGINS[who][0], "belanghebbende", "gemachtigde")
+    need_bootstrap(oi.LOGINS[who][0].name, *oi.MIJN_ZAKEN_WIRING)
+    zaak = oi.portal_zaak(openzaak, registry, parts, oi.LOGINS[who][0], "belanghebbende", "gemachtigde")
     initiator = parts.roltypen["initiator"]
     make_rol(openzaak, registry, zaak, initiator, "natuurlijk_persoon", "machtiginggever", inpBsn=random_bsn())
-    mijn_zaken_login(page, podiumd_env, who)
+    oi.mijn_zaken_login(page, podiumd_env, who)
     expect_listed(page, zaak)
 
 
 @pytest.mark.tc("OI-014", "OI-068")
-@pytest.mark.parametrize("who", WHO)
+@pytest.mark.parametrize("who", oi.WHO)
 @pytest.mark.source(
     "draaiboek OI-014, OI-068",
     "Every zaak shown in the portal has the correct status, exactly matching its status in ZAC.",
@@ -277,17 +288,22 @@ def test_zaak_shows_its_current_status(
     who: str,
 ) -> None:
     """The zaak's status page shows the status Open Zaak (and so ZAC) has now, not an earlier one."""
-    need_bootstrap(LOGINS[who][0].name, *MIJN_ZAKEN_WIRING)
-    zaak = portal_zaak(openzaak, registry, parts, LOGINS[who][0])
+    need_bootstrap(oi.LOGINS[who][0].name, *oi.MIJN_ZAKEN_WIRING)
+    zaak = oi.portal_zaak(openzaak, registry, parts, oi.LOGINS[who][0])
     current = parts.statustypen[1]
     make_status(openzaak, zaak, str(current["url"]))
-    open_zaak_status(page, podiumd_env, zaak, who)
+    oi.open_zaak_status(page, podiumd_env, zaak, who)
     # The status page loads the zaak's data after the page itself, like the list. The timeline names every
     # statustype; only the current one has class status--current.
     current_item = page.locator(".status-list__list-item.status--current")
-    expect(current_item).to_contain_text(str(current["omschrijving"]), timeout=LIST_TIMEOUT_MS)
+    expect(current_item).to_contain_text(str(current["omschrijving"]), timeout=oi.LIST_TIMEOUT_MS)
 
 
+@pytest.mark.parametrize("who", oi.WHO)
+@pytest.mark.source(
+    PORTAAL,
+    "Alle beschikbare documenten van een relevante zaak, uit ZAC zijn zichtbaar in Portaal (Zaken van bedrijf zien)",
+)
 @pytest.mark.source(
     "TA regression/143-portaal-document-download.spec.ts",
     "An inwoner downloads a document of their own zaak, proving the download works end to end.",
@@ -297,29 +313,30 @@ def test_zaak_shows_its_current_status(
     "Documents of a zaak are visible to the logged-in inwoner on the zaak's detail page.",
 )
 @pytest.mark.source(
-    OI_MANUAL,
+    oi.OI_MANUAL,
     "14.3.1: documents show only with a visible status (definitief and gearchiveerd by default) and up to the"
     " documents' maximum vertrouwelijkheid (openbaar by default).",
 )
 @pytest.mark.scenario("""
-    Given an inwoner's zaak in Open Zaak with a definitief document
+    Given a zaak in Open Zaak of an inwoner or company with a definitief document
     And a document in bewerking and a vertrouwelijk one
-    When the inwoner opens the zaak in Mijn zaken
+    When the inwoner or company opens the zaak in Mijn zaken
     Then the zaak shows the definitief document
     And the document downloads with its content
     And the zaak shows neither other document, and the portal refuses to download them
 """)
-def test_zaak_document_can_be_downloaded(
+def test_zaak_document_can_be_downloaded(  # fixtures and a parameter
     page: Page,
     podiumd_env: Environment,
     openzaak: ApiClient,
     registry: ResourceRegistry,
     parts: ZaaktypeParts,
     need_bootstrap: Callable[..., None],
+    who: str,
 ) -> None:
     """Only a definitief, openbaar document of the zaak is on its status page and downloads (TA int-31, reg-143)."""
-    need_bootstrap(INWONER.name, *MIJN_ZAKEN_WIRING)
-    zaak = portal_zaak(openzaak, registry, parts)
+    need_bootstrap(oi.LOGINS[who][0].name, *oi.MIJN_ZAKEN_WIRING)
+    zaak = oi.portal_zaak(openzaak, registry, parts, oi.LOGINS[who][0])
     inhoud = registry.tagged("documentinhoud")
     document = make_document(openzaak, registry, parts.informatieobjecttype, inhoud, status="definitief")
     link_document(openzaak, registry, zaak, document)
@@ -332,9 +349,9 @@ def test_zaak_document_can_be_downloaded(
     ]
     for other in hidden:
         link_document(openzaak, registry, zaak, other)
-    open_zaak_status(page, podiumd_env, zaak)
+    oi.open_zaak_status(page, podiumd_env, zaak, who)
     # The status page loads the zaak's documents after the page itself ("Gegevens laden...").
-    expect(page.get_by_text(str(document["titel"])).first).to_be_visible(timeout=LIST_TIMEOUT_MS)
+    expect(page.get_by_text(str(document["titel"])).first).to_be_visible(timeout=oi.LIST_TIMEOUT_MS)
     for other in hidden:
         expect(page.get_by_text(str(other["titel"]))).to_have_count(0)
     document_uuid = str(document["url"]).rsplit("/", 1)[-1]
@@ -349,6 +366,7 @@ def test_zaak_document_can_be_downloaded(
 
 
 @pytest.mark.core
+@pytest.mark.parametrize("who", oi.WHO)
 @pytest.mark.source(
     "TA interaction/162-portaal-document-upload-e2e.spec.ts",
     "An inwoner uploads a file in the portal and the document appears on the zaak in Open Zaak.",
@@ -357,26 +375,52 @@ def test_zaak_document_can_be_downloaded(
     "TA interaction/111-portaal-documenten-uploaden.spec.ts",
     "Documents can be uploaded from the portal's zaak detail page.",
 )
+@pytest.mark.source(
+    PORTAAL,
+    "Documenten zijn te uploaden vanuit Portaal: De documenten van een zaak in ZAC komen in ZAC in de juiste zaak"
+    " terecht (Zaken van bedrijf zien)",
+)
+@pytest.mark.source(oi.OI_TESTSCRIPT, "B4 Open de keuzelijst bij het uploaden van een document.")
 @pytest.mark.scenario("""
-    Given an inwoner's zaak in Open Zaak
-    When the inwoner uploads a file on the zaak in Mijn zaken
+    Given a zaak in Open Zaak of an inwoner or company, whose zaaktype takes uploads of two document types
+    When the inwoner or company opens the zaak in Mijn zaken
+    Then the upload offers the two document types, each by its omschrijving only
+    When the inwoner or company uploads a file on the zaak
     Then the file is a document of the zaak in Open Zaak
 """)
-def test_uploaded_document_reaches_the_zaak(
+def test_uploaded_document_reaches_the_zaak(  # fixtures and a parameter
     page: Page,
     podiumd_env: Environment,
     openzaak: ApiClient,
     registry: ResourceRegistry,
     parts: ZaaktypeParts,
+    selectielijst_zaaktype: JsonObject,
     need_bootstrap: Callable[..., None],
+    who: str,
 ) -> None:
-    """A file uploaded on the zaak's status page becomes a document of the zaak (TA int-111, int-162)."""
-    need_bootstrap(INWONER.name, *MIJN_ZAKEN_WIRING, "openinwoner-zaaktype-config")
-    zaak = portal_zaak(openzaak, registry, parts)
+    """The upload names each document type by its omschrijving; an uploaded file becomes a document of the zaak.
+
+    TA int-111, int-162. Open Inwoner offers the choice of document type only for more than one.
+    """
+    identity = oi.LOGINS[who][0]
+    need_bootstrap(identity.name, *oi.MIJN_ZAKEN_WIRING, "openinwoner-zaaktype-config")
+    catalogus = str(selectielijst_zaaktype["catalogus"])
+    tweede = catalogi.publish(openzaak, catalogi.make_concept_iot(podiumd_env, openzaak, registry, catalogus))
+    types = catalogi.ZaaktypeTypes(informatieobjecttypen=(parts.informatieobjecttype, str(tweede["url"])))
+    zaaktype = catalogi.make_published_zaaktype(podiumd_env, openzaak, registry, selectielijst_zaaktype, types)
+    oi.configure_zaaktype(podiumd_env, registry, str(zaaktype["identificatie"]))
+    oi.configure_informatieobjecttype(
+        podiumd_env, registry, str(zaaktype["identificatie"]), str(tweede["omschrijving"])
+    )
+    zaak = oi.portal_zaak(openzaak, registry, zaaktype_parts(openzaak, zaaktype), identity)
     clean_up_new_documents(openzaak, registry, zaak)
     bestand = f"{registry.tagged('upload')}.txt"
-    open_zaak_status(page, podiumd_env, zaak)
-    upload_document(page, bestand, bestand.encode())
+    oi.open_zaak_status(page, podiumd_env, zaak, who)
+    soorten = page.locator('#document-upload select[name="type"] option')
+    expect(soorten).to_have_count(2, timeout=oi.LIST_TIMEOUT_MS)
+    omschrijvingen = {str(openzaak.get(url)["omschrijving"]) for url in types.informatieobjecttypen}
+    assert {text.strip() for text in soorten.all_inner_texts()} == omschrijvingen
+    oi.upload_document(page, bestand, bestand.encode())
     found = wait_until(
         lambda: documents_of(openzaak, zaak), timeout=UPLOAD_TIMEOUT, description=f"document {bestand} on the zaak"
     )
@@ -385,7 +429,7 @@ def test_uploaded_document_reaches_the_zaak(
 
 @pytest.mark.requires("cluster")
 @pytest.mark.tc("OI-010", "OI-064")
-@pytest.mark.parametrize("who", WHO)
+@pytest.mark.parametrize("who", oi.WHO)
 @pytest.mark.source(
     "TA regression/123-portaal-clamav-eicar-rejectie.spec.ts",
     "The portal refuses harmful uploads through ClamAV's virus scan.",
@@ -407,11 +451,11 @@ def test_infected_upload_is_refused(
     who: str,
 ) -> None:
     """With ClamAV on, an upload of the EICAR test file does not reach the zaak (TA reg-123)."""
-    need_bootstrap(LOGINS[who][0].name, *MIJN_ZAKEN_WIRING, "openinwoner-zaaktype-config")
-    zaak = portal_zaak(openzaak, registry, parts, LOGINS[who][0])
+    need_bootstrap(oi.LOGINS[who][0].name, *oi.MIJN_ZAKEN_WIRING, "openinwoner-zaaktype-config")
+    zaak = oi.portal_zaak(openzaak, registry, parts, oi.LOGINS[who][0])
     clean_up_new_documents(openzaak, registry, zaak)
-    open_zaak_status(page, podiumd_env, zaak, who)
-    upload_document(page, f"{registry.tagged('eicar')}.txt", EICAR)
+    oi.open_zaak_status(page, podiumd_env, zaak, who)
+    oi.upload_document(page, f"{registry.tagged('eicar')}.txt", EICAR)
     assert is_never(lambda: documents_of(openzaak, zaak), timeout=UPLOAD_TIMEOUT, description="a document on the zaak")
 
 
@@ -440,12 +484,12 @@ def test_upload_is_refused_while_clamav_is_down(  # fixtures
     clamav = workload_ref(podiumd_env, "clamav")
     if clamav is None:
         pytest.skip(f"no ClamAV workload on {podiumd_env.profile.name}")
-    need_bootstrap(INWONER.name, *MIJN_ZAKEN_WIRING, "openinwoner-zaaktype-config")
-    zaak = portal_zaak(openzaak, registry, parts)
+    need_bootstrap(INWONER.name, *oi.MIJN_ZAKEN_WIRING, "openinwoner-zaaktype-config")
+    zaak = oi.portal_zaak(openzaak, registry, parts)
     clean_up_new_documents(openzaak, registry, zaak)
     with scaled(podiumd_env.kube, clamav, 0):
-        open_zaak_status(page, podiumd_env, zaak)
-        upload_document(page, f"{registry.tagged('ongescand')}.txt", b"geen virus")
+        oi.open_zaak_status(page, podiumd_env, zaak)
+        oi.upload_document(page, f"{registry.tagged('ongescand')}.txt", b"geen virus")
     assert is_never(lambda: documents_of(openzaak, zaak), timeout=UPLOAD_TIMEOUT, description="a document on the zaak")
 
 
@@ -468,15 +512,15 @@ def test_refused_file_type_cannot_be_uploaded(
     need_bootstrap: Callable[..., None],
 ) -> None:
     """The upload form keeps its button disabled for a file type outside the allowed list, such as .html (TA reg-178)."""
-    need_bootstrap(INWONER.name, *MIJN_ZAKEN_WIRING, "openinwoner-zaaktype-config")
-    zaak = portal_zaak(openzaak, registry, parts)
-    open_zaak_status(page, podiumd_env, zaak)
-    expect(choose_document(page, f"{registry.tagged('pagina')}.html", b"<html></html>")).to_be_disabled()
+    need_bootstrap(INWONER.name, *oi.MIJN_ZAKEN_WIRING, "openinwoner-zaaktype-config")
+    zaak = oi.portal_zaak(openzaak, registry, parts)
+    oi.open_zaak_status(page, podiumd_env, zaak)
+    expect(oi.choose_document(page, f"{registry.tagged('pagina')}.html", b"<html></html>")).to_be_disabled()
 
 
 def expect_listed(page: Page, zaak: JsonObject) -> None:
     """Mijn zaken lists the zaak; it fetches the list from Open Zaak after the page loads, slower with much data."""
-    expect(page.get_by_text(str(zaak["identificatie"])).first).to_be_visible(timeout=LIST_TIMEOUT_MS)
+    expect(page.get_by_text(str(zaak["identificatie"])).first).to_be_visible(timeout=oi.LIST_TIMEOUT_MS)
 
 
 def documents_of(openzaak: ApiClient, zaak: JsonObject) -> list[str]:
@@ -486,17 +530,38 @@ def documents_of(openzaak: ApiClient, zaak: JsonObject) -> list[str]:
 
 
 @pytest.mark.core
+@pytest.mark.parametrize("who", oi.WHO)
 @pytest.mark.source(
     "TA interaction/164-portaal-vraag-stellen-vanuit-zaak.spec.ts",
     "A question asked from the zaak detail page lands in Open Klant as a contactmoment linked to the zaak.",
 )
+@pytest.mark.source(
+    PORTAAL,
+    "Een burger kan bij de zaak terechtkomen door op het ingeschoten contactverzoek te klikken",
+)
+@pytest.mark.source(PORTAAL, "Een burger kan het contactverzoek zien in het overzicht van de zaak")
+@pytest.mark.source(PORTAAL, "Een bedrijf kan een vraag stellen aan de gemeente naar aanleiding van een zaak")
+@pytest.mark.source(PORTAAL, "Een bedrijf kan een vraag stellen naar aanleiding van een zaak")
+@pytest.mark.source(
+    PORTAAL, "Een bedrijf kan bij de zaak terechtkomen door op het ingeschoten contactverzoek te klikken"
+)
+@pytest.mark.source(PORTAAL, "Een bedrijf kan het contactverzoek zien in het overzicht van de zaak")
+@pytest.mark.source(
+    oi.OI_TESTSCRIPT,
+    "F4 Open de zaakpagina van een zaak met een reactie die naar de vraag én de zaak verwijst.",
+)
 @pytest.mark.scenario("""
-    Given an inwoner's zaak in Open Zaak
-    When the inwoner asks a question on the zaak in Mijn zaken
+    Given a zaak in Open Zaak of an inwoner or company
+    When the inwoner or company asks a question on the zaak in Mijn zaken
     Then Open Klant has one klantcontact about the zaak
     And it holds the question and the zaaknummer
+    When the inwoner or company opens the question in Mijn vragen and follows its link to the zaak
+    Then the zaak opens
+    And the zaak lists the question
+    When the gemeente answers with a reaction about both the question and the zaak
+    Then the zaak still lists the question once, and not the reaction as a question
 """)
-def test_question_about_a_zaak_reaches_open_klant(
+def test_question_about_a_zaak_reaches_open_klant(  # fixtures and a parameter
     page: Page,
     podiumd_env: Environment,
     openzaak: ApiClient,
@@ -504,47 +569,75 @@ def test_question_about_a_zaak_reaches_open_klant(
     registry: ResourceRegistry,
     parts: ZaaktypeParts,
     need_bootstrap: Callable[..., None],
+    who: str,
 ) -> None:
-    """A question asked on the zaak's status page becomes a klantcontact about the zaak (TA int-164)."""
-    need_bootstrap(INWONER.name, *MIJN_ZAKEN_WIRING, "openinwoner-zaaktype-config", "openinwoner-openklant")
-    zaak = portal_zaak(openzaak, registry, parts)
+    """A question asked on the zaak's status page is a klantcontact about the zaak, listed on and linked to it.
 
-    def klantcontacten() -> list[str]:
-        return [str(section(o, "klantcontact")["url"]) for o in onderwerpobjecten_about(openklant, str(zaak["uuid"]))]
-
-    registry.add(
-        f"questions about zaak {zaak['uuid']}",
-        lambda: [delete_klantcontact_tree(openklant, k) for k in klantcontacten()],
-    )
+    TA int-164.
+    """
+    identity = oi.LOGINS[who][0]
+    need_bootstrap(identity.name, *oi.MIJN_ZAKEN_WIRING, "openinwoner-zaaktype-config", "openinwoner-openklant")
+    zaak = oi.portal_zaak(openzaak, registry, parts, identity)
+    clean_up_object_klantcontacten(openklant, registry, str(zaak["uuid"]))
     vraag = registry.tagged("zaakvraag")
-    open_zaak_status(page, podiumd_env, zaak)
-    # htmx loads the form after the page (status/content/); typing before that settles leaves the button disabled.
-    question = page.locator('#contact-form textarea[name="question"]')
-    question.wait_for()
-    page.wait_for_load_state("networkidle")
-    question.fill(vraag)
-    submit = page.locator("#submit_contact")
-    expect(submit).not_to_have_class(re.compile(r"button--disabled"))
-    submit.click()
-    found = wait_until(klantcontacten, timeout=30, description=f"klantcontact about zaak {zaak['uuid']}")
+    oi.open_zaak_status(page, podiumd_env, zaak, who)
+    oi.ask_about_zaak(page, vraag)
+    found = wait_until(
+        lambda: object_klantcontacten(openklant, str(zaak["uuid"])),
+        timeout=30,
+        description=f"klantcontact about zaak {zaak['uuid']}",
+    )
     # Open Inwoner appends "Case number: <identificatie>" to the question.
     inhoud = [str(openklant.get(k).get("inhoud")) for k in found]
     assert len(inhoud) == 1
     assert inhoud[0].startswith(vraag)
     assert str(zaak["identificatie"]) in inhoud[0]
+    questions = _follow_question_to_its_zaak(page, podiumd_env, vraag, zaak)
+    expect(questions.filter(has_text=vraag)).to_have_count(1, timeout=oi.LIST_TIMEOUT_MS)
+    antwoord = _reply_about_question_and_zaak(podiumd_env, openklant, registry, found[0], zaak)
+    page.reload()
+    expect(questions.filter(has_text=vraag)).to_have_count(1, timeout=oi.LIST_TIMEOUT_MS)
+    expect(questions.filter(has_text=antwoord)).to_have_count(0)
+
+
+def _follow_question_to_its_zaak(page: Page, podiumd_env: Environment, vraag: str, zaak: JsonObject) -> Locator:
+    """Open the question in Mijn vragen and follow its link to the zaak; the questions on the zaak's page."""
+    page.goto(podiumd_env.profile.urls["openinwoner"] + oi.MIJN_VRAGEN)
+    page.locator(".card", has_text=vraag).locator("a").first.click()
+    page.locator("#destination_link").click()
+    expect(page).to_have_url(re.compile(str(zaak["uuid"])))
+    return page.locator(".contactmomenten .card")
+
+
+def _reply_about_question_and_zaak(
+    podiumd_env: Environment, openklant: ApiClient, registry: ResourceRegistry, question: str, zaak: JsonObject
+) -> str:
+    """Answer the question with a reaction whose onderwerpobjecten name the question and the zaak; its text."""
+    partij = section(expanded(openklant, question, "hadBetrokkenen")[0], "wasPartij")
+    antwoord = registry.tagged("zaakantwoord")
+    asked = openklant.get(question)
+    reply = make_reply(openklant, registry, asked, partij, kanaal="email", onderwerp=antwoord, inhoud=antwoord)
+    make_onderwerpobject(openklant, registry, reply, str(zaak["uuid"]))
+    oi.forget_questions(podiumd_env, str(partij["uuid"]))
+    return antwoord
 
 
 @pytest.mark.tc("ZAC-066")
 @pytest.mark.requires("zac", "pabc")
+@pytest.mark.parametrize("who", sorted(oi.LOGINS))
 @pytest.mark.source("draaiboek ZAC-066", "The portal shows zaken from ZAC correctly.")
+@pytest.mark.source(
+    PORTAAL,
+    "Na het inloggen kan de bedrijf alle zaken van de bedrijf inzien: Er worden ZAC zaken èn eSuite zaken getoond",
+)
 @pytest.mark.scenario("""
     Given a behandelaar starts a zaak of an extern zaaktype in ZAC
     And completes its intake
-    And makes the inwoner its initiator
-    When the inwoner logs in to Open Inwoner with DigiD
+    And makes the inwoner or the company's vestiging its initiator
+    When the inwoner or company logs in to Open Inwoner with DigiD or eHerkenning
     Then Mijn zaken lists the zaak
 """)
-def test_zaak_started_in_zac_shows_in_mijn_zaken(
+def test_zaak_started_in_zac_shows_in_mijn_zaken(  # fixtures and a parameter
     page: Page,
     podiumd_env: Environment,
     zac: requests.Session,
@@ -552,15 +645,22 @@ def test_zaak_started_in_zac_shows_in_mijn_zaken(
     bpmn_zaak: JsonObject,
     zac_group: str,
     need_bootstrap: Callable[..., None],
+    who: str,
 ) -> None:
-    """A zaak started in ZAC with the inwoner as initiator is listed in the inwoner's Mijn zaken.
+    """A zaak started in ZAC with the inwoner or vestiging as initiator is listed in its Mijn zaken.
 
     The BPMN zaaktype is extern, which Open Inwoner requires; the intake gives the zaak a status.
     """
-    need_bootstrap(INWONER.name, *MIJN_ZAKEN_WIRING)
+    identity = oi.LOGINS[who][0]
+    need_bootstrap(identity.name, *oi.MIJN_ZAKEN_WIRING)
     complete_intake(zac, urls["zac"], bpmn_zaak, (zac_group, ADMIN.username))
-    make_person_initiator(zac, urls["zac"], bpmn_zaak, EREBOS)
-    mijn_zaken_login(page, podiumd_env)
+    if who == "inwoner":
+        make_person_initiator(zac, urls["zac"], bpmn_zaak, EREBOS)
+    else:
+        vestiging = {"type": "VN", "kvkNummer": BEDRIJF.attributes["kvk"][0]}
+        vestiging["vestigingsnummer"] = BEDRIJF.attributes["vestigingsnummer"][0]
+        expect_status(wijzig_initiator(zac, urls["zac"], bpmn_zaak, vestiging, None), HTTPStatus.OK)
+    oi.mijn_zaken_login(page, podiumd_env, who)
     expect_listed(page, bpmn_zaak)
 
 
@@ -594,7 +694,7 @@ def test_only_openbaar_zac_mail_shows_in_the_portal(  # the zaak, its mails and 
 
     The intake gives the BPMN zaak the status that Open Inwoner needs to list it.
     """
-    need_bootstrap(INWONER.name, *MIJN_ZAKEN_WIRING)
+    need_bootstrap(INWONER.name, *oi.MIJN_ZAKEN_WIRING)
     complete_intake(zac, urls["zac"], bpmn_zaak, (zac_group, ADMIN.username))
     make_person_initiator(zac, urls["zac"], bpmn_zaak, EREBOS)
     subjects = {}
@@ -610,6 +710,6 @@ def test_only_openbaar_zac_mail_shows_in_the_portal(  # the zaak, its mails and 
         subjects[vertrouwelijkheid] = str(message.get("Subject"))
     kept = {document.get("titel") for document in zaak_documents(zac, urls["zac"], bpmn_zaak)}
     assert set(subjects.values()) <= kept, kept
-    open_zaak_status(page, podiumd_env, bpmn_zaak)
-    expect(page.get_by_text(subjects["OPENBAAR"]).first).to_be_visible(timeout=LIST_TIMEOUT_MS)
+    oi.open_zaak_status(page, podiumd_env, bpmn_zaak)
+    expect(page.get_by_text(subjects["OPENBAAR"]).first).to_be_visible(timeout=oi.LIST_TIMEOUT_MS)
     expect(page.get_by_text(subjects["VERTROUWELIJK"])).to_have_count(0)

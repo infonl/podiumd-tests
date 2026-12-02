@@ -33,3 +33,8 @@ def test_source_problems(markers, problem):
     else:
         assert len(found) == 1, found
         assert problem in found[0]
+
+
+def test_regressietestscript_names_the_tab():
+    assert regressietestscript("ZAC").endswith("(Functionele tests ZAC)")
+    assert regressietestscript("Open Inwoner 2.5.0", "Testscript").endswith("(Testscript Open Inwoner 2.5.0)")

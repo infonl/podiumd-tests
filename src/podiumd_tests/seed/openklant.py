@@ -294,11 +294,37 @@ def make_onderwerpobject(
     return _create(openklant, registry, "onderwerpobjecten", body)
 
 
+def make_reply(
+    openklant: ApiClient, registry: ResourceRegistry, question: JsonObject, partij: JsonObject, **fields: object
+) -> JsonObject:
+    """Create a klantcontact of the partij replying to the question, as Open Inwoner reads an answer.
+
+    The reply's onderwerpobject points at the question (wasKlantcontact); fields override klantcontact_body's.
+    """
+    reply = make_klantcontact(openklant, registry, **fields)
+    make_betrokkene(openklant, registry, reply, partij)
+    _create(openklant, registry, "onderwerpobjecten", {"klantcontact": ref(reply), "wasKlantcontact": ref(question)})
+    return reply
+
+
 def onderwerpobjecten_about(openklant: ApiClient, object_id: str) -> list[JsonObject]:
     """Return the onderwerpobjecten in Open Klant whose objectId is object_id (a zaak, bericht or klantcontact uuid)."""
     found = openklant.list("onderwerpobjecten", {"onderwerpobjectidentificatorObjectId": object_id})
     # Checked here too: a filter the server ignored would match every onderwerpobject.
     return [item for item in found if section(item, "onderwerpobjectidentificator").get("objectId") == object_id]
+
+
+def object_klantcontacten(openklant: ApiClient, object_id: str) -> list[str]:
+    """URLs of the klantcontacten an onderwerpobject links to object_id, such as a zaak's uuid."""
+    return [str(section(found, "klantcontact")["url"]) for found in onderwerpobjecten_about(openklant, object_id)]
+
+
+def clean_up_object_klantcontacten(openklant: ApiClient, registry: ResourceRegistry, object_id: str) -> None:
+    """Delete, at cleanup, the klantcontacten about object_id with their trees."""
+    registry.add(
+        f"klantcontacten about {object_id}",
+        lambda: [delete_klantcontact_tree(openklant, url) for url in object_klantcontacten(openklant, object_id)],
+    )
 
 
 # What a klantcontact links to: its interne taken, onderwerpobjecten and betrokkenen.
