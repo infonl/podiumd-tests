@@ -20,10 +20,15 @@ from typing import TYPE_CHECKING
 
 import pytest
 
+from podiumd_tests.auth.keycloak_admin import user_email
+from podiumd_tests.bootstrap.steps import KCC
 from podiumd_tests.ita import POLLER_GROUP
+from podiumd_tests.ita import assign_to_me
 from podiumd_tests.ita import mailbox
 from podiumd_tests.ita import make_eenheid
 from podiumd_tests.ita import make_medewerker
+from podiumd_tests.ita import my_internetaken
+from podiumd_tests.ita import uuids
 from podiumd_tests.kcc import ita_afhandeltermijn_hours
 from podiumd_tests.kube import metadata_name
 from podiumd_tests.mailpit import quoted
@@ -39,6 +44,8 @@ from podiumd_tests.seed.openklant import make_klantcontact
 from podiumd_tests.workloads import run_cronjob
 
 if TYPE_CHECKING:
+    import requests
+
     from podiumd_tests.clients.api import ApiClient
     from podiumd_tests.environment import Environment
     from podiumd_tests.json_data import JsonObject
@@ -195,25 +202,38 @@ def test_afdeling_gets_one_reminder_for_its_overdue_contactverzoeken(
         _assert_reminder(mailpit, registry, address, "1 contactverzoek wacht op jou", link, [KLANTNAAM])
 
 
+@pytest.mark.ui
+@pytest.mark.requires("keycloak")
 @pytest.mark.source(
     "upstream interne-taak-afhandeling/ITA docs/decision-record/index.rst",
     "Notificeren van nieuwe Contactverzoeken: the poller mails each new contactverzoek to its actoren.",
 )
+@pytest.mark.source(
+    "Dimpact regressietestscript PodiumD 4.10 (Functionele tests ITA)",
+    "'Toewijzen aan jezelf' puts a contactverzoek on the medewerker's name and sends no notification.",
+)
 @pytest.mark.scenario("""
     Given a new contactverzoek assigned to an afdeling with an e-mail address and one without
     And a new contactverzoek assigned to a medewerker and that afdeling, both with an e-mail address
+    And a new contactverzoek the KCC medewerker assigned to themselves in ITA
     When ITA's poller of new contactverzoeken runs
     Then the afdeling gets the mail "Nieuw contactverzoek" with the first one's klantcontact nummer
     And the medewerker gets it for the second one, and the afdeling does not
+    And the KCC medewerker gets no mail for the third one
 """)
-def test_new_contactverzoek_is_mailed_to_its_actor(
+def test_new_contactverzoek_is_mailed_to_its_actor(  # fixtures
     podiumd_env: Environment,
     openklant: ApiClient,
     objecten: ApiClient,
     mailpit: ApiClient,
     registry: ResourceRegistry,
+    ita: requests.Session,
+    urls: dict[str, str],
 ) -> None:
-    """The poller mails "Nieuw contactverzoek - <nummer>" to the medewerker, else the afdelingen with an address."""
+    """The poller mails "Nieuw contactverzoek - <nummer>" to the medewerker, else the afdelingen with an address.
+
+    It mails nobody about a contactverzoek a medewerker assigned to themselves.
+    """
     cronjob = poller_job(podiumd_env)
     met, zonder = (
         make_eenheid(podiumd_env, objecten, openklant, registry, "Afdeling", with_mailbox=with_mailbox)
@@ -222,16 +242,21 @@ def test_new_contactverzoek_is_mailed_to_its_actor(
     medewerker = make_medewerker(podiumd_env, objecten, openklant, registry, with_email=True)
     afdeling = make_actor(openklant, registry, "organisatorische_eenheid", met, "afd")
     subjects = []
+    taken = []
     for actoren in (
         [afdeling, make_actor(openklant, registry, "organisatorische_eenheid", zonder, "afd")],
         [make_actor(openklant, registry, "medewerker", medewerker, "mdw"), afdeling],
+        [],
     ):
         klantcontact = make_klantcontact(openklant, registry)
         make_betrokkene(openklant, registry, klantcontact, None)
-        taak = make_internetaak(openklant, registry, klantcontact, actoren)
-        clean_up_logboek(objecten, registry, objecttype_url(podiumd_env, "Activiteitenlog"), str(taak["uuid"]))
+        taken.append(make_internetaak(openklant, registry, klantcontact, actoren))
+        clean_up_logboek(objecten, registry, objecttype_url(podiumd_env, "Activiteitenlog"), str(taken[-1]["uuid"]))
         subjects.append(f"Nieuw contactverzoek - {klantcontact['nummer']}")
+    assign_to_me(ita, urls["ita"], taken[2])
+    assert str(taken[2]["uuid"]) in uuids(my_internetaken(ita, urls["ita"]))
     run_cronjob(podiumd_env.kube, cronjob, registry.tagged("nieuw-cv"))
     received(mailpit, registry, timeout=MAIL_TIMEOUT, to=mailbox(met), subject=subjects[0])
     received(mailpit, registry, timeout=MAIL_TIMEOUT, to=mailbox(medewerker), subject=subjects[1])
     assert search(mailpit, f"to:{quoted(mailbox(met))} subject:{quoted(subjects[1])}") == []
+    assert search(mailpit, f"to:{quoted(user_email(KCC.username))} subject:{quoted(subjects[2])}") == []

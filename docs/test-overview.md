@@ -111,7 +111,7 @@ The origin of each test's first source marker (`sources.ORIGINS`).
 | Origin | Tests |
 | --- | --- |
 | DS | 11 |
-| Dimpact | 14 |
+| Dimpact | 15 |
 | EX | 19 |
 | Jira | 7 |
 | MK | 45 |
@@ -126,7 +126,7 @@ The origin of each test's first source marker (`sources.ORIGINS`).
 | external | 216 |
 | hosting | 40 |
 | podiumd-tests | 526 |
-| upstream | 282 |
+| upstream | 281 |
 
 ## Expected failures per known issue
 
