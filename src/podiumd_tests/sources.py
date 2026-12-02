@@ -37,6 +37,8 @@ ORIGINS = {
     "Jira": "Dimpact Jira, a story's test goals",
     # A requirement of the PodiumD hosting standards: "hosting <COMP id>".
     "hosting": "Dimpact-Samenwerking/podiumd-hosting-standards hosting-contract-2025Q4.pdf",
+    # Dimpact's manual regression sheet of a release: "Dimpact regressietestscript PodiumD <version> (<tab>)".
+    "Dimpact": "Regressietestscript_tbv_vrijgave_PodiumD_<version>.xlsx (docs/research/regressietestscript-4.10.md)",
     "podiumd-tests": "made in this suite",
 }
 
