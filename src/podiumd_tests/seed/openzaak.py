@@ -99,6 +99,18 @@ def _create(openzaak: ApiClient, registry: ResourceRegistry, path: str, body: di
     return created
 
 
+def make_applicatie(openzaak_autorisaties: ApiClient, registry: ResourceRegistry) -> JsonObject:
+    """Create a run-tagged applicatie that may read catalogi, through the Autorisaties API."""
+    client_id = registry.tagged(f"applicatie-{secrets.token_hex(4)}")
+    body: dict[str, object] = {
+        "clientIds": [client_id],
+        "label": client_id,
+        "heeftAlleAutorisaties": False,
+        "autorisaties": [{"component": "ztc", "scopes": ["catalogi.lezen"]}],
+    }
+    return _create(openzaak_autorisaties, registry, "autorisaties/api/v1/applicaties", body)
+
+
 def delete_zaak(
     openzaak: ApiClient, url: str, *, with_documents: bool = False, timeout: float = DELETE_TIMEOUT
 ) -> None:

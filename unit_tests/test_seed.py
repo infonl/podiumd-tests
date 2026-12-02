@@ -76,6 +76,7 @@ def created(path: str) -> dict[str, _Answer]:
             "besluiten/api/v1/besluitinformatieobjecten",
         ),
         (lambda c, r: openzaak.make_concept_zaaktype(c, r, "cat"), "catalogi/api/v1/zaaktypen"),
+        (openzaak.make_applicatie, "autorisaties/api/v1/applicaties"),
         (openklant.make_partij, "partijen"),
         (openklant.make_organisatie, "partijen"),
         (lambda c, r: openklant.make_partij_identificator(c, r, {"uuid": "p"}, "bsn", "1"), "partij-identificatoren"),

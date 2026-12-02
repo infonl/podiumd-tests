@@ -108,3 +108,5 @@ settings:
   omc_taak_objecttype: true
   omc_bericht_objecttype: true
   zgw_client_id: formulier
+  # Bootstrap's client for Open Zaak's Autorisaties API; it can grant itself any right, so never on an estate.
+  zgw_autorisaties_client: true

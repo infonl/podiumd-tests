@@ -325,6 +325,26 @@ def fixture_openzaak_gesloten(run_tag: str, podiumd_env: Environment, need_boots
     )
 
 
+@pytest.fixture(scope="session", name="openzaak_autorisaties")
+def fixture_openzaak_autorisaties(  # noqa: WPS118  # fixture_<name> of fixture openzaak_autorisaties
+    run_tag: str, podiumd_env: Environment, need_bootstrap: Callable[..., None]
+) -> ApiClient:
+    """Open Zaak as a client that may read and change applicaties in the Autorisaties API."""
+    if not podiumd_env.profile.is_allowed(names.ZGW_AUTORISATIES_SETTING):
+        pytest.skip(
+            f"profile {podiumd_env.profile.name} has no client for Open Zaak's Autorisaties API: allow it with"
+            f" profile setting {names.ZGW_AUTORISATIES_SETTING}"
+        )
+    return _zgw_client(
+        run_tag,
+        podiumd_env,
+        need_bootstrap,
+        "openzaak-client-autorisaties",
+        names.ZGW_AUTORISATIES_CLIENT_ID,
+        names.ZGW_AUTORISATIES_STORE_KEY,
+    )
+
+
 @pytest.fixture(scope="session", name="openzaak_noauth")
 def fixture_openzaak_noauth(run_tag: str, podiumd_env: Environment, need_bootstrap: Callable[..., None]) -> ApiClient:
     """Open Zaak as a known client without any autorisatie."""

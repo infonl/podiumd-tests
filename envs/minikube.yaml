@@ -108,6 +108,8 @@ settings:
   of_wait_for_payment: true
   # podiumd-minikube allows bootstrap to link Open Formulieren's BRP and KvK prefill (2026-11-13).
   of_prefill: true
+  # Bootstrap's client for Open Zaak's Autorisaties API; it can grant itself any right, so never on an estate.
+  zgw_autorisaties_client: true
   # No environment links Open Formulieren's BAG address lookup; bootstrap links it to service bag-api (2026-11-14).
   of_bag: true
   # podiumd-minikube sets OMC's taak objecttype to the one bootstrap creates (2026-11-13).

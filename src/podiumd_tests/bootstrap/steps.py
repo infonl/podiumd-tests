@@ -581,6 +581,17 @@ STEPS: tuple[Step, ...] = (
         exclude=("geforceerd", "heropenen"),
     ),
     SnippetStep(
+        "openzaak-client-autorisaties",
+        ("openzaak",),
+        "zgw_client",
+        names.ZGW_AUTORISATIES_STORE_KEY,
+        {
+            "client_id": names.ZGW_AUTORISATIES_CLIENT_ID,
+            "scopes": {"ac": ["autorisaties.lezen", "autorisaties.bijwerken"]},
+        },
+        opt_in=names.ZGW_AUTORISATIES_SETTING,
+    ),
+    SnippetStep(
         "opennotificaties-client",
         ("opennotificaties",),
         "zgw_client",

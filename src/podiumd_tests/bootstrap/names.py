@@ -15,6 +15,10 @@ ZGW_NOAUTH_CLIENT_ID = "ptest-bootstrap-zgw-noauth"
 ZGW_NOAUTH_STORE_KEY = "ptest_bootstrap_zgw_noauth_secret"
 ZGW_GESLOTEN_CLIENT_ID = "ptest-bootstrap-zgw-gesloten"
 ZGW_GESLOTEN_STORE_KEY = "ptest_bootstrap_zgw_gesloten_secret"
+# Writes Open Zaak's Autorisaties API, so it can grant itself any right: only where the profile allows it.
+ZGW_AUTORISATIES_CLIENT_ID = "ptest-bootstrap-zgw-autorisaties"
+ZGW_AUTORISATIES_STORE_KEY = "ptest_bootstrap_zgw_autorisaties_secret"
+ZGW_AUTORISATIES_SETTING = "zgw_autorisaties_client"
 # Scope prefixes per component on the test catalogus, and the Catalogi API scopes.
 ZGW_COMPONENTS: dict[str, tuple[str, ...]] = {
     "zrc": ("zaken.", "audittrails."),
