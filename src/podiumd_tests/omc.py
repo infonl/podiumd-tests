@@ -5,6 +5,7 @@ from __future__ import annotations
 import time
 import uuid
 
+from dataclasses import dataclass
 from datetime import UTC
 from datetime import datetime
 from http import HTTPStatus
@@ -20,6 +21,7 @@ from podiumd_tests.mock_server import NOTIFY_EMAIL
 from podiumd_tests.mock_server import NOTIFY_MESSAGEBOX
 from podiumd_tests.mock_server import NOTIFY_SMS
 from podiumd_tests.mock_server import Callback
+from podiumd_tests.openinwoner import notification_outcome
 from podiumd_tests.responses import expect_status
 from podiumd_tests.seed.openklant import delete_klantcontact_tree
 from podiumd_tests.seed.openklant import make_digitaal_adres
@@ -31,6 +33,7 @@ from podiumd_tests.seed.openklant import random_bsn
 from podiumd_tests.seed.openklant import set_voorkeursadres
 from podiumd_tests.seed.openzaak import make_rol
 from podiumd_tests.seed.openzaak import make_zaak
+from podiumd_tests.wait import wait_until
 from podiumd_tests.zac import notificatie
 
 if TYPE_CHECKING:
@@ -93,6 +96,15 @@ def _partij_of(openklant: ApiClient, registry: ResourceRegistry, bsn: str) -> Js
         f"voorkeursDigitaalAdres of {found[0]}", lambda: openklant.patch(found[0], {"voorkeursDigitaalAdres": voorkeur})
     )
     return partij
+
+
+@dataclass(frozen=True)
+class InwonerZaak:
+    """A zaak with its first status, whose initiator has a portal account and a digitaal adres in Open Klant."""
+
+    parts: ZaaktypeParts
+    zaak: JsonObject
+    adres: str
 
 
 def make_inwoner_zaak(  # the zaak's clients and the addresses
@@ -233,3 +245,13 @@ def bericht_event(kind: str, bericht: str) -> JsonObject:
         "id": str(uuid.uuid4()),
         "subject": bericht,
     }
+
+
+def portal_outcome(env: Environment, resource_url: str) -> JsonObject:
+    """Open Inwoner's record of the notification about the resource, once it handled it (notification_outcome)."""
+
+    def handled() -> JsonObject | None:
+        outcome = notification_outcome(env, resource_url)
+        return outcome if outcome and outcome["status"] in {"success", "failed", "skipped"} else None
+
+    return wait_until(handled, timeout=MAIL_TIMEOUT, interval=2, description=f"Open Inwoner handles {resource_url}")

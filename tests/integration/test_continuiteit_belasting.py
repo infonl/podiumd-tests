@@ -14,6 +14,8 @@ from typing import cast
 
 import pytest
 
+from podiumd_tests import chaos_load
+from podiumd_tests import kcc
 from podiumd_tests import openformulieren as forms
 from podiumd_tests import workloads
 from podiumd_tests.auth import keycloak_admin
@@ -24,21 +26,19 @@ from podiumd_tests.bootstrap.names import BPMN_ZAAKTYPE
 from podiumd_tests.bootstrap.names import TEST_CATALOGUS_RSIN
 from podiumd_tests.bootstrap.steps import ADMIN
 from podiumd_tests.bootstrap.steps import KCC
-from podiumd_tests.chaos_load import CALM
-from podiumd_tests.chaos_load import DELIVERY_TIMEOUT
-from podiumd_tests.chaos_load import failures
-from podiumd_tests.chaos_load import load_report
-from podiumd_tests.chaos_load import recovery_seconds
-from podiumd_tests.chaos_load import slowdown
-from podiumd_tests.chaos_load import watched_load
 from podiumd_tests.clients.api import per_thread
 from podiumd_tests.components import COMPONENTS
 from podiumd_tests.defects import DefectSymptomError
 from podiumd_tests.defects import symptom
+from podiumd_tests.mailpit import received_message
 from podiumd_tests.oidc import LOGIN_PATHS
+from podiumd_tests.omc import MAIL_TIMEOUT
+from podiumd_tests.omc import portal_outcome
 from podiumd_tests.perf.availability_report import problems
+from podiumd_tests.seed.openklant import random_nummer
 from podiumd_tests.seed.opennotificaties import delivery_attempts
 from podiumd_tests.seed.opennotificaties import make_abonnement
+from podiumd_tests.seed.openzaak import make_status
 from podiumd_tests.seed.openzaak import published_zaaktype
 from podiumd_tests.seed.openzaak import zaak_maker
 from podiumd_tests.seed.registry import ResourceRegistry
@@ -54,11 +54,13 @@ if TYPE_CHECKING:
 
     import requests
 
-    from podiumd_tests.chaos_load import Attempt
+    from playwright.sync_api import Page
+
     from podiumd_tests.clients.api import ApiClient
     from podiumd_tests.environment import Environment
     from podiumd_tests.json_data import JsonObject
     from podiumd_tests.mock_server import Callback
+    from podiumd_tests.omc import InwonerZaak
 
 pytestmark = [
     pytest.mark.integration,
@@ -89,7 +91,7 @@ REFRESH_MARGIN = 60
 ZAC_ZAAKTYPE_STEPS = (ADMIN.name, "openzaak-zaaktype-bpmn", "zac-bpmn-process")
 
 
-def unlisted_in_zac(env: Environment, attempts: list[Attempt]) -> list[str]:
+def unlisted_in_zac(env: Environment, attempts: list[chaos_load.Attempt]) -> list[str]:
     """Return the identificatie of each zaak the load created that ZAC's search does not list within DELIVERY_TIMEOUT."""
     zac, zac_url = zac_as_admin(env), env.profile.urls["zac"]
     zaken = [cast("JsonObject", attempt.result) for attempt in attempts if attempt.error is None]
@@ -98,13 +100,15 @@ def unlisted_in_zac(env: Environment, attempts: list[Attempt]) -> list[str]:
         return [str(zaak["identificatie"]) for zaak in zaken if not is_zaak_listed(zac, zac_url, zaak)]
 
     with suppress(WaitTimeoutError):
-        wait_until(lambda: not unlisted(), timeout=DELIVERY_TIMEOUT, interval=10, description="every zaak in ZAC")
+        wait_until(
+            lambda: not unlisted(), timeout=chaos_load.DELIVERY_TIMEOUT, interval=10, description="every zaak in ZAC"
+        )
     return unlisted()
 
 
 @pytest.mark.tc("CONT-035", "CONT-039")
 @pytest.mark.flow("wachtrij")
-@pytest.mark.requires("openzaak", "opennotificaties", "zac")
+@pytest.mark.requires("openzaak", "opennotificaties", "zac", "openinwoner", "omc", "openklant", "kiss", "mailpit")
 @pytest.mark.source(
     "upstream open-zaak/open-zaak docs/development/performance/notifications.rst",
     "With Open Notificaties down for up to 60 s under write load, the default autoretry loses no notificatie.",
@@ -114,12 +118,33 @@ def unlisted_in_zac(env: Environment, attempts: list[Attempt]) -> list[str]:
     "Open Notificaties niet beschikbaar, Zaak: notificaties worden in een queue bewaard en alsnog verstuurd wanneer"
     " ON weer beschikbaar is.",
 )
-@pytest.mark.parametrize("stopped", ["opennotificaties", "openzaak-worker"])
+@pytest.mark.parametrize(
+    "stopped",
+    [
+        pytest.param(
+            "opennotificaties",
+            marks=[
+                pytest.mark.tc("CONT-037", "CONT-038"),
+                pytest.mark.source(
+                    CONTINUITEIT,
+                    "Open Notificaties niet beschikbaar, Portaal en Contact: normaal gedrag, alleen komen notificaties"
+                    " niet direct door; ze worden in een queue bewaard en alsnog verstuurd wanneer ON weer beschikbaar"
+                    " is.",
+                ),
+            ],
+        ),
+        "openzaak-worker",
+    ],
+)
 @pytest.mark.scenario("""
     Given a subscriber on kanaal zaken in Open Notificaties, and zaken created in Open Zaak without pause
     When Open Notificaties, or the worker that sends Open Zaak's notifications, is stopped for a minute
+    And meanwhile a zaak of an inwoner with a portal account gets a status
+    And the KCC medewerker registers a contactverzoek in KISS
     Then Open Zaak created every zaak
     And the subscriber gets the notification of every zaak once it is started again
+    And the portal handles the status and mails the inwoner
+    And KISS finds the contactverzoek
     And ZAC's search finds every zaak
     And no other component restarted
 """)
@@ -130,15 +155,26 @@ def test_no_notificatie_is_lost_while_the_notifier_is_down(  # fixtures
     run_tag: str,
     opennotificaties: ApiClient,
     openzaak: ApiClient,
+    openklant: ApiClient,
+    mailpit: ApiClient,
     registry: ResourceRegistry,
     need_bootstrap: Callable[..., None],
     new_callback: Callable[..., Callback],
+    inwoner_zaak: Callable[..., InwonerZaak],
+    page: Page,
     record_property: Callable[[str, object], None],
     stopped: str,
 ) -> None:
-    """Every zaak created while the notifier is down reaches the subscriber and ZAC's search once it is back."""
-    need_bootstrap(*ZAC_ZAAKTYPE_STEPS)
+    """Every zaak created while the notifier is down reaches the subscriber and ZAC's search once it is back.
+
+    The portal handles a status set during the outage afterwards; KISS works throughout.
+    """
+    need_bootstrap(*ZAC_ZAAKTYPE_STEPS, KCC.name)
     zaaktype = str(published_zaaktype(openzaak, BPMN_ZAAKTYPE, "openzaak-zaaktype-bpmn")["url"])
+    portaal = inwoner_zaak(portal=True)
+    kiss = kcc.kcc_login(page, podiumd_env, "kiss")
+    afdeling = kcc.kiss_actor(kiss, urls["kiss"], openklant, registry, "afdeling", registry.tagged("kiss-afdeling"))
+    klant_adres = f"06{random_nummer()[-8:]}"
     if stopped == "opennotificaties":
         deployment = podiumd_env.deployment_for(stopped)
         outage = workloads.component_down(podiumd_env, http, stopped)
@@ -151,20 +187,28 @@ def test_no_notificatie_is_lost_while_the_notifier_is_down(  # fixtures
     start = time.time()
     calls = {"oz_zaak_create": zaak_maker(podiumd_env, run_tag, registry, zaaktype)}
     besides = {deployment}
-    with watched_load(podiumd_env, urls, ["openzaak"], calls, workers=2, pause=1, besides=besides) as (load, watch):
-        load.run_for(CALM)
+    with chaos_load.watched_load(podiumd_env, urls, ["openzaak"], calls, workers=2, pause=1, besides=besides) as (
+        load,
+        watch,
+    ):
+        load.run_for(chaos_load.CALM)
         with outage:
             down = time.time()
+            status = make_status(openzaak, portaal.zaak, str(portaal.parts.statustypen[1]["url"]))
+            taak = kcc.kiss_contactverzoek(kiss, urls["kiss"], openklant, registry, [afdeling], klant_adres)
             load.run_for(OUTAGE)
         back = time.time()
-        load.run_for(CALM)
-    record_property("report", load_report(load, watch, start))
-    assert [*failures(load.attempts, start), *problems(watch)] == []
+        load.run_for(chaos_load.CALM)
+    record_property("report", chaos_load.load_report(load, watch, start))
+    assert [*chaos_load.failures(load.attempts, start), *problems(watch)] == []
     zaken = load.created()
-    lost = callback.missing(zaken, DELIVERY_TIMEOUT)
+    lost = callback.missing(zaken, chaos_load.DELIVERY_TIMEOUT)
     record_property("outage_seconds", round(back - down))
     record_property("delivered_seconds_after_restart", round(time.time() - back))
     assert lost == [], f"{len(lost)} of {len(zaken)} notificaties lost"
+    assert portal_outcome(podiumd_env, str(status["url"]))["status"] == "success"
+    assert received_message(mailpit, registry, timeout=MAIL_TIMEOUT, to=portaal.adres)
+    assert kcc.kiss_contactverzoeken_by_adres(kiss, urls["kiss"], klant_adres) == [taak["uuid"]]
     missing = unlisted_in_zac(podiumd_env, load.attempts)
     assert missing == [], f"ZAC's search misses {len(missing)} of {len(zaken)} zaken: {missing}"
     assert workloads.disruptions(before, workloads.cluster_state(podiumd_env), {deployment}) == []
@@ -210,8 +254,8 @@ def test_a_refusing_subscriber_does_not_slow_down_open_zaak(  # fixtures
     zaaktype = str(test_zaaktype["url"])
     calls = {"oz_zaak_create": zaak_maker(podiumd_env, run_tag, load_registry, zaaktype, **vertrouwelijk)}
     served = ["openzaak", "opennotificaties"]
-    with watched_load(podiumd_env, urls, served, calls, workers=2, pause=1) as (load, watch):
-        load.run_for(CALM)
+    with chaos_load.watched_load(podiumd_env, urls, served, calls, workers=2, pause=1) as (load, watch):
+        load.run_for(chaos_load.CALM)
         filters = {"bronorganisatie": TEST_CATALOGUS_RSIN, **vertrouwelijk}
         make_abonnement(opennotificaties, registry, refusing.url, "zaken", filters)
         refused_since = time.time()
@@ -225,17 +269,17 @@ def test_a_refusing_subscriber_does_not_slow_down_open_zaak(  # fixtures
         return not healthy.missing(zaken) and all(refused[zaak] >= deliveries for zaak in later)
 
     with suppress(WaitTimeoutError):
-        wait_until(is_settled, timeout=DELIVERY_TIMEOUT, interval=10, description="every delivery and retry")
+        wait_until(is_settled, timeout=chaos_load.DELIVERY_TIMEOUT, interval=10, description="every delivery and retry")
     refused = refusing.notified("zaken", "zaak", "create")
-    calm, refusal, limit = slowdown(load.attempts, refused_since, "oz_zaak_create")
-    record_property("report", load_report(load, watch, start))
+    calm, refusal, limit = chaos_load.slowdown(load.attempts, refused_since, "oz_zaak_create")
+    record_property("report", chaos_load.load_report(load, watch, start))
     measured = {
         "p95_ms": {"before": round(calm), "while_refusing": round(refusal), "limit": round(limit)},
         "refused": {"notificaties": len(later), "deliveries": sum(refused[zaak] for zaak in zaken)},
         "settled_seconds_after_load": round(time.time() - ended),
     }
     record_property("measured", measured)
-    assert [*failures(load.attempts, start), *problems(watch)] == []
+    assert [*chaos_load.failures(load.attempts, start), *problems(watch)] == []
     assert workloads.disruptions(before, workloads.cluster_state(podiumd_env), set()) == []
     assert refusal <= limit, f"p95 while refusing {refusal:.0f} ms > {limit:.0f} ms (before {calm:.0f})"
     lost = healthy.missing(zaken)
@@ -243,7 +287,9 @@ def test_a_refusing_subscriber_does_not_slow_down_open_zaak(  # fixtures
     unbounded = {zaak: refused[zaak] for zaak in zaken if refused[zaak] > deliveries}
     assert unbounded == {}, f"more than {deliveries} deliveries of a refused notificatie"
     unretried = {zaak: refused[zaak] for zaak in later if refused[zaak] < deliveries}
-    assert unretried == {}, f"fewer than {deliveries} deliveries of a refused notificatie in {DELIVERY_TIMEOUT} s"
+    assert unretried == {}, (
+        f"fewer than {deliveries} deliveries of a refused notificatie in {chaos_load.DELIVERY_TIMEOUT} s"
+    )
 
 
 @pytest.mark.flow("wachtrij")
@@ -276,14 +322,14 @@ def test_zac_finds_the_zaken_made_while_it_restarts(
     before = workloads.cluster_state(podiumd_env)
     start = time.time()
     calls = {"oz_zaak_create": zaak_maker(podiumd_env, run_tag, registry, zaaktype)}
-    with watched_load(podiumd_env, urls, ["openzaak"], calls, workers=1, pause=2) as (load, watch):
-        load.run_for(CALM)
+    with chaos_load.watched_load(podiumd_env, urls, ["openzaak"], calls, workers=1, pause=2) as (load, watch):
+        load.run_for(chaos_load.CALM)
         workloads.replace_pod(podiumd_env, pods[0], ZAC_RECOVERY)
         back = time.time()
-        load.run_for(CALM)
-    record_property("report", load_report(load, watch, start))
-    record_property("zac_back_seconds", round(back - start - CALM))
-    assert [*failures(load.attempts, start), *problems(watch)] == []
+        load.run_for(chaos_load.CALM)
+    record_property("report", chaos_load.load_report(load, watch, start))
+    record_property("zac_back_seconds", round(back - start - chaos_load.CALM))
+    assert [*chaos_load.failures(load.attempts, start), *problems(watch)] == []
     missing = unlisted_in_zac(podiumd_env, load.attempts)
     assert missing == [], f"ZAC's search misses {len(missing)} of {len(load.created())} zaken: {missing}"
     assert workloads.disruptions(before, workloads.cluster_state(podiumd_env), {deployment}) == []
@@ -295,7 +341,7 @@ def sender(env: Environment, registry: ResourceRegistry) -> Callable[[], forms.S
 
 
 def unregistered(
-    env: Environment, openzaak: ApiClient, registry: ResourceRegistry, attempts: list[Attempt], since: float
+    env: Environment, openzaak: ApiClient, registry: ResourceRegistry, attempts: list[chaos_load.Attempt], since: float
 ) -> list[str]:
     """Return one line per sent submission that did not become a zaak within REGISTRATION_TIMEOUT."""
     deadline = time.monotonic() + REGISTRATION_TIMEOUT
@@ -304,7 +350,7 @@ def unregistered(
     for attempt in attempts:
         sent = cast("forms.Sent", attempt.result)
         try:
-            forms.klacht_zaak(env, openzaak, registry, sent, timeout=max(deadline - time.monotonic(), CALM))
+            forms.klacht_zaak(env, openzaak, registry, sent, timeout=max(deadline - time.monotonic(), chaos_load.CALM))
         except AssertionError as exc:
             lost.append(f"sent at +{attempt.start - since:.0f}s: {exc}")
             forget_preregistered_zaak(env, openzaak, registry, sent[1])
@@ -349,14 +395,14 @@ def test_no_submission_is_lost_while_the_open_formulieren_worker_is_down(
     before = workloads.cluster_state(podiumd_env)
     start = time.time()
     calls = {"of_submit": sender(podiumd_env, registry)}
-    with watched_load(podiumd_env, urls, ["openzaak"], calls, workers=2, pause=2) as (load, watch):
-        load.run_for(CALM)
+    with chaos_load.watched_load(podiumd_env, urls, ["openzaak"], calls, workers=2, pause=2) as (load, watch):
+        load.run_for(chaos_load.CALM)
         with workloads.scaled(podiumd_env.kube, f"deployment/{worker}", 0):
             load.run_for(OUTAGE)
         back = time.time()
-        load.run_for(CALM)
-    record_property("report", load_report(load, watch, start))
-    assert [*failures(load.attempts, start), *problems(watch)] == []
+        load.run_for(chaos_load.CALM)
+    record_property("report", chaos_load.load_report(load, watch, start))
+    assert [*chaos_load.failures(load.attempts, start), *problems(watch)] == []
     lost = unregistered(podiumd_env, openzaak, registry, load.attempts, start)
     record_property("registered_seconds_after_restart", round(time.time() - back))
     assert lost == [], f"{len(lost)} of {len(load.attempts)} submissions not registered"
@@ -395,11 +441,11 @@ def test_no_accepted_submission_is_lost_when_postgres_restarts(
     need_bootstrap(*forms.KLACHT_STEPS)
     start = time.time()
     calls = {"of_submit": sender(podiumd_env, registry)}
-    with watched_load(podiumd_env, urls, ["openformulieren"], calls, workers=2, pause=2) as (load, watch):
-        load.run_for(CALM)
+    with chaos_load.watched_load(podiumd_env, urls, ["openformulieren"], calls, workers=2, pause=2) as (load, watch):
+        load.run_for(chaos_load.CALM)
         workloads.replace_pod(podiumd_env, database, OUTAGE * 5)
         load.run_for(OUTAGE)
-    record_property("report", load_report(load, watch, start))
+    record_property("report", chaos_load.load_report(load, watch, start))
     accepted = [attempt for attempt in load.attempts if attempt.error is None]
     lost = unregistered(podiumd_env, openzaak, registry, accepted, start)
     with symptom():
@@ -449,14 +495,14 @@ def test_logins_recover_after_a_keycloak_pod_is_deleted(
     workload = str(workloads.pod_workload(pods[0]))
     record_property("keycloak_pods", len(pods))
     before = workloads.cluster_state(podiumd_env)
-    with watched_load(podiumd_env, urls, ["kiss"], calls, workers=2, pause=1) as (load, watch):
-        load.run_for(CALM)
+    with chaos_load.watched_load(podiumd_env, urls, ["kiss"], calls, workers=2, pause=1) as (load, watch):
+        load.run_for(chaos_load.CALM)
         deleted = time.time()
         workloads.replace_pod(podiumd_env, pods[0], KEYCLOAK_RECOVERY)
-        load.run_for(CALM)
-    record_property("report", load_report(load, watch, deleted))
+        load.run_for(chaos_load.CALM)
+    record_property("report", chaos_load.load_report(load, watch, deleted))
     recovered = {
-        name: recovery_seconds([attempt for attempt in load.attempts if attempt.name == name], deleted)
+        name: chaos_load.recovery_seconds([attempt for attempt in load.attempts if attempt.name == name], deleted)
         for name in calls
     }
     record_property("recovery_seconds", recovered)
@@ -491,10 +537,10 @@ def test_zac_session_survives_a_keycloak_restart(
     zac, zac_url = zac_as_admin(podiumd_env), urls["zac"]
     logged_in = time.time()
     calls = {"zac_logged_in_user": lambda: logged_in_user(zac, zac_url)}
-    with watched_load(podiumd_env, urls, ["zac"], calls, workers=1, pause=5) as (load, watch):
+    with chaos_load.watched_load(podiumd_env, urls, ["zac"], calls, workers=1, pause=5) as (load, watch):
         workloads.replace_pod(podiumd_env, pods[0], KEYCLOAK_RECOVERY)
         # Past the access token's expiry, so ZAC refreshes it at the new Keycloak instance.
-        load.run_for(max(logged_in + lifespan + REFRESH_MARGIN - time.time(), CALM))
-    record_property("report", load_report(load, watch, logged_in))
+        load.run_for(max(logged_in + lifespan + REFRESH_MARGIN - time.time(), chaos_load.CALM))
+    record_property("report", chaos_load.load_report(load, watch, logged_in))
     record_property("access_token_lifespan", lifespan)
-    assert failures(load.attempts, logged_in) == [], "the ZAC session failed around the Keycloak restart"
+    assert chaos_load.failures(load.attempts, logged_in) == [], "the ZAC session failed around the Keycloak restart"

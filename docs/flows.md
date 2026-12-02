@@ -729,8 +729,12 @@ Steps, the scenario of `tests/integration/test_continuiteit_belasting.py::test_n
 
 - Given a subscriber on kanaal zaken in Open Notificaties, and zaken created in Open Zaak without pause
 - When Open Notificaties, or the worker that sends Open Zaak's notifications, is stopped for a minute
+- And meanwhile a zaak of an inwoner with a portal account gets a status
+- And the KCC medewerker registers a contactverzoek in KISS
 - Then Open Zaak created every zaak
 - And the subscriber gets the notification of every zaak once it is started again
+- And the portal handles the status and mails the inwoner
+- And KISS finds the contactverzoek
 - And ZAC's search finds every zaak
 - And no other component restarted
 

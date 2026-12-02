@@ -13,6 +13,7 @@ from podiumd_tests.mock_server import NOTIFY_MESSAGEBOX
 from podiumd_tests.omc import EMAIL
 from podiumd_tests.omc import make_inwoner_zaak
 from podiumd_tests.omc import notify_request
+from podiumd_tests.omc import portal_outcome
 from podiumd_tests.seed.openklant import onderwerpobjecten_about
 from podiumd_tests.seed.openklant import random_phone_number
 from podiumd_tests.seed.openzaak import ZaaktypeParts
@@ -200,3 +201,10 @@ def test_onderwerpobjecten_about_keep_only_the_object_and_cleanup_deletes_them(f
     omc.clean_up_klantcontacten(client, registry, "b1")
     registry.cleanup()
     assert deleted == [f"{API}/klantcontacten/k1"]
+
+
+def test_portal_outcome_waits_until_open_inwoner_handled_the_notification(monkeypatch, env_factory):
+    records = iter([None, {"status": "pending"}, {"status": "success"}])
+    monkeypatch.setattr(omc, "notification_outcome", lambda _env, _url: next(records))
+    monkeypatch.setattr(omc, "wait_until", lambda check, **_: next(filter(None, (check() for _ in range(3)))))
+    assert portal_outcome(env_factory(), "https://oz/statussen/1") == {"status": "success"}

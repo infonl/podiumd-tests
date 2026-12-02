@@ -9,44 +9,31 @@ from __future__ import annotations
 
 import uuid
 
-from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 import pytest
 
-from podiumd_tests.bootstrap.oi_notifications import oi_notifications_missing
-from podiumd_tests.bootstrap.omc import notify_mock_missing
-from podiumd_tests.mailpit import forget_mails
-from podiumd_tests.mailpit import own_address
 from podiumd_tests.mailpit import quoted
 from podiumd_tests.mailpit import received_message
 from podiumd_tests.mailpit import search
 from podiumd_tests.omc import EMAIL
 from podiumd_tests.omc import MAIL_TIMEOUT
-from podiumd_tests.omc import make_inwoner_zaak
 from podiumd_tests.omc import notify_request
+from podiumd_tests.omc import portal_outcome
 from podiumd_tests.openinwoner import OI_MANUAL
 from podiumd_tests.openinwoner import OI_TESTSCRIPT
 from podiumd_tests.openinwoner import PORTAAL
 from podiumd_tests.openinwoner import action_deadline
-from podiumd_tests.openinwoner import configure_zaaktype
-from podiumd_tests.openinwoner import make_account
-from podiumd_tests.openinwoner import notification_outcome
-from podiumd_tests.seed.catalogi import ZaaktypeTypes
-from podiumd_tests.seed.catalogi import make_published_zaaktype
 from podiumd_tests.seed.openzaak import link_document
 from podiumd_tests.seed.openzaak import make_document
 from podiumd_tests.seed.openzaak import make_status
-from podiumd_tests.seed.openzaak import zaaktype_parts
-from podiumd_tests.wait import wait_until
 
 if TYPE_CHECKING:
     from collections.abc import Callable
 
     from podiumd_tests.clients.api import ApiClient
     from podiumd_tests.environment import Environment
-    from podiumd_tests.json_data import JsonObject
-    from podiumd_tests.seed.openzaak import ZaaktypeParts
+    from podiumd_tests.omc import InwonerZaak
     from podiumd_tests.seed.registry import ResourceRegistry
 
 pytestmark = [
@@ -54,71 +41,6 @@ pytestmark = [
     pytest.mark.flow("portaal-notificaties"),
     pytest.mark.requires("openinwoner", "omc", "openzaak", "openklant", "opennotificaties", "mailpit"),
 ]
-
-# A status between the first and the eindstatus; informeren on each.
-TYPES = ("Ontvangen", "In behandeling", "Afgehandeld")
-
-
-@dataclass(frozen=True)
-class InwonerZaak:
-    """A zaak with its first status, whose initiator has a portal account and a digitaal adres in Open Klant."""
-
-    parts: ZaaktypeParts
-    zaak: JsonObject
-    adres: str
-
-
-@pytest.fixture(name="inwoner_zaak")
-def fixture_inwoner_zaak(  # fixtures
-    podiumd_env: Environment,
-    need_bootstrap: Callable[..., None],
-    openzaak: ApiClient,
-    openklant: ApiClient,
-    registry: ResourceRegistry,
-    selectielijst_zaaktype: JsonObject,
-    parts: ZaaktypeParts,
-) -> Callable[..., InwonerZaak]:
-    """make(portal, ...): a zaak of a new zaaktype for which the portal's notifications are on or off.
-
-    informeren: the statustypen inform the initiator; action_required: each status asks the initiator to act;
-    voorkeur: the initiator's account wants zaak notifications.
-    """
-    need_bootstrap("openinwoner-zgw-group", "omc-abonnement", "infra-mock-server")
-    reason = oi_notifications_missing(podiumd_env) or notify_mock_missing(podiumd_env)
-    if reason:
-        pytest.skip(reason)
-
-    def make(
-        *, portal: bool, informeren: bool = True, action_required: bool = False, voorkeur: bool = True
-    ) -> InwonerZaak:
-        types = ZaaktypeTypes(
-            statustypen=TYPES, informeren=informeren, informatieobjecttypen=(parts.informatieobjecttype,)
-        )
-        zaaktype = make_published_zaaktype(podiumd_env, openzaak, registry, selectielijst_zaaktype, types)
-        statustype = {"action_required": action_required}
-        configure_zaaktype(podiumd_env, registry, str(zaaktype["identificatie"]), notify=portal, statustype=statustype)
-        own = zaaktype_parts(openzaak, zaaktype)
-        adres = own_address(registry)
-        forget_mails(podiumd_env, registry, f"to:{quoted(adres)}")
-        zaak, bsn = make_inwoner_zaak(openzaak, openklant, registry, own, adres)
-        make_account(podiumd_env, registry, bsn, adres, notifications=voorkeur)
-        first = make_status(openzaak, zaak, str(own.statustypen[0]["url"]))
-        # Open Inwoner skips the initial status only while it is the zaak's sole status; handled later, it would
-        # report the next status, and the next status's own notification becomes a duplicate.
-        portal_outcome(podiumd_env, str(first["url"]))
-        return InwonerZaak(own, zaak, adres)
-
-    return make
-
-
-def portal_outcome(env: Environment, resource_url: str) -> JsonObject:
-    """Open Inwoner's record of the notification about the resource, once it handled it (notification_outcome)."""
-
-    def handled() -> JsonObject | None:
-        outcome = notification_outcome(env, resource_url)
-        return outcome if outcome and outcome["status"] in {"success", "failed", "skipped"} else None
-
-    return wait_until(handled, timeout=MAIL_TIMEOUT, interval=2, description=f"Open Inwoner handles {resource_url}")
 
 
 @pytest.mark.tc("OI-043")
