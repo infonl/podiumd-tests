@@ -101,10 +101,11 @@ section in the reason. Gaps closed:
 | Procesmodel (inrichting manual) | Another CMMN model or BPMN process until the first zaak, fixed after it | `test_zac_bpmn_beheer.py::test_procesmodel_is_fixed_by_the_first_zaak` (new) |
 | Mailtemplates (inrichting manual) | A mailtemplate a zaaktype links is not deleted (zac-60: ZAC answers 500) | `test_zac_mail.py::test_zaakafhandelparameters_choose_the_mailtemplate` (extended) |
 | Zaakafhandelparameters (inrichting manual) | A streefdatum waarschuwingsvenster above 31 days is refused (zac-61: ZAC stores it) | `test_zac_zaakafhandelparameters.py::test_saved_zaakafhandelparameters_are_read_back` (extended) |
+| Besluit vastleggen | A document of a type the besluittype does not allow is refused (Open Zaak; zac-62: the besluit stays) | `test_zac_besluiten.py::test_besluit_links_a_document_of_the_zaak` (extended) |
 | Intake afronden | Not offered while an Aanvullende informatie taak is open | `test_zac_taken.py::test_aanvullende_informatie_with_opschorten_suspends_once_until_hervatten` (extended) |
 | Werk verdelen, vrijgeven | The reden is the toelichting in the zaak's historie | `test_zac_toekennen.py::test_zaken_from_the_list_are_assigned_and_released` (extended) |
 
-Gaps left: zip download; BAG pand, openbare ruimte and woonplaats; besluit refuses a document of another type.
+Gaps left: zip download; BAG pand, openbare ruimte and woonplaats.
 
 ZAC 5.13.0's API differs from the manual where only the UI holds the rule; each is a known issue with a strict xfail:
 
@@ -118,6 +119,8 @@ ZAC 5.13.0's API differs from the manual where only the UI holds the rule; each 
   ZAC answers 500 instead of a 4xx (`test_zaakafhandelparameters_choose_the_mailtemplate`).
 - Waarschuwingsvenster (zac-61): ZAC stores a streefdatum waarschuwingsvenster above 31 days
   (`test_saved_zaakafhandelparameters_are_read_back`).
+- Besluit vastleggen (zac-62): ZAC does not check the documenttypen of the besluittype; Open Zaak refuses the
+  document after ZAC created the besluit, which stays (`test_besluit_links_a_document_of_the_zaak`).
 - Taakgegevens (zac-57): ZAC starts a switched-off taak at a plan item id read before it was switched off
   (`test_switched_off_taak_is_not_offered_or_started`).
 

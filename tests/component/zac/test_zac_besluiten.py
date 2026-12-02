@@ -6,6 +6,9 @@ deleted before its zaak, which Open Zaak keeps otherwise.
 
 from __future__ import annotations
 
+import dataclasses
+import functools
+
 from datetime import date
 from datetime import timedelta
 from http import HTTPStatus
@@ -14,17 +17,28 @@ from typing import TYPE_CHECKING
 import pytest
 
 from podiumd_tests.bootstrap import names
+from podiumd_tests.defects import DefectSymptomError
+from podiumd_tests.defects import symptom
 from podiumd_tests.json_data import entries
 from podiumd_tests.json_data import section
 from podiumd_tests.responses import REFUSED
 from podiumd_tests.responses import describe
 from podiumd_tests.responses import expect_status
+from podiumd_tests.seed.catalogi import make_concept_besluittype
 from podiumd_tests.seed.openzaak import BESLUITEN
+from podiumd_tests.seed.openzaak import delete_besluit
+from podiumd_tests.seed.zac_zaaktype import ZAC_TYPES
+from podiumd_tests.seed.zac_zaaktype import email_informatieobjecttype
+from podiumd_tests.seed.zac_zaaktype import make_zac_zaaktype
+from podiumd_tests.seed.zac_zaaktype import zac_as_admin
 from podiumd_tests.zac import HEROPEND
+from podiumd_tests.zac import MANUAL
 from podiumd_tests.zac import afbreken
 from podiumd_tests.zac import afhandelen
 from podiumd_tests.zac import afronden_intake
 from podiumd_tests.zac import besluittypen
+from podiumd_tests.zac import clean_up_zaak
+from podiumd_tests.zac import create_zaak
 from podiumd_tests.zac import heropenen
 from podiumd_tests.zac import read_zaak
 from podiumd_tests.zac import recorded_besluit
@@ -37,6 +51,7 @@ if TYPE_CHECKING:
     import requests
 
     from podiumd_tests.clients.api import ApiClient
+    from podiumd_tests.environment import Environment
     from podiumd_tests.json_data import JsonObject
     from podiumd_tests.seed.registry import ResourceRegistry
 
@@ -283,24 +298,82 @@ def test_zaak_with_a_besluit_is_afgehandeld_and_heropend(
     assert {item["uuid"] for item in _besluiten(zac, urls["zac"], zaak)} == {eerste["uuid"], tweede["uuid"]}
 
 
+def _zaak_with_a_besluittype_without_documenttypen(
+    podiumd_env: Environment, openzaak: ApiClient, registry: ResourceRegistry, test_zaaktype: JsonObject
+) -> tuple[requests.Session, JsonObject]:
+    """Start a zaak in behandeling of a throwaway zaaktype whose besluittype allows none of its documenttypen.
+
+    Returns a session from after the grant of the zaaktype, and the zaak; cleanup deletes the zaak.
+    """
+    catalogus = str(test_zaaktype["catalogus"])
+    besluittype = make_concept_besluittype(podiumd_env, openzaak, registry, catalogus)
+    parameters = make_zac_zaaktype(
+        podiumd_env,
+        openzaak,
+        registry,
+        test_zaaktype,
+        types=dataclasses.replace(ZAC_TYPES, besluittypen=(str(besluittype["url"]),)),
+        informatieobjecttypen=[email_informatieobjecttype(openzaak, catalogus)],
+    )
+    admin, zac_url = zac_as_admin(podiumd_env), podiumd_env.profile.urls["zac"]
+    zaak = create_zaak(admin, zac_url, parameters, omschrijving=registry.tagged("besluit-documenttype"))
+    clean_up_zaak(admin, zac_url, openzaak, registry, zaak)
+    afronden_intake(admin, zac_url, zaak)
+    return admin, zaak
+
+
+@pytest.mark.xfail(
+    strict=True,
+    raises=DefectSymptomError,
+    reason="[zac-62] ZAC 5.13.0 creates the besluit before Open Zaak refuses its document, and keeps it; not yet "
+    "reported upstream",
+)
+@pytest.mark.source(MANUAL, "Besluit: only documenttypen the besluittype allows are offered.")
+@pytest.mark.requires("pabc", "cluster")
 @pytest.mark.scenario("""
     Given a zaak in behandeling with a document
     When the behandelaar records a besluit with that document
     Then the besluit lists the document
+    Given a zaak in behandeling with a document whose type its besluittype does not allow
+    When the behandelaar records a besluit with that document
+    Then ZAC refuses it and the zaak has no besluit
 """)
-def test_besluit_links_a_document_of_the_zaak(
+def test_besluit_links_a_document_of_the_zaak(  # two zaken, one of a throwaway zaaktype
+    podiumd_env: Environment,
     zac: requests.Session,
     urls: dict[str, str],
+    openzaak: ApiClient,
+    test_zaaktype: JsonObject,
     in_behandeling: Callable[[], JsonObject],
     besluit: Callable[..., JsonObject],
     registry: ResourceRegistry,
 ) -> None:
-    """A besluit recorded with informatieobjecten lists that document."""
+    """A besluit recorded with informatieobjecten lists that document; Open Zaak refuses a document of a type the
+    besluittype lacks."""
     zaak = in_behandeling()
     document = uploaded_document(zac, urls["zac"], zaak, registry)
     created = besluit(zaak, informatieobjecten=[document["uuid"]])
     listed = next(item for item in _besluiten(zac, urls["zac"], zaak) if item["uuid"] == created["uuid"])
     assert [item.get("uuid") for item in entries(listed.get("informatieobjecten"))] == [document["uuid"]]
+
+    admin, zaak = _zaak_with_a_besluittype_without_documenttypen(podiumd_env, openzaak, registry, test_zaaktype)
+    document = uploaded_document(admin, urls["zac"], zaak, registry)
+    besluittype = besluittypen(admin, urls["zac"], zaak)[0]
+    vandaag = date.today().isoformat()  # noqa: DTZ011  # ZAC's local date
+    response = vastleggen_besluit(
+        admin, urls["zac"], zaak, besluittype, ingangsdatum=vandaag, informatieobjecten=[document["uuid"]]
+    )
+    left = _besluiten(admin, urls["zac"], zaak)
+    for found in left:
+        registry.add(
+            f"besluit {found.get('identificatie')}", functools.partial(delete_besluit, openzaak, str(found["url"]))
+        )
+    assert (response.status_code, response.json().get("message")) == (
+        HTTPStatus.BAD_REQUEST,
+        "msg.error.validation.zgw",
+    ), describe(response)
+    with symptom():
+        assert [item.get("identificatie") for item in left] == []
 
 
 @pytest.mark.xfail(
