@@ -42,7 +42,7 @@ Work in this order; each batch is one or a few commits, each test gets `@pytest.
    - Open Inwoner version check (620, done): the admin footer against the image. Open Archiefbeheer zaak link to ZAC (2573, done): the link comes from `OAB_ZAAK_URL_TEMPLATE`, deployment configuration that minikube sets to ZAC; no bootstrap step.
    - SmartDocuments through a WireMock on minikube (3177): changes ZAC's deployment; the earlier decision keeps SmartDocuments off.
    - ZAC UI prefills (2027, 2038, 2155, 2161): Playwright only; `zac-scenario-gaps.md` marks the ZAP default prefills "not planned". Recommendation: leave them.
-8. **Correct `docs/draaiboek-coverage.md`**: it cites tests that no longer exist (`test_document_can_be_deleted`, `test_aborted_zaak_is_closed_and_listed_among_the_closed_zaken`, `test_short_procedure_skips_the_archivist`) and file-only matches that assert nothing of the case (ARCH-013, ARCH-020, OF-001, OF-003, OF-004, OF-006, OF-031, OF-033, FB-007, ZAC-003, ABC-007, ABC-014, ABC-042, CONT-024, CONT-030, CONT-035). Mark the tests with `@pytest.mark.tc` for the 4.10 cases and regenerate, or move the generator to this sheet.
+8. **Correct `docs/draaiboek-coverage.md`** (done): the report comes only from `@pytest.mark.tc` markers on tests that assert the case and from `MIGRATION.md`'s Draaiboek reasons.
 
 9. **Open Inwoner as on Dimpact's acceptance** (done): bootstrap step openinwoner-settings sets the status filter, zaken without status and up to beperkt openbaar, registration and the BRP service; openinwoner-cms-pages nests the pages under the home page and adds the redirect page Mijn Contactmomenten, no inbox page. Rows 652, 742, 747, 755, 789, 904, 1022, 1027, 1214, 1246, 1261, 1333, 1402 and 3213 followed.
 
@@ -129,7 +129,7 @@ Work in this order; each batch is one or a few commits, each test gets `@pytest.
 | --- | --- | --- | --- | --- |
 | 614, 960 | DigiD, eHerkenning login | covered | `oi/test_portaal_login.py::test_login_through_the_keycloak_mock_starts_a_session` | mock |
 | 620 | Portal version | covered | `oi/test_portaal_deployment.py::test_admin_shows_the_deployed_version` | the admin footer names the image's version; `deployed_release` shared with `zac/test_zac_versie.py` |
-| 625, 766 | E-mail in profile, Open Klant | covered | `oi/test_portaal_inwoner.py::test_profile_email_reaches_open_klant` | |
+| 625, 766 | E-mail in profile, Open Klant | covered | `oi/test_portaal_inwoner.py::test_profile_contact_details_reach_open_klant` | |
 | 635 | Homepage after login | covered | `oi/test_portaal_login.py::test_login_through_the_keycloak_mock_starts_a_session` | |
 | 640 | Other DigiD, no data mix | covered | `oi/test_portaal_inwoner.py::test_second_inwoner_sees_own_profile` | own e-mail address, not the first inwoner's (the profile shows no BSN) |
 | 646 | Unknown inwoner gets a profile in Open Klant | covered | `oi/test_portaal_login.py::test_second_login_reuses_the_account[digid]` | account deleted first, one partij after the login; the partij stays (Open Inwoner caches its uuid) |
