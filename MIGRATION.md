@@ -296,6 +296,10 @@ them as out of scope with this reason.
 | CONT-046, CONT-047, CONT-050, CONT-051, CONT-052, CONT-053, CONT-054, CONT-055 | expected result "?", and the catalog lost which connection |
 | OF-066, OF-069 | the case does not say what to check |
 | OI-100 | no case: "beheer tests toevoegen" |
+| OI-058 | an eHerkenning login with an RSIN instead of a KvK number needs new claims in the Keycloak mock |
+| KI-038 | a rule of KISS's contactverzoek form, UI only |
+| ZAC-014, ZAC-016, ZAC-037, ZAC-038 | prefills and options of ZAC's dialogs, UI only (ZAC's API ignores the zaakafhandelparameters' defaults); not planned |
+| CONT-005 | disaster recovery: needs a snapshot of the platform and a restore elsewhere, not in scope for now |
 
 ## Draaiboek, waiting
 
