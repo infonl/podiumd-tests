@@ -140,9 +140,10 @@ Open points:
 - Route namespace: the chart's release namespace with the Gateway's `allowedRoutes` opened for it, or render into the
   edge namespace (needs RBAC there).
 - NGF snippets must be enabled (`nginxGateway.snippetsFilters.enable` or the NGF version's equivalent); minikube may not have it.
-- Source address: the target path for every environment is WAF -> Frank!Gateway -> NGF -> component (Kees,
-  2026-12-02), so NGF sees Frank!Gateway's address. The allowlist must use the client address Frank!Gateway forwards
-  (`real_ip_header` with `set_real_ip_from` limited to Frank!Gateway), or the allowlist moves to Frank!Gateway.
+- Source address (Kees, 2026-12-02): today the path is client -> Application Gateway/WAF -> NGF -> component, so NGF
+  sees the Application Gateway's address. The allowlist needs the client address it forwards (`X-Forwarded-For`), trusted
+  only from the Application Gateway subnet (`real_ip_header` with `set_real_ip_from` limited to that subnet). The future
+  path, not 4.11, puts Frank!Gateway between WAF and NGF: then trust only Frank!Gateway, or move the allowlist there.
 - Migration for environments that keep their own routes today: two routes for one hostname conflict; the upgrade guide
   needs a step that removes the environment's routes when `gateway.routes.enabled` is turned on.
 
