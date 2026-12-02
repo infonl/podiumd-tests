@@ -623,6 +623,11 @@ def pod_workload(pod: Item) -> str | None:
     return _owner_name(pod, "StatefulSet") or _owner_name(pod, "DaemonSet")
 
 
+def workload_pods(env: Environment, workload: str) -> list[Item]:
+    """Return the pods of a Deployment, StatefulSet or DaemonSet by its name."""
+    return [pod for pod in env.items("pods") if pod_workload(pod) == workload]
+
+
 def disruptions(before: ClusterState, after: ClusterState, besides: Collection[str] = ()) -> list[Disruption]:
     """Nodes and pods that came or went between two states, and containers that restarted.
 

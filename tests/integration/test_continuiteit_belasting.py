@@ -243,7 +243,7 @@ def test_zac_finds_the_zaken_made_while_it_restarts(
     """ZAC's search finds every zaak Open Zaak created while ZAC's pod was replaced."""
     need_bootstrap(ADMIN.name, "openzaak-zaaktype-bpmn", "zac-bpmn-process")
     deployment = podiumd_env.deployment_for("zac")
-    pods = [pod for pod in podiumd_env.items("pods") if workloads.pod_workload(pod) == deployment]
+    pods = workloads.workload_pods(podiumd_env, deployment)
     assert pods, f"no pod of {deployment}"
     zaaktype = str(published_zaaktype(openzaak, BPMN_ZAAKTYPE, "openzaak-zaaktype-bpmn")["url"])
     before = workloads.cluster_state(podiumd_env)

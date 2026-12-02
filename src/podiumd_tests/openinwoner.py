@@ -25,15 +25,18 @@ from podiumd_tests.bootstrap.openinwoner import OI_CMS_PAGES
 from podiumd_tests.bootstrap.openinwoner import OI_PAGES
 from podiumd_tests.bootstrap.openinwoner import OI_SETTINGS
 from podiumd_tests.bootstrap.openinwoner import SITE_CONFIGURATION
+from podiumd_tests.bootstrap.steps import ADMIN
 from podiumd_tests.bootstrap.steps import IDENTITIES
 from podiumd_tests.bootstrap.steps import OI_BEGELEIDER
 from podiumd_tests.bootstrap.steps import OI_ZAAKTYPE_CONFIG
+from podiumd_tests.browser import browser_session
 from podiumd_tests.browser import keycloak_login
 from podiumd_tests.browser import leave_login_callback
 from podiumd_tests.browser import refuse_cookies
 from podiumd_tests.django_snippets import run_snippet
 from podiumd_tests.django_snippets import set_solo_fields
 from podiumd_tests.json_data import entries
+from podiumd_tests.oidc import LOGIN_PATHS
 from podiumd_tests.responses import expect_status
 from podiumd_tests.seed.openzaak import make_rol
 from podiumd_tests.seed.openzaak import make_status
@@ -91,6 +94,9 @@ OI_MANUAL = "upstream maykinmedia/open-inwoner docs/beheerhandleiding"
 # Source marker origin of the regression sheet's tab for the Open Inwoner 2.5.0 upgrade.
 OI_TESTSCRIPT = regressietestscript("Open Inwoner 2.5.0", "Testscript")
 PORTAAL = regressietestscript("Portaal")
+# The xdist group of the tests that log the Keycloak test admin in to Open Inwoner's admin: each login takes back the
+# superuser that superuser_session gives it.
+ADMIN_GROUP = "openinwoner-admin"
 # Open Inwoner's default action_required_deadline_days.
 ACTION_DEADLINE_DAYS = 15
 # Django's Dutch month names, as Open Inwoner's mails write a date: "16 december 2026".
@@ -113,6 +119,23 @@ MONTHS = (
 def portal_login_url(env: Environment, method: str, next_path: str = "/") -> str:
     """Return the URL that starts the portal's login with "digid" or "eherkenning" and returns to next_path."""
     return f"{env.profile.urls['openinwoner']}/{method}-oidc/authenticate/?next={next_path}"
+
+
+def superuser_session(page: Page, env: Environment, registry: ResourceRegistry) -> requests.Session:
+    """Log the Keycloak test admin in to Open Inwoner's admin and make it superuser; cleanup takes that back.
+
+    Its Keycloak groups give it no superuser (admin-oidc superuser_group_names); each login syncs that again.
+    """
+    portal = env.profile.urls["openinwoner"]
+    page.goto(portal + LOGIN_PATHS["openinwoner"])
+    keycloak_login(page, ADMIN.username, env.credentials.get(ADMIN.store_key))
+    leave_login_callback(page, portal, "oidc/callback")
+    deployment = env.deployment_for("openinwoner")
+    params: dict[str, object] = {"email": user_email(ADMIN.username), "fields": {"is_superuser": True}}
+    old = run_snippet(env.kube, deployment, "oi_account", params)
+    undo = {**params, "fields": old}
+    registry.add_snippet(f"superuser of {ADMIN.username} in Open Inwoner", env.kube, deployment, "oi_account", undo)
+    return browser_session(page, env)
 
 
 def portal_login(  # noqa: PLR0913  # the login and an optional registration step

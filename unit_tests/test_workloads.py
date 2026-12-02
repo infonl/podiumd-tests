@@ -470,6 +470,15 @@ def test_pod_workload_names_the_deployment_statefulset_or_daemonset():
     assert workloads.pod_workload(owned_pod("c", "job-x", "job", "Job")) is None
 
 
+def test_workload_pods_lists_only_the_workloads_pods(env_factory, fake_runner):
+    pods = [
+        owned_pod("a", "openzaak-7d9-x", "openzaak-7d9"),
+        owned_pod("b", "openzaak-worker-5f-y", "openzaak-worker-5f"),
+    ]
+    fake_runner.answers = {"get pods": (0, json.dumps({"items": pods}))}
+    assert workloads.workload_pods(env_factory(), "openzaak") == pods[:1]
+
+
 def test_disruptions_leave_out_the_workloads_stopped_on_purpose():
     before = ClusterState({"a": owned_pod("a", "keycloak-0", "keycloak", "StatefulSet")}, frozenset(("n1",)))
     after = ClusterState({"b": owned_pod("b", "keycloak-0", "keycloak", "StatefulSet")}, frozenset(("n1",)))

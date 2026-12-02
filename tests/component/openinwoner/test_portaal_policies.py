@@ -10,6 +10,7 @@ from podiumd_tests.bootstrap.steps import ADMIN
 from podiumd_tests.browser import keycloak_login
 from podiumd_tests.browser import refuse_cookies
 from podiumd_tests.oidc import LOGIN_PATHS
+from podiumd_tests.openinwoner import ADMIN_GROUP
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -65,6 +66,7 @@ def test_public_pages_raise_no_policy_violation(page: Page, podiumd_env: Environ
     assert not visit(page, base, PUBLIC_PAGES)
 
 
+@pytest.mark.xdist_group(ADMIN_GROUP)
 @pytest.mark.source(
     "podiumd-tests",
     "Open Inwoner 2.5.0 enforces a stricter CSP for staff and a Permissions Policy; a page it breaks shows it in the console.",

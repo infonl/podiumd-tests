@@ -199,6 +199,13 @@ def test_admin_login_posts_the_wizard_step_with_csrf_and_next(fake_http, monkeyp
 
 def test_admin_login_refuses_a_form_without_wizard_step(monkeypatch, response_factory):
     monkeypatch.setattr(requests.Session, "get", lambda _s, url, **_k: response_factory(body=b"<form>", url=url))
+    with pytest.raises(AdminLoginError, match="no two-factor step field"):
+        admin_login(requests.Session(), "https://oz.example.test", "admin", "pw")
+
+
+def test_admin_login_refuses_a_form_without_csrf_token(monkeypatch, response_factory):
+    form = b'<input name="admin_login_view-current_step" value="auth">'
+    monkeypatch.setattr(requests.Session, "get", lambda _s, url, **_k: response_factory(body=form, url=url))
     with pytest.raises(AdminLoginError, match="no CSRF token"):
         admin_login(requests.Session(), "https://oz.example.test", "admin", "pw")
 

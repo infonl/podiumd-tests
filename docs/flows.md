@@ -18,7 +18,7 @@ Scenarios: test functions; Tests: the runs pytest collects.
 | Open Formulieren's klantprofiel reads and writes Open Klant | `klantprofiel` | 1 | 1 |
 | A productaanvraag becomes a zaak in ZAC | `productaanvraag` | 19 | 21 |
 | ZAC mails an ontvangstbevestiging for a productaanvraag | `ontvangstbevestiging` | 5 | 6 |
-| A zaak shows in Open Inwoner's Mijn zaken | `mijn-zaken` | 15 | 28 |
+| A zaak shows in Open Inwoner's Mijn zaken | `mijn-zaken` | 17 | 30 |
 | A question asked in Open Inwoner reaches the KCC | `portaal-vragen` | 6 | 9 |
 | A zaak's status or document informs the inwoner through the portal and OMC | `portaal-notificaties` | 3 | 6 |
 | OMC informs the inwoner of a zaak through Notify | `omc-zaak` | 16 | 17 |
@@ -387,7 +387,9 @@ Steps, the scenario of `tests/integration/test_portaal_zaken.py::test_zaak_start
 | [test_portaal_zaken.py::test_open_and_closed_zaken_are_in_mijn_zaken](../tests/integration/test_portaal_zaken.py) | Mijn zaken lists open and closed zaken, filters on status; a reload keeps its second page (TA int-141). | full | open-inwoner-2 |
 | [test_portaal_zaken.py::test_question_about_a_zaak_reaches_open_klant](../tests/integration/test_portaal_zaken.py) | A question asked on the zaak's status page is a klantcontact about the zaak, listed on and linked to it. | core | open-inwoner-2 |
 | [test_portaal_zaken.py::test_refused_file_type_cannot_be_uploaded](../tests/integration/test_portaal_zaken.py) | The upload form keeps its button disabled for a file type outside the allowed list (.html; TA reg-178). | full |  |
+| [test_portaal_zaken.py::test_refused_upload_logs_the_api_error](../tests/integration/test_portaal_zaken.py) | An upload the Documenten API refuses is logged with the file name and the API's HTTP error. | full |  |
 | [test_portaal_zaken.py::test_search_on_a_zaaknummer_opens_the_zaak](../tests/integration/test_portaal_zaken.py) | A logged-in inwoner who searches on the number of one of their zaken lands on that zaak. | full |  |
+| [test_portaal_zaken.py::test_stalled_zaken_list_ends_with_an_error](../tests/integration/test_portaal_zaken.py) | When the Mijn zaken list times out, its spinner hides and the page shows its error message. | full |  |
 | [test_portaal_zaken.py::test_upload_is_refused_while_clamav_is_down](../tests/integration/test_portaal_zaken.py) | Without ClamAV, Open Inwoner does not pass an unscanned upload to the zaak. | chaos |  |
 | [test_portaal_zaken.py::test_uploaded_document_reaches_the_zaak](../tests/integration/test_portaal_zaken.py) | The upload names each document type by its omschrijving; an uploaded file becomes a document of the zaak. | core | open-inwoner-2 |
 | [test_portaal_zaken.py::test_zaak_document_can_be_downloaded](../tests/integration/test_portaal_zaken.py) | Definitief documents up to beperkt openbaar are on the zaak's status page and download (TA int-31, reg-143). | full | open-inwoner-2 |

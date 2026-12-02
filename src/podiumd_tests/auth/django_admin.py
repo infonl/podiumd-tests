@@ -55,17 +55,24 @@ def _submit_step(
     session: requests.Session, base_url: str, page: requests.Response, fields: dict[str, str]
 ) -> requests.Response:
     """Post one step of the login wizard on page with fields."""
-    csrf, step = CSRF.search(page.text), STEP.search(page.text)
-    if not csrf or not step:
-        msg = f"{page.url}: no CSRF token or two-factor step field in the login form"
+    step = STEP.search(page.text)
+    if not step:
+        msg = f"{page.url}: no two-factor step field in the login form"
         raise AdminLoginError(msg)
     following = NEXT.search(page.text)
-    data = {
-        "csrfmiddlewaretoken": csrf.group(1),
-        "admin_login_view-current_step": step.group(1),
-        **fields,
-        "next": following.group(1) if following else "",
-    }
+    data = {"admin_login_view-current_step": step.group(1), **fields, "next": following.group(1) if following else ""}
+    return submit_form(session, base_url, page, data)
+
+
+def submit_form(
+    session: requests.Session, base_url: str, page: requests.Response, fields: dict[str, str]
+) -> requests.Response:
+    """Post the admin form on page back to its URL with its CSRF token and fields."""
+    csrf = CSRF.search(page.text)
+    if not csrf:
+        msg = f"{page.url}: no CSRF token in the form"
+        raise AdminLoginError(msg)
+    data = {"csrfmiddlewaretoken": csrf.group(1), **fields}
     return session.post(page.url, data=data, headers={"Referer": page.url, "Origin": base_url})
 
 

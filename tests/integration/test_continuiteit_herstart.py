@@ -27,8 +27,8 @@ from podiumd_tests.wait import wait_until
 from podiumd_tests.workloads import ROOT_TIMEOUT
 from podiumd_tests.workloads import cluster_state
 from podiumd_tests.workloads import disruptions
-from podiumd_tests.workloads import pod_workload
 from podiumd_tests.workloads import replace_pod
+from podiumd_tests.workloads import workload_pods
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -109,7 +109,7 @@ def test_component_survives_the_loss_of_a_pod(
 ) -> None:
     """Deleting a pod of the main Deployment costs at most its own pod; with 2+ replicas no call fails."""
     deployment = podiumd_env.deployment_for(component)
-    pod = next(p for p in podiumd_env.items("pods") if pod_workload(p) == deployment)
+    pod = workload_pods(podiumd_env, deployment)[0]
     failed, recovered, restarted = _under_load(
         podiumd_env, http, component, lambda: replace_pod(podiumd_env, pod, RECOVERY)
     )

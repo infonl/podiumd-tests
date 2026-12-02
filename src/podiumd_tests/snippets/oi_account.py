@@ -1,6 +1,6 @@
 """Set fields of the Open Inwoner account with a BSN; their old values, to set back.
 
-Params: bsn, fields ({field: value}; a date as "YYYY-MM-DD", null clears). email also sets
+Params: bsn (or email), fields ({field: value}; a date as "YYYY-MM-DD", null clears). email also sets
 verified_email. With params count ({field: value}, e.g. {"kvk": ...}) instead: how many accounts match.
 With params create ({"bsn": ..., "email": ..., "cases_notifications": true or false}): a new DigiD account.
 With params delete (a BSN): delete the accounts with that BSN.
@@ -31,7 +31,8 @@ def run(params):
 
         phones = DigitalAddress.objects.filter(user__bsn=params["delete_phones"], type=DigitalAddressType.phone)
         return phones.delete()[0]
-    user = User.objects.get(bsn=params["bsn"])
+    lookup = {"email": params["email"]} if "email" in params else {"bsn": params["bsn"]}
+    user = User.objects.get(**lookup)
     fields = dict(params["fields"])
     if "email" in fields:
         fields["verified_email"] = fields["email"]

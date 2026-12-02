@@ -22,6 +22,7 @@ from podiumd_tests.bootstrap.bpmn import complete_intake
 from podiumd_tests.bootstrap.steps import ADMIN
 from podiumd_tests.bootstrap.steps import IDENTITIES
 from podiumd_tests.browser import browser_session
+from podiumd_tests.json_data import json_lines
 from podiumd_tests.json_data import section
 from podiumd_tests.mailpit import received_message
 from podiumd_tests.responses import expect_status
@@ -77,6 +78,15 @@ EICAR = rb"X5O!P%@AP[4\PZX54(P^)7CC)7}$EICAR-STANDARD-ANTIVIRUS-TEST-FILE!$H+H*"
 MAIL_TIMEOUT = 60
 # An accepted upload reaches the zaak in Open Zaak within this time.
 UPLOAD_TIMEOUT = 30
+# The Documenten API's maximum length of an informatieobject's titel.
+TITEL_MAX_LENGTH = 200
+# Mijn zaken's timeout for its list in the test of a stalled list.
+LIST_STALL_MS = 3000
+# Sets the timeout of every XMLHttpRequest the page sends, after htmx set its own.
+SHORTER_XHR_TIMEOUT = """
+const send = XMLHttpRequest.prototype.send;
+XMLHttpRequest.prototype.send = function (body) { this.timeout = %d; return send.call(this, body); };
+"""
 
 
 @pytest.fixture(scope="module", name="virus_scan")
@@ -537,6 +547,70 @@ def test_refused_file_type_cannot_be_uploaded(
     zaak = oi.portal_zaak(openzaak, registry, parts)
     oi.open_zaak_status(page, podiumd_env, zaak)
     expect(oi.choose_document(page, f"{registry.tagged('pagina')}.html", b"<html></html>")).to_be_disabled()
+
+
+@pytest.mark.requires("cluster")
+@pytest.mark.source(
+    oi.OI_TESTSCRIPT,
+    "B12 Laat een bestandsupload mislukken door een API-fout van de documentenservice en lees het l",
+)
+@pytest.mark.scenario("""
+    Given an inwoner's zaak in Open Zaak
+    When the inwoner uploads a file whose name is longer than the Documenten API takes as titel
+    Then the Documenten API refuses the document and the zaak gets none
+    And Open Inwoner's log names the file and the Documenten API's error
+""")
+def test_refused_upload_logs_the_api_error(
+    page: Page,
+    podiumd_env: Environment,
+    openzaak: ApiClient,
+    registry: ResourceRegistry,
+    parts: ZaaktypeParts,
+    need_bootstrap: Callable[..., None],
+) -> None:
+    """An upload the Documenten API refuses is logged with the file name and the API's HTTP error."""
+    need_bootstrap(INWONER.name, *oi.MIJN_ZAKEN_WIRING, "openinwoner-zaaktype-config")
+    zaak = oi.portal_zaak(openzaak, registry, parts)
+    clean_up_new_documents(openzaak, registry, zaak)
+    titel = registry.tagged("titel").ljust(TITEL_MAX_LENGTH + 1, "x")
+    oi.open_zaak_status(page, podiumd_env, zaak)
+    oi.upload_document(page, f"{titel}.txt", b"te lange titel")
+    web = podiumd_env.deployment_for("openinwoner")
+
+    def logged() -> list[JsonObject]:
+        log = json_lines(podiumd_env.kube.logs(web, since="5m", container=web))
+        return [line for line in log if line.get("filename") == f"{titel}.txt"]
+
+    found = wait_until(logged, timeout=UPLOAD_TIMEOUT, description=f"a log line about upload {titel}.txt")
+    assert found[0]["event"] == "Failed to upload document for zaak"
+    assert "400 Client Error" in str(found[0].get("exception")), found[0]
+    assert documents_of(openzaak, zaak) == []
+
+
+@pytest.mark.source(oi.OI_TESTSCRIPT, "B2 Laat een verzoek met laadindicator een timeout bereiken.")
+@pytest.mark.scenario("""
+    Given an inwoner logged in to Open Inwoner
+    And Mijn zaken waits a few seconds for its list of zaken
+    When the list does not come in time
+    Then the loading indicator disappears
+    And Mijn zaken shows its error message instead of the list
+""")
+def test_stalled_zaken_list_ends_with_an_error(
+    page: Page, podiumd_env: Environment, need_bootstrap: Callable[..., None]
+) -> None:
+    """When the Mijn zaken list times out, its spinner hides and the page shows its error message."""
+    need_bootstrap(INWONER.name, *oi.MIJN_ZAKEN_WIRING)
+    oi.mijn_zaken_login(page, podiumd_env)
+    mijn_zaken = podiumd_env.profile.urls["openinwoner"] + oi.MIJN_ZAKEN
+
+    # The page's own 90 s timeout, shortened so the test need not wait that long.
+    page.add_init_script(SHORTER_XHR_TIMEOUT % LIST_STALL_MS)
+    # Left unanswered: the list request stalls until the timeout.
+    page.route(re.compile(re.escape(f"{mijn_zaken}content/")), lambda _route: None)
+    page.goto(mijn_zaken)
+    error = page.locator("#any-error")
+    expect(error).to_have_text(str(error.get_attribute("data-error-message")), timeout=LIST_STALL_MS * 5)
+    expect(page.locator("#spinner-container")).to_have_class(re.compile(r"\bloader-container--hide\b"))
 
 
 def expect_listed(page: Page, zaak: JsonObject) -> None:
