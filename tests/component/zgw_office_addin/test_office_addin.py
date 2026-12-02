@@ -5,6 +5,7 @@ The backend reads the user from the token without checking its signature, so a t
 
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor
 from http import HTTPStatus
 from typing import TYPE_CHECKING
 
@@ -19,17 +20,20 @@ from podiumd_tests.office_addin import BACKEND
 from podiumd_tests.office_addin import CREATIEDATUM
 from podiumd_tests.office_addin import MANIFESTS
 from podiumd_tests.office_addin import UNREPLACED_URL
+from podiumd_tests.office_addin import offered_vertrouwelijkheid
 from podiumd_tests.office_addin import upload_body
 from podiumd_tests.office_addin import user_headers
 from podiumd_tests.responses import REFUSED
 from podiumd_tests.responses import describe
 from podiumd_tests.responses import expect_status
+from podiumd_tests.seed.openzaak import VERTROUWELIJKHEIDAANDUIDINGEN
 from podiumd_tests.seed.openzaak import ZAKEN
 from podiumd_tests.seed.openzaak import audittrail
 from podiumd_tests.seed.openzaak import clean_up_new_documents
 from podiumd_tests.seed.openzaak import download
 from podiumd_tests.seed.openzaak import make_status
 from podiumd_tests.seed.openzaak import make_zaak
+from podiumd_tests.sources import regressietestscript
 
 if TYPE_CHECKING:
     import requests
@@ -47,6 +51,7 @@ LARGE_BODY = 2 * 1024 * 1024
 # The user the test token names: its preferred_username and name.
 USERNAME = "ptest-office-user"
 USER_NAME = "ptest Office-gebruiker"
+OFFICE_ADDIN = regressietestscript("Office Add-in")
 PZ_8370 = (
     "PZW Acc testen Groningen PZ-8370",
     "Documents from Word, Excel and Outlook are stored on a zaak through the ZGW Office add-in.",
@@ -259,3 +264,42 @@ def test_user_stores_a_document_on_a_zaak(
     ]
     with symptom():
         assert document.get("formaat") == formaat
+
+
+@pytest.mark.source(*PZ_8370)
+@pytest.mark.source(OFFICE_ADDIN, "Het vertrouwelijkheidsniveau kan gekozen worden")
+@pytest.mark.source(OFFICE_ADDIN, "Er kunnen meerdere bestanden tegelijkertijd worden geupload.")
+@pytest.mark.requires("openzaak")
+@pytest.mark.scenario("""
+    Given a zaak in Open Zaak
+    And the ZGW Office add-in offers the vertrouwelijkheidaanduidingen of ZAC
+    When a user stores eight documents on the zaak at once through the add-in, one of each vertrouwelijkheid
+    Then Open Zaak links all eight to the zaak, each with its vertrouwelijkheid
+""")
+def test_user_stores_several_documents_at_once(
+    http: requests.Session,
+    urls: dict[str, str],
+    openzaak: ApiClient,
+    test_zaaktype: JsonObject,
+    parts: ZaaktypeParts,
+    registry: ResourceRegistry,
+) -> None:
+    """The form offers ZAC's eight vertrouwelijkheidaanduidingen; concurrent uploads with each are all stored."""
+    assert offered_vertrouwelijkheid(http, urls["zgw-office-addin"]) == list(VERTROUWELIJKHEIDAANDUIDINGEN)
+    zaak = make_zaak(openzaak, registry, str(test_zaaktype["url"]))
+    clean_up_new_documents(openzaak, registry, zaak)
+    identificatie = str(zaak["identificatie"])
+    url = f"{urls['zgw-office-addin']}{BACKEND}/zaken/{identificatie}/documenten"
+
+    def store(vertrouwelijkheid: str) -> str:
+        name = f"{registry.tagged(vertrouwelijkheid)}.pdf"
+        body = upload_body(identificatie, name, name.encode(), parts.informatieobjecttype, USER_NAME, vertrouwelijkheid)
+        upload = http.post(url, json=body, headers=user_headers(USERNAME, USER_NAME))
+        return str(expect_status(upload, HTTPStatus.OK).json()["url"])
+
+    with ThreadPoolExecutor(max_workers=len(VERTROUWELIJKHEIDAANDUIDINGEN)) as pool:
+        stored = list(pool.map(store, VERTROUWELIJKHEIDAANDUIDINGEN))
+    links = openzaak.list(f"{ZAKEN}/zaakinformatieobjecten", {"zaak": str(zaak["url"])})
+    assert sorted(str(link["informatieobject"]) for link in links) == sorted(stored)
+    kept = [openzaak.get(document).get("vertrouwelijkheidaanduiding") for document in stored]
+    assert kept == list(VERTROUWELIJKHEIDAANDUIDINGEN)

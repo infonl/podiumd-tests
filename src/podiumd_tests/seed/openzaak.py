@@ -175,6 +175,17 @@ def delete_zaak_at_cleanup(
 
 
 DOCUMENTEN = "documenten/api/v1"
+# The vertrouwelijkheidaanduidingen of the ZGW APIs, lowest first; ZAC offers these eight.
+VERTROUWELIJKHEIDAANDUIDINGEN = (
+    "openbaar",
+    "beperkt_openbaar",
+    "intern",
+    "zaakvertrouwelijk",
+    "vertrouwelijk",
+    "confidentieel",
+    "geheim",
+    "zeer_geheim",
+)
 BESLUITEN = "besluiten/api/v1"
 
 
