@@ -5,7 +5,7 @@ Version. An apphook with an app_config (ProfileApphook) answers 404 until a conf
 namespace exists. A redirect page (redirect: a URL name, reverse_id) is a side navigation entry for
 a view of another page's apphook, as Open Inwoner's setup_configuration makes it. Actions: status,
 apply, remove. Params: action, pages ([{slug, title, apphook, namespace, template, home, plugin,
-redirect, reverse_id}]), author (email of the inactive user that creates the
+redirect, reverse_id}]; the home page first, the others become its children), author (email of the inactive user that creates the
 pages; Version.created_by needs a user and a fresh Open Inwoner has none; remove deletes the
 pages it authored), contact_email (KlantenSysteemConfig.register_contact_email when empty), record
 ({"app_configs": [[apphook, config pk]], "contact_email": old value}), which remove undoes.
@@ -49,10 +49,13 @@ def _run(params):
 
 
 def _apply(params, existing, missing_configs, config, record):
+    home = None
     for wanted, found in _pairs(params, existing):
-        page = _create(wanted, _author(params)) if found is None else found
-        if wanted.get("home") and not page.is_home:
-            page.set_as_homepage()
+        page = _create(wanted, _author(params), home) if found is None else found
+        if wanted.get("home"):
+            if not page.is_home:
+                page.set_as_homepage()
+            home = page
     record.setdefault("app_configs", [])
     for wanted in missing_configs:
         app_config = _app_config_model(wanted).objects.create(namespace=wanted["namespace"])
@@ -113,7 +116,7 @@ def _author(params):
     return user
 
 
-def _create(wanted, user):
+def _create(wanted, user, home):
     from cms import api
 
     kwargs = {
@@ -121,10 +124,13 @@ def _create(wanted, user):
         "template": wanted["template"],
         "language": "nl",
         "slug": wanted["slug"],
-        "in_navigation": not wanted.get("home"),
+        # As Open Inwoner's setup_configuration: a home page outside the navigation hides its children too.
+        "in_navigation": True,
         # The side navigation needs a home page with reverse_id HOME.
         "reverse_id": _reverse_id(wanted),
         "created_by": user,
+        # The side navigation lists the home page's children.
+        "parent": home,
     }
     if wanted.get("redirect"):
         from cms.utils.apphook_reload import reload_urlconf
@@ -169,7 +175,8 @@ def _remove(page_model, params, record, config):
     for apphook, pk in record.get("app_configs", []):
         _app_config_model({"apphook": apphook}).objects.filter(pk=pk).delete()
     authored = PageContent.admin_manager.filter(created_by=params["author"]).values_list("page", flat=True)
-    for page in page_model.objects.filter(pk__in=list(authored)):
+    # Children first: deleting a page deletes its subtree.
+    for page in page_model.objects.filter(pk__in=list(authored)).order_by("-depth"):
         _versions(page).delete()
         page.delete()
     _author_users(params).delete()

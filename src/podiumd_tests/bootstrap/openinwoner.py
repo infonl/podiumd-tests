@@ -1,4 +1,4 @@
-"""Open Inwoner's portal pages and admin settings that bootstrap sets, as Dimpact's acceptance (accp-dimp) has them."""
+"""Open Inwoner's portal pages and admin settings that bootstrap sets, as Dimpact's acceptance has them."""
 
 from __future__ import annotations
 
@@ -19,7 +19,8 @@ MIJN_VRAGEN = {
     "redirect": "cases:contactmoment_list",
     "reverse_id": "mijn-vragen",
 }
-# Open Inwoner's portal pages; the contact form is a plugin on a page with its template. No inbox: accp-dimp has none.
+# Open Inwoner's portal pages; the contact form is a plugin on a page with its template. No inbox page, as on
+# Dimpact's acceptance.
 OI_PAGES = [
     {"slug": "welkom", "title": "Welkom bij PodiumD", "template": "cms/fullwidth.html", "home": True},
     {
@@ -79,7 +80,7 @@ OI_CMS_PAGES = SnippetStep(
     # their mails fail with NoReverseMatch "'cases' is not a registered namespace".
     restart=("openinwoner-worker", "openinwoner-low-latency-worker"),
 )
-# Mijn zaken as on accp-dimp: the status filter, zaken without status, and zaken and documents up to beperkt
+# Mijn zaken as on Dimpact's acceptance: the status filter, zaken without status, and zaken and documents up to beperkt
 # openbaar; registration of new accounts; the BRP through the environment's service.
 ACCEPTANCE_SETTINGS = {
     OPENZAAK_CONFIG: {
