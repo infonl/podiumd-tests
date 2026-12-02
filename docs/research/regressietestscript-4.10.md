@@ -10,19 +10,19 @@ Classes: **covered** (a test checks it), **extend** (add a step to the named tes
 
 | Feature | Scenarios | covered | extend | new | not feasible |
 | --- | --- | --- | --- | --- | --- |
-| Architectuurkaders | 20 | 5 | 1 | 0 | 14 |
+| Architectuurkaders | 20 | 6 | 0 | 0 | 14 |
 | Formulier | 70 | 52 | 0 | 0 | 18 |
-| Portaal | 98 | 71 | 0 | 4 | 23 |
+| Portaal | 98 | 72 | 0 | 3 | 23 |
 | Open Inwoner 2.5.0 | 37 | 27 | 0 | 0 | 10 |
-| Contact (KISS) | 62 | 32 | 4 | 0 | 26 |
+| Contact (KISS) | 62 | 36 | 0 | 0 | 26 |
 | ITA | 24 | 24 | 0 | 0 | 0 |
 | ZAC | 66 | 56 | 0 | 4 | 6 |
 | ABC (Open Archiefbeheer) | 42 | 41 | 0 | 0 | 1 |
-| Office Add-in | 9 | 7 | 2 | 0 | 0 |
+| Office Add-in | 9 | 9 | 0 | 0 | 0 |
 | FB (functioneel beheer) | 17 | 12 | 0 | 0 | 5 |
 | Continuïteit - Connectiviteit | 58 | 40 | 0 | 0 | 18 |
-| Integratieteam | 18 | 12 | 0 | 5 | 1 |
-| **Total** | **521** | **379** | **7** | **13** | **122** |
+| Integratieteam | 18 | 16 | 0 | 1 | 1 |
+| **Total** | **521** | **391** | **0** | **8** | **122** |
 
 Three scenario headings in the export have no body (rules without scenarios); they are left out.
 
@@ -38,8 +38,8 @@ Work in this order; each batch is one or a few commits, each test gets `@pytest.
 6. **Open Inwoner admin and deployment** (done): `tests/component/openinwoner/test_portaal_beheer.py` (admin menu groups, CMS draft discard, configuration checks incl. fetch_cases, zaaktypeconfig search on a statustype; the Keycloak test admin is made superuser for the test and back at cleanup) and `test_portaal_deployment.py` (setup_configuration from YAML, beat sentinel, upgrade-check, uWSGI lazy-apps and segfaults); B2 and B12 in `test_portaal_zaken.py`. User menu and side navigation were done with 9. F5 was done with 7.
 7. **Larger new work, needs a decision or setup first**:
    - Partial Open Klant failure message (F5, done): destructive `test_portaal_openklant.py::test_mijn_vragen_warns_when_replies_are_missing`. Open Inwoner warns only when looking the replies up times out or errors (a missing parent, 404, counts as complete), so the test gives the inwoner 40 questions and limits the lookup to one worker for 1 s (OpenKlant2Config, set back afterwards and by sweep). A Cilium L7 deny is not possible: minikube and the estates run Cilium without the L7 proxy.
-   - Metrics RED and Loki error-log check (3184-3201) in `tests/smoke/test_metrics.py`.
-   - Open Inwoner version check (620). Open Archiefbeheer zaak link to ZAC (2573, done): the link comes from `OAB_ZAAK_URL_TEMPLATE`, deployment configuration that minikube sets to ZAC; no bootstrap step.
+   - Metrics RED and Loki error-log check (3184-3201, done) in `tests/smoke/test_metrics.py`: RED series of Keycloak, Frank!Gateway and the Django apps (skipped by name where OpenTelemetry is off, as on minikube); error lines of the last hour less `KNOWN_ERRORS`.
+   - Open Inwoner version check (620, done): the admin footer against the image. Open Archiefbeheer zaak link to ZAC (2573, done): the link comes from `OAB_ZAAK_URL_TEMPLATE`, deployment configuration that minikube sets to ZAC; no bootstrap step.
    - SmartDocuments through a WireMock on minikube (3177): changes ZAC's deployment; the earlier decision keeps SmartDocuments off.
    - ZAC UI prefills (2027, 2038, 2155, 2161): Playwright only; `zac-scenario-gaps.md` marks the ZAP default prefills "not planned". Recommendation: leave them.
 8. **Correct `docs/draaiboek-coverage.md`**: it cites tests that no longer exist (`test_document_can_be_deleted`, `test_aborted_zaak_is_closed_and_listed_among_the_closed_zaken`, `test_short_procedure_skips_the_archivist`) and file-only matches that assert nothing of the case (ARCH-013, ARCH-020, OF-001, OF-003, OF-004, OF-006, OF-031, OF-033, FB-007, ZAC-003, ABC-007, ABC-014, ABC-042, CONT-024, CONT-030, CONT-035). Mark the tests with `@pytest.mark.tc` for the 4.10 cases and regenerate, or move the generator to this sheet.
@@ -71,7 +71,7 @@ Work in this order; each batch is one or a few commits, each test gets `@pytest.
 
 | line | scenario | class | test or target | note |
 | --- | --- | --- | --- | --- |
-| 11 | WCAG 2.1 check | extend | `platform/test_toegankelijkheid.py::test_page_has_no_critical_wcag_violation` | add ZAC, KISS and Mijn zaken pages; also fail on serious |
+| 11 | WCAG 2.1 check | covered | `platform/test_toegankelijkheid.py::test_page_has_no_critical_wcag_violation` | portal homepage, test form, Mijn zaken, ZAC dashboard, KISS start page; critical and serious fail (on minikube 2026-12-02: serious on the portal, Mijn zaken and ZAC) |
 | 16-53 | Toegankelijkheidsverklaring, AVG rights (8) | not feasible | - | organisational and legal checks |
 | 60 | WMEBV elektronisch inzenden | covered | `test_formulier_zaak.py::test_submission_creates_a_zaak_with_the_form_pdf` | |
 | 65 | WMEBV ontvangstbevestiging | covered | `test_formulier_mail.py::test_confirmation_mail_summarises_the_submission` | |
@@ -128,7 +128,7 @@ Work in this order; each batch is one or a few commits, each test gets `@pytest.
 | line | scenario | class | test or target | note |
 | --- | --- | --- | --- | --- |
 | 614, 960 | DigiD, eHerkenning login | covered | `oi/test_portaal_login.py::test_login_through_the_keycloak_mock_starts_a_session` | mock |
-| 620 | Portal version | new | `oi/test_portaal_versie.py` | as `zac/test_zac_versie.py` |
+| 620 | Portal version | covered | `oi/test_portaal_deployment.py::test_admin_shows_the_deployed_version` | the admin footer names the image's version; `deployed_release` shared with `zac/test_zac_versie.py` |
 | 625, 766 | E-mail in profile, Open Klant | covered | `oi/test_portaal_inwoner.py::test_profile_email_reaches_open_klant` | |
 | 635 | Homepage after login | covered | `oi/test_portaal_login.py::test_login_through_the_keycloak_mock_starts_a_session` | |
 | 640 | Other DigiD, no data mix | covered | `oi/test_portaal_inwoner.py::test_second_inwoner_sees_own_profile` | own e-mail address, not the first inwoner's (the profile shows no BSN) |
@@ -226,14 +226,14 @@ Work in this order; each batch is one or a few commits, each test gets `@pytest.
 | 1492, 1498 | VAC, Kennisbank | covered | `int/test_kiss_kennis.py::test_object_is_found_in_kiss_search` | |
 | 1504 | Indexed website | covered | `int/test_kiss_website.py::test_crawled_website_is_found_in_kiss_search` | |
 | 1524 | Zaak by zaaknummer | covered | `int/test_klantcontact_zaak.py::test_kcc_finds_a_zaak_in_kiss_by_its_zaaknummer` | |
-| 1531 | Download a zaak document | extend | same | |
+| 1531 | Download a zaak document | covered | same | through KISS's Documenten tab |
 | 1551 | Contactmoment on a zaak | covered | `int/test_klantcontact_zaak.py::test_contactmoment_on_a_zaak_in_kiss_is_listed_for_the_zaak` | |
 | 1579, 1585 | Kanaal | covered | `kiss/test_kcc_session.py::test_klantcontact_keeps_the_kanaal_chosen_in_kiss` | |
 | 1593, 1603 | Afdeling, groep | covered | `int/test_kiss_contactverzoek.py::test_contactverzoek_from_kiss_is_found_by_the_klants_adres` | |
-| 1598 | Person within an afdeling | extend | `int/test_kiss_contactverzoek.py::test_contactverzoek_to_a_medewerker_from_the_smoelenboek` | afdeling parameter |
+| 1598 | Person within an afdeling | covered | `int/test_kiss_contactverzoek.py::test_contactverzoek_to_a_medewerker_from_the_smoelenboek[afdeling]` | medewerker and afdeling are the internetaak's actoren; KISS finds it by the klant's address |
 | 1608 | Person within a groep | covered | same | |
-| 1618 | Medewerker with two afdelingen | extend | same | |
-| 1776 | Contactverzoek on a ZAC zaak, in ITA and Contact | extend | `int/test_kiss_contactverzoek.py::test_contactverzoek_from_kiss_shows_in_full_in_ita` | zaak onderwerpobject |
+| 1618 | Medewerker with two afdelingen | covered | same | found within each afdeling; the second one is assigned |
+| 1776 | Contactverzoek on a ZAC zaak, in ITA and Contact | covered | `int/test_kiss_contactverzoek.py::test_contactverzoek_from_kiss_shows_in_full_in_ita` | zaak onderwerpobject; ITA shows the zaak, KISS lists it with the zaak |
 | 1386, 1510, 1516, 1565, 1571, 1613, 1625, 1631, 1641, 1649-1770 | | not feasible | - | see table above |
 
 ## ITA (lines 1784-1941)
@@ -305,8 +305,8 @@ Work in this order; each batch is one or a few commits, each test gets `@pytest.
 | line | scenario | class | test or target | note |
 | --- | --- | --- | --- | --- |
 | 2587, 2597, 2602, 2614-2631 | Outlook mail and attachment, Word, Excel, metadata | covered | `zgw_office_addin/test_office_addin.py::test_user_stores_a_document_on_a_zaak` | backend path; the Office clients are not tested |
-| 2592 | Vertrouwelijkheid values as in ZAC | extend | same | the eight ZGW values |
-| 2607 | Several files at once | extend | same | concurrent uploads |
+| 2592 | Vertrouwelijkheid values as in ZAC | covered | `zgw_office_addin/test_office_addin.py::test_user_stores_several_documents_at_once` | the form's choices are the eight ZGW values; each is stored |
+| 2607 | Several files at once | covered | same | eight concurrent uploads |
 
 ## FB (lines 2636-2729)
 
@@ -354,8 +354,8 @@ Work in this order; each batch is one or a few commits, each test gets `@pytest.
 | 3154, 3160 | Signicat DigiD, eHerkenning | covered | `int/test_formulier_login.py` | mock broker |
 | 3165, 3171 | Ogone, mail | covered | `int/test_formulier_betaling.py`, `int/test_formulier_mail.py` | |
 | 3177 | SmartDocuments | new | `zac/test_zac_smartdocuments.py` | WireMock on minikube; changes ZAC's deployment |
-| 3184-3194 | Grafana RED | new | `smoke/test_metrics.py` | one test |
-| 3201 | No unexpected errors in the logs | new | `smoke/test_metrics.py` | Loki, allowlist of known issues |
+| 3184-3194 | Grafana RED | covered | `smoke/test_metrics.py::test_every_component_reports_rate_errors_and_duration` | request, status code and duration series per component; Django apps skipped where OpenTelemetry is off (minikube) |
+| 3201 | No unexpected errors in the logs | covered | `smoke/test_metrics.py::test_logs_have_no_unexpected_errors` | Loki, last hour, `KNOWN_ERRORS`; fails on minikube 2026-12-02 (Open Archiefbeheer nginx, Grafana provisioning, ClamAV exporter) |
 | 3206 | eSuite logging | not feasible | - | |
 | 3213 | Admin not reachable from the internet | covered | `platform/test_public_surface.py::test_admin_route_applies_the_ip_allowlist`, `::test_admin_refuses_an_address_outside_the_allowlist` | the edge's route of each admin applies the profile's SnippetsFilter (`admin_allowlist_filter`); the refusal from an EER address outside the allowlist, sent as `X-Forwarded-For` from a pod to the edge (`admin_probe_address`); both skip where the profile sets neither |
 | 3222, 3228 | Blacklisted upload, Formulier and Portaal | covered | `openformulieren/test_formulier_api.py`, `int/test_portaal_zaken.py` | |
