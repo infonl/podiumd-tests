@@ -115,7 +115,10 @@ def test_solo_config_records_old_values_and_restores_them(solo_config):
     run, config = solo_config
     assert run({"action": "status", "configs": WANTED}) == {"present": False}
     applied = run({"action": "apply", "configs": WANTED})
-    assert applied["record"] == {"flag": False, "level": "openbaar", "service": None}
+    assert applied["record"] == {
+        "old": {"flag": False, "level": "openbaar", "service": None},
+        "applied": {"flag": True, "level": "beperkt_openbaar", "service": 7},
+    }
     assert (config.flag, config.level, config.service_id) == (True, "beperkt_openbaar", 7)
     assert run({"action": "status", "configs": WANTED}) == {"present": True}
     # A second apply keeps the first old values.
@@ -125,12 +128,92 @@ def test_solo_config_records_old_values_and_restores_them(solo_config):
     assert (config.flag, config.level, config.service_id) == (False, "geheim", None)
 
 
+def test_solo_config_remove_compares_with_the_applied_value_not_the_wanted_one(solo_config):
+    run, config = solo_config
+    record = run({"action": "apply", "configs": {"fake.models.Config": {"level": "geheim"}}})["record"]
+    # The profile setting behind the wanted value changed between apply and remove.
+    run({"action": "remove", "configs": {"fake.models.Config": {"level": "intern"}}, "record": record})
+    assert config.level == "openbaar"
+
+
+def test_solo_config_restores_a_record_without_applied_values_unconditionally(solo_config):
+    run, config = solo_config
+    config.level = "geheim"
+    run({"action": "remove", "configs": {"fake.models.Config": {"level": "intern"}}, "record": {"level": "openbaar"}})
+    assert config.level == "openbaar"
+
+
 def test_solo_config_reads_fields_and_notes_a_missing_service(solo_config):
     run, config = solo_config
     assert run({"action": "read", "configs": {"fake.models.Config": {"level": None}}}) == {"level": "openbaar"}
     missing = {"fake.models.Config": {"service": {"service": "kvk-api"}}}
     applied = run({"action": "apply", "configs": missing})
     assert applied["notes"] == ["no zgw_consumers Service kvk-api: service stays unlinked"]
-    assert applied["record"] == {}
+    assert applied["record"] == {"old": {}, "applied": {}}
     assert run({"action": "status", "configs": missing}) == {"present": False}
     assert config.service_id is None
+
+
+@final
+class _Page:
+    """A CMS page: its tree position and whether its contents are in the navigation."""
+
+    def __init__(self, pk: int, parent_id: int | None, *, is_home: bool = False, in_navigation: bool = True) -> None:
+        self.pk = pk
+        self.parent_id = parent_id
+        self.is_home = is_home
+        self.in_navigation = in_navigation
+
+    def move_page(self, target: "_Page", position: str) -> None:
+        assert position == "last-child"
+        self.parent_id = target.pk
+
+    def refresh_from_db(self) -> None:
+        """Nothing is stored."""
+
+
+@final
+class _Contents:
+    """PageContent.admin_manager.filter(page=...): the page's contents, all in or all out of the navigation."""
+
+    def __init__(self, page: _Page, **lookups: bool) -> None:
+        self._page = page
+        self._lookups = lookups
+
+    def filter(self, **lookups: bool) -> "_Contents":
+        return _Contents(self._page, **lookups)
+
+    def exists(self) -> bool:  # noqa: FNE005  # Django QuerySet method
+        return self._lookups.get("in_navigation", self._page.in_navigation) == self._page.in_navigation
+
+    def update(self, **fields: bool) -> None:
+        self._page.in_navigation = fields["in_navigation"]
+
+
+@pytest.fixture(name="cms_pages")
+def fixture_cms_pages(monkeypatch):
+    """Snippet oi_cms_pages' namespace, over fake cms.models.PageContent."""
+    content = types.SimpleNamespace(admin_manager=types.SimpleNamespace(filter=_Contents))
+    monkeypatch.setitem(sys.modules, "cms", types.ModuleType("cms"))
+    monkeypatch.setitem(sys.modules, "cms.models", types.SimpleNamespace(PageContent=content))
+    namespace: dict[str, object] = {}
+    exec(compile(snippet_source("oi_cms_pages"), "oi_cms_pages", "exec"), namespace)  # noqa: S102  # pylint: disable=exec-used  # as the Django shell runs it
+    return namespace
+
+
+HOME_PAGE: dict[str, object] = {"slug": "home", "home": True}
+ZAKEN_PAGE: dict[str, object] = {"slug": "zaken"}
+
+
+def test_cms_pages_at_the_root_or_out_of_the_navigation_are_not_in_place_and_apply_moves_them(cms_pages):
+    home = _Page(1, None, is_home=True, in_navigation=False)
+    zaken = _Page(2, None)
+    existing = {"home": home, "zaken": zaken}
+    in_place = cms_pages["_in_place"]
+    assert not in_place(HOME_PAGE, home, home)
+    assert not in_place(ZAKEN_PAGE, zaken, home)
+    config = types.SimpleNamespace(register_contact_email="kcc@example.invalid")
+    cms_pages["_apply"]({"pages": [HOME_PAGE, ZAKEN_PAGE]}, existing, [], config, {})
+    assert (home.in_navigation, zaken.parent_id, zaken.in_navigation) == (True, 1, True)
+    assert in_place(HOME_PAGE, home, home)
+    assert in_place(ZAKEN_PAGE, zaken, home)

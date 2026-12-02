@@ -5,13 +5,12 @@ Version. An apphook with an app_config (ProfileApphook) answers 404 until a conf
 namespace exists. A redirect page (redirect: a URL name, reverse_id) is a side navigation entry for
 a view of another page's apphook, as Open Inwoner's setup_configuration makes it. Actions: status,
 apply, remove. Params: action, pages ([{slug, title, apphook, namespace, template, home, plugin,
-redirect, reverse_id}]; the home page first, the others become its children), author (email of the inactive user that creates the
-pages; Version.created_by needs a user and a fresh Open Inwoner has none; remove deletes the
-pages it authored), contact_email (KlantenSysteemConfig.register_contact_email when empty), record
-({"app_configs": [[apphook, config pk]], "contact_email": old value}), which remove undoes.
+redirect, reverse_id}]; the home page first, the others its children, all in the navigation; apply moves a page
+found elsewhere), author (email of the inactive user that creates the pages; Version.created_by needs a user and a
+fresh Open Inwoner has none; remove deletes the pages it authored), contact_email
+(KlantenSysteemConfig.register_contact_email when empty), record ({"app_configs": [[apphook, config pk]],
+"contact_email": old value}), which remove undoes.
 """
-
-from itertools import starmap
 
 HOME = "home"
 
@@ -33,8 +32,8 @@ def _run(params):
     config = KlantenSysteemConfig.get_solo()
     missing_configs = [wanted for wanted in params["pages"] if _missing_app_config(wanted)]
     if params["action"] == "status":
-        pairs = _pairs(params, existing)
-        pages = all(starmap(_in_place, pairs))
+        home = _home(params, existing)
+        pages = all(_in_place(wanted, page, home) for wanted, page in _pairs(params, existing))
         present = pages and not missing_configs and bool(config.register_contact_email)
         return {"present": present}
     record = params.get("record") or {}
@@ -56,6 +55,9 @@ def _apply(params, existing, missing_configs, config, record):
             if not page.is_home:
                 page.set_as_homepage()
             home = page
+        else:
+            _put_under(page, home)
+        _show_in_navigation(page)
     record.setdefault("app_configs", [])
     for wanted in missing_configs:
         app_config = _app_config_model(wanted).objects.create(namespace=wanted["namespace"])
@@ -66,8 +68,34 @@ def _apply(params, existing, missing_configs, config, record):
         config.save()
 
 
-def _in_place(wanted, page):
-    return page and (page.is_home or not wanted.get("home"))
+def _in_place(wanted, page, home):
+    if page is None:
+        return False
+    placed = page.is_home if wanted.get("home") else home is not None and page.parent_id == home.pk
+    return placed and not _contents(page).filter(in_navigation=False).exists()
+
+
+def _home(params, existing):
+    return next((existing[wanted["slug"]] for wanted in params["pages"] if wanted.get("home")), None)
+
+
+def _contents(page):
+    from cms.models import PageContent
+
+    return PageContent.admin_manager.filter(page=page)
+
+
+def _put_under(page, home):
+    if page.parent_id != home.pk:
+        # Treebeard computes the new path from the stored tree fields, which an earlier move changed.
+        home.refresh_from_db()
+        page.refresh_from_db()
+        page.move_page(home, "last-child")
+
+
+def _show_in_navigation(page):
+    # A queryset update: published content of djangocms-versioning refuses a save.
+    _contents(page).filter(in_navigation=False).update(in_navigation=True)
 
 
 def _pairs(params, existing):
@@ -144,9 +172,7 @@ def _create(wanted, user, home):
         kwargs["apphook_namespace"] = wanted["namespace"]
     page = api.create_page(**kwargs)
     if wanted.get("plugin"):
-        from cms.models import PageContent
-
-        content = PageContent.admin_manager.filter(page=page, language="nl").latest("pk")
+        content = _contents(page).filter(language="nl").latest("pk")
         plugin = wanted["plugin"]
         placeholder = content.get_placeholders().get(slot=plugin["slot"])
         api.add_plugin(placeholder, plugin["type"], "nl")

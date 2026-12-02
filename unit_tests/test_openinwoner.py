@@ -141,13 +141,18 @@ def test_ask_about_zaak_waits_for_the_form_and_sends_the_question(monkeypatch, f
 
 
 def test_snippet_helpers_pass_their_parameters(env):
-    env.snippet_result = {"old": 1, "record": {"name": "y"}, "enable_virus_scan": True, "api_root": None}
+    env.snippet_result = {
+        "old": 1,
+        "record": {"old": {"name": "y"}, "applied": {"name": "x"}},
+        "enable_virus_scan": True,
+        "api_root": "https://kvk.example.invalid/api/v1/",
+    }
     reset_begeleider(env)
     assert set_account(env, "999", phonenumber="06")["old"] == 1
     assert set_site_configuration(env, name="x") == {"name": "y"}
     assert search_data(env, "read", "ptest")["old"] == 1
     assert is_virus_scan_enabled(env)
-    assert not kvk_api_root(env)
+    assert kvk_api_root(env) == "https://kvk.example.invalid/api/v1/"
     assert [(d, n) for d, n, _ in env.snippets] == [
         ("openinwoner", "oi_begeleider_reset"),
         ("openinwoner", "oi_account"),

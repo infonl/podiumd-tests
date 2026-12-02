@@ -455,7 +455,8 @@ def notification_outcome(env: Environment, resource_url: str) -> JsonObject | No
 
 def set_site_configuration(env: Environment, **fields: object) -> dict[str, object]:
     """Set fields of Open Inwoner's SiteConfiguration; the old values of those it changed, to set back."""
-    return cast("dict[str, object]", solo_config(env, "apply", SITE_CONFIGURATION, fields)["record"])
+    record = cast("dict[str, dict[str, object]]", solo_config(env, "apply", SITE_CONFIGURATION, fields)["record"])
+    return record["old"]
 
 
 def search_data(env: Environment, action: str, tag: str, products: list[dict[str, object]] | None = None) -> JsonObject:

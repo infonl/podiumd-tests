@@ -1,9 +1,11 @@
 """Fields of singleton configuration models (django-solo): read, set to a value, or linked to a Service.
 
 Params: action (read, status, apply, remove), configs ({"module.Model": {field: value, or {"service": slug} for a
-zgw_consumers Service}}), record. Record mode: apply records each field's old value (of a Service field its old
-pk) before changing it; remove restores a recorded field while it still holds what apply set. The record is keyed
-by field name, so field names are unique within one call. read returns {field: value}.
+zgw_consumers Service}}), record ({"old": {field: value}, "applied": {field: value}}, of a Service field its pk).
+apply records each field's old value before changing it, and the value it set; remove restores a recorded field while
+it still holds that value, as the profile setting behind it may have changed since. A field without an applied value
+(a record {field: old value}) is restored unconditionally. Field names are unique within one call. read returns
+{field: value}.
 """
 
 
@@ -13,7 +15,7 @@ def run(params):
     if action == "read":
         pairs = [(configs[path], field) for path, fields in params["configs"].items() for field in fields]
         return {field: getattr(config, field) for config, field in pairs}
-    record = params.get("record") or {}
+    record = _with_applied(params.get("record") or {})
     states = [
         _field(action, configs[path], field, wanted, record)
         for path, fields in params["configs"].items()
@@ -24,6 +26,10 @@ def run(params):
     for config in configs.values():
         config.save()
     return {"present": action == "apply", "record": record, "notes": [note for note in states if isinstance(note, str)]}
+
+
+def _with_applied(record):
+    return record if "old" in record else {"old": record, "applied": {}}
 
 
 def _config(path):
@@ -39,11 +45,13 @@ def _field(action, config, field, wanted, record):
     if attr is None:
         return f"no zgw_consumers Service {wanted['service']}: {field} stays unlinked"
     current = getattr(config, attr)
+    old, applied = record["old"], record["applied"]
     if action == "apply" and current != value:
-        record.setdefault(field, current)
+        old.setdefault(field, current)
+        applied[field] = value
         setattr(config, attr, value)
-    elif action == "remove" and field in record and current == value:
-        setattr(config, attr, record[field])
+    elif action == "remove" and field in old and (field not in applied or current == applied[field]):
+        setattr(config, attr, old[field])
     return current == value
 
 
