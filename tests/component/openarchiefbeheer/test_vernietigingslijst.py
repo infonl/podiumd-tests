@@ -26,6 +26,7 @@ from podiumd_tests.defects import DefectSymptomError
 from podiumd_tests.defects import symptom
 from podiumd_tests.json_data import entries
 from podiumd_tests.json_data import section
+from podiumd_tests.oab import assign_coreviewer
 from podiumd_tests.oab import forget_zaken
 from podiumd_tests.oab import is_review_queued_after_commit
 from podiumd_tests.oab import list_detail
@@ -41,6 +42,7 @@ from podiumd_tests.oab import user_pk
 from podiumd_tests.responses import REFUSED
 from podiumd_tests.responses import expect_status
 from podiumd_tests.seed.openzaak import delete_zaak
+from podiumd_tests.sources import regressietestscript
 from podiumd_tests.wait import WaitTimeoutError
 from podiumd_tests.wait import wait_until
 
@@ -312,13 +314,18 @@ def test_record_manager_response_sends_the_list_back_to_review(
     f"{MANUAL}/1-record-manager/1.5-beoordeling-verwerken.rst",
     "A zaak whose selectielijstklasse or bewaartermijn the record manager changes leaves the list.",
 )
+@pytest.mark.source(
+    regressietestscript("ABC"),
+    "De recordmanager kan akkoord gaan met enkele wijzigingsvoorstellen van de beoordelaar en deze verwerken",
+)
 @pytest.mark.scenario("""
-    Given a vernietigingslijst of two closed zaken
-    And the reviewer rejected it, proposing to keep one zaak
-    When the record manager agrees and gives that zaak a later archiefactiedatum, or also another selectielijstklasse
+    Given a vernietigingslijst of three closed zaken
+    And the reviewer rejected it, proposing to keep two of them
+    When the record manager agrees to one proposal and declines the other
+    And gives the agreed zaak a later archiefactiedatum, or also another selectielijstklasse
     Then the list is ready for review again
-    And only the other zaak is on the list
-    And the zaak in Open Zaak has the new archiefactiedatum and selectielijstklasse
+    And only the declined zaak and the third zaak are on the list
+    And the agreed zaak in Open Zaak has the new archiefactiedatum and selectielijstklasse
 """)
 def test_record_manager_takes_the_proposals_over(
     oab: Callable[[str], requests.Session],
@@ -330,9 +337,9 @@ def test_record_manager_takes_the_proposals_over(
     podiumd_env: Environment,
     change: str,
 ) -> None:
-    """The record manager agrees to the reviewer's proposal: OAB changes the zaak, which leaves the list."""
-    kept, stays = closed_zaak(), closed_zaak()
-    lijst = new_list(oab, api, [kept, stays], registry)
+    """The record manager agrees to one of the reviewer's two proposals: OAB changes that zaak, which leaves the list."""
+    kept, declined, stays = closed_zaak(), closed_zaak(), closed_zaak()
+    lijst = new_list(oab, api, [kept, declined, stays], registry)
     zaak_change = dict(section(TAKE_OVER, "actionZaak"))
     if change == "selectielijstklasse_and_bewaartermijn":
         current = str(openzaak.get(parts.resultaattypen[0])["selectielijstklasse"])
@@ -344,11 +351,14 @@ def test_record_manager_takes_the_proposals_over(
         api,
         podiumd_env,
         lijst,
-        reject(oab, api, "reviewer", lijst, [kept]),
-        {str(kept["url"]): {**TAKE_OVER, "actionZaakType": change, "actionZaak": zaak_change}},
+        reject(oab, api, "reviewer", lijst, [kept, declined]),
+        {
+            str(kept["url"]): {**TAKE_OVER, "actionZaakType": change, "actionZaak": zaak_change},
+            str(declined["url"]): KEEP,
+        },
         "ready_to_review",
     )
-    assert zaken_on(oab, api, lijst) == [stays["url"]]
+    assert sorted(map(str, zaken_on(oab, api, lijst))) == sorted([str(declined["url"]), str(stays["url"])])
     changed = openzaak.get(str(kept["url"]))
     assert {field: changed.get(field) for field in zaak_change} == zaak_change
 
@@ -427,21 +437,27 @@ def test_archivist_rejection_goes_back_and_returns_to_the_archivist(
     "draaiboek ABC-021",
     "The record manager can agree with some of the archivist's proposals; the list returns to the archivist.",
 )
+@pytest.mark.source(
+    regressietestscript("ABC"),
+    "De recordmanager kan akkoord gaan met alle wijzigingsvoorstellen van de archivaris en deze verwerken",
+)
+@pytest.mark.parametrize("agreed", ["one", "both"])
 @pytest.mark.scenario("""
     Given a vernietigingslijst of three closed zaken, accepted by the reviewer and handed to the archivist
     And the archivist rejected it, proposing to keep two of the zaken
-    When the record manager agrees to one proposal and declines the other
+    When the record manager agrees to one proposal and declines the other, or agrees to both
     Then the list is back with the archivist
-    And only the declined zaak and the third zaak are on the list
+    And the third zaak and any declined zaak are on the list, the agreed zaken are not
 """)
-def test_record_manager_takes_some_archivist_proposals_over(
+def test_record_manager_takes_archivist_proposals_over(  # OAB, its zaken and the agreed proposals
     oab: Callable[[str], requests.Session],
     api: str,
     closed_zaak: Callable[[], JsonObject],
     registry: ResourceRegistry,
     podiumd_env: Environment,
+    agreed: str,
 ) -> None:
-    """Agreeing to one of the archivist's two proposals: that zaak leaves, the list returns to the archivist."""
+    """Agreeing to one or both of the archivist's two proposals: those zaken leave, the list returns to the archivist."""
     taken, declined, stays = closed_zaak(), closed_zaak(), closed_zaak()
     lijst = new_list(oab, api, [taken, declined, stays], registry)
     review(oab, api, "reviewer", lijst, decision="accepted")
@@ -453,10 +469,11 @@ def test_record_manager_takes_some_archivist_proposals_over(
         podiumd_env,
         lijst,
         rejection,
-        {str(taken["url"]): TAKE_OVER, str(declined["url"]): KEEP},
+        {str(taken["url"]): TAKE_OVER, str(declined["url"]): TAKE_OVER if agreed == "both" else KEEP},
         "ready_for_archivist",
     )
-    assert sorted(map(str, zaken_on(oab, api, lijst))) == sorted([str(declined["url"]), str(stays["url"])])
+    left = [stays] if agreed == "both" else [declined, stays]
+    assert sorted(map(str, zaken_on(oab, api, lijst))) == sorted(str(zaak["url"]) for zaak in left)
 
 
 @pytest.mark.tc("ABC-004")
@@ -782,15 +799,6 @@ def test_reviewer_finds_the_assigned_list_in_the_ui(
     naam = str(list_detail(oab, api, lijst)["name"])
     ui_login(page, podiumd_env, "reviewer")
     expect(page.get_by_text(naam)).to_be_visible()
-
-
-def assign_coreviewer(
-    oab: Callable[[str], requests.Session], api: str, lijst: str, role: str = "recordmanager"
-) -> None:
-    """The role's test user adds the test co-reviewer to the list."""
-    add = {"comment": "podiumd-tests", "add": [{"user": user_pk(oab, api, "coreviewer")}]}
-    put = oab(role).put(f"{api}/destruction-lists/{lijst}/co-reviewers/", json=add)
-    expect_status(put, HTTPStatus.OK, HTTPStatus.CREATED, HTTPStatus.NO_CONTENT)
 
 
 @REG_166

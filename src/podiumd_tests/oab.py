@@ -192,6 +192,13 @@ def user_pk(oab: Sessions, api: str, role: str, user: str | None = None) -> int:
     return int(str(next(found)["pk"]))
 
 
+def assign_coreviewer(oab: Sessions, api: str, lijst: str, role: str = "recordmanager") -> None:
+    """Add the test co-reviewer to the list as the role's test user."""
+    add = {"comment": "podiumd-tests", "add": [{"user": user_pk(oab, api, "coreviewer")}]}
+    put = oab(role).put(f"{api}/destruction-lists/{lijst}/co-reviewers/", json=add)
+    expect_status(put, HTTPStatus.OK, HTTPStatus.CREATED, HTTPStatus.NO_CONTENT)
+
+
 def list_detail(oab: Sessions, api: str, lijst: str) -> JsonObject:
     """Return the list as the record manager sees it."""
     return expect_status(oab("recordmanager").get(f"{api}/destruction-lists/{lijst}/"), HTTPStatus.OK).json()

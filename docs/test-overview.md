@@ -12,12 +12,12 @@ component and integration, without and with the destructive tests; the test suit
 | Tier | Tests | Scenarios | Expected failures |
 | --- | --- | --- | --- |
 | smoke | 247 | 45 | 12 |
-| component | 1059 | 616 | 83 |
+| component | 1060 | 616 | 83 |
 | integration | 270 | 158 | 38 |
 | perf | 80 | 9 | 0 |
-| **full tier** | **1461** | **756** | **100** |
+| **full tier** | **1462** | **756** | **100** |
 | **chaos tier** | **115** | **63** | **33** |
-| **test suite** | **1656** | **828** | **133** |
+| **test suite** | **1657** | **828** | **133** |
 
 Unit tests (`unit_tests/`, functions): 1137. Perf endpoints (`perf/runs.py`): 32.
 
@@ -44,7 +44,7 @@ Unit tests (`unit_tests/`, functions): 1137. Perf endpoints (`perf/runs.py`): 32
 | component | kiss | 66 | 22 |
 | component | objecten | 18 | 8 |
 | component | omc | 3 | 2 |
-| component | openarchiefbeheer | 41 | 34 |
+| component | openarchiefbeheer | 42 | 34 |
 | component | openbeheer | 4 | 4 |
 | component | openformulieren | 12 | 9 |
 | component | openinwoner | 36 | 25 |
@@ -111,7 +111,7 @@ The origin of each test's first source marker (`sources.ORIGINS`).
 | Origin | Tests |
 | --- | --- |
 | DS | 11 |
-| Dimpact | 15 |
+| Dimpact | 20 |
 | EX | 19 |
 | Jira | 7 |
 | MK | 45 |
@@ -122,11 +122,11 @@ The origin of each test's first source marker (`sources.ORIGINS`).
 | PZW | 47 |
 | TA | 289 |
 | ZAC | 11 |
-| draaiboek | 82 |
+| draaiboek | 81 |
 | external | 216 |
 | hosting | 40 |
-| podiumd-tests | 526 |
-| upstream | 281 |
+| podiumd-tests | 525 |
+| upstream | 279 |
 
 ## Expected failures per known issue
 

@@ -12,6 +12,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 
+from podiumd_tests import oab as oab_app
 from podiumd_tests.auth.keycloak_admin import user_email
 from podiumd_tests.bootstrap import bpmn
 from podiumd_tests.bootstrap.names import PREFIX
@@ -27,10 +28,8 @@ from podiumd_tests.oab import due_date
 from podiumd_tests.oab import list_detail
 from podiumd_tests.oab import list_status
 from podiumd_tests.oab import new_list
-from podiumd_tests.oab import queue
 from podiumd_tests.oab import ready_to_delete
 from podiumd_tests.oab import report_config
-from podiumd_tests.oab import report_zaken
 from podiumd_tests.oab import review
 from podiumd_tests.oab import run_destruction
 from podiumd_tests.oab import waiting_period_days
@@ -45,6 +44,7 @@ from podiumd_tests.seed.openzaak import link_besluit_document
 from podiumd_tests.seed.openzaak import make_besluit
 from podiumd_tests.seed.openzaak import make_document
 from podiumd_tests.seed.openzaak import today
+from podiumd_tests.sources import regressietestscript
 from podiumd_tests.workloads import expect_defect
 from podiumd_tests.zac import heropenen
 from podiumd_tests.zac_documents import uploaded_document
@@ -99,7 +99,7 @@ def test_destruction_waits_and_can_be_aborted(
 ) -> None:
     """Started destruction is planned after the waiting period, and aborting returns the list (TA reg-170 ABC-034)."""
     lijst = ready_to_delete(oab, api, zaak, registry)
-    planned = queue(oab, api, lijst).get("plannedDestructionDate")
+    planned = oab_app.queue(oab, api, lijst).get("plannedDestructionDate")
     assert planned
     if waiting_period_days(podiumd_env) > 0:
         assert str(planned) > today()
@@ -176,7 +176,7 @@ def test_destruction_deletes_the_zaak_and_leaves_a_report(
     openzaak.request("GET", str(zaak["url"]), HTTPStatus.NOT_FOUND)
     assert str(zaak["identificatie"]) in report
     assert [c for c in REPORT_COLUMNS if c not in report] == []
-    rapporten = report_zaken(openzaak, parts, str(list_detail(oab, api, lijst)["name"]))
+    rapporten = oab_app.report_zaken(openzaak, parts, str(list_detail(oab, api, lijst)["name"]))
     expected = {
         "resultaattype": config["resultaattype"],
         "statustype": config["statustype"],
@@ -561,18 +561,21 @@ def test_zaak_reopened_in_zac_is_not_destroyed(
     assert (_is_in(openzaak, document), _is_in(openzaak, str(zaak["url"]))) == (True, True)
 
 
-# OAB's mails per event: (EmailConfig field prefix, the user who gets it).
-MAILS = (("review_required", "reviewer"), ("changes_requested", "recordmanager"))
+# OAB's mails per event: (EmailConfig field prefix, the user who gets it), in the order of the flow.
+MAILS = (("review_required", "reviewer"), ("co_review_request", "coreviewer"), ("changes_requested", "recordmanager"))
 MAIL_TIMEOUT = 60
 
 
 @pytest.mark.destructive
 @pytest.mark.requires("mailpit")
 @ZAC_TEAM
+@pytest.mark.source(regressietestscript("ABC"), "De beoordelaar kan een medebeoordelaar kiezen")
 @pytest.mark.scenario("""
-    Given Open Archiefbeheer has mails for a list to review and for changes requested
+    Given Open Archiefbeheer has mails for a list to review, a co-review request and changes requested
     When the record manager makes a vernietigingslijst ready to review
     Then the reviewer gets the mail naming the list
+    When the reviewer assigns a co-reviewer
+    Then the co-reviewer gets the mail naming the list
     When the reviewer rejects the list
     Then the record manager gets the mail naming the list
 """)
@@ -584,7 +587,7 @@ def test_reviewer_and_record_manager_get_their_mails(  # OAB, its config and Mai
     oab_config: Callable[..., None],
     mailpit: ApiClient,
 ) -> None:
-    """OAB mails the reviewer when a list is ready to review, and its author when the reviewer requests changes."""
+    """OAB mails the reviewer when a list is ready to review, the co-reviewer when assigned, the author on changes."""
     subjects = {event: registry.tagged(f"oab-{event}") for event, _ in MAILS}
     fields = {
         f"{part}_{event}{suffix}": value
@@ -600,6 +603,8 @@ def test_reviewer_and_record_manager_get_their_mails(  # OAB, its config and Mai
     naam = str(list_detail(oab, api, lijst)["name"])
     proposals = [{"zaakUrl": zaak["url"], "feedback": "bewaren"}]
     for event, role in MAILS:
+        if event == "co_review_request":
+            oab_app.assign_coreviewer(oab, api, lijst, "reviewer")
         if event == "changes_requested":
             review(oab, api, "reviewer", lijst, decision="rejected", zakenReviews=proposals)
         to = user_email(f"{PREFIX}-{role}")
