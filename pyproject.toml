@@ -22,6 +22,7 @@ dependencies = [
     "playwright",        # imported directly; pytest-playwright brings it too
     "gevent",            # imported by the gateway locustfile; locust brings it too
     "pikepdf",           # PDF/A claims and embedded fonts of generated PDFs
+    "pypdf",             # the text of generated PDFs; pikepdf extracts no text
 ]
 
 [project.optional-dependencies]

@@ -116,6 +116,7 @@ Steps, the scenario of `tests/integration/test_formulier_zaak.py::test_submissio
 - Then a zaak of the test zaaktype exists in Open Zaak with the form as document
 - And the filled-in name is its initiator
 - And the inwoner can download the form as PDF
+- And the PDF shows the filled-in klacht and name
 
 | Test | Checks | Tier | Known issue |
 | --- | --- | --- | --- |

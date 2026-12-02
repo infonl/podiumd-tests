@@ -31,9 +31,11 @@ from podiumd_tests.openformulieren import submission_action
 from podiumd_tests.openformulieren import submission_summary
 from podiumd_tests.openformulieren import submit
 from podiumd_tests.openformulieren import upload_file
+from podiumd_tests.pdf import pdf_text
 from podiumd_tests.pdf import verapdf_report
 from podiumd_tests.responses import expect_status
 from podiumd_tests.seed.openzaak import ZAKEN
+from podiumd_tests.sources import regressietestscript
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -87,12 +89,14 @@ def _anonymous_submission(
     "PZW Sprint 83 PZ-13316",
     "Open Formulieren 4.0.x: the test forms behave as before, a submission becomes a zaak.",
 )
+@pytest.mark.source(regressietestscript("Formulier"), "De PDF is correct, qua data en leesbaarheid.")
 @pytest.mark.scenario("""
     Given the test form in Open Formulieren
     When an anonymous inwoner submits it
     Then a zaak of the test zaaktype exists in Open Zaak with the form as document
     And the filled-in name is its initiator
     And the inwoner can download the form as PDF
+    And the PDF shows the filled-in klacht and name
 """)
 def test_submission_creates_a_zaak_with_the_form_pdf(
     podiumd_env: Environment,
@@ -103,14 +107,16 @@ def test_submission_creates_a_zaak_with_the_form_pdf(
 ) -> None:
     """An anonymous submission gives a zaak of the test zaaktype with the PDF and the filled-in name as initiator.
 
-    The inwoner downloads the PDF.
+    The inwoner downloads the PDF; its text holds the filled-in values.
     """
     session, status, zaak = _anonymous_submission(podiumd_env, openzaak, registry, need_bootstrap)
     assert zaak["zaaktype"] == test_zaaktype["url"]
     assert openzaak.list(f"{ZAKEN}/zaakinformatieobjecten", {"zaak": str(zaak["url"])})
     rollen = openzaak.list(f"{ZAKEN}/rollen", {"zaak": str(zaak["url"])})
     assert [section(r, "betrokkeneIdentificatie").get("geslachtsnaam") for r in rollen] == [NAW_DATA["achternaam"]]
-    assert download_report(podiumd_env, session, status).startswith(b"%PDF")
+    text = pdf_text(download_report(podiumd_env, session, status))
+    filled_in = [*NAW_DATA.values(), registry.tagged("klacht")]
+    assert [value for value in filled_in if value not in text] == []
 
 
 @pytest.mark.source(
