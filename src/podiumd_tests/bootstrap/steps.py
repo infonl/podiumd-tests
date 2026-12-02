@@ -353,6 +353,9 @@ KCC = KeycloakUser(
     # ITA refuses a login without it ("Verwachtewaarde voor de samaccountname ontbreekt").
     attributes={"samaccountname": [f"{names.PREFIX}-kcc"]},
 )
+# A KISS user with only the client role Kennisbank of the environment's realm: search, nothing else. Bootstrap never
+# creates that role.
+KISS_KENNISBANK = KeycloakUser("kennisbank", client_roles=(("kiss", "Kennisbank"),))
 # One user per ZAC application role of step zac-bpmn-process, with only that realm role. Wiring, as the role
 # mappings of zac-bpmn-process that give them their rights.
 ZAC_ROLE_USERS = {
@@ -824,6 +827,7 @@ STEPS: tuple[Step, ...] = (
     KeycloakRoles.for_own_roles((ADMIN, *ZAC_ROLE_USERS.values())),
     KeycloakRoles((KCC, ADMIN, ITA_BEHEERDER, *ZAC_ROLE_USERS.values())),
     KCC,
+    KISS_KENNISBANK,
     ADMIN,
     ITA_BEHEERDER,
     *ZAC_ROLE_USERS.values(),

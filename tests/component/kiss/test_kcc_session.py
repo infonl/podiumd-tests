@@ -18,9 +18,11 @@ from playwright.sync_api import expect
 from podiumd_tests.auth.keycloak_admin import user_email
 from podiumd_tests.bootstrap.kiss import KANALEN
 from podiumd_tests.bootstrap.steps import KCC
+from podiumd_tests.bootstrap.steps import KISS_KENNISBANK
 from podiumd_tests.json_data import entries
 from podiumd_tests.json_data import section
 from podiumd_tests.kcc import KENNIS_URL
+from podiumd_tests.kcc import KISS_KLANTINTERACTIES
 from podiumd_tests.kcc import kcc_login
 from podiumd_tests.kcc import kiss_betrokkene
 from podiumd_tests.kcc import kiss_contactmomentdetails
@@ -29,12 +31,14 @@ from podiumd_tests.kcc import kiss_klant
 from podiumd_tests.kcc import kiss_klantcontact
 from podiumd_tests.kcc import kiss_partijen
 from podiumd_tests.kcc import kiss_rapportage
+from podiumd_tests.kcc import kiss_search_hits
 from podiumd_tests.kcc import post_kiss_klantcontact
 from podiumd_tests.responses import expect_status
 from podiumd_tests.responses import get_entries
 from podiumd_tests.seed.openklant import clean_up_klantcontacten
 from podiumd_tests.seed.openklant import klantcontact_body
 from podiumd_tests.seed.openklant import klantcontacten_about
+from podiumd_tests.sources import regressietestscript
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -43,6 +47,7 @@ if TYPE_CHECKING:
 
     from playwright.sync_api import Page
 
+    from podiumd_tests.bootstrap.keycloak import KeycloakUser
     from podiumd_tests.clients.api import ApiClient
     from podiumd_tests.credentials import SecretResolver
     from podiumd_tests.environment import Environment
@@ -81,6 +86,29 @@ def test_kcc_user_is_a_klantcontactmedewerker(kiss: requests.Session, urls: dict
     me = expect_status(kiss.get(f"{urls['kiss']}/api/me"), HTTPStatus.OK).json()
     assert me["isLoggedIn"]
     assert me["isKcm"]
+
+
+@pytest.mark.source(regressietestscript("Contact"), "Iemand met de rol Kennisbank kan succesvol inloggen.")
+@pytest.mark.scenario("""
+    Given a medewerker with only the KISS role Kennisbank
+    When the medewerker logs in to KISS
+    Then KISS knows the medewerker as logged in, not as klantcontactmedewerker
+    And the medewerker can search the sources
+    And KISS refuses the medewerker klantcontacten and the beheer of kanalen
+""")
+def test_kennisbank_user_may_only_search(
+    kiss_session: Callable[[KeycloakUser], requests.Session], urls: dict[str, str]
+) -> None:
+    """A Kennisbank-only user is no klantcontactmedewerker; KISS allows the search and refuses klantcontact and beheer."""
+    kiss, api = kiss_session(KISS_KENNISBANK), f"{urls['kiss']}/api"
+    me = expect_status(kiss.get(f"{api}/me"), HTTPStatus.OK).json()
+    assert (me["isLoggedIn"], me["isKcm"]) == (True, False)
+    kiss_search_hits(kiss, urls["kiss"], "podiumd")
+    refused = {
+        path: kiss.get(f"{urls['kiss']}{path}").status_code
+        for path in (f"{KISS_KLANTINTERACTIES}/klantcontacten", "/api/KanalenBeheerOverzicht")
+    }
+    assert set(refused.values()) <= {HTTPStatus.UNAUTHORIZED, HTTPStatus.FORBIDDEN}, refused
 
 
 @pytest.mark.tc("KI-001")
