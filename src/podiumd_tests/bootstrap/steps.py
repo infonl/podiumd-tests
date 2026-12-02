@@ -936,6 +936,6 @@ STEPS: tuple[Step, ...] = (
     ZacBpmnProcess(ADMIN),
     # Productaanvragen of type ptest-bootstrap-bpmn-productaanvraag become zaken of that zaaktype.
     ZacBpmnProductaanvraag(ADMIN),
-    # KISS's contactmoment kanalen, where the profile allows it (draaiboek KI-053-055).
+    # KISS's contactmoment kanalen, where the profile allows it (draaiboek KI-032).
     KissKanalen(ADMIN),
 )

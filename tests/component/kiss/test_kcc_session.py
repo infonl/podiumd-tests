@@ -325,9 +325,10 @@ def test_kiss_reports_the_bronnen_of_a_contactmoment(
 
 @pytest.mark.tc("KI-032")
 @pytest.mark.parametrize("kanaal", KANALEN)
-@pytest.mark.source("draaiboek KI-053", "A contact on kanaal Balie arrives exactly as registered.")
-@pytest.mark.source("draaiboek KI-054", "A contact on kanaal Telefoon arrives exactly as registered.")
-@pytest.mark.source("draaiboek KI-055", "A contact on kanaal Internet arrives exactly as registered.")
+@pytest.mark.source(
+    "draaiboek KI-032",
+    "A klantcontact on kanaal Balie, Telefoon or Internet arrives in Open Klant exactly as registered.",
+)
 @pytest.mark.scenario("""
     Given the KCC medewerker is logged in to KISS
     And KISS offers the kanaal (Balie, Telefoon or Internet)

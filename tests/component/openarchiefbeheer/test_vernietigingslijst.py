@@ -304,8 +304,8 @@ def test_record_manager_response_sends_the_list_back_to_review(
 @pytest.mark.tc("ABC-014")
 @pytest.mark.parametrize("change", ["bewaartermijn", "selectielijstklasse_and_bewaartermijn"])
 @pytest.mark.source(
-    "draaiboek ABC-013",
-    "The record manager can agree with all of the reviewer's proposals; the list goes back for review.",
+    "draaiboek ABC-014",
+    "The record manager agrees to one of the reviewer's proposals and declines the other; the list goes back for review.",
 )
 @pytest.mark.source(
     f"{MANUAL}/1-record-manager/1.5-beoordeling-verwerken.rst",
