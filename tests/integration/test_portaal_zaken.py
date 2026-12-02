@@ -123,6 +123,8 @@ def test_search_on_a_zaaknummer_opens_the_zaak(
     expect(page).to_have_url(re.compile(str(zaak["uuid"])))
 
 
+# The status filter's values: its Dutch labels.
+LOPEND, AFGEROND = "Lopende zaken", "Afgeronde zaken"
 # Playwright's descriptors without default_browser_type: the suite runs Chromium.
 PHONES = {
     "iPhone 13": {
@@ -144,7 +146,10 @@ PHONES = {
 }
 
 
-@pytest.mark.tc("OI-018")
+@pytest.mark.parametrize(
+    "who",
+    [pytest.param("inwoner", marks=pytest.mark.tc("OI-018")), pytest.param("bedrijf", marks=pytest.mark.tc("OI-072"))],
+)
 @pytest.mark.parametrize(
     "screen",
     [
@@ -172,14 +177,16 @@ PHONES = {
     "A zaak with the inwoner's BSN as initiator is found by the rol filter the portal uses.",
 )
 @pytest.mark.source(oi.PORTAAL, "Een burger kan in mobiele weergave filteren in zijn zakenoverzicht.")
+@pytest.mark.source(oi.PORTAAL, "Een bedrijf kan in mobiele weergave filteren in zijn zakenoverzicht.")
 @pytest.mark.scenario("""
-    Given an inwoner with a zaak in Open Zaak
-    When the inwoner logs in to Open Inwoner with DigiD on a desktop or phone screen
+    Given an inwoner or company with a zaak in Open Zaak
+    When the inwoner or company logs in to Open Inwoner with DigiD or eHerkenning on a desktop or phone screen
     Then Mijn zaken lists the zaak
     And it offers the status filter
+    And on a phone, filtering on Lopende zaken still lists the zaak
     And the page fits the width of the screen
 """)
-def test_inwoners_zaak_is_in_mijn_zaken(
+def test_inwoners_zaak_is_in_mijn_zaken(  # fixtures and parameters
     page: Page,
     podiumd_env: Environment,
     openzaak: ApiClient,
@@ -187,15 +194,20 @@ def test_inwoners_zaak_is_in_mijn_zaken(
     parts: ZaaktypeParts,
     need_bootstrap: Callable[..., None],
     screen: str,
+    who: str,
 ) -> None:
-    """Mijn zaken lists the inwoner's zaak, has the status filter and fits the screen (TA int-21, reg-95, 61)."""
-    need_bootstrap(INWONER.name, *oi.MIJN_ZAKEN_WIRING)
-    zaak = oi.portal_zaak(openzaak, registry, parts)
-    oi.mijn_zaken_login(page, podiumd_env)
+    """Mijn zaken lists the zaak, filters on status and fits the screen (TA int-21, reg-95, 61)."""
+    identity = oi.LOGINS[who][0]
+    need_bootstrap(identity.name, *oi.MIJN_ZAKEN_WIRING)
+    zaak = oi.portal_zaak(openzaak, registry, parts, identity)
+    oi.mijn_zaken_login(page, podiumd_env, who)
     expect_listed(page, zaak)
-    # The status filter: a Filters button on a phone, the Status listbox on a desktop.
-    toggle = "#selectButton" if screen == "desktop" else ".filter-bar__mobile-button .show-modal"
-    expect(page.locator(toggle).first).to_be_visible()
+    if screen == "desktop":
+        expect(page.locator("#selectButton").first).to_be_visible()
+    else:
+        oi.filter_on_a_phone(page, LOPEND)
+        expect(page).to_have_url(re.compile(r"[?&]status=Lopende\+zaken\b"))
+        expect_listed(page, zaak)
     overflow = page.evaluate("document.documentElement.scrollWidth - document.documentElement.clientWidth")
     assert overflow <= 0, f"{screen}: page {overflow}px wider than the screen"
 
@@ -248,9 +260,9 @@ def test_open_and_closed_zaken_are_in_mijn_zaken(  # fixtures and a parameter
     # The filter's values are its Dutch labels; another value is logged and ignored.
     filtered = {
         status: [zaak is lopend for zaak in (lopend, afgerond) if oi.mijn_zaken_link(portal, podiumd_env, zaak, status)]
-        for status in ("Lopende zaken", "Afgeronde zaken")
+        for status in (LOPEND, AFGEROND)
     }
-    assert filtered == {"Lopende zaken": [True], "Afgeronde zaken": [False]}
+    assert filtered == {LOPEND: [True], AFGEROND: [False]}
     page.locator("a.pagination__link", has_text=re.compile(r"^\s*2\s*$")).first.click(timeout=oi.LIST_TIMEOUT_MS)
     expect(page).to_have_url(re.compile(r"[?&]page=2\b"))
     page.reload()

@@ -246,6 +246,13 @@ def zaak_status_url(fragment: str, list_url: str, zaak: JsonObject) -> str:
     return urljoin(list_url, match[1])
 
 
+def filter_on_a_phone(page: Page, status: str) -> None:
+    """Filter Mijn zaken on a status as on a phone: its Filters button opens the filters, Toon applies them."""
+    page.locator(".filter-bar__mobile-button .show-modal").first.click()
+    page.locator("label:visible", has_text=status).click()
+    page.locator("button:visible", has_text="Toon").click()
+
+
 def mijn_zaken_link(portal: requests.Session, env: Environment, zaak: JsonObject, status: str = "") -> str | None:
     """Return the zaak's status page URL in Mijn zaken searched on its identificatie; None when not listed.
 
