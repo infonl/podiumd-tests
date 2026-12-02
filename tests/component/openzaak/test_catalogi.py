@@ -213,30 +213,52 @@ def _selectielijst_concept(openzaak: ApiClient, registry: ResourceRegistry, temp
     return make_concept_zaaktype(openzaak, registry, str(template["catalogus"]), selectielijstProcestype=procestype)
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=DefectSymptomError,
-    reason="[open-zaak-12] Open Zaak 1.29.3 answers 500 (IntegrityError) to a statustype with a volgnummer the "
-    "zaaktype already has; not yet reported upstream",
-)
+# A part of a zaaktype with the field the zaaktype keeps unique, and the known issue of its 500.
+DUPLICATES = [
+    pytest.param(
+        "statustypen",
+        {"omschrijving": "podiumd-tests", "volgnummer": 1},
+        marks=pytest.mark.xfail(
+            strict=True,
+            raises=DefectSymptomError,
+            reason="[open-zaak-12] Open Zaak 1.29.3 answers 500 (IntegrityError) to a statustype with a volgnummer "
+            "the zaaktype already has; not yet reported upstream",
+        ),
+        id="statustype-volgnummer",
+    ),
+    pytest.param(
+        "roltypen",
+        {"omschrijving": "Behandelaar", "omschrijvingGeneriek": "behandelaar"},
+        marks=pytest.mark.xfail(
+            strict=True,
+            raises=DefectSymptomError,
+            reason="[open-zaak-22] Open Zaak 1.31.1 answers 500 (IntegrityError) to a roltype with an omschrijving "
+            "the zaaktype already has; not yet reported upstream",
+        ),
+        id="roltype-omschrijving",
+    ),
+]
+
+
 @pytest.mark.source(
     "podiumd-tests",
-    "Open Zaak refuses a statustype whose volgnummer the zaaktype already has, as a validation error.",
+    "Open Zaak refuses a statustype volgnummer or roltype omschrijving the zaaktype already has, as a validation error.",
 )
+@pytest.mark.parametrize(("resource", "fields"), DUPLICATES)
 @pytest.mark.scenario("""
-    Given a concept zaaktype with a statustype numbered 1
-    When a second statustype numbered 1 is added
-    Then Open Zaak refuses it as invalid, naming the volgnummer
-    And the zaaktype keeps one statustype
+    Given a concept zaaktype with a statustype numbered 1, or a roltype Behandelaar
+    When a second one with the same number or omschrijving is added
+    Then Open Zaak refuses it as invalid
+    And the zaaktype keeps one
 """)
-def test_duplicate_statustype_volgnummer_is_refused(
-    openzaak: ApiClient, registry: ResourceRegistry, test_zaaktype: JsonObject
+def test_duplicate_part_of_a_zaaktype_is_refused(
+    openzaak: ApiClient, registry: ResourceRegistry, test_zaaktype: JsonObject, resource: str, fields: JsonObject
 ) -> None:
-    """POST /statustypen with a volgnummer the zaaktype already has answers 400, not 500."""
+    """POST of a statustype or roltype with a value the zaaktype keeps unique answers 400, not 500."""
     concept = make_concept_zaaktype(openzaak, registry, str(test_zaaktype["catalogus"]))
-    body = {"omschrijving": "podiumd-tests", "zaaktype": concept["url"], "volgnummer": 1}
-    openzaak.request("POST", f"{CATALOGI}/statustypen", HTTPStatus.CREATED, json=body)
+    body = {**fields, "zaaktype": concept["url"]}
+    openzaak.request("POST", f"{CATALOGI}/{resource}", HTTPStatus.CREATED, json=body)
     with symptom():
-        refused = openzaak.request("POST", f"{CATALOGI}/statustypen", HTTPStatus.BAD_REQUEST, json=body).json()
+        refused = openzaak.request("POST", f"{CATALOGI}/{resource}", HTTPStatus.BAD_REQUEST, json=body).json()
         assert refused.get("invalidParams")
-    assert len(openzaak.list(f"{CATALOGI}/statustypen", {"zaaktype": str(concept["url"]), "status": "alles"})) == 1
+    assert len(openzaak.list(f"{CATALOGI}/{resource}", {"zaaktype": str(concept["url"]), "status": "alles"})) == 1
