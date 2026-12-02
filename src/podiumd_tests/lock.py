@@ -43,6 +43,7 @@ from datetime import UTC
 from datetime import datetime
 from datetime import timedelta
 from typing import TYPE_CHECKING
+from typing import cast
 
 from podiumd_tests.capabilities import CLUSTER
 from podiumd_tests.json_data import entries
@@ -487,18 +488,32 @@ def book(env: Environment, who: str, what: str) -> Booking | None:
         print(f"not booked: env ledger {script} not found on this host", file=sys.stderr)
         return None
     ledger = env.profile.name
-    command = [
-        *(script, "book", ledger, "--what", what, "--for", _minutes(BOOKING), "--disruptive", "--start", "--json"),
+    arguments = [
+        *("book", ledger, "--what", what, "--for", _minutes(BOOKING), "--disruptive", "--start", "--json"),
         *("--ignore-lock-holder", who, "--agent", HOLDER),
     ]
-    result = env.kube.runner(command, LEDGER_TIMEOUT)
-    try:
-        answer: JsonObject = json.loads(result.stdout)
-    except json.JSONDecodeError:
-        answer = {"ok": False, "error": result.stderr.strip() or f"exit code {result.returncode}"}
+    # Exit 3: refused, with the conflicts on stdout.
+    answer = _ledger_answer(env, script, arguments, accept=(0, 1, 3))
+    if isinstance(answer, str):
+        answer = {"ok": False, "error": answer}
     end = datetime.now(tz=UTC) + BOOKING
     booking = Booking(script, ledger, env.kube.runner, str(answer.get("booking")), end)
     return booking if answer.get("ok") else _join_own(booking, answer)
+
+
+def _ledger_answer(
+    env: Environment, script: str, arguments: Sequence[str], accept: tuple[int, ...]
+) -> JsonObject | str:
+    """Return the JSON object an env-ledger.py call printed; why it printed none, as text, when it did not."""
+    try:
+        out = run_checked(env.kube.runner, [script, *arguments], LEDGER_TIMEOUT, accept=accept)
+    except (ProcessError, OSError) as exc:
+        return str(exc)
+    try:
+        answer: object = json.loads(out)
+    except json.JSONDecodeError:
+        return out.strip() or "no JSON on stdout"
+    return cast("JsonObject", answer) if isinstance(answer, dict) else f"not a JSON object: {out.strip()}"
 
 
 def _join_own(booking: Booking, answer: JsonObject) -> Booking:
@@ -534,35 +549,46 @@ def _refusal(answer: JsonObject) -> str:
 
 
 def disruptive_windows(env: Environment) -> list[tuple[datetime, datetime]] | None:
-    """Return the (start, end) of the environment's disruptive bookings in settings.env_ledger of the last 7 days.
+    """Return (start, end) of the environment's disruptive bookings of the last 7 days in settings.env_ledger.
 
-    [] without a ledger on this host; None when the ledger does not answer (env-ledger.py before `status --json`).
+    [] without the setting or when the ledger answers it has none; None when the ledger gives no answer: the script
+    is not on this host, or env-ledger.py has no `status --json` yet.
     """
     path = env.profile.setting_path("env_ledger")
-    if path is None or not path.exists():
+    if path is None:
         return []
-    result = env.kube.runner([str(path), "status", env.profile.name, "--all", "--json"], LEDGER_TIMEOUT)
-    try:
-        answer: JsonObject = json.loads(result.stdout)
-    except json.JSONDecodeError:
+    if not path.exists():
         return None
-    if not answer.get("ok"):
+    status = ["status", env.profile.name, "--all", "--json"]
+    answer = _ledger_answer(env, str(path), status, accept=(0, 1))
+    if isinstance(answer, str):
         return None
-    return booking_windows(entries(answer.get("bookings")), datetime.now(tz=UTC))
+    return booking_windows(entries(answer.get("bookings"))) if answer.get("ok") else []
 
 
-def booking_windows(bookings: Sequence[JsonObject], now: datetime) -> list[tuple[datetime, datetime]]:
-    """Return (start, end) of each disruptive booking that ran: to its close, last heartbeat when it expired, or now.
+# The end of a booking that still runs.
+OPEN_END = datetime.max.replace(tzinfo=UTC)
+
+
+def booking_windows(bookings: Sequence[JsonObject]) -> list[tuple[datetime, datetime]]:
+    """Return (start, end) of each disruptive booking that ran: to its close, last heartbeat when it expired, or open.
 
     A booking without a heartbeat never started.
     """
-    return [_window(booking, now) for booking in bookings if booking.get("disruptive") and booking.get("heartbeat")]
+    windows = [_window(booking) for booking in bookings if booking.get("disruptive") and booking.get("heartbeat")]
+    return [(start, end) for start, end in windows if end > start]
 
 
-def _window(booking: JsonObject, now: datetime) -> tuple[datetime, datetime]:
-    start = datetime.fromisoformat(str(booking["from"]))
+def _window(booking: JsonObject) -> tuple[datetime, datetime]:
+    start = _moment(booking["from"])
     if booking.get("ended"):
-        return start, datetime.fromisoformat(str(booking["ended"]))
+        return start, _moment(booking["ended"])
     if booking.get("expired"):
-        return start, datetime.fromisoformat(str(booking["heartbeat"]))
-    return start, now
+        return start, _moment(booking["heartbeat"])
+    return start, OPEN_END
+
+
+def _moment(stamp: object) -> datetime:
+    """Return the ledger's ISO 8601 time; UTC when it names no offset."""
+    moment = datetime.fromisoformat(str(stamp))
+    return moment if moment.tzinfo else moment.replace(tzinfo=UTC)

@@ -6,6 +6,7 @@ import json
 import os
 import signal
 import socket
+import subprocess
 
 from datetime import UTC
 from datetime import datetime
@@ -15,6 +16,7 @@ import pytest
 
 from podiumd_tests.environment import Environment
 from podiumd_tests.kube import Kube
+from podiumd_tests.lock import OPEN_END
 from podiumd_tests.lock import LockBusyError
 from podiumd_tests.lock import book
 from podiumd_tests.lock import booking_windows
@@ -320,12 +322,20 @@ def test_an_orchestrators_hold_needs_the_cluster(profile_factory, fake_runner, m
         ...
 
 
-NOW = datetime(2026, 12, 2, 18, 0, tzinfo=UTC)
+def window(start, end):
+    return (datetime.fromisoformat(start), datetime.fromisoformat(end))
 
 
 def test_booking_windows_cover_the_disruptive_bookings_that_ran():
     bookings = [
         {"from": "2026-12-02T09:00:00Z", "ended": "2026-12-02T09:30:00Z", "heartbeat": "x", "disruptive": True},
+        {
+            "from": "2026-12-02T09:40:00Z",
+            "ended": "2026-12-02T09:50:00Z",
+            "expired": True,
+            "heartbeat": "x",
+            "disruptive": True,
+        },
         {
             "from": "2026-12-02T10:00:00Z",
             "ended": None,
@@ -336,39 +346,83 @@ def test_booking_windows_cover_the_disruptive_bookings_that_ran():
         {"from": "2026-12-02T17:00:00Z", "ended": None, "expired": False, "heartbeat": "x", "disruptive": True},
         {"from": "2026-12-02T11:00:00Z", "ended": "2026-12-02T10:00:00Z", "heartbeat": None, "disruptive": True},
         {"from": "2026-12-02T12:00:00Z", "ended": "2026-12-02T13:00:00Z", "heartbeat": "x", "disruptive": False},
+        {"from": "2026-12-02T14:00:00Z", "ended": "2026-12-02T13:00:00Z", "heartbeat": "x", "disruptive": True},
     ]
-    assert booking_windows(bookings, NOW) == [
-        (datetime(2026, 12, 2, 9, 0, tzinfo=UTC), datetime(2026, 12, 2, 9, 30, tzinfo=UTC)),
-        (datetime(2026, 12, 2, 10, 0, tzinfo=UTC), datetime(2026, 12, 2, 10, 20, tzinfo=UTC)),
-        (datetime(2026, 12, 2, 17, 0, tzinfo=UTC), NOW),
+    assert booking_windows(bookings) == [
+        window("2026-12-02T09:00:00+00:00", "2026-12-02T09:30:00+00:00"),
+        window("2026-12-02T09:40:00+00:00", "2026-12-02T09:50:00+00:00"),
+        window("2026-12-02T10:00:00+00:00", "2026-12-02T10:20:00+00:00"),
+        (datetime(2026, 12, 2, 17, tzinfo=UTC), OPEN_END),
     ]
+
+
+def test_booking_windows_keep_an_offset_and_read_a_naive_time_as_utc():
+    bookings = [
+        {"from": "2026-12-02T10:00:00+01:00", "ended": "2026-12-02T09:30:00", "heartbeat": "x", "disruptive": True}
+    ]
+    assert booking_windows(bookings) == [
+        (datetime(2026, 12, 2, 9, tzinfo=UTC), datetime(2026, 12, 2, 9, 30, tzinfo=UTC))
+    ]
+
+
+def ledger_runner(code, stdout):
+    def run(args, _timeout, _stdin=None):
+        return subprocess.CompletedProcess(list(args), code, stdout, "")
+
+    return run
+
+
+def ledger_status_env(tmp_path, profile_factory, runner):
+    return ledger_env(tmp_path, profile_factory, runner)
 
 
 def test_disruptive_windows_read_the_ledger_status(tmp_path, profile_factory, fake_runner):
     status = {
         "ok": True,
         "bookings": [
-            {
-                "from": "2026-12-02T09:00:00Z",
-                "ended": "2026-12-02T09:30:00Z",
-                "heartbeat": "2026-12-02T09:29:00Z",
-                "disruptive": True,
-            }
+            {"from": "2026-12-02T09:00:00Z", "ended": "2026-12-02T09:30:00Z", "heartbeat": "x", "disruptive": True}
         ],
     }
     fake_runner.answers = {" status test-env --all --json": (0, json.dumps(status))}
     assert disruptive_windows(ledger_env(tmp_path, profile_factory, fake_runner)) == [
-        (datetime(2026, 12, 2, 9, 0, tzinfo=UTC), datetime(2026, 12, 2, 9, 30, tzinfo=UTC))
+        window("2026-12-02T09:00:00+00:00", "2026-12-02T09:30:00+00:00")
     ]
 
 
-def test_disruptive_windows_are_unknown_when_the_ledger_fails(tmp_path, profile_factory, fake_runner):
-    fake_runner.answers = {" status ": (1, "usage: env-ledger.py ...")}
-    assert disruptive_windows(ledger_env(tmp_path, profile_factory, fake_runner)) is None
-    fake_runner.answers = {" status ": (0, json.dumps({"ok": False, "error": "no such env"}))}
-    assert disruptive_windows(ledger_env(tmp_path, profile_factory, fake_runner)) is None
+@pytest.mark.parametrize("answer", [{"ok": False, "error": "no such env"}, {"ok": True, "bookings": []}])
+def test_a_ledger_answer_without_bookings_means_no_windows(tmp_path, profile_factory, answer):
+    env = ledger_status_env(tmp_path, profile_factory, ledger_runner(1, json.dumps(answer)))
+    assert disruptive_windows(env) == []
 
 
-def test_no_ledger_means_no_disruptive_windows(profile_factory, fake_runner):
+@pytest.mark.parametrize(
+    "runner",
+    [
+        ledger_runner(2, "usage: env-ledger.py [-h] ..."),
+        ledger_runner(0, "null"),
+        ledger_runner(0, "[]"),
+        ledger_runner(5, ""),
+    ],
+    ids=["no-status-verb", "null", "list", "other-exit"],
+)
+def test_a_ledger_without_a_json_answer_gives_no_known_windows(tmp_path, profile_factory, runner):
+    assert disruptive_windows(ledger_status_env(tmp_path, profile_factory, runner)) is None
+
+
+@pytest.mark.parametrize("error", [subprocess.TimeoutExpired("env-ledger.py", 90), PermissionError("not executable")])
+def test_a_ledger_that_does_not_run_gives_no_known_windows(tmp_path, profile_factory, error):
+    def run(_args, _timeout, _stdin=None):
+        raise error
+
+    assert disruptive_windows(ledger_status_env(tmp_path, profile_factory, run)) is None
+
+
+def test_a_ledger_missing_on_this_host_gives_no_known_windows(tmp_path, profile_factory, fake_runner):
+    profile = profile_factory(settings={"env_ledger": str(tmp_path / "absent.py")})
+    assert disruptive_windows(Environment(profile, fake_runner, environ={})) is None
+    assert not fake_runner.calls
+
+
+def test_no_ledger_setting_means_no_disruptive_windows(profile_factory, fake_runner):
     assert disruptive_windows(Environment(profile_factory(), fake_runner, environ={})) == []
     assert not fake_runner.calls

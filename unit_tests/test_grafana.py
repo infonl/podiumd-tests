@@ -21,6 +21,7 @@ from podiumd_tests.grafana import error_lines_query
 from podiumd_tests.grafana import error_summary
 from podiumd_tests.grafana import grafana_auth
 from podiumd_tests.grafana import is_logged_before
+from podiumd_tests.grafana import loki_time
 from podiumd_tests.grafana import monitors_without_targets
 from podiumd_tests.grafana import otel_jobs_query
 from podiumd_tests.grafana import outside
@@ -267,29 +268,58 @@ def test_outside_leaves_the_stretches_no_disruption_covers():
     assert outside([], start, end) == [(start, end)]
     assert outside([(start - 2 * minute, start - minute)], start, end) == [(start, end)]
     assert outside([(start, end)], start, end) == []
+    assert outside([(end, start)], start, end) == [(start, end)]
 
 
-def test_errors_of_a_disruption_count_only_outside_it(fake_http):
-    path = "/api/datasources/proxy/uid/loki-1/loki/api/v1/query_range"
-    stopped = {"stream": {"namespace": "podiumd", "container": "nginx"}, "values": [["1", "[error] connect() failed"]]}
-    sent = fake_http({"/api/datasources": (200, DATASOURCES), path: (200, {"data": {"result": [stopped]}})})
-    known = [KnownError("connect", "a stopped app", while_disrupted=True), KnownError("fk_id", "[zac-60] ...")]
+STOPPED = "[error] connect() failed (111: Connection refused)"
+HOUR = timedelta(hours=1)
+
+
+def loki_honouring(grafana, monkeypatch, moments):
+    """Grafana whose Loki returns a STOPPED line per moment within a query's range, unless the query excludes it."""
+    queries = []
+
+    def proxy(_kind, _path, params=None):
+        params = params or {}
+        queries.append(params)
+        now = datetime.now(UTC)
+        start = int(params.get("start", loki_time(now - HOUR)))
+        end = int(params.get("end", loki_time(now)))
+        excluded = "!~ `connect`" in params["query"]
+        values = [[loki_time(m), STOPPED] for m in moments if not excluded and start <= int(loki_time(m)) <= end]
+        return {"data": {"result": [{"stream": {"namespace": "podiumd", "container": "nginx"}, "values": values}]}}
+
+    monkeypatch.setattr(grafana, "proxy", proxy)
+    return queries
+
+
+KNOWN = [KnownError("connect", "a stopped app", while_disrupted=True), KnownError("fk_id", "[zac-60] ...")]
+
+
+def test_errors_of_a_disruption_count_only_outside_it(fake_http, monkeypatch):
+    grafana = grafana_with(fake_http({"/api/datasources": (200, DATASOURCES)}))
     now = datetime.now(UTC)
-    found = unexpected_errors(
-        grafana_with(sent), ["podiumd"], known, "1h", [(now - timedelta(minutes=30), now + timedelta(minutes=1))]
-    )
-    loki = [unquote_plus(request.url) for request in sent if path in request.url]
-    assert "!~ `connect`" in loki[0]
-    assert "|~ `(?:connect)`" in loki[1]
-    assert "!~ `fk_id`" in loki[1]
-    assert "start=" in loki[1]
-    assert len(loki) == 2
-    assert found == ["podiumd/nginx 2x: [error] connect() failed"]
+    inside, outside_window = now - timedelta(minutes=10), now - timedelta(minutes=50)
+    queries = loki_honouring(grafana, monkeypatch, [inside, outside_window])
+    disruptions = [(now - timedelta(minutes=30), now + timedelta(minutes=1))]
+    assert unexpected_errors(grafana, ["podiumd"], KNOWN, "1h", disruptions) == [f"podiumd/nginx 1x: {STOPPED}"]
+    assert "!~ `fk_id`" in queries[1]["query"]
+    assert "|~ `(?:connect)`" in queries[1]["query"]
+    assert len(queries) == 2
 
 
-def test_errors_of_a_disruption_count_never_without_ledger_answer(fake_http):
-    path = "/api/datasources/proxy/uid/loki-1/loki/api/v1/query_range"
-    sent = fake_http({"/api/datasources": (200, DATASOURCES), path: (200, {"data": {"result": []}})})
-    known = [KnownError("connect", "a stopped app", while_disrupted=True)]
-    assert unexpected_errors(grafana_with(sent), ["podiumd"], known, "1h") == []
-    assert len([request for request in sent if path in request.url]) == 1
+def test_errors_of_a_disruption_count_everywhere_without_disruptions(fake_http, monkeypatch):
+    grafana = grafana_with(fake_http({"/api/datasources": (200, DATASOURCES)}))
+    loki_honouring(grafana, monkeypatch, [datetime.now(UTC) - timedelta(minutes=10)])
+    assert unexpected_errors(grafana, ["podiumd"], KNOWN, "1h", []) == [f"podiumd/nginx 1x: {STOPPED}"]
+
+
+def test_errors_of_a_disruption_are_explained_without_ledger_answer(fake_http, monkeypatch):
+    grafana = grafana_with(fake_http({"/api/datasources": (200, DATASOURCES)}))
+    queries = loki_honouring(grafana, monkeypatch, [datetime.now(UTC) - timedelta(minutes=10)])
+    assert unexpected_errors(grafana, ["podiumd"], KNOWN, "1h") == []
+    assert len(queries) == 1
+
+
+def test_loki_time_is_in_nanoseconds():
+    assert loki_time(datetime(1970, 1, 1, 0, 0, 1, 500000, tzinfo=UTC)) == "1500000000"

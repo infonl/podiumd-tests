@@ -342,7 +342,7 @@ def unexpected_errors(
         query = f"{error_lines_query(namespaces, untimed)} |~ `{either}`"
         now = datetime.now(UTC)
         for start, end in outside(disruptions, now - parse_duration(window), now):
-            params = {"query": query, "start": _nanoseconds(start), "end": _nanoseconds(end)}
+            params = {"query": query, "start": loki_time(start), "end": loki_time(end)}
             body = grafana.proxy("loki", _QUERY_RANGE, {**params, "limit": str(_ERROR_LINES_LIMIT)})
             results += entries(section(body, "data").get("result"))
     return error_summary({"data": {"result": results}})
@@ -354,6 +354,8 @@ def outside(
     """Return the stretches of start to end that no disruption covers, in order."""
     stretches: list[tuple[datetime, datetime]] = []
     for low, high in sorted(disruptions):
+        if high <= low:
+            continue
         if low > start:
             stretches.append((start, min(low, end)))
         start = max(start, high)
@@ -362,7 +364,8 @@ def outside(
     return [*stretches, (start, end)] if start < end else stretches
 
 
-def _nanoseconds(moment: datetime) -> str:
+def loki_time(moment: datetime) -> str:
+    """Return the moment in Loki's nanoseconds since the epoch."""
     return str(int(moment.timestamp()) * 10**9 + moment.microsecond * 1000)
 
 
