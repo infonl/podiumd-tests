@@ -11,15 +11,15 @@ component and integration, without and with the destructive tests; the test suit
 
 | Tier | Tests | Scenarios | Expected failures |
 | --- | --- | --- | --- |
-| smoke | 247 | 45 | 12 |
+| smoke | 249 | 47 | 12 |
 | component | 1107 | 631 | 83 |
 | integration | 291 | 163 | 45 |
 | perf | 80 | 9 | 0 |
-| **full tier** | **1527** | **773** | **108** |
+| **full tier** | **1529** | **775** | **108** |
 | **chaos tier** | **118** | **66** | **32** |
-| **test suite** | **1725** | **848** | **140** |
+| **test suite** | **1727** | **850** | **140** |
 
-Unit tests (`unit_tests/`, functions): 1179. Perf endpoints (`perf/runs.py`): 32.
+Unit tests (`unit_tests/`, functions): 1184. Perf endpoints (`perf/runs.py`): 32.
 
 ## Per area
 
@@ -31,7 +31,7 @@ Unit tests (`unit_tests/`, functions): 1179. Perf endpoints (`perf/runs.py`): 32
 | smoke | cluster | 11 | 11 |
 | smoke | frankgateway | 5 | 2 |
 | smoke | mail_routes | 2 | 2 |
-| smoke | metrics | 5 | 5 |
+| smoke | metrics | 7 | 7 |
 | smoke | oidc | 20 | 5 |
 | smoke | reachability | 34 | 2 |
 | smoke | upstream_trust | 2 | 1 |
@@ -111,7 +111,7 @@ The origin of each test's first source marker (`sources.ORIGINS`).
 | Origin | Tests |
 | --- | --- |
 | DS | 11 |
-| Dimpact | 134 |
+| Dimpact | 136 |
 | EX | 18 |
 | Jira | 7 |
 | MK | 45 |

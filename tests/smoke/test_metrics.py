@@ -19,18 +19,23 @@ from podiumd_tests.components import COMPONENTS
 from podiumd_tests.components import deployed_components
 from podiumd_tests.grafana import LOKI_LAG
 from podiumd_tests.grafana import MONITOR_POOLS
+from podiumd_tests.grafana import RED_METRICS
 from podiumd_tests.grafana import Grafana
+from podiumd_tests.grafana import KnownError
 from podiumd_tests.grafana import connected_grafana
 from podiumd_tests.grafana import down_targets
 from podiumd_tests.grafana import is_logged_before
 from podiumd_tests.grafana import monitors_without_targets
 from podiumd_tests.grafana import otel_jobs_query
 from podiumd_tests.grafana import pods_in_loki
+from podiumd_tests.grafana import red_gaps
 from podiumd_tests.grafana import running_pods_not_in_loki
 from podiumd_tests.grafana import target_count
+from podiumd_tests.grafana import unexpected_errors
 from podiumd_tests.grafana import without_metrics
 from podiumd_tests.json_data import section
 from podiumd_tests.kube import metadata_name
+from podiumd_tests.sources import regressietestscript
 from podiumd_tests.workloads import component_variables
 from podiumd_tests.workloads import is_chart_older_than
 
@@ -74,6 +79,17 @@ METRICS_GAPS_BEFORE_4_10 = {
 }
 # An app sends OpenTelemetry only where its chart sets this to false: ZAC's chart leaves it out when off.
 OTEL_SDK_DISABLED = "OTEL_SDK_DISABLED"
+INTEGRATIETEAM = regressietestscript("tests", "Integratieteam")
+
+
+def _otel_off(env: Environment, components: list[str]) -> list[str]:
+    """The components of OTEL services whose deployment does not set OTEL_SDK_DISABLED to false."""
+    switches = {
+        c: {v.lower() for v in component_variables(env, c).get(OTEL_SDK_DISABLED, set())}
+        for c in components
+        if COMPONENTS[c].otel_services
+    }
+    return sorted(c for c, values in switches.items() if values != {"false"})
 
 
 @pytest.fixture(scope="module", name="grafana")
@@ -194,10 +210,7 @@ def test_every_component_reports_metrics(grafana: Grafana, podiumd_env: Environm
     otel_apps = [c for c in deployed if COMPONENTS[c].otel_services]
     otel = grafana.proxy("prometheus", "/api/v1/query", {"query": otel_jobs_query(otel_apps)}) if otel_apps else {}
     no_monitor, no_otel = without_metrics(deployed, grafana.proxy("prometheus", "/api/v1/targets"), otel)
-    switches = {
-        c: {v.lower() for v in component_variables(podiumd_env, c).get(OTEL_SDK_DISABLED, set())} for c in otel_apps
-    }
-    otel_off = sorted(c for c, values in switches.items() if values != {"false"})
+    otel_off = _otel_off(podiumd_env, otel_apps)
     missing = no_monitor + [c for c in no_otel if c not in otel_off]
     gaps = METRICS_GAPS_BEFORE_4_10 if is_chart_older_than(podiumd_env, (4, 10, 0)) else {}
     unknown = [c for c in missing if c not in gaps]
@@ -253,3 +266,91 @@ def test_every_pod_logs_to_loki(grafana: Grafana, podiumd_env: Environment) -> N
         )
     ]
     assert not missing, f"pods whose logs are not in Loki: {missing}"
+
+
+@pytest.mark.source(INTEGRATIETEAM, "Monitoring op Request rate (R)")
+@pytest.mark.source(INTEGRATIETEAM, "Monitoring op Error rate (E)")
+@pytest.mark.source(INTEGRATIETEAM, "Monitoring op Duration (D)")
+@pytest.mark.cluster
+@pytest.mark.requires("cluster")
+@pytest.mark.scenario("""
+    Given every deployed component that reports its requests: Keycloak, Frank!Gateway and the Django apps
+    When Prometheus is read through Grafana
+    Then each such component has series of its requests, with their status code, and of their duration
+""")
+def test_every_component_reports_rate_errors_and_duration(grafana: Grafana, podiumd_env: Environment) -> None:
+    """Prometheus has request, status code and duration series (RED) of each deployed component in RED_METRICS."""
+    if not grafana.uid("prometheus"):
+        pytest.skip("no prometheus datasource")
+    deployed = [c for c in deployed_components(podiumd_env.workload_names) if c in RED_METRICS]
+    otel_off = _otel_off(podiumd_env, deployed)
+    checked = [c for c in deployed if c not in otel_off]
+    if not checked:
+        pytest.skip(f"no component of RED_METRICS reports metrics; OpenTelemetry is off for {', '.join(otel_off)}")
+    gaps = red_gaps(grafana, checked)
+    assert not gaps, f"RED series missing in Prometheus: {gaps}"
+    if otel_off:
+        pytest.skip(f"OpenTelemetry is off ({OTEL_SDK_DISABLED} not false) for {', '.join(otel_off)}: not checked")
+
+
+# Error lines that are no finding. The tests cause most of them: refused requests, data a test deleted before a
+# component handled its notification, and components the continuity tests stop.
+KNOWN_ERRORS = (
+    KnownError(r'"status": 4\d\d, "invalid_params"', "vng-api-common logs each refused request (4xx) at level error"),
+    KnownError(r'"event": "invalid_jwt_signature"', "the authorisation tests send forged ZGW tokens"),
+    KnownError(
+        r"\[ERROR\] Response 40[13]: ", "the Office Add-in backend logs the refusals the authorisation tests cause"
+    ),
+    KnownError(
+        r'"/etc/nginx/html/index\.html" is not found', "the api-proxy has no root page; the root check asks for one"
+    ),
+    KnownError(
+        r"Failed to handle signalering event.*HTTP 404 Not Found", "ZAC gets the notification of a zaak a test deleted"
+    ),
+    KnownError(
+        r"Case statuses could not be retrieved from OpenZaak", "OMC gets the notification of a status a test deleted"
+    ),
+    KnownError(r"Submission matching query does not exist", "a test deleted its submission before the mail task ran"),
+    KnownError(
+        r"connect\(\) (to \S+ )?failed \(11[13]: |recv\(\) failed \(104: ",
+        "an nginx proxy whose app restarts or a continuity test stopped",
+    ),
+    KnownError(r"Cannot connect to redis://", "a Celery worker while a continuity test restarts Redis"),
+    KnownError(
+        r"Internal Server Error: /_healthz/readyz/|fail: Microsoft\.Extensions\.Diagnostics\.HealthChecks",
+        "a readiness check while a continuity test stops a dependency",
+    ),
+    KnownError(
+        r"delete_destruction_list_item_failed.*50[234] Server Error",
+        "Open Archiefbeheer while a continuity test stops Open Zaak",
+    ),
+    KnownError(r"fk_id_mail_template", "[zac-60] deleting a mailtemplate linked to a zaaktype fails at the database"),
+    KnownError(
+        r'"event": "invalid_jsonschema"|registration_failure.*400 Client Error: Bad Request for url: \S+/api/v2/objects',
+        "[podiumd-chart-42] [podiumd-chart-59] Objecten refuses the productaanvraag of a vestiging, line or polygon",
+    ),
+    KnownError(
+        r'open\(\) "/app/media//custom_fonts/',
+        "Open Inwoner's stylesheet asks for uploaded fonts first and falls back to its own",
+    ),
+    KnownError(
+        r'err(or)?="(rpc error: code = Canceled|context canceled)|error notifying scheduler about finished query',
+        "Loki logs a query its client gave up on",
+    ),
+)
+# Covers a tier run before this test; Loki on minikube answers a longer window too slowly.
+ERROR_WINDOW = "1h"
+
+
+@pytest.mark.source(INTEGRATIETEAM, "PodiumD logging: er staan geen onverwachte errors/warnings")
+@pytest.mark.scenario("""
+    Given the log lines of the last hour in Loki, of the application and the monitoring namespace
+    When the lines at level error or worse are read through Grafana
+    Then each is a known issue or noise the tests cause
+""")
+def test_logs_have_no_unexpected_errors(grafana: Grafana, podiumd_env: Environment) -> None:
+    """Loki has no error line of the last ERROR_WINDOW that KNOWN_ERRORS leaves unexplained."""
+    if not grafana.uid("loki"):
+        pytest.skip("no loki datasource (metrics without logging)")
+    found = unexpected_errors(grafana, podiumd_env.namespaces, KNOWN_ERRORS, ERROR_WINDOW)
+    assert not found, "\n".join([f"unexpected error lines in Loki, last {ERROR_WINDOW}:", *found])

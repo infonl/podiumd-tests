@@ -4,23 +4,30 @@ from datetime import UTC
 from datetime import datetime
 from datetime import timedelta
 from urllib.parse import unquote
+from urllib.parse import unquote_plus
 
 import pytest
 import requests
 
 from podiumd_tests.credentials import env_var_name
+from podiumd_tests.grafana import RED_METRICS
 from podiumd_tests.grafana import Grafana
 from podiumd_tests.grafana import GrafanaError
+from podiumd_tests.grafana import KnownError
 from podiumd_tests.grafana import available_replicas
 from podiumd_tests.grafana import connected_grafana
 from podiumd_tests.grafana import down_targets
+from podiumd_tests.grafana import error_lines_query
+from podiumd_tests.grafana import error_summary
 from podiumd_tests.grafana import grafana_auth
 from podiumd_tests.grafana import is_logged_before
 from podiumd_tests.grafana import monitors_without_targets
 from podiumd_tests.grafana import otel_jobs_query
 from podiumd_tests.grafana import pods_in_loki
+from podiumd_tests.grafana import red_gaps
 from podiumd_tests.grafana import running_pods_not_in_loki
 from podiumd_tests.grafana import target_count
+from podiumd_tests.grafana import unexpected_errors
 from podiumd_tests.grafana import without_metrics
 from podiumd_tests.responses import UnexpectedStatusError
 
@@ -196,3 +203,56 @@ def test_logged_before_reads_the_first_timestamp():
     assert is_logged_before(logs, datetime(2026, 10, 29, 11, 3, 9, tzinfo=UTC))
     assert not is_logged_before(logs, datetime(2026, 10, 29, 11, 3, 8, tzinfo=UTC))
     assert not is_logged_before("", datetime(2026, 10, 29, 11, 3, 9, tzinfo=UTC))
+
+
+PROMETHEUS_QUERY = "/api/datasources/proxy/uid/prom-1/api/v1/query"
+
+
+def test_red_metrics_of_django_apps_use_their_otel_jobs():
+    assert RED_METRICS["openformulieren"].requests == (
+        'http_server_duration_milliseconds_count{job=~"(.+/)?(openforms)(-.+)?"}'
+    )
+    assert "zac" not in RED_METRICS
+
+
+def test_red_gaps_name_each_missing_series(fake_http):
+    series = {"data": {"result": [{"metric": {"status": "200"}, "value": [1, "3"]}]}}
+    sent = fake_http({"/api/datasources": (200, DATASOURCES), PROMETHEUS_QUERY: (200, series)})
+    assert red_gaps(grafana_with(sent), ["keycloak"]) == []
+    assert "count by (status) (http_server_requests_seconds_count" in unquote_plus(sent[-2].url)
+    no_status = {"data": {"result": [{"metric": {}, "value": [1, "3"]}]}}
+    sent = fake_http({"/api/datasources": (200, DATASOURCES), PROMETHEUS_QUERY: (200, no_status)})
+    assert red_gaps(grafana_with(sent), ["keycloak"]) == ["keycloak: no errors"]
+    sent = fake_http({"/api/datasources": (200, DATASOURCES), PROMETHEUS_QUERY: (200, {"data": {"result": []}})})
+    expected = ["frankgateway: no rate", "frankgateway: no errors", "frankgateway: no duration"]
+    assert red_gaps(grafana_with(sent), ["frankgateway"]) == expected
+
+
+def test_error_lines_query_leaves_out_known_errors():
+    query = error_lines_query(["podiumd", "monitoring"], [KnownError("fk_id_mail_template", "[zac-60] ...")])
+    assert query.startswith('{namespace=~"podiumd|monitoring"} |~ `')
+    assert query.endswith(" !~ `fk_id_mail_template`")
+
+
+def test_error_summary_counts_lines_that_differ_in_numbers_and_ids():
+    nginx = "2026/12/02 17:29:59 [error] 77#77: *6870 cycle while evaluating variable"
+    body = {
+        "data": {
+            "result": [
+                {
+                    "stream": {"namespace": "podiumd", "container": "nginx"},
+                    "values": [["2", nginx], ["1", nginx.replace("6870", "6855")]],
+                },
+                {"stream": {"namespace": "podiumd", "container": "zac"}, "values": [["3", '{"level":"SEVERE"}']]},
+            ]
+        }
+    }
+    assert error_summary(body) == [f"podiumd/nginx 2x: {nginx}", 'podiumd/zac 1x: {"level":"SEVERE"}']
+    assert error_summary({"data": {"result": []}}) == []
+
+
+def test_unexpected_errors_asks_loki_for_the_window(fake_http):
+    path = "/api/datasources/proxy/uid/loki-1/loki/api/v1/query_range"
+    sent = fake_http({"/api/datasources": (200, DATASOURCES), path: (200, {"data": {"result": []}})})
+    assert unexpected_errors(grafana_with(sent), ["podiumd"], [], "1h") == []
+    assert "since=1h" in sent[-1].url

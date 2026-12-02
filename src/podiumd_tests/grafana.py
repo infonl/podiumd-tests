@@ -2,6 +2,10 @@
 
 from __future__ import annotations
 
+import re
+
+from collections import Counter
+from dataclasses import dataclass
 from datetime import UTC
 from datetime import datetime
 from datetime import timedelta
@@ -148,13 +152,82 @@ def monitors_without_targets(monitors: Sequence[str], targets_response: JsonObje
     return [monitor for monitor in monitors if not any(pool.startswith(f"{monitor}/") for pool in pools)]
 
 
-def otel_jobs_query(components: Iterable[str]) -> str:
-    """PromQL for the jobs of the components' OTEL services; remote write sets job to [<namespace>/]<service.name>.
+def _otel_job_pattern(services: Iterable[str]) -> str:
+    """Regex of the jobs of OTEL services; remote write sets job to [<namespace>/]<service.name>.
 
     An app may name its processes <service>-<role> (Open Inwoner: openinwoner-web, openinwoner-celery-worker).
     """
-    services = sorted(service for component in components for service in COMPONENTS[component].otel_services)
-    return f'group by (job) ({{job=~"(.+/)?({"|".join(services)})(-.+)?"}})'
+    return f"(.+/)?({'|'.join(sorted(services))})(-.+)?"
+
+
+def otel_jobs_query(components: Iterable[str]) -> str:
+    """PromQL for the jobs of the components' OTEL services."""
+    services = (service for component in components for service in COMPONENTS[component].otel_services)
+    return f'group by (job) ({{job=~"{_otel_job_pattern(services)}"}})'  # noqa: B907  # PromQL
+
+
+@dataclass(frozen=True)
+class RedMetrics:
+    """A component's series of requests (rate), their status code (errors) and duration."""
+
+    requests: str
+    status_label: str
+    duration: str
+
+
+# Django apps report OTEL's http.server.duration; the Grafana dashboard "PodiumD - Django Services RED" reads it.
+_DJANGO_RED = (
+    "http_server_duration_milliseconds_count",
+    "http_status_code",
+    "http_server_duration_milliseconds_bucket",
+)
+# ZAC reports OTEL from Java, without the Django series; its RED series are not known yet.
+_NO_DJANGO_RED = {"zac"}
+
+
+def _django_red(services: tuple[str, ...]) -> RedMetrics:
+    jobs = f'{{job=~"{_otel_job_pattern(services)}"}}'  # noqa: B907  # PromQL
+    return RedMetrics(_DJANGO_RED[0] + jobs, _DJANGO_RED[1], _DJANGO_RED[2] + jobs)
+
+
+RED_METRICS = {
+    "keycloak": RedMetrics(
+        'http_server_requests_seconds_count{container="keycloak"}',
+        "status",
+        'http_server_requests_seconds_sum{container="keycloak"}',
+    ),
+    "frankgateway": RedMetrics(
+        'apisix_http_status{container="frankgateway"}', "code", 'apisix_http_latency_bucket{container="frankgateway"}'
+    ),
+    **{
+        name: _django_red(component.otel_services)
+        for name, component in COMPONENTS.items()
+        if component.otel_services and name not in _NO_DJANGO_RED
+    },
+}
+
+
+def red_gaps(grafana: Grafana, components: Iterable[str]) -> list[str]:
+    """Return "<component>: no <rate|errors|duration>" for each RED_METRICS series Prometheus does not have."""
+    gaps: list[str] = []
+    for component in components:
+        metrics = RED_METRICS[component]
+        statuses = grafana.proxy(
+            "prometheus", "/api/v1/query", {"query": f"count by ({metrics.status_label}) ({metrics.requests})"}
+        )
+        duration = grafana.proxy("prometheus", "/api/v1/query", {"query": f"count({metrics.duration})"})
+        gaps += [f"{component}: no {letter}" for letter in _red_missing(metrics, statuses, duration)]
+    return gaps
+
+
+def _red_missing(metrics: RedMetrics, statuses: JsonObject, duration: JsonObject) -> list[str]:
+    status_series = entries(section(statuses, "data").get("result"))
+    found = {
+        "rate": bool(status_series),
+        "errors": any(section(result, "metric").get(metrics.status_label) for result in status_series),
+        "duration": bool(entries(section(duration, "data").get("result"))),
+    }
+    return [letter for letter, present in found.items() if not present]
 
 
 def _has_otel_job(services: tuple[str, ...], jobs: set[str]) -> bool:
@@ -213,3 +286,63 @@ def running_pods_not_in_loki(
         and now - datetime.fromisoformat(str(section(pod, "metadata").get("creationTimestamp"))) >= MIN_POD_AGE
         and (metadata_namespace(pod), metadata_name(pod)) not in in_loki
     ]
+
+
+# Log lines at level error or worse in the formats of PodiumD's components: structlog JSON, logfmt, nginx, Java
+# (JBoss, Keycloak, Frank!Framework), .NET console and Python logging.
+ERROR_LINE = (
+    r'"level": ?"(error|critical|fatal)"|level=(?i:error|fatal|crit)|\[(?i:error|crit|alert|emerg)\]'
+    r"|^(fail|crit): |\b(ERROR|FATAL|CRITICAL|SEVERE)\b"
+)
+# A line at a lower level that only mentions an error, such as Loki logging the query of this check.
+LOWER_LEVEL = r'(?i)\blevel"?[=:] ?"?(trace|debug|info|warn|warning)\b'
+# Loki answers at most this many lines a query.
+_ERROR_LINES_LIMIT = 1000
+# The start of a line that names its message; nginx and Java put the request or the stack trace after it.
+_MESSAGE_WIDTH = 120
+_VARIABLE = re.compile(r"[0-9a-f]{8}-[0-9a-f-]{27}|[0-9a-f]{32,}|\d+")
+
+
+@dataclass(frozen=True)
+class KnownError:
+    """Error lines that are no finding: a known issue (its id leads the reason) or noise the tests cause."""
+
+    pattern: str
+    reason: str
+
+
+def error_lines_query(namespaces: Iterable[str], known: Iterable[KnownError]) -> str:
+    """LogQL for the error lines of the namespaces that no known error matches; patterns are RE2."""
+    ignored = "".join(f" !~ `{error.pattern}`" for error in known)
+    selector = f'{{namespace=~"{"|".join(namespaces)}"}}'  # noqa: B907  # LogQL
+    return f"{selector} |~ `{ERROR_LINE}` !~ `{LOWER_LEVEL}`{ignored}"
+
+
+def unexpected_errors(
+    grafana: Grafana, namespaces: Iterable[str], known: Iterable[KnownError], window: str
+) -> list[str]:
+    """Return the error lines Loki has of the last window that no known error matches, summarised by error_summary."""
+    params = {"query": error_lines_query(namespaces, known), "since": window, "limit": str(_ERROR_LINES_LIMIT)}
+    return error_summary(grafana.proxy("loki", "/loki/api/v1/query_range", params))
+
+
+def error_summary(query_response: JsonObject, width: int = 300) -> list[str]:
+    """One line per container and message, most frequent first: "<namespace>/<container> <n>x: <newest line>".
+
+    Lines whose first _MESSAGE_WIDTH characters differ only in numbers and ids count as one message.
+    """
+    counts: Counter[tuple[str, str]] = Counter()
+    # Loki answers each stream newest first.
+    newest: dict[tuple[str, str], str] = {}
+    for stream in entries(section(query_response, "data").get("result")):
+        labels = section(stream, "stream")
+        source = f"{labels.get('namespace')}/{labels.get('container')}"
+        for _, line in cast("list[list[str]]", stream.get("values") or []):
+            key = (source, _VARIABLE.sub("#", line)[:_MESSAGE_WIDTH])
+            counts[key] += 1
+            newest.setdefault(key, line)
+    return [_summary_line(key[0], count, newest[key], width) for key, count in counts.most_common()]
+
+
+def _summary_line(source: str, count: int, line: str, width: int) -> str:
+    return f"{source} {count}x: {line[:width]}"
