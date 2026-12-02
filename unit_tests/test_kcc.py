@@ -31,6 +31,7 @@ from podiumd_tests.kcc import kiss_contactmomentdetails
 from podiumd_tests.kcc import kiss_contactmomenten
 from podiumd_tests.kcc import kiss_contactverzoek
 from podiumd_tests.kcc import kiss_contactverzoeken_by_adres
+from podiumd_tests.kcc import kiss_document_paths
 from podiumd_tests.kcc import kiss_klant
 from podiumd_tests.kcc import kiss_klantcontact
 from podiumd_tests.kcc import kiss_klantcontacten
@@ -154,6 +155,16 @@ def test_kiss_zaken_and_zaak_use_the_register(fake_http):
     assert kiss_zaken(kiss, KISS, identificatie="ZAAK-1") == [{"uuid": "z1"}]
     assert sent[-1].url == f"{KISS}/api/zaken/zaken?identificatie=ZAAK-1"
     assert kiss_zaak(kiss, KISS, "z1") == {"identificatie": "ZAAK-1"}
+    assert sent[-1].headers["systemIdentifier"] == "ok-1"
+
+
+def test_kiss_document_paths_are_those_of_the_documenten_tab(fake_http):
+    links = [{"informatieobject": "https://oz.test/documenten/api/v1/enkelvoudiginformatieobjecten/d1"}]
+    sent = fake_http(
+        {"/api/environment/registers": (200, REGISTERS), "/api/zaken/zaakinformatieobjecten": (200, links)}
+    )
+    paths = kiss_document_paths(requests.Session(), KISS, {"url": "https://oz.test/zaken/api/v1/zaken/z1"})
+    assert paths == ["/api/documenten/enkelvoudiginformatieobjecten/d1"]
     assert sent[-1].headers["systemIdentifier"] == "ok-1"
 
 

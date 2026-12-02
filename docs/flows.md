@@ -629,7 +629,7 @@ Steps, the scenario of `tests/integration/test_klantcontact_zaak.py::test_contac
 | Test | Checks | Tier | Known issue |
 | --- | --- | --- | --- |
 | [test_klantcontact_zaak.py::test_contactmoment_on_a_zaak_in_kiss_is_listed_for_the_zaak](../tests/integration/test_klantcontact_zaak.py) | postklantcontacten with a zgw-Zaak onderwerpobject; KISS's klantcontacten by the zaak's uuid list it. | core |  |
-| [test_klantcontact_zaak.py::test_kcc_finds_a_zaak_in_kiss_by_its_zaaknummer](../tests/integration/test_klantcontact_zaak.py) | GET /api/zaken/zaken?identificatie= finds the zaak with its _zaaktype; /api/zaken/zaken/{uuid} opens it. | core |  |
+| [test_klantcontact_zaak.py::test_kcc_finds_a_zaak_in_kiss_by_its_zaaknummer](../tests/integration/test_klantcontact_zaak.py) | KISS finds the zaak by identificatie with its _zaaktype, opens it and downloads its document. | core |  |
 | [test_klantcontact_zaak.py::test_klantcontact_about_a_zaak_is_found_by_the_zaak](../tests/integration/test_klantcontact_zaak.py) | The KCC flow: a klantcontact linked to a zaak shows the link and is found by the zaak's uuid. | core |  |
 
 ## KISS finds kennisartikelen, VAC's and websites

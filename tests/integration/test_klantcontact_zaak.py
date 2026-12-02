@@ -5,6 +5,7 @@ Ported from TA regression 18 and KISS's AnonymousContactmomentZaakScenarios.
 
 from __future__ import annotations
 
+from http import HTTPStatus
 from typing import TYPE_CHECKING
 
 import pytest
@@ -12,16 +13,22 @@ import pytest
 from podiumd_tests.bootstrap.steps import KCC
 from podiumd_tests.json_data import entries
 from podiumd_tests.json_data import section
+from podiumd_tests.kcc import kiss_document_paths
+from podiumd_tests.kcc import kiss_get
 from podiumd_tests.kcc import kiss_klantcontact
 from podiumd_tests.kcc import kiss_klantcontacten
 from podiumd_tests.kcc import kiss_onderwerpobject
 from podiumd_tests.kcc import kiss_zaak
 from podiumd_tests.kcc import kiss_zaken
+from podiumd_tests.responses import expect_status
 from podiumd_tests.seed.openklant import ZAAK
 from podiumd_tests.seed.openklant import klantcontact_body
 from podiumd_tests.seed.openklant import make_klantcontact
 from podiumd_tests.seed.openklant import make_onderwerpobject
+from podiumd_tests.seed.openzaak import link_document
+from podiumd_tests.seed.openzaak import make_document
 from podiumd_tests.seed.openzaak import make_zaak
+from podiumd_tests.sources import regressietestscript
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -75,11 +82,13 @@ def test_klantcontact_about_a_zaak_is_found_by_the_zaak(
 @pytest.mark.core
 @pytest.mark.requires(*KISS_REQUIRES)
 @pytest.mark.source(KISS_E2E, "The KCC finds a zaak by its zaaknummer and opens the zaak's page.")
+@pytest.mark.source(regressietestscript("Contact"), "Bij een zaak kan een document worden geraadpleegd")
 @pytest.mark.scenario("""
-    Given a zaak in Open Zaak
+    Given a zaak in Open Zaak with a document
     When the KCC medewerker searches KISS's zaken by the zaaknummer
     Then KISS finds exactly that zaak, with its zaaktype
     And KISS's page of the zaak shows its zaaknummer
+    And the medewerker downloads the zaak's document from its Documenten tab
 """)
 def test_kcc_finds_a_zaak_in_kiss_by_its_zaaknummer(
     kiss_session: Callable[[KeycloakUser], requests.Session],
@@ -88,12 +97,19 @@ def test_kcc_finds_a_zaak_in_kiss_by_its_zaaknummer(
     registry: ResourceRegistry,
     parts: ZaaktypeParts,
 ) -> None:
-    """GET /api/zaken/zaken?identificatie= finds the zaak with its _zaaktype; /api/zaken/zaken/{uuid} opens it."""
+    """KISS finds the zaak by identificatie with its _zaaktype, opens it and downloads its document."""
     zaak = make_zaak(openzaak, registry, parts.zaaktype)
+    inhoud = registry.tagged("kiss-document")
+    link_document(openzaak, registry, zaak, make_document(openzaak, registry, parts.informatieobjecttype, inhoud))
     kiss = kiss_session(KCC)
     found = kiss_zaken(kiss, urls["kiss"], identificatie=str(zaak["identificatie"]))
     assert [(z.get("uuid"), section(z, "_zaaktype").get("url")) for z in found] == [(zaak["uuid"], parts.zaaktype)]
     assert kiss_zaak(kiss, urls["kiss"], str(zaak["uuid"])).get("identificatie") == zaak["identificatie"]
+    documents = kiss_document_paths(kiss, urls["kiss"], zaak)
+    downloads = [
+        expect_status(kiss_get(kiss, urls["kiss"], f"{path}/download"), HTTPStatus.OK).text for path in documents
+    ]
+    assert downloads == [inhoud]
 
 
 def _zaak_links(klantcontact: JsonObject) -> list[tuple[object, ...]]:

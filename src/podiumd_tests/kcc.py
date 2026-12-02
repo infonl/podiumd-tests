@@ -51,6 +51,8 @@ if TYPE_CHECKING:
 KISS_KLANTINTERACTIES = "/api/klantinteracties/api/v1"
 # KISS's zaaksysteem proxy: the Zaken API of the register's zaaksysteem.
 KISS_ZAKEN = "/api/zaken"
+# KISS's proxy of the zaaksysteem's Documenten API.
+KISS_DOCUMENTEN = "/api/documenten"
 # KISS's own route for a new klantcontact: it links the logged-in medewerker as actor.
 KISS_POST_KLANTCONTACTEN = "/api/postklantcontacten"
 KISS_CONTACTMOMENTDETAILS = "/api/contactmomentdetails"
@@ -263,6 +265,17 @@ def kiss_zaken(kiss: requests.Session, kiss_url: str, **params: str) -> list[Jso
 def kiss_zaak(kiss: requests.Session, kiss_url: str, zaak_uuid: str) -> JsonObject:
     """Return the zaak as KISS's zaak page reads it, with _zaaktype."""
     return _kiss_get(kiss, kiss_url, f"{KISS_ZAKEN}/zaken/{zaak_uuid}")
+
+
+def kiss_document_paths(kiss: requests.Session, kiss_url: str, zaak: JsonObject) -> list[str]:
+    """Return KISS's paths of the documents on the zaak's Documenten tab; GET <path>/download downloads one."""
+    response = expect_status(
+        kiss_get(kiss, kiss_url, f"{KISS_ZAKEN}/zaakinformatieobjecten", zaak=str(zaak["url"])), 200
+    )
+    return [
+        f"{KISS_DOCUMENTEN}/enkelvoudiginformatieobjecten/{str(link['informatieobject']).rpartition('/')[2]}"
+        for link in entries(response.json())
+    ]
 
 
 def kiss_actor(  # noqa: PLR0913, PLR0917  # the KISS session, cleanup and the actor
