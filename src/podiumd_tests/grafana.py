@@ -306,6 +306,7 @@ LOWER_LEVEL = r'(?i)\blevel"?[=:] ?"?(trace|debug|info|warn|warning)\b'
 # Loki answers at most this many lines a query.
 _ERROR_LINES_LIMIT = 1000
 _QUERY_RANGE = "/loki/api/v1/query_range"
+LOKI_SLICE = timedelta(minutes=15)
 # The start of a line that names its message; nginx and Java put the request or the stack trace after it.
 _MESSAGE_WIDTH = 120
 _VARIABLE = re.compile(r"[0-9a-f]{8}-[0-9a-f-]{27}|[0-9a-f]{32,}|\d+")
@@ -339,20 +340,32 @@ def unexpected_errors(
 
     A known error with while_disrupted explains only lines inside one of the disruptions; with disruptions None, all.
     """
-    params = {"query": error_lines_query(namespaces, known), "since": window, "limit": str(_ERROR_LINES_LIMIT)}
-    results = entries(section(grafana.proxy("loki", _QUERY_RANGE, params), "data").get("result"))
+    now = datetime.now(UTC)
+    since = now - parse_duration(window)
+    results = loki_lines(grafana, error_lines_query(namespaces, known), since, now)
     timed = [error for error in known if error.while_disrupted]
     if timed and disruptions is not None:
         # The lines of those errors, from the stretches of the window outside every disruption.
         untimed = [error for error in known if not error.while_disrupted]
         either = "|".join(f"(?:{error.pattern})" for error in timed)
         query = f"{error_lines_query(namespaces, untimed)} |~ `{either}`"
-        now = datetime.now(UTC)
-        for start, end in outside(disruptions, now - parse_duration(window), now):
-            params = {"query": query, "start": loki_time(start), "end": loki_time(end)}
-            body = grafana.proxy("loki", _QUERY_RANGE, {**params, "limit": str(_ERROR_LINES_LIMIT)})
-            results += entries(section(body, "data").get("result"))
+        for start, end in outside(disruptions, since, now):
+            results.extend(loki_lines(grafana, query, start, end))
     return error_summary({"data": {"result": results}})
+
+
+def loki_lines(grafana: Grafana, query: str, start: datetime, end: datetime) -> list[JsonObject]:
+    """Return Loki's streams of the query from start to end, in slices of LOKI_SLICE, newest slice first.
+
+    An hour of a debug-logging environment takes Loki about a minute, the edge's gateway timeout.
+    """
+    streams: list[JsonObject] = []
+    while end > start:
+        low = max(start, end - LOKI_SLICE)
+        params = {"query": query, "start": loki_time(low), "end": loki_time(end), "limit": str(_ERROR_LINES_LIMIT)}
+        streams += entries(section(grafana.proxy("loki", _QUERY_RANGE, params), "data").get("result"))
+        end = low
+    return streams
 
 
 def outside(

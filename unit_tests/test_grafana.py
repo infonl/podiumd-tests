@@ -1,10 +1,14 @@
 """Unit tests for the Grafana client."""
 
+import itertools
+
 from datetime import UTC
 from datetime import datetime
 from datetime import timedelta
+from urllib.parse import parse_qs
 from urllib.parse import unquote
 from urllib.parse import unquote_plus
+from urllib.parse import urlsplit
 
 import pytest
 import requests
@@ -253,11 +257,15 @@ def test_error_summary_counts_lines_that_differ_in_numbers_and_ids():
     assert error_summary({"data": {"result": []}}) == []
 
 
-def test_unexpected_errors_asks_loki_for_the_window(fake_http):
+def test_unexpected_errors_asks_loki_for_the_window_in_slices(fake_http):
     path = "/api/datasources/proxy/uid/loki-1/loki/api/v1/query_range"
     sent = fake_http({"/api/datasources": (200, DATASOURCES), path: (200, {"data": {"result": []}})})
     assert unexpected_errors(grafana_with(sent), ["podiumd"], [], "1h") == []
-    assert "since=1h" in sent[-1].url
+    ranges = [parse_qs(urlsplit(request.url).query) for request in sent if path in request.url]
+    spans = [int(query["end"][0]) - int(query["start"][0]) for query in ranges]
+    assert len(spans) == 4
+    assert set(spans) == {15 * 60 * 10**9}
+    assert all(newer["start"] == older["end"] for newer, older in itertools.pairwise(ranges))
 
 
 def test_outside_leaves_the_stretches_no_disruption_covers():
@@ -303,9 +311,11 @@ def test_errors_of_a_disruption_count_only_outside_it(fake_http, monkeypatch):
     queries = loki_honouring(grafana, monkeypatch, [inside, outside_window])
     disruptions = [(now - timedelta(minutes=30), now + timedelta(minutes=1))]
     assert unexpected_errors(grafana, ["podiumd"], KNOWN, "1h", disruptions) == [f"podiumd/nginx 1x: {STOPPED}"]
-    assert "!~ `fk_id`" in queries[1]["query"]
-    assert "|~ `(?:connect)`" in queries[1]["query"]
-    assert len(queries) == 2
+    timed = [query["query"] for query in queries if "|~ `(?:connect)`" in query["query"]]
+    assert timed
+    assert all("!~ `fk_id`" in query for query in timed)
+    # An hour and the 30 minutes before the disruption, in 15-minute slices.
+    assert len(queries) == 6
 
 
 def test_errors_of_a_disruption_count_everywhere_without_disruptions(fake_http, monkeypatch):
@@ -318,7 +328,7 @@ def test_errors_of_a_disruption_are_explained_without_ledger_answer(fake_http, m
     grafana = grafana_with(fake_http({"/api/datasources": (200, DATASOURCES)}))
     queries = loki_honouring(grafana, monkeypatch, [datetime.now(UTC) - timedelta(minutes=10)])
     assert unexpected_errors(grafana, ["podiumd"], KNOWN, "1h") == []
-    assert len(queries) == 1
+    assert len(queries) == 4
 
 
 def test_loki_time_is_in_nanoseconds():
