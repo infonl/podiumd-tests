@@ -5,15 +5,11 @@ from __future__ import annotations
 import json
 import re
 
-from typing import TYPE_CHECKING
-
 from podiumd_tests import gateway
 from podiumd_tests import json_data
 from podiumd_tests.components import component_for_host
+from podiumd_tests.kube import Kube
 from podiumd_tests.kube import KubeError
-
-if TYPE_CHECKING:
-    from podiumd_tests.kube import Kube
 
 CONFIGURED_HOST = re.compile(r"https?://([a-z0-9-]+(?:\.[a-z0-9-]+){2,})")
 
@@ -59,3 +55,19 @@ def component_urls(hosts: list[str], scheme: str = "https") -> dict[str, str]:
         if component and component not in urls:
             urls[component] = f"{scheme}://{host}"
     return dict(sorted(urls.items()))
+
+
+type Draft = tuple[dict[str, object], list[str]]
+
+
+def draft_profile(estate: str, context: str, namespace: str, scheme: str) -> Draft:
+    """Draft profile from the cluster's hosts, smoke-only until reviewed; and the hosts that name no component."""
+    hosts = cluster_hosts(Kube(context, namespace))
+    draft: dict[str, object] = {
+        "estate": estate,
+        "allowed_tiers": ["smoke"],
+        "kube": {"context": context, "namespace": namespace},
+        "urls": component_urls(hosts, scheme),
+        "secrets": {},
+    }
+    return draft, [host for host in hosts if component_for_host(host) is None]

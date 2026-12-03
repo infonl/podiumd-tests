@@ -40,6 +40,7 @@ from podiumd_tests import release_criteria
 from podiumd_tests import release_rules
 from podiumd_tests import results
 from podiumd_tests import tiers
+from podiumd_tests import vpn_routes
 from podiumd_tests import workloads
 from podiumd_tests.bootstrap.runner import bootstrap
 from podiumd_tests.bootstrap.runner import has_failure
@@ -51,7 +52,6 @@ from podiumd_tests.capabilities import CLUSTER
 from podiumd_tests.ci import group
 from podiumd_tests.ci import publish_summary
 from podiumd_tests.environment import Environment
-from podiumd_tests.kube import Kube
 from podiumd_tests.kube import KubeError
 from podiumd_tests.process import ProcessError
 from podiumd_tests.seed import volume
@@ -131,17 +131,6 @@ def cmd_env_show(args: argparse.Namespace) -> int:
     return EXIT_OK
 
 
-def draft_profile(estate: str, context: str, namespace: str, hosts: list[str], scheme: str) -> dict[str, object]:
-    """Draft profile from the cluster's hosts; smoke-only until reviewed."""
-    return {
-        "estate": estate,
-        "allowed_tiers": ["smoke"],
-        "kube": {"context": context, "namespace": namespace},
-        "urls": discovery.component_urls(hosts, scheme),
-        "secrets": {},
-    }
-
-
 def cmd_env_init(args: argparse.Namespace) -> int:
     """Write a draft profile from the cluster's ingresses and HTTPRoutes."""
     envs_dir = Path(args.envs_dir)
@@ -150,16 +139,31 @@ def cmd_env_init(args: argparse.Namespace) -> int:
     if target.exists() and not args.force:
         print(f"{target} exists; use --force to overwrite", file=sys.stderr)
         return EXIT_CONFIG
-    kube = Kube(args.context, args.namespace)
-    hosts = discovery.cluster_hosts(kube)
-    draft = draft_profile(args.estate, args.context, args.namespace, hosts, args.scheme)
+    draft, unmapped = discovery.draft_profile(args.estate, args.context, args.namespace, args.scheme)
     header = "# Draft from `podiumd-tests env init`; review urls, add secrets and allowed_tiers.\n"
     target.parent.mkdir(parents=True, exist_ok=True)
     target.write_text(header + yaml.safe_dump(draft, sort_keys=False), encoding="utf-8")
-    unmapped = [host for host in hosts if components.component_for_host(host) is None]
     print(f"wrote {target} ({len(draft['urls'])} component URLs)")  # pyright: ignore[reportArgumentType]
     if unmapped:
         print(f"hosts not mapped to a component: {', '.join(unmapped)}")
+    return EXIT_OK
+
+
+def cmd_env_routes(args: argparse.Namespace) -> int:
+    """Print the `ip route` commands that send the profiles' VPN-only addresses through the VPN."""
+    envs_dir = Path(args.envs_dir)
+    profiles = [config.load_profile(name, envs_dir) for name in args.env or config.list_profiles(envs_dir)]
+    try:
+        device = args.device or vpn_routes.tun_device()
+    except ProcessError as exc:
+        print(exc, file=sys.stderr)
+        return EXIT_CONFIG
+    targets, problems = vpn_routes.route_targets(profiles)
+    commands = vpn_routes.route_commands(targets, device)
+    print("\n".join(commands) or f"# every address already goes through {device}")
+    already = len(targets) - len(commands)
+    print(f"{len(commands)} to route, {already} already through {device}", file=sys.stderr)
+    print("".join(f"skipped {problem}\n" for problem in problems), end="", file=sys.stderr)
     return EXIT_OK
 
 
@@ -664,13 +668,17 @@ def _env_command(add_parser: _AddParser, name: str, help_text: str) -> argparse.
 
 
 def _add_profile_commands(add_parser: _AddParser) -> None:
-    """Add the env list, show and init subcommands."""
+    """Add the env list, show, init and routes subcommands."""
     env = add_parser("env", help="environment profiles").add_subparsers(dest="env_command", required=True)
     env.add_parser("list", help="list profiles").set_defaults(func=cmd_env_list)
     show = env.add_parser("show", help="show one profile")
     show.add_argument("env", help="profile name")
     show.set_defaults(func=cmd_env_show)
     _add_env_init_command(env.add_parser)
+    routes = env.add_parser("routes", help="print the ip route commands for the VPN-only addresses; pipe to sudo sh")
+    routes.add_argument("--env", action="append", help="only this profile (repeatable; default: all)")
+    routes.add_argument("--device", help="VPN device (default: the only tun device)")
+    routes.set_defaults(func=cmd_env_routes)
 
 
 def _add_env_init_command(add_parser: _AddParser) -> None:

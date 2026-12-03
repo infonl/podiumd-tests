@@ -13,6 +13,7 @@ import pytest
 import yaml
 
 from podiumd_tests import cli
+from podiumd_tests import discovery
 from podiumd_tests import doctor
 from podiumd_tests import estate_profile
 from podiumd_tests import estate_settings
@@ -30,14 +31,6 @@ from podiumd_tests.seed import volume
 from podiumd_tests.sweep import Swept
 from podiumd_tests.tiers import CHECK_ENV
 from podiumd_tests.tiers import TIERS
-
-
-def test_draft_profile_keeps_the_first_host_per_component_and_smoke_only():
-    draft = cli.draft_profile(
-        "externals", "aks-blue-ontw-icat", "podiumd", ["ontw-contact.x.nl", "ontw-kiss.x.nl", "ontw-zac.x.nl"], "https"
-    )
-    assert draft["urls"] == {"kiss": "https://ontw-contact.x.nl", "zac": "https://ontw-zac.x.nl"}
-    assert draft["allowed_tiers"] == ["smoke"]
 
 
 def test_run_refuses_a_tier_the_profile_does_not_allow(tmp_path, capsys):
@@ -216,12 +209,13 @@ def test_env_init_writes_a_draft_and_names_the_unmapped_hosts(tmp_path, monkeypa
     routes = {"items": [{"spec": {"hostnames": ["ontw-zac.x.nl", "wiki.x.nl"]}}]}
     fake_runner.answers["get ingresses"] = (0, json.dumps({"items": []}))
     fake_runner.answers["get httproutes"] = (0, json.dumps(routes))
-    monkeypatch.setattr(cli, "Kube", lambda context, namespace: Kube(context, namespace, fake_runner))
+    monkeypatch.setattr(discovery, "Kube", lambda context, namespace: Kube(context, namespace, fake_runner))
     argv = ["--envs-dir", str(tmp_path), "env", "init", "ontw", "--estate", "externals", "--context", "aks"]
     assert cli.main(argv) == cli.EXIT_OK
     written = yaml.safe_load((tmp_path / "externals" / "ontw.yaml").read_text(encoding="utf-8"))
     assert written["urls"] == {"zac": "https://ontw-zac.x.nl"}
     assert written["kube"] == {"context": "aks", "namespace": "podiumd"}
+    assert written["allowed_tiers"] == ["smoke"]
     assert "hosts not mapped to a component: wiki.x.nl" in capsys.readouterr().out
     assert cli.main(argv) == cli.EXIT_CONFIG
     assert "use --force to overwrite" in capsys.readouterr().err
@@ -234,7 +228,7 @@ def test_env_init_falls_back_to_configured_hosts_and_writes_minikube_profiles_at
     fake_runner.answers["get httproutes"] = (0, json.dumps({"items": []}))
     fake_runner.answers["get deployments"] = (0, json.dumps({"items": []}))
     fake_runner.answers["get configmaps"] = (0, json.dumps({"items": [{"data": {"u": "https://zac.mk.local"}}]}))
-    monkeypatch.setattr(cli, "Kube", lambda context, namespace: Kube(context, namespace, fake_runner))
+    monkeypatch.setattr(discovery, "Kube", lambda context, namespace: Kube(context, namespace, fake_runner))
     argv = ["--envs-dir", str(tmp_path), "env", "init", "mk", "--estate", "minikube", "--context", "minikube"]
     assert cli.main([*argv, "--scheme", "http"]) == cli.EXIT_OK
     written = yaml.safe_load((tmp_path / "mk.yaml").read_text(encoding="utf-8"))

@@ -1,0 +1,88 @@
+"""Unit tests for the routes through the VPN."""
+
+import pytest
+
+from podiumd_tests import cli
+from podiumd_tests import vpn_routes
+from podiumd_tests.process import ProcessError
+
+AKS = {"subscription": "s", "resource_group": "rg", "name": "aks-blue-ontw-x"}
+ADDRESSES = {"api.x.azmk8s.io": ["20.0.0.2"], "zac.kees.test": ["10.0.0.9"], "kc-admin.kees.test": ["10.0.0.9"]}
+
+
+def _resolve(host):
+    return ADDRESSES.get(host, [])
+
+
+def test_an_externals_profile_routes_its_api_server(profile_factory, fake_runner):
+    fake_runner.answers["az aks show"] = (0, "api.x.azmk8s.io\n")
+    profile = profile_factory(estate="externals", kube={"context": "c", "namespace": "podiumd", "aks": AKS})
+    assert vpn_routes.vpn_hosts(profile, fake_runner) == ["api.x.azmk8s.io"]
+    assert fake_runner.calls[0][-6:] == ["--name", "aks-blue-ontw-x", "--query", "fqdn", "-o", "tsv"]
+
+
+def test_an_admin_allowlist_routes_the_edge_but_not_in_cluster_urls(profile_factory, fake_runner):
+    urls = {"zac": "https://zac.kees.test", "frankgateway": "http://frankgateway-outway.podiumd.svc.cluster.local:9080"}
+    profile = profile_factory(urls=urls, settings={"admin_allowlist_filter": "f"})
+    assert vpn_routes.vpn_hosts(profile, fake_runner) == ["zac.kees.test"]
+
+
+@pytest.mark.parametrize("estate", ["minikube", "podiumd-infra"])
+def test_no_vpn_hosts_without_a_reason(profile_factory, fake_runner, estate):
+    settings = {"admin_allowlist_filter": "f"} if estate == "minikube" else {}
+    assert vpn_routes.vpn_hosts(profile_factory(estate=estate, settings=settings), fake_runner) == []
+
+
+def test_targets_share_an_address_and_report_what_fails(profile_factory, fake_runner):
+    fake_runner.answers["az aks show"] = (1, "ERROR: (ResourceNotFound)")
+    edge = profile_factory(
+        urls={"zac": "https://zac.kees.test", "keycloak-admin": "https://kc-admin.kees.test"},
+        settings={"admin_allowlist_filter": "f"},
+    )
+    gone = profile_factory(estate="externals", kube={"context": "c", "namespace": "podiumd", "aks": AKS})
+    unresolved = profile_factory(urls={"zac": "https://zac.gone.test"}, settings={"admin_allowlist_filter": "f"})
+    targets, problems = vpn_routes.route_targets([edge, gone, unresolved], fake_runner, _resolve)
+    assert targets == {"10.0.0.9": "test-env kc-admin.kees.test"}
+    assert problems[1] == "test-env: zac.gone.test does not resolve"
+    assert "ResourceNotFound" in problems[0]
+
+
+def test_tun_device_is_the_only_tun_with_an_address(fake_runner):
+    fake_runner.answers["addr show"] = (0, "1: lo inet 127.0.0.1/8\n9: tun0 inet 10.101.33.3/25\n")
+    assert vpn_routes.tun_device(fake_runner) == "tun0"
+
+
+def test_tun_device_refuses_none(fake_runner):
+    fake_runner.answers["addr show"] = (0, "1: lo inet 127.0.0.1/8\n")
+    with pytest.raises(ProcessError, match="found none: is the VPN up"):
+        vpn_routes.tun_device(fake_runner)
+
+
+def test_route_commands_skip_addresses_already_through_the_device(fake_runner):
+    fake_runner.answers["route get 10.0.0.9"] = (0, "10.0.0.9 dev tun0 src 10.101.33.3 uid 1004\n")
+    fake_runner.answers["route get 20.0.0.2"] = (0, "20.0.0.2 via 192.168.1.1 dev eth0 src 192.168.1.5\n")
+    targets = {"10.0.0.9": "kees00 zac.kees.test", "20.0.0.2": "ontw-x api.x.azmk8s.io"}
+    assert vpn_routes.route_commands(targets, "tun0", fake_runner) == [
+        "ip route replace 20.0.0.2/32 dev tun0  # ontw-x api.x.azmk8s.io"
+    ]
+
+
+def test_env_routes_prints_the_commands(monkeypatch, capsys):
+    monkeypatch.setattr(vpn_routes, "route_targets", lambda _profiles: ({"20.0.0.2": "ontw-x api"}, ["e: gone"]))
+    monkeypatch.setattr(
+        vpn_routes, "route_commands", lambda _targets, device: [f"ip route replace 20.0.0.2/32 dev {device}"]
+    )
+    assert cli.main(["env", "routes", "--env", "minikube", "--device", "tun7"]) == cli.EXIT_OK
+    out, err = capsys.readouterr()
+    assert out == "ip route replace 20.0.0.2/32 dev tun7\n"
+    assert "1 to route, 0 already through tun7" in err
+    assert "skipped e: gone" in err
+
+
+def test_env_routes_stops_without_a_vpn(monkeypatch, capsys):
+    def no_tun():
+        raise ProcessError(["ip"], "found none")
+
+    monkeypatch.setattr(vpn_routes, "tun_device", no_tun)
+    assert cli.main(["env", "routes", "--env", "minikube"]) == cli.EXIT_CONFIG
+    assert "found none" in capsys.readouterr().err

@@ -37,14 +37,11 @@ there is `doctor` ([README](../README.md#which-command-answers-what)).
   (draft one with `podiumd-tests env init`).
 - A kubectl context per estate. Read-only access is enough: a read that RBAC forbids (Secrets, Keycloak resources,
   nodes, pod logs) becomes `unknown` with its reason.
-- An AKS API server with authorized IP ranges answers only from those ranges: connect the VPN, then check with
-  `ip route get <API server IP>` that the route goes through the VPN interface. When the VPN routes only some
-  ranges, route every AKS API server of your subscriptions through it (as root; the routes go with the VPN):
+- An AKS API server with authorized IP ranges answers only from those ranges: connect the VPN, then route each
+  profile's API server through it (as root; the routes go with the VPN):
 
   ```bash
-  for s in $(az account list --query "[].id" -o tsv); do az aks list --subscription "$s" --query "[].fqdn" -o tsv; done \
-      | while read -r f; do getent hosts "$f" | awk '{print $1}'; done | sort -u > /tmp/aks-ips
-  sudo sh -c 'while read -r ip; do ip route replace "$ip/32" via <VPN gateway> dev <VPN interface>; done < /tmp/aks-ips'
+  podiumd-tests --envs-dir ../podiumd-known-issues/estate-envs env routes | sudo sh
   ```
 
 - An estate in another Azure tenant: get its credentials into a separate kubeconfig and log in to that tenant.
