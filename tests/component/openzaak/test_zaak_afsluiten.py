@@ -32,14 +32,6 @@ if TYPE_CHECKING:
 pytestmark = [pytest.mark.component, pytest.mark.requires("openzaak")]
 
 
-@pytest.fixture(name="closable")
-def fixture_closable(parts: ZaaktypeParts) -> ZaaktypeParts:
-    """Return the test zaaktype's types, when it has the resultaattype closing needs."""
-    if not parts.resultaattypen:
-        pytest.skip("test zaaktype has no resultaattype (Selectielijst API was unreachable at bootstrap)")
-    return parts
-
-
 def _closed(openzaak: ApiClient, registry: ResourceRegistry, parts: ZaaktypeParts) -> JsonObject:
     return close_zaak(openzaak, make_zaak(openzaak, registry, parts.zaaktype), parts)
 

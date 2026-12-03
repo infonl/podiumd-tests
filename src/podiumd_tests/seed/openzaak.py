@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import base64
 import calendar
+import functools
 import re
 import secrets
 import tempfile
@@ -27,6 +28,7 @@ from podiumd_tests.clients.api import per_thread
 from podiumd_tests.clients.platform import openzaak_client
 from podiumd_tests.django_snippets import run_snippet
 from podiumd_tests.json_data import entries
+from podiumd_tests.json_data import section
 from podiumd_tests.json_data import strings
 from podiumd_tests.lock import file_lock
 from podiumd_tests.responses import expect_status
@@ -149,8 +151,8 @@ def audittrail(env: Environment, url: str) -> list[tuple[str, ...]]:
     return [tuple(str(value) for value in entry) for entry in cast("list[list[object]]", found)]
 
 
-def make_zaak(openzaak: ApiClient, registry: ResourceRegistry, zaaktype: str, **fields: object) -> JsonObject:
-    """Create a zaak of a zaaktype whose omschrijving carries the run tag; fields override defaults, None drops one."""
+def zaak_body(registry: ResourceRegistry, zaaktype: str, **fields: object) -> dict[str, object]:
+    """Return a zaak's body with the run tag in its omschrijving; fields override defaults, None drops one."""
     body: dict[str, object] = {
         "bronorganisatie": TEST_CATALOGUS_RSIN,
         "verantwoordelijkeOrganisatie": TEST_CATALOGUS_RSIN,
@@ -160,8 +162,12 @@ def make_zaak(openzaak: ApiClient, registry: ResourceRegistry, zaaktype: str, **
         "vertrouwelijkheidaanduiding": "openbaar",
         **fields,
     }
-    given = {field: value for field, value in body.items() if value is not None}
-    zaak = openzaak.post(f"{ZAKEN}/zaken", given)
+    return {field: value for field, value in body.items() if value is not None}
+
+
+def make_zaak(openzaak: ApiClient, registry: ResourceRegistry, zaaktype: str, **fields: object) -> JsonObject:
+    """Create a zaak as zaak_body describes it."""
+    zaak = openzaak.post(f"{ZAKEN}/zaken", zaak_body(registry, zaaktype, **fields))
     delete_zaak_at_cleanup(openzaak, registry, str(zaak["url"]))
     return zaak
 
@@ -281,6 +287,111 @@ def close_zaak(
     openzaak.post(f"{ZAKEN}/resultaten", body)
     make_status(openzaak, zaak, str(parts.statustypen[-1]["url"]), "Afgehandeld", gezet)
     return openzaak.get(str(zaak["url"]))
+
+
+# Open Zaak's handelingen on an existing zaak, in the order run_handelingen calls them, and the CloudEvent type each
+# sends with ENABLE_CLOUD_EVENTS.
+HANDELINGEN = {
+    "zaak_opschorten": "nl.overheid.zaken.zaak-opgeschort",
+    "zaak_verlengen": "nl.overheid.zaken.zaak-verlengd",
+    "zaak_bijwerken": "nl.overheid.zaken.zaak-bijgewerkt",
+    "zaak_afsluiten": "nl.overheid.zaken.zaak-afgesloten",
+}
+ZAAK_GEREGISTREERD = "nl.overheid.zaken.zaak-geregistreerd"
+DOCUMENT_GEREGISTREERD = "nl.overheid.documenten.document-geregistreerd"
+BESLUIT_VERWERKT = "nl.overheid.besluiten.besluit-verwerkt"
+
+
+def _without_zaak(body: JsonObject) -> JsonObject:
+    """Return a sub-object's body for a handeling, which links it to the zaak itself."""
+    return {field: value for field, value in body.items() if field != "zaak"}
+
+
+def registreer_zaak(
+    openzaak: ApiClient, registry: ResourceRegistry, parts: ZaaktypeParts, document: JsonObject
+) -> JsonObject:
+    """POST zaak_registreren: a zaak with its first status, an initiator, a zaakobject and the document in one call.
+
+    Returns Open Zaak's answer: zaak, status, rollen, zaakobjecten and zaakinformatieobjecten.
+    """
+    none: JsonObject = {"url": None}
+    body = {
+        "zaak": zaak_body(registry, parts.zaaktype),
+        "status": _without_zaak(status_body(none, str(parts.statustypen[0]["url"]))),
+        "rollen": [_without_zaak(rol_body(registry, none, parts.roltypen["initiator"], inpBsn="999990019"))],
+        "zaakobjecten": [_without_zaak(zaakobject_body(none))],
+        "zaakinformatieobjecten": [{"informatieobject": document["url"], "titel": registry.tagged("koppeling")}],
+    }
+    created = openzaak.post(f"{ZAKEN}/zaak_registreren", body)
+    delete_zaak_at_cleanup(openzaak, registry, str(section(created, "zaak")["url"]))
+    return created
+
+
+def registreer_document(
+    openzaak: ApiClient, registry: ResourceRegistry, zaak: JsonObject, informatieobjecttype: str
+) -> JsonObject:
+    """POST document_registreren: a text document linked to the zaak in one call; Open Zaak's answer.
+
+    The answer holds the enkelvoudiginformatieobject and the zaakinformatieobject.
+    """
+    body = {
+        "enkelvoudiginformatieobject": text_document_body(registry, informatieobjecttype),
+        "zaakinformatieobject": {"zaak": zaak["url"], "titel": registry.tagged("koppeling")},
+    }
+    created = openzaak.post(f"{DOCUMENTEN}/document_registreren", body)
+    # The link goes before the document.
+    for key in ("enkelvoudiginformatieobject", "zaakinformatieobject"):
+        url = str(section(created, key)["url"])
+        registry.add(f"{key} {url}", functools.partial(openzaak.delete, url))
+    return created
+
+
+def verwerk_besluit(
+    openzaak: ApiClient, registry: ResourceRegistry, zaak: JsonObject, besluittype: str, document: JsonObject
+) -> JsonObject:
+    """POST besluit_verwerken: a besluit on the zaak with the document linked, in one call; Open Zaak's answer.
+
+    The answer holds the besluit and its besluitinformatieobjecten.
+    """
+    besluit = besluit_body(registry, besluittype, zaak=zaak["url"])
+    body = {"besluit": besluit, "besluitinformatieobjecten": [{"informatieobject": document["url"]}]}
+    created = openzaak.post(f"{BESLUITEN}/besluit_verwerken", body)
+    url = str(section(created, "besluit")["url"])
+    registry.add(f"besluit {url}", lambda: delete_besluit(openzaak, url))
+    return created
+
+
+def run_handelingen(
+    openzaak: ApiClient, registry: ResourceRegistry, zaak: JsonObject, parts: ZaaktypeParts
+) -> dict[str, JsonObject]:
+    """Suspend, extend, update (keeping its rollen) and close a zaak through Open Zaak's handelingen; the answer of
+    each by its name in HANDELINGEN.
+
+    Each sets a status; zaak_afsluiten sets the eindstatus with the first resultaattype.
+    """
+    first, eind = (str(parts.statustypen[index]["url"]) for index in (0, -1))
+    listed = openzaak.list(f"{ZAKEN}/rollen", {"zaak": str(zaak["url"])})
+    rollen = [_without_zaak(rol) for rol in listed]
+    bodies: dict[str, JsonObject] = {
+        "zaak_opschorten": {"zaak": {"opschorting": {"indicatie": True, "reden": registry.tagged("opschorting")}}},
+        "zaak_verlengen": {"zaak": {"verlenging": {"duur": "P5D", "reden": registry.tagged("verlenging")}}},
+        "zaak_bijwerken": {"zaak": {"toelichting": registry.tagged("bijgewerkt")}, "rollen": rollen},
+        "zaak_afsluiten": {"zaak": {}, "resultaat": {"resultaattype": parts.resultaattypen[0]}},
+    }
+    answers: dict[str, JsonObject] = {}
+    for handeling, body in bodies.items():
+        status = _without_zaak(status_body(zaak, eind if handeling == "zaak_afsluiten" else first))
+        path = f"{ZAKEN}/{handeling}/{zaak['uuid']}"
+        response = openzaak.request("POST", path, HTTPStatus.OK, json={**body, "status": status})
+        answers[handeling] = cast("JsonObject", response.json())
+    return answers
+
+
+def cloudevents_off(env: Environment) -> str | None:
+    """Return the skip reason when Open Zaak sends no CloudEvents of its own (its default), else None."""
+    if env.variable("openzaak", "ENABLE_CLOUD_EVENTS") == "True":
+        return None
+    return "Open Zaak sends no CloudEvents: podiumd chart value openzaak.settings.enableCloudEvents is off"
 
 
 def zaakobject_body(zaak: JsonObject) -> JsonObject:
@@ -463,8 +574,9 @@ def delete_documents_of(openzaak: ApiClient, zaak: str) -> None:
         openzaak.delete(str(link["informatieobject"]))
 
 
-def make_besluit(openzaak: ApiClient, registry: ResourceRegistry, besluittype: str, **fields: object) -> JsonObject:
-    """Create a besluit whose identificatie and toelichting carry the run tag; fields override defaults, None drops one.
+def besluit_body(registry: ResourceRegistry, besluittype: str, **fields: object) -> dict[str, object]:
+    """Return a besluit's body with the run tag in identificatie and toelichting; fields override defaults, None drops
+    one.
 
     The identificatie is the suite's own: Open Zaak 1.29.3 generates the same one for concurrent creates (open-zaak-8).
     """
@@ -477,7 +589,12 @@ def make_besluit(openzaak: ApiClient, registry: ResourceRegistry, besluittype: s
         "toelichting": registry.tagged("besluit"),
         **fields,
     }
-    given = {key: value for key, value in body.items() if value is not None}
+    return {key: value for key, value in body.items() if value is not None}
+
+
+def make_besluit(openzaak: ApiClient, registry: ResourceRegistry, besluittype: str, **fields: object) -> JsonObject:
+    """Create a besluit as besluit_body describes it."""
+    given = besluit_body(registry, besluittype, **fields)
     if "identificatie" in given:
         besluit = openzaak.post(f"{BESLUITEN}/besluiten", given)
     else:

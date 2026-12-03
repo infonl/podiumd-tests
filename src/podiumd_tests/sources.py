@@ -70,6 +70,13 @@ EXTERNE_TAAK = (
 SUBSTATUS = "PvD Zaak & Substatus https://platformvoordienstverlening.notion.site/1a178b5f4db48068803ad9ff5e10420d"
 
 
+# Origin of the PvD item on the gegevenslaag: Open Zaak's handelingen and its notifications as CloudEvents.
+GEGEVENSLAAG = (
+    "PvD Integrale doorontwikkeling Gegevenslaag"
+    " https://platformvoordienstverlening.notion.site/32078b5f4db4806589a1fe3703e48dc8"
+)
+
+
 def sources(item: pytest.Item) -> list[str]:
     """Return the test's sources as "origin: reason", nearest marker first."""
     return [f"{marker.args[0]}: {marker.args[1]}" for marker in item.iter_markers("source")]

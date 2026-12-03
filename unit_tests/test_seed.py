@@ -24,6 +24,7 @@ from podiumd_tests.seed.objecten import created_notificatie
 from podiumd_tests.seed.objecten import make_productaanvraag
 from podiumd_tests.seed.objecten import objecttype_url
 from podiumd_tests.seed.opennotificaties import CALLBACK_AUTH
+from podiumd_tests.seed.opennotificaties import abonnementen
 from podiumd_tests.seed.opennotificaties import delivery_attempts
 from podiumd_tests.seed.opennotificaties import dispatch_deliveries
 from podiumd_tests.seed.opennotificaties import make_abonnement
@@ -345,6 +346,18 @@ def test_delivery_attempts_are_the_first_one_plus_the_retries(env_factory, fake_
     assert delivery_attempts(env_factory()) == 6
 
 
+def test_abonnementen_are_read_in_the_cluster(env_factory, fake_runner):
+    fake_runner.answers["get deployments"] = (0, json.dumps({"items": [{"metadata": {"name": "opennotificaties"}}]}))
+    fake_runner.answers["exec -i deploy/opennotificaties"] = (0, 'PTEST_VALUE=[{"callbackUrl": "https://cb.test/"}]\n')
+    assert abonnementen(env_factory()) == [{"callbackUrl": "https://cb.test/"}]
+
+
+def test_substatus_names_the_zaak(fake_http):
+    sent = fake_http({"POST /v1/zaken/api/v1/substatussen": (201, {"url": "s1"})})
+    assert openzaak.make_substatus(api(), {"url": ZAAK}, "bezig", doelgroep="betrokkenen") == {"url": "s1"}
+    assert body(sent[0]) == {"zaak": ZAAK, "omschrijving": "bezig", "doelgroep": "betrokkenen"}
+
+
 def test_scheduled_deliveries_count_and_dispatch_return_the_ids(env_factory, fake_runner):
     fake_runner.answers["get deployments"] = (0, json.dumps({"items": [{"metadata": {"name": "opennotificaties"}}]}))
     fake_runner.answers["exec -i deploy/opennotificaties"] = (0, "PTEST_VALUE=[7, 9]\n")
@@ -643,3 +656,66 @@ def test_subscribed_kanalen_of_the_callback_path():
         {"callbackUrl": "https://omc.example.test/Events/Listen", "kanalen": [{"naam": "besluiten"}]},
     ]
     assert subscribed_kanalen(listed, "/rest/notificaties") == {"zaken", "objecten", "documenten"}
+
+
+def test_abonnement_on_a_kanaal_can_take_cloudevents_and_filter_on_several_types(fake_http):
+    sent = fake_http(created("abonnement"))
+    registry = ResourceRegistry("run1")
+    make_abonnement(api(), registry, "https://cb.test/", "zaken", {}, cloudevents=True)
+    make_cloudevent_abonnement(api(), registry, "https://cb.test/", "a.", "b.")
+    assert body(sent[0])["sendCloudevents"] is True
+    assert body(sent[1])["cloudeventFilters"] == [{"typeSubstring": "a."}, {"typeSubstring": "b."}]
+
+
+def test_handelingen_post_one_call_each_and_clean_up(fake_http):
+    zaken, documenten, besluiten = "/v1/zaken/api/v1", "/v1/documenten/api/v1", "/v1/besluiten/api/v1"
+    rol = {"url": "r1", "uuid": "r1", "zaak": ZAAK, "roltype": "rt"}
+    answers: dict[str, _Answer] = {
+        f"POST {zaken}/zaak_registreren": (201, {"zaak": {"url": ZAAK, "uuid": "z1"}}),
+        f"POST {documenten}/document_registreren": (
+            201,
+            {"enkelvoudiginformatieobject": {"url": f"{API}/d1"}, "zaakinformatieobject": {"url": f"{API}/zio1"}},
+        ),
+        f"POST {besluiten}/besluit_verwerken": (201, {"besluit": {"url": f"{API}/b1"}}),
+        f"{zaken}/rollen": results(rol),
+        f"{besluiten}/besluitinformatieobjecten": results(),
+        **{f"POST {zaken}/{handeling}/z1": (200, {"zaak": {}}) for handeling in openzaak.HANDELINGEN},
+        **{f"DELETE /v1/{path}": (204, {}) for path in ("d1", "zio1", "b1", "zaken/api/v1/zaken/z1")},
+    }
+    sent = fake_http(answers)
+    registry = ResourceRegistry("run1")
+    parts = openzaak.ZaaktypeParts("zt", [{"url": "st1"}, {"url": "st9"}], {"initiator": "rt"}, "iot", {}, "bt", ["rs"])
+    zaak = section(openzaak.registreer_zaak(api(), registry, parts, {"url": "d0"}), "zaak")
+    openzaak.registreer_document(api(), registry, zaak, "iot")
+    openzaak.verwerk_besluit(api(), registry, zaak, "bt", {"url": "d1"})
+    assert list(openzaak.run_handelingen(api(), registry, zaak, parts)) == list(openzaak.HANDELINGEN)
+    posted = {request.url.removeprefix(API): body(request) for request in sent if request.method == "POST"}
+    registreren = posted["/zaken/api/v1/zaak_registreren"]
+    assert "zaak" not in section(registreren, "status")
+    assert registreren["zaakinformatieobjecten"] == [{"informatieobject": "d0", "titel": "run1-koppeling"}]
+    assert posted["/zaken/api/v1/zaak_bijwerken/z1"]["rollen"] == [{"url": "r1", "uuid": "r1", "roltype": "rt"}]
+    afsluiten = posted["/zaken/api/v1/zaak_afsluiten/z1"]
+    assert (section(afsluiten, "status")["statustype"], afsluiten["resultaat"]) == ("st9", {"resultaattype": "rs"})
+    assert section(posted["/besluiten/api/v1/besluit_verwerken"], "besluit")["zaak"] == ZAAK
+    sent.clear()
+    registry.cleanup()
+    assert [request.url.removeprefix(API) for request in sent if request.method == "DELETE"] == [
+        "/b1",
+        "/zio1",
+        "/d1",
+        "/zaken/api/v1/zaken/z1",
+    ]
+
+
+def test_cloudevents_off_reads_open_zaaks_setting():
+    asked = []
+
+    def variable(component, name, value):
+        asked.append((component, name))
+        return value
+
+    on = SimpleNamespace(variable=lambda component, name: variable(component, name, "True"))
+    off = SimpleNamespace(variable=lambda component, name: variable(component, name, "False"))
+    assert openzaak.cloudevents_off(on) is None  # pyright: ignore[reportArgumentType]
+    assert "enableCloudEvents is off" in str(openzaak.cloudevents_off(off))  # pyright: ignore[reportArgumentType]
+    assert set(asked) == {("openzaak", "ENABLE_CLOUD_EVENTS")}

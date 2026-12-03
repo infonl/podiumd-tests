@@ -16,6 +16,7 @@ from podiumd_tests.bootstrap.names import OPENZAAK_TEST_KANAAL
 from podiumd_tests.bootstrap.names import TEST_CATALOGUS_RSIN
 from podiumd_tests.json_data import section
 from podiumd_tests.kube import MANAGE_PY
+from podiumd_tests.mock_server import cloudevent
 from podiumd_tests.mock_server import notification
 from podiumd_tests.seed.objecten import make_object
 from podiumd_tests.seed.objecten import objecttype_url
@@ -24,12 +25,23 @@ from podiumd_tests.seed.openklant import make_internetaak
 from podiumd_tests.seed.openklant import make_klantcontact
 from podiumd_tests.seed.openklant import make_partij
 from podiumd_tests.seed.opennotificaties import make_abonnement
+from podiumd_tests.seed.opennotificaties import make_cloudevent_abonnement
+from podiumd_tests.seed.openzaak import BESLUIT_VERWERKT
+from podiumd_tests.seed.openzaak import DOCUMENT_GEREGISTREERD
+from podiumd_tests.seed.openzaak import HANDELINGEN
+from podiumd_tests.seed.openzaak import ZAAK_GEREGISTREERD
+from podiumd_tests.seed.openzaak import cloudevents_off
 from podiumd_tests.seed.openzaak import link_document
 from podiumd_tests.seed.openzaak import make_document
 from podiumd_tests.seed.openzaak import make_rol
 from podiumd_tests.seed.openzaak import make_status
 from podiumd_tests.seed.openzaak import make_substatus
 from podiumd_tests.seed.openzaak import make_zaak
+from podiumd_tests.seed.openzaak import registreer_document
+from podiumd_tests.seed.openzaak import registreer_zaak
+from podiumd_tests.seed.openzaak import run_handelingen
+from podiumd_tests.seed.openzaak import verwerk_besluit
+from podiumd_tests.sources import GEGEVENSLAAG
 from podiumd_tests.sources import SUBSTATUS
 
 if TYPE_CHECKING:
@@ -173,6 +185,87 @@ def test_zaak_changes_are_notified_with_their_resource(
     for resource, actie, url in expected:
         body = notified(callback, notification("zaken", resource, actie, zaak["url"]), f"{resource} {actie}")
         assert body["resourceUrl"] == url
+
+
+def received_cloudevent(callback: Callback, event_type: str, subject: object) -> JsonObject:
+    """The first CloudEvent of this type about subject (a uuid) the callback got."""
+    entry = callback.wait_for(cloudevent(event_type, str(subject)), timeout=DELIVERY_TIMEOUT, description=event_type)
+    return section(entry, "body")
+
+
+@pytest.mark.requires("cluster")
+@pytest.mark.source(GEGEVENSLAAG, "In Open Notificaties an abonnement can take CloudEvents instead of notificaties.")
+@pytest.mark.scenario("""
+    Given a subscriber on kanaal zaken in Open Notificaties that takes CloudEvents
+    When a zaak is registered in Open Zaak, suspended, extended, updated and closed
+    Then the subscriber gets a CloudEvent of the new zaak, of each status and of the resultaat
+    And each names Open Zaak as its source and the zaak as its hoofdObject
+""")
+def test_cloudevent_subscriber_gets_the_zaak_notificaties(
+    podiumd_env: Environment,
+    openzaak: ApiClient,
+    opennotificaties: ApiClient,
+    registry: ResourceRegistry,
+    callback: Callback,
+    closable: ZaaktypeParts,
+) -> None:
+    """Open Notificaties delivers Open Zaak's notificaties as CloudEvents such as nl.overheid.zaken.zaak.create."""
+    make_abonnement(opennotificaties, registry, callback.url, "zaken", OWN, cloudevents=True)
+    created = registreer_zaak(
+        openzaak, registry, closable, make_document(openzaak, registry, closable.informatieobjecttype)
+    )
+    zaak = section(created, "zaak")
+    answers = run_handelingen(openzaak, registry, zaak, closable)
+    expected = [
+        ("zaak", zaak),
+        ("resultaat", section(answers["zaak_afsluiten"], "resultaat")),
+        *(("status", section(answer, "status")) for answer in (created, *answers.values())),
+    ]
+    source = podiumd_env.variable("openzaak", "NOTIFICATIONS_SOURCE")
+    for resource, made in expected:
+        event = received_cloudevent(callback, f"nl.overheid.zaken.{resource}.create", made["uuid"])
+        assert (event["source"], section(event, "data")["hoofdObject"]) == (source, zaak["url"]), resource
+
+
+@pytest.mark.requires("cluster")
+@pytest.mark.source(GEGEVENSLAAG, "Open Zaak sends a CloudEvent for each of its handelingen.")
+@pytest.mark.scenario("""
+    Given Open Zaak sends CloudEvents of its own
+    And a subscriber in Open Notificaties on Open Zaak's zaak, document and besluit events
+    When a zaak is registered, gets a document and a besluit, and is suspended, extended, updated and closed
+    Then the subscriber gets the CloudEvent of each handeling about its zaak, document or besluit, from Open Zaak
+""")
+def test_handelingen_send_their_cloudevents(
+    podiumd_env: Environment,
+    openzaak: ApiClient,
+    opennotificaties: ApiClient,
+    registry: ResourceRegistry,
+    callback: Callback,
+    closable: ZaaktypeParts,
+) -> None:
+    """Each handeling's CloudEvent arrives with its zaak, document or besluit as subject and Open Zaak as source."""
+    reason = cloudevents_off(podiumd_env)
+    if reason:
+        pytest.skip(reason)
+    filters = ("nl.overheid.zaken.zaak-", DOCUMENT_GEREGISTREERD, BESLUIT_VERWERKT)
+    make_cloudevent_abonnement(opennotificaties, registry, callback.url, *filters)
+    created = registreer_zaak(
+        openzaak, registry, closable, make_document(openzaak, registry, closable.informatieobjecttype)
+    )
+    zaak = section(created, "zaak")
+    document = section(
+        registreer_document(openzaak, registry, zaak, closable.informatieobjecttype), "enkelvoudiginformatieobject"
+    )
+    besluit = section(verwerk_besluit(openzaak, registry, zaak, closable.besluittype, document), "besluit")
+    run_handelingen(openzaak, registry, zaak, closable)
+    expected = [
+        (DOCUMENT_GEREGISTREERD, document["uuid"]),
+        (BESLUIT_VERWERKT, besluit["uuid"]),
+        *((event_type, zaak["uuid"]) for event_type in (ZAAK_GEREGISTREERD, *HANDELINGEN.values())),
+    ]
+    source = podiumd_env.variable("openzaak", "NOTIFICATIONS_SOURCE")
+    for event_type, subject in expected:
+        assert received_cloudevent(callback, event_type, subject)["source"] == source, event_type
 
 
 @pytest.mark.source(

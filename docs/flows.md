@@ -26,7 +26,7 @@ Scenarios: test functions; Tests: the runs pytest collects.
 | A contactverzoek registered in KISS reaches ITA | `kiss-contactverzoek` | 4 | 9 |
 | A klantcontact about a zaak, in Open Klant and through KISS | `kiss-zaak` | 3 | 3 |
 | KISS finds kennisartikelen, VAC's and websites | `kiss-zoeken` | 5 | 10 |
-| Changes reach subscribers through Open Notificaties | `notificaties` | 18 | 22 |
+| Changes reach subscribers through Open Notificaties | `notificaties` | 20 | 24 |
 | Notifications and queued work survive an outage | `wachtrij` | 8 | 14 |
 | Open Archiefbeheer destroys a zaak | `archiefvernietiging` | 12 | 12 |
 
@@ -703,9 +703,11 @@ Steps, the scenario of `tests/integration/test_notificaties.py::test_every_subsc
 | [test_kanalen_abonnementen.py::test_kanaal_name_is_unique](../tests/component/opennotificaties/test_kanalen_abonnementen.py) | A second kanaal named zaken is refused (TA reg-53a). | full |  |
 | [test_kanalen_abonnementen.py::test_omc_gets_no_kanaal_of_the_scenarios_podiumd_keeps_off](../tests/component/opennotificaties/test_kanalen_abonnementen.py) | OMC's callback has no abonnement on objecten or besluiten, the kanalen of its unsupported scenarios. | full |  |
 | [test_kanalen_abonnementen.py::test_open_notificaties_accepts_the_autorisatie_change_it_delivers](../tests/component/opennotificaties/test_kanalen_abonnementen.py) | Open Notificaties' own callback answers 2xx to the notificatie about a new applicatie. | full |  |
+| [test_notificaties.py::test_cloudevent_subscriber_gets_the_zaak_notificaties](../tests/integration/test_notificaties.py) | Open Notificaties delivers Open Zaak's notificaties as CloudEvents such as nl.overheid.zaken.zaak.create. | full |  |
 | [test_notificaties.py::test_document_is_notified_on_kanaal_documenten](../tests/integration/test_notificaties.py) | A new document reaches kanaal documenten, apart from the zaken (TA reg-34). | full |  |
 | [test_notificaties.py::test_every_subscriber_gets_the_notification](../tests/integration/test_notificaties.py) | Two subscribers on kanaal zaken (as ZAC and the portal) get the same create notification (TA reg-19, 26). | core |  |
 | [test_notificaties.py::test_failed_delivery_is_retried](../tests/integration/test_notificaties.py) | A subscriber that answers 500 gets the notification again and then accepts it (TA reg-42). | full |  |
+| [test_notificaties.py::test_handelingen_send_their_cloudevents](../tests/integration/test_notificaties.py) | Each handeling's CloudEvent arrives with its zaak, document or besluit as subject and Open Zaak as source. | full |  |
 | [test_notificaties.py::test_internetaak_changes_are_notified](../tests/integration/test_notificaties.py) | Creating an internetaak and completing it reach kanaal internetaken (TA reg-45). | full |  |
 | [test_notificaties.py::test_kenmerk_filter_selects_the_subscriber](../tests/integration/test_notificaties.py) | Only the subscriber whose filter matches the vertrouwelijkheidaanduiding gets the zaak (TA reg-25). | full |  |
 | [test_notificaties.py::test_object_is_notified_on_kanaal_objecten](../tests/integration/test_notificaties.py) | A new and a changed object reach kanaal objecten, the new one with its objecttype as kenmerk. | full |  |

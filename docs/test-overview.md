@@ -12,14 +12,14 @@ component and integration, without and with the destructive tests; the test suit
 | Tier | Tests | Scenarios | Expected failures |
 | --- | --- | --- | --- |
 | smoke | 250 | 48 | 12 |
-| component | 1144 | 640 | 101 |
-| integration | 303 | 169 | 58 |
+| component | 1147 | 643 | 101 |
+| integration | 305 | 171 | 58 |
 | perf | 80 | 9 | 0 |
-| **full tier** | **1578** | **790** | **128** |
+| **full tier** | **1583** | **795** | **128** |
 | **chaos tier** | **119** | **67** | **43** |
-| **test suite** | **1777** | **866** | **171** |
+| **test suite** | **1782** | **871** | **171** |
 
-Unit tests (`unit_tests/`, functions): 1264. Perf endpoints (`perf/runs.py`): 32.
+Unit tests (`unit_tests/`, functions): 1269. Perf endpoints (`perf/runs.py`): 32.
 
 ## Per area
 
@@ -51,7 +51,7 @@ Unit tests (`unit_tests/`, functions): 1264. Perf endpoints (`perf/runs.py`): 32
 | component | openklant | 15 | 11 |
 | component | opennotificaties | 13 | 9 |
 | component | openvtb | 42 | 13 |
-| component | openzaak | 185 | 80 |
+| component | openzaak | 188 | 83 |
 | component | pabc | 10 | 10 |
 | component | platform | 115 | 25 |
 | component | referentielijsten | 2 | 2 |
@@ -84,7 +84,7 @@ Unit tests (`unit_tests/`, functions): 1264. Perf endpoints (`perf/runs.py`): 32
 | integration | klacht_bezwaar | 1 | 1 |
 | integration | klantcontact_zaak | 3 | 3 |
 | integration | mail | 9 | 2 |
-| integration | notificaties | 9 | 9 |
+| integration | notificaties | 11 | 11 |
 | integration | omc | 5 | 5 |
 | integration | omc_bericht | 11 | 9 |
 | integration | omc_scenarios | 12 | 11 |
@@ -120,7 +120,7 @@ The origin of each test's first source marker (`sources.ORIGINS`).
 | PI | 53 |
 | POO | 10 |
 | PZW | 46 |
-| PvD | 41 |
+| PvD | 46 |
 | TA | 266 |
 | ZAC | 10 |
 | draaiboek | 68 |

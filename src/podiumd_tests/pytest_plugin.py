@@ -428,6 +428,14 @@ def fixture_parts(openzaak: ApiClient, test_zaaktype: JsonObject) -> openzaak_se
     return openzaak_seed.zaaktype_parts(openzaak, test_zaaktype)
 
 
+@pytest.fixture(scope="session", name="closable")
+def fixture_closable(parts: openzaak_seed.ZaaktypeParts) -> openzaak_seed.ZaaktypeParts:
+    """Return the test zaaktype's types, when it has the resultaattype closing needs."""
+    if not parts.resultaattypen:
+        pytest.skip("test zaaktype has no resultaattype (Selectielijst API was unreachable at bootstrap)")
+    return parts
+
+
 @pytest.fixture(name="registry")
 def fixture_registry(request: pytest.FixtureRequest, run_tag: str) -> Iterator[ResourceRegistry]:
     """Per-test cleanup: deleters run in reverse order after the test, also when it failed."""
