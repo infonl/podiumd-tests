@@ -22,6 +22,7 @@ from podiumd_tests.kube import metadata_name
 from podiumd_tests.kube import metadata_namespace
 from podiumd_tests.responses import REFUSED
 from podiumd_tests.responses import expect_status
+from podiumd_tests.sessions import DEFAULT_TIMEOUT
 from podiumd_tests.wait import parse_duration
 
 if TYPE_CHECKING:
@@ -46,6 +47,10 @@ LOKI_LAG = timedelta(minutes=2)
 
 class GrafanaError(AssertionError):
     """Grafana or a datasource behind it did not answer as expected. An AssertionError for pytest."""
+
+
+# A Loki query over an hour of a debug-logging environment scans 500 MB: 57 s on kees00 (2026-12-03, OMC Development).
+SLOW_QUERY_TIMEOUT = 120.0
 
 
 class Grafana:
@@ -79,7 +84,9 @@ class Grafana:
         if uid is None:
             msg = f"no {kind} datasource"
             raise GrafanaError(msg)
-        response = expect_status(self.get(f"/api/datasources/proxy/uid/{uid}{path}", params), HTTPStatus.OK)
+        url = f"{self.base}/api/datasources/proxy/uid/{uid}{path}"
+        timeout = SLOW_QUERY_TIMEOUT if kind == "loki" else DEFAULT_TIMEOUT
+        response = expect_status(self.http.get(url, params=params, auth=self.auth, timeout=timeout), HTTPStatus.OK)
         return cast("Json", response.json())
 
 
