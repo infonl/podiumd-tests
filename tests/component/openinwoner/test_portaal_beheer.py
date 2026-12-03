@@ -6,6 +6,7 @@ The Keycloak test admin opens the admin pages, made superuser for the test.
 from __future__ import annotations
 
 import re
+import secrets
 
 from html import unescape
 from http import HTTPStatus
@@ -16,7 +17,6 @@ import pytest
 
 from podiumd_tests.auth.django_admin import submit_form
 from podiumd_tests.auth.keycloak_admin import user_email
-from podiumd_tests.bootstrap.names import TEST_ZAAKTYPE
 from podiumd_tests.bootstrap.steps import ADMIN
 from podiumd_tests.bootstrap.steps import IDENTITIES
 from podiumd_tests.django_snippets import run_snippet
@@ -25,12 +25,15 @@ from podiumd_tests.openinwoner import ADMIN_GROUP
 from podiumd_tests.openinwoner import MIJN_ZAKEN_WIRING
 from podiumd_tests.openinwoner import OI_TESTSCRIPT
 from podiumd_tests.openinwoner import add_page
+from podiumd_tests.openinwoner import configure_zaaktype
 from podiumd_tests.openinwoner import count_accounts
 from podiumd_tests.openinwoner import kvk_api_root
 from podiumd_tests.openinwoner import make_account
 from podiumd_tests.openinwoner import portal_zaak
 from podiumd_tests.openinwoner import superuser_session
 from podiumd_tests.responses import expect_status
+from podiumd_tests.seed.catalogi import ZaaktypeTypes
+from podiumd_tests.seed.catalogi import make_published_zaaktype
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -166,22 +169,28 @@ def test_configuration_checks_pass(
 @pytest.mark.requires("openzaak")
 @pytest.mark.source(OI_TESTSCRIPT, "F13 Zoek in de lijst met zaaktypeconfiguraties op de naam van een statustype.")
 @pytest.mark.scenario("""
-    Given Open Inwoner's configuration of the test zaaktype, with its statustypen
-    When the admin searches the zaaktype configurations on the name of one of those statustypen
-    Then the test zaaktype's configuration is among the results
+    Given a zaaktype with a statustype of a unique name, configured in Open Inwoner with its statustypen
+    When the admin searches the zaaktype configurations on that statustype's name
+    Then the zaaktype's configuration is among the results
 """)
 def test_zaaktype_configurations_are_found_by_a_statustype(  # fixtures
     page: Page,
     podiumd_env: Environment,
+    openzaak: ApiClient,
     registry: ResourceRegistry,
+    selectielijst_zaaktype: JsonObject,
     parts: ZaaktypeParts,
     need_bootstrap: Callable[..., None],
 ) -> None:
-    """The admin's zaaktype configuration search finds the test zaaktype by one of its statustypen."""
-    need_bootstrap(ADMIN.name, "openinwoner-zaaktype-config")
+    """The admin's zaaktype configuration search finds a zaaktype by one of its statustypen."""
+    need_bootstrap(ADMIN.name, "openinwoner-zgw-group")
+    statustype = f"Zoekstatus {secrets.token_hex(4)}"
+    types = ZaaktypeTypes(statustypen=(statustype, "Afgehandeld"), informatieobjecttypen=(parts.informatieobjecttype,))
+    zaaktype = make_published_zaaktype(podiumd_env, openzaak, registry, selectielijst_zaaktype, types)
+    identificatie = str(zaaktype["identificatie"])
+    # notify configures each statustype; off, so the portal sends no mail.
+    configure_zaaktype(podiumd_env, registry, identificatie, notify=False)
     http = superuser_session(page, podiumd_env, registry)
-    statustype = str(parts.statustypen[0]["omschrijving"])
-    assert statustype not in TEST_ZAAKTYPE
     url = f"{podiumd_env.profile.urls['openinwoner']}/admin/openzaak/zaaktypeconfig/"
     results = expect_status(http.get(url, params={"q": statustype}), HTTPStatus.OK).text
-    assert f">{TEST_ZAAKTYPE}<" in results
+    assert identificatie in results

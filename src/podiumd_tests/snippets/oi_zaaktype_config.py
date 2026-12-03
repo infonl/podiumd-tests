@@ -108,7 +108,12 @@ def _notify(models, record, found, zaaktype, notify, statustype_fields):  # noqa
     for url in zaaktype["statustypen"]:
         config = models["statustype"].objects.filter(zaaktype_config=found["zaaktype"], statustype_url=url).first()
         if config is None:
-            fields = {"zaaktype_config": found["zaaktype"], "statustype_url": url, "zaaktype_uuids": [zaaktype["uuid"]]}
+            fields = {
+                "zaaktype_config": found["zaaktype"],
+                "statustype_url": url,
+                "omschrijving": zaaktype["omschrijvingen"].get(url, ""),
+                "zaaktype_uuids": [zaaktype["uuid"]],
+            }
             config = _create(models, record, "statustype", **fields)
         _enable(record, "statustype", config, {"notify_status_change": notify, **statustype_fields})
 
@@ -140,6 +145,12 @@ def _types(client, params):
     catalogus = first("catalogussen", domein=params["domein"], rsin=params["rsin"])
     zaaktype = first("zaaktypen", catalogus=catalogus["url"], identificatie=params["identificatie"])
     zaaktype["uuid"] = zaaktype["url"].rstrip("/").rsplit("/", 1)[-1]
+    statustypen = client.get("statustypen", params={"zaaktype": zaaktype["url"]})
+    statustypen.raise_for_status()
+    # Open Inwoner's admin searches a statustype configuration by its omschrijving, as its importer sets it.
+    zaaktype["omschrijvingen"] = {
+        statustype["url"]: statustype["omschrijving"] for statustype in statustypen.json()["results"]
+    }
     iot = first("informatieobjecttypen", catalogus=catalogus["url"], omschrijving=params["iot_omschrijving"])
     return catalogus, zaaktype, iot
 
