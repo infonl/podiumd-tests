@@ -68,6 +68,7 @@ def test_snippet_helpers_pass_their_parameters(page_env):
     [
         (oab.expect_admin_logout_bug, (2, 0, 0), False),
         (oab.expect_admin_logout_bug, (2, 1, 2), True),
+        (oab.expect_admin_logout_bug, (2, 2, 0), False),
         (oab.expect_admin_logout_bug, None, False),
         (oab.expect_audit_log_lag, (2, 1, 2), False),
         (oab.expect_audit_log_lag, (2, 2, 0), True),

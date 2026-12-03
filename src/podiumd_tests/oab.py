@@ -48,6 +48,8 @@ if TYPE_CHECKING:
 API = "/api/v1"
 # Open Archiefbeheer from 2.1 runs on Django 5.2, whose admin logout accepts only POST.
 ADMIN_LOGOUT_POST_ONLY = (2, 1)
+# Open Archiefbeheer from 2.2 logs out with a form (open-archiefbeheer-7, #1147).
+LOGOUT_FORM = (2, 2)
 # Open Archiefbeheer from 2.2 writes its audit log through a buffered handler (open-archiefbeheer-15).
 AUDIT_LOG_BUFFERED = (2, 2)
 # Open Archiefbeheer from 2.2 queues the review response task on commit (open-archiefbeheer-1, PR #1135).
@@ -211,14 +213,14 @@ def expect_documents_kept(request: pytest.FixtureRequest, env: Environment) -> N
 
 
 def expect_admin_logout_bug(request: pytest.FixtureRequest, env: Environment) -> None:
-    """Mark the test a strict xfail when the deployed Open Archiefbeheer is 2.1 or newer."""
+    """Mark the test a strict xfail when the deployed Open Archiefbeheer is 2.1.x."""
     expect_defect(
         request,
         env,
         "openarchiefbeheer",
-        lambda version: version >= ADMIN_LOGOUT_POST_ONLY,
+        lambda version: ADMIN_LOGOUT_POST_ONLY <= version < LOGOUT_FORM,
         reason="[open-archiefbeheer-7] Open Archiefbeheer 2.1.2: the admin's 'Log out' link sends a GET,"
-        " which Django 5.2's logout answers with 405; not yet reported upstream",
+        " which Django 5.2's logout answers with 405; fixed in 2.2.0 (open-archiefbeheer#1147)",
     )
 
 
