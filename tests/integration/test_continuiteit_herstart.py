@@ -55,13 +55,16 @@ MAYKIN = (
 )
 # The components whose main Deployment serves a public root.
 RESTARTED = (*MAYKIN, "kiss", "ita", "pabc", "omc", "zaakbrug", "zac")
-# Intermittent: 14 of 70 rolling restarts on kees00 and minikube, 2026-11-26 and 2026-11-30.
+# Intermittent: 14 of 70 rolling restarts on kees00 and minikube, 2026-11-26 and 2026-11-30; 2 of 33 pod deletes,
+# 2026-11-30 to 2026-12-03.
 NO_PRESTOP = pytest.mark.xfail(
     strict=False,
     raises=DefectSymptomError,
     reason="[podiumd-chart-56] the Maykin sub-charts of podiumd 4.10.2 have no preStop: a stopping pod resets a request"
     " the gateway still sends it, which answers 502; not yet reported upstream",
 )
+# A stopping pod of a Maykin component can answer 502.
+STOPPED_PODS = [requiring(c, c, marks=[NO_PRESTOP] if c in MAYKIN else []) for c in RESTARTED]
 # Seconds a component gets to run a ready replacement pod (ZAC starts in about 3 minutes).
 RECOVERY = 420
 STANDARD = pytest.mark.source(
@@ -92,7 +95,7 @@ def _under_load(
     return failures(load.attempts, start), recovery_seconds(load.attempts, start), restarted
 
 
-@pytest.mark.parametrize("component", [requiring(c, c) for c in RESTARTED])
+@pytest.mark.parametrize("component", STOPPED_PODS)
 @STANDARD
 @pytest.mark.scenario("""
     Given a component answers while a light load asks its root
@@ -116,10 +119,11 @@ def test_component_survives_the_loss_of_a_pod(
     record_property("measured", {"recovery_seconds": recovered, "pod": metadata_name(pod)})
     assert restarted == []
     if _replicas(podiumd_env, deployment) >= 2:  # two replicas keep a component up
-        assert failed == []
+        with symptom():
+            assert failed == []
 
 
-@pytest.mark.parametrize("component", [requiring(c, c, marks=[NO_PRESTOP] if c in MAYKIN else []) for c in RESTARTED])
+@pytest.mark.parametrize("component", STOPPED_PODS)
 @pytest.mark.source(
     "hosting COMP006.2-upgrade-time-limit",
     "Any upgrade of a component SHOULD be able to be performed in a rolling manner, with zero downtime.",
