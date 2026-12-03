@@ -39,6 +39,8 @@ ORIGINS = {
     "hosting": "Dimpact-Samenwerking/podiumd-hosting-standards hosting-contract-2025Q4.pdf",
     # Dimpact's manual regression sheet of a release: "Dimpact regressietestscript PodiumD <version> (<tab>)".
     "Dimpact": "Regressietestscript_tbv_vrijgave_PodiumD_<version>.xlsx (docs/research/regressietestscript-4.10.md)",
+    # A page of the Platform voor Dienstverlening's Notion: "PvD <page title> <url>".
+    "PvD": "Notion of the Platform voor Dienstverlening (platformvoordienstverlening.notion.site)",
     "podiumd-tests": "made in this suite",
 }
 
@@ -53,6 +55,10 @@ def regressietestscript(tab: str, kind: str = "Functionele tests") -> str:
 
 # Origin of the regression sheet's tab Continuïteit - Connectiviteit.
 CONTINUITEIT = regressietestscript("Continuïteit - Connectiviteit", "")
+# Origin of the WMEBV werkgroep's chain test plan of formal berichten; a reason names its cases (T01, ...).
+CENTRAAL_VERZENDEN = (
+    "PvD Testplan Centraal Verzenden https://platformvoordienstverlening.notion.site/26178b5f40748074e9bc4e1121fb77fe8"
+)
 
 
 def sources(item: pytest.Item) -> list[str]:

@@ -44,6 +44,7 @@ CHECKOUTS_DIR = "/data/worldline"
 NOTIFY_EMAIL = "/v2/notifications/email"
 NOTIFY_SMS = "/v2/notifications/sms"
 NOTIFY_MESSAGEBOX = "/v2/notifications/messagebox"
+NOTIFY_LETTER = "/v2/notifications/letter"
 ROLLOUT_TIMEOUT = 180
 # Kanaal, resource and actie of the notification of a new zaak.
 ZAAK_CREATE = ("zaken", "zaak", "create")

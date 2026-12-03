@@ -1,27 +1,35 @@
-"""OMC informs an inwoner of their zaak through Notify, here the mock server."""
+"""OMC informs an inwoner of their zaak or bericht through Notify, here the mock server."""
 
 from __future__ import annotations
 
+import base64
+import gzip
 import time
 import uuid
 
 from dataclasses import dataclass
 from datetime import UTC
 from datetime import datetime
+from datetime import timedelta
 from http import HTTPStatus
 from typing import TYPE_CHECKING
 
 from podiumd_tests.bootstrap.omc import LISTEN_PATH
 from podiumd_tests.bootstrap.omc import omc_token
 from podiumd_tests.config import comma_list
+from podiumd_tests.json_data import entries
 from podiumd_tests.json_data import section
+from podiumd_tests.mailpit import own_address
 from podiumd_tests.mock_server import NOTIFY_EMAIL
+from podiumd_tests.mock_server import NOTIFY_LETTER
 from podiumd_tests.mock_server import NOTIFY_MESSAGEBOX
 from podiumd_tests.mock_server import NOTIFY_SMS
 from podiumd_tests.mock_server import Callback
 from podiumd_tests.openinwoner import notification_outcome
 from podiumd_tests.responses import expect_status
 from podiumd_tests.seed.openklant import delete_klantcontact_tree
+from podiumd_tests.seed.openklant import delete_partij
+from podiumd_tests.seed.openklant import expanded
 from podiumd_tests.seed.openklant import make_digitaal_adres
 from podiumd_tests.seed.openklant import make_partij
 from podiumd_tests.seed.openklant import make_partij_identificator
@@ -30,6 +38,9 @@ from podiumd_tests.seed.openklant import partijen_of
 from podiumd_tests.seed.openklant import random_bsn
 from podiumd_tests.seed.openklant import set_voorkeursadres
 from podiumd_tests.seed.opennotificaties import delivery_statuses
+from podiumd_tests.seed.openvtb import make_bericht
+from podiumd_tests.seed.openvtb import publish_bericht
+from podiumd_tests.seed.openzaak import make_document
 from podiumd_tests.seed.openzaak import make_rol
 from podiumd_tests.seed.openzaak import make_zaak
 from podiumd_tests.wait import wait_until
@@ -52,8 +63,18 @@ MAIL_TIMEOUT = 120
 EMAIL = (NOTIFY_EMAIL, "email_address")
 SMS = (NOTIFY_SMS, "phone_number")
 MESSAGEBOX = (NOTIFY_MESSAGEBOX, "recipient")
+# A letter without oplegbrief has no address field: Notify reads the address from the PDF.
+LETTER = NOTIFY_LETTER
 # OMC's whitelist value that allows every zaaktype identificatie.
 EVERY = "*"
+# Notify's delivery statuses in a receipt. OMC treats every failure status alike; which one Notify reports for an
+# inwoner without a Berichtenbox abonnement is not documented.
+DELIVERED = "delivered"
+PERMANENT_FAILURE = "permanent-failure"
+# The brief a Berichtenbox bericht carries as bijlage.
+BRIEF = "%PDF-1.4\n1 0 obj << /Type /Catalog >> endobj\ntrailer << /Root 1 0 R >>\n%%EOF\n"
+# The bronorganisatie of a bijlage that names no document.
+NO_ORGANISATIE = "002564440"
 
 
 # The first OMC that reads an Open VTB 0.2.0 bericht (mijnOverheidBerichtenbox moved to the berichttype).
@@ -124,6 +145,76 @@ def make_inwoner_zaak(  # the zaak's clients and the addresses
     return zaak, bsn
 
 
+@dataclass(frozen=True)
+class BerichtenboxChain:
+    """The clients of Open VTB → Open Notificaties → OMC → Notify, with the test's registry and zaaktype."""
+
+    env: Environment
+    berichten: ApiClient
+    openklant: ApiClient
+    openzaak: ApiClient
+    registry: ResourceRegistry
+    parts: ZaaktypeParts
+
+
+@dataclass(frozen=True)
+class Published:
+    """A Berichtenbox bericht to an inwoner; adres: the inwoner's e-mail address, empty when OMC makes the partij."""
+
+    bericht: JsonObject
+    bsn: str
+    adres: str
+
+    @property
+    def uuid(self) -> str:
+        """The bericht's uuid, which OMC's klantcontacten and Notify references name."""
+        return str(self.bericht["uuid"])
+
+
+def publish_berichtenbox_bericht(
+    chain: BerichtenboxChain, *, partij: bool = True, brief: bool = True, via_openvtb: bool = True
+) -> Published:
+    """Create a Berichtenbox bericht with one bijlage to a new inwoner and publish it through Open VTB.
+
+    partij: the inwoner has a partij with an e-mail address beforehand; otherwise OMC creates the partij.
+    brief: the bijlage is BRIEF in Open Zaak; otherwise a document that does not exist.
+    via_openvtb: Open VTB publishes it; otherwise its publicatiedatum is tomorrow and the caller sends the event.
+    """
+    registry, openklant = chain.registry, chain.openklant
+    adres = own_address(registry) if partij else ""
+    if partij:
+        bsn = make_inwoner(openklant, registry, adres)
+    else:
+        bsn = random_bsn()
+        registry.add(f"partij of {bsn}", lambda: [delete_partij(openklant, url) for url in partijen_of(openklant, bsn)])
+    document_uuid, bronorganisatie = str(uuid.uuid4()), NO_ORGANISATIE
+    if brief:
+        pdf = {"bestandsnaam": "brief.pdf", "formaat": "application/pdf"}
+        document = make_document(chain.openzaak, registry, chain.parts.informatieobjecttype, BRIEF, **pdf)
+        document_uuid = str(document["url"]).rsplit("/", 1)[-1]
+        bronorganisatie = str(document["bronorganisatie"])
+    bijlage = {"informatieObject": f"urn:nld:oin:{bronorganisatie}:uuid:{document_uuid}", "omschrijving": "brief.pdf"}
+    tomorrow = datetime.now(tz=UTC) + timedelta(days=1)
+    later = {} if via_openvtb else {"publicatiedatum": tomorrow.isoformat()}
+    ontvanger = f"urn:nld:brp:bsn:{bsn}"
+    bericht = make_bericht(
+        chain.env, chain.berichten, registry, ontvanger, berichtenbox=True, bijlagen=[bijlage], **later
+    )
+    clean_up_klantcontacten(openklant, registry, str(bericht["uuid"]))
+    if via_openvtb:
+        publish_bericht(chain.env, str(bericht["uuid"]))
+    return Published(bericht, bsn, adres)
+
+
+def only_partij(openklant: ApiClient, bsn: str) -> str:
+    """Return the uuid of the only partij with this BSN; fail when Open Klant has none or more."""
+    partijen = partijen_of(openklant, bsn)
+    if len(partijen) != 1:
+        msg = f"Open Klant has {len(partijen)} partijen with BSN {bsn}: {partijen}"
+        raise AssertionError(msg)
+    return partijen[0].rsplit("/", 1)[-1]
+
+
 def notify_request(env: Environment, channel: tuple[str, str], adres: str, template: str = "") -> JsonObject:
     """Return the mock server's record of OMC's Notify request to adres, with the template of OMC setting `template`.
 
@@ -139,17 +230,22 @@ def notify_request(env: Environment, channel: tuple[str, str], adres: str, templ
     return Callback(env, channel[0]).wait_for(is_wanted, timeout=MAIL_TIMEOUT, description=f"OMC {sent} to {adres}")
 
 
-def notify_bodies(env: Environment, channel: tuple[str, str], template: str) -> list[JsonObject]:
-    """Return the bodies of all OMC's Notify requests on the channel with the template of OMC setting `template`."""
-    template_id = env.variable("omc", template)
+def notify_bodies(env: Environment, channel: tuple[str, str], template: str = "") -> list[JsonObject]:
+    """Return the bodies of all OMC's Notify requests on the channel with the template of OMC setting `template`.
+
+    A Berichtenbox request has no template: leave `template` empty.
+    """
+    template_id = env.variable("omc", template) if template else None
     bodies = (section(entry, "body") for entry in Callback(env, channel[0]).received())
     return [body for body in bodies if body.get("template_id") == template_id]
 
 
-def confirm_delivery(http: requests.Session, env: Environment, sent: JsonObject, to: str, kind: str) -> None:
-    """POST Notify's delivery receipt "delivered" for the sent notification (a mock server record) to OMC.
+def confirm_delivery(  # noqa: PLR0913  # the receipt's fields
+    http: requests.Session, env: Environment, sent: JsonObject, to: str, kind: str, *, status: str = DELIVERED
+) -> None:
+    """POST Notify's delivery receipt with this status for the sent notification (a mock server record) to OMC.
 
-    kind: Notify's notification_type (email, sms, messagebox).
+    kind: Notify's notification_type (email, sms, messagebox, letter).
     """
     body = section(sent, "body")
     now = datetime.now(tz=UTC).isoformat()
@@ -157,7 +253,7 @@ def confirm_delivery(http: requests.Session, env: Environment, sent: JsonObject,
         "id": sent["id"],
         "reference": body["reference"],
         "to": to,
-        "status": "delivered",
+        "status": status,
         "created_at": now,
         "completed_at": now,
         "sent_at": now,
@@ -179,6 +275,71 @@ def clean_up_klantcontacten(openklant: ApiClient, registry: ResourceRegistry, ob
             delete_klantcontact_tree(openklant, str(section(item, "klantcontact").get("url")))
 
     registry.add(f"klantcontacten about {object_id}", delete)
+
+
+def is_about(body: JsonObject, object_id: str) -> bool:
+    """Return whether the reference of OMC's Notify request (base64 of gzipped JSON) names object_id."""
+    try:
+        reference = gzip.decompress(base64.b64decode(str(body.get("reference")))).decode()
+    except (ValueError, OSError):  # not base64 (binascii.Error), not gzip (BadGzipFile) or not UTF-8
+        return False
+    return object_id in reference
+
+
+def notify_request_about(env: Environment, path: str, object_id: str) -> JsonObject:
+    """Return the mock server's record of OMC's Notify request on path (LETTER, ...) whose reference names object_id."""
+    return Callback(env, path).wait_for(
+        lambda entry: is_about(section(entry, "body"), object_id),
+        timeout=MAIL_TIMEOUT,
+        description=f"OMC {path} about {object_id}",
+    )
+
+
+@dataclass(frozen=True)
+class OmcKlantcontact:
+    """A klantcontact OMC registered: its channel label and kanaal, outcome, text and whom it links."""
+
+    label: str
+    kanaal: str
+    gelukt: bool
+    verdere_actie: bool
+    inhoud: str
+    partijen: tuple[str, ...]
+    actoren: tuple[str, ...]
+
+
+def omc_klantcontacten(openklant: ApiClient, object_id: str, count: int) -> list[OmcKlantcontact]:
+    """Wait until OMC registered `count` klantcontacten about object_id (a bericht uuid); return them, oldest first.
+
+    label: the onderwerp's prefix in brackets, such as MOBB or "MOBB-fallback: Email".
+    """
+
+    def registered() -> list[JsonObject] | None:
+        found = onderwerpobjecten_about(openklant, object_id)
+        return found if len(found) >= count else None
+
+    about = wait_until(
+        registered,
+        timeout=MAIL_TIMEOUT,
+        description=f"{count} klantcontacten about {object_id} in Open Klant",
+    )
+    klantcontacten = [openklant.get(str(section(item, "klantcontact").get("url"))) for item in about]
+    klantcontacten.sort(key=lambda klantcontact: str(klantcontact.get("plaatsgevondenOp")))
+    return [_omc_klantcontact(openklant, klantcontact) for klantcontact in klantcontacten]
+
+
+def _omc_klantcontact(openklant: ApiClient, klantcontact: JsonObject) -> OmcKlantcontact:
+    onderwerp = str(klantcontact.get("onderwerp"))
+    betrokkenen = expanded(openklant, str(klantcontact["url"]), "hadBetrokkenen")
+    return OmcKlantcontact(
+        label=onderwerp[1 : onderwerp.find("]")] if onderwerp.startswith("[") else "",
+        kanaal=str(klantcontact.get("kanaal")),
+        gelukt=klantcontact.get("indicatieContactGelukt") is True,
+        verdere_actie=klantcontact.get("verdereActieOndernomen") is True,
+        inhoud=str(klantcontact.get("inhoud")),
+        partijen=tuple(str(section(betrokkene, "wasPartij").get("uuid")) for betrokkene in betrokkenen),
+        actoren=tuple(str(actor.get("uuid")) for actor in entries(klantcontact.get("hadBetrokkenActoren"))),
+    )
 
 
 def listen(http: requests.Session, env: Environment, body: object, issued: float | None = None) -> requests.Response:
