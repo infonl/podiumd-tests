@@ -94,10 +94,13 @@ TAKEN_PROFILE = f"{MIJN_SERVICES}aansluitprofielen/openvtb-taken-api/v0.1"
 
 
 @pytest.mark.requires("openzaak")
+@pytest.mark.parametrize(
+    ("endpoint", "soort"), [("urltaken", "urltaak"), ("formuliertaken", "formuliertaak")], ids=["extern", "standaard"]
+)
 @pytest.mark.source(
     EXTERNE_TAAK,
-    "The portal sets the taak to uitgevoerd with the gegevens the inwoner sent; the zaaksysteem reads them and sets"
-    " it to verwerkt.",
+    "Klantreis and Standaardformulier: the MijnOmgeving lists the inwoner's open taken, PATCHes the sent data with"
+    " status uitgevoerd; the zaakafhandelcomponent GETs the taak and sets it to verwerkt.",
 )
 @pytest.mark.source(
     f"{MIJN_SERVICES}scenarios/ontbrekende-informatie-aanleveren.md",
@@ -106,46 +109,51 @@ TAKEN_PROFILE = f"{MIJN_SERVICES}aansluitprofielen/openvtb-taken-api/v0.1"
 )
 @pytest.mark.scenario("""
     Given a zaak of an inwoner in Open Zaak
-    When the behandelaar asks the inwoner for missing information as a taak on that zaak
-    Then Open VTB lists the taak as the zaak's open taak, with every field Mijn Taken shows
+    When the behandelaar asks the inwoner for missing information as a taak on that zaak, by extern or standaard formulier
+    Then Open VTB lists the taak as the zaak's open taak and as the inwoner's open taak, with every field Mijn Taken shows
     When the portal reports the taak as uitgevoerd with the gegevens the inwoner sent
-    Then the zaak has no open taak left and the zaaksysteem reads the gegevens from the taak
+    Then neither the zaak nor the inwoner has an open taak left, and the zaaksysteem reads the gegevens from the taak
     When the zaaksysteem has processed the taak
-    Then the taak reads back as verwerkt, with the gegevens and its uitvraaglink
+    Then the taak reads back as verwerkt, with the gegevens and its formulier
 """)
 def test_taak_on_a_zaak_is_found_and_completed(
-    openvtb_taken: ApiClient, openzaak: ApiClient, test_zaaktype: JsonObject, registry: ResourceRegistry
+    openvtb_taken: ApiClient,
+    openzaak: ApiClient,
+    test_zaaktype: JsonObject,
+    registry: ResourceRegistry,
+    endpoint: str,
+    soort: str,
 ) -> None:
-    """A taak on a zaak's URN is listed by that URN while open; uitgevoerd with ontvangenGegevens, then verwerkt."""
+    """A taak is listed by its zaak's URN and its inwoner while open; uitgevoerd with ontvangenGegevens, then verwerkt."""
     urn = zaak_urn(make_zaak(openzaak, registry, str(test_zaaktype["url"])))
+    inwoner = f"urn:nld:brp:bsn:{random_bsn()}"
     created = make_taak(
         openvtb_taken,
         registry,
-        "urltaken",
+        endpoint,
         isGerelateerdAan=[{"urn": urn}],
-        isToegewezenAan=f"urn:nld:brp:bsn:{random_bsn()}",
+        isToegewezenAan=inwoner,
         handelingsPerspectief="informatie_geven",
         toelichting="Lever het ontbrekende bewijsstuk aan.",
     )
     taak = f"externetaken/{created['uuid']}"
 
-    def open_taken() -> list[object]:
-        return [
-            found["uuid"] for found in openvtb_taken.list("externetaken", {"isGerelateerdAan": urn, "status": "open"})
-        ]
+    def open_taken() -> list[list[object]]:
+        queries = ({"isGerelateerdAan": urn, "status": "open"}, {"isToegewezenAan": inwoner, "status": "open"})
+        return [[found["uuid"] for found in openvtb_taken.list("externetaken", query)] for query in queries]
 
     read = openvtb_taken.get(taak)
     assert [field for field in PROFILE_FIELDS if field not in read] == []
-    assert (read["taakSoort"], read["status"], read["isGerelateerdAan"]) == ("urltaak", "open", [{"urn": urn}])
-    assert open_taken() == [created["uuid"]]
+    assert (read["taakSoort"], read["status"], read["isGerelateerdAan"]) == (soort, "open", [{"urn": urn}])
+    assert open_taken() == [[created["uuid"]], [created["uuid"]]]
     gegevens = {"bewijsstuk": "ontvangen"}
     openvtb_taken.patch(taak, {"status": "uitgevoerd", "details": {"ontvangenGegevens": gegevens}})
-    assert open_taken() == []
+    assert open_taken() == [[], []]
     assert section(openvtb_taken.get(taak), "details")["ontvangenGegevens"] == gegevens
     openvtb_taken.patch(taak, {"status": "verwerkt"})
     read = openvtb_taken.get(taak)
     assert read["status"] == "verwerkt"
-    assert differences({**TAAK_DETAILS["urltaken"], "ontvangenGegevens": gegevens}, read["details"]) == []
+    assert differences({**TAAK_DETAILS[endpoint], "ontvangenGegevens": gegevens}, read["details"]) == []
 
 
 @pytest.mark.parametrize(("endpoint", "soort"), [("betaaltaken", "betaaltaak"), ("formuliertaken", "formuliertaak")])
@@ -310,13 +318,16 @@ def test_bericht_events_reach_open_notificaties_subscribers(  # the chain's clie
 @pytest.mark.parametrize(
     "statuses", [("uitgevoerd", "verwerkt"), ("niet_uitgevoerd", "verwerkt"), ("afgebroken",)], ids="-".join
 )
-@pytest.mark.source(EXTERNE_TAAK, "Events: the taak is registered, and each status change is announced.")
+@pytest.mark.source(
+    EXTERNE_TAAK,
+    "Events: Taak aangemaakt (open), Taak geüpdatet (uitgevoerd or afgebroken), Taak geüpdatet (verwerkt).",
+)
 @pytest.mark.scenario("""
     Given a subscriber in Open Notificaties to Open VTB's taak events
     When the zaaksysteem creates an externe taak
     Then the subscriber gets the event that the taak was registered
     When the taak changes status up to its final status
-    Then the subscriber gets the event of each status that announces one
+    Then the subscriber gets an event for each change to uitgevoerd, afgebroken or verwerkt
 """)
 def test_taak_events_reach_open_notificaties_subscribers(  # the chain's clients
     podiumd_env: Environment,
@@ -329,7 +340,7 @@ def test_taak_events_reach_open_notificaties_subscribers(  # the chain's clients
 ) -> None:
     """Open VTB sends externetaak-geregistreerd and externetaak-<status> for uitgevoerd, verwerkt and afgebroken.
 
-    Open VTB 0.2.0 announces no change to niet_uitgevoerd by a client; its beat announces an expired taak.
+    The refinement defines no event for a change to niet uitgevoerd; Open VTB 0.2.0 sends none.
     """
     need_bootstrap("infra-mock-server")
     expect_celery(podiumd_env)
