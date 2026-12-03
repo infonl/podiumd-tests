@@ -374,6 +374,90 @@ KNOWN_ERRORS = (
     KnownError(
         r"CredentialFactory properties to use the new namespace", "[zaakbrug-6] ff-common's legacy CredentialFactory"
     ),
+    KnownError(
+        r'"event": "Internal Server Error: /(\w+/)?api/v\d/|"code": 500, "request": "[A-Z]+ /(\w+/)?api/v\d/',
+        "repeats a ZGW API 500 whose api.uncaught_exception line names the cause",
+    ),
+    KnownError(
+        r'"event": "Internal Server Error: /500\.json"|views\.py\\", line \d+, in get\\n +raise self\.exception_cls\(\)',
+        "Open Zaak renders the page of a 500 whose own line names the cause",
+    ),
+    KnownError(r"^\s+Severity: ERROR$", "Npgsql repeats the severity of an exception whose fail: line is checked"),
+    KnownError(r"AttributeError: 'StatusType' object has no attribute 'catalogus'", "[open-zaak-5] a statustype URL"),
+    KnownError(r"Key \(zaaktype_id, statustypevolgnummer\)=", "[open-zaak-12] a duplicate statustype volgnummer"),
+    KnownError(
+        r"catalogi_roltype_zaaktype_id_omschrijving_\w+_uniq", "[open-zaak-22] a duplicate roltype omschrijving"
+    ),
+    KnownError(
+        r"Key \(identificatie, verantwoordelijke_organisatie\)=\(BESLUIT-", "[open-zaak-8] concurrent besluit creates"
+    ),
+    KnownError(r"ValueError: Cannot use None as a query value", "[open-zaak-10] an empty vertrouwelijkheidaanduiding"),
+    KnownError(
+        r"The base part of url http://openzaak\.invalid/",
+        "[open-zaak-6] the objectinformatieobject test names an object on an unknown host",
+    ),
+    KnownError(r"ZaakBesluit\.DoesNotExist", "[open-zaak-7] deleting a besluit of a zaak that holds a document"),
+    KnownError(r"Reverse for 'zaakeigenschap-detail'", "[open-zaak-15] expand=eigenschappen.eigenschap"),
+    KnownError(
+        r"RequestDataTooBig: Request body exceeded|DRC API implementation: 502 .*convertEnkelvoudigInformatieObjectToPDF",
+        "[zac-44] the converted PDF exceeds Open Zaak's request limit",
+    ),
+    KnownError(
+        r"Max retries exceeded with url: /webhook \(Caused by NameResolutionError\(.*\.example\.invalid",
+        "[open-notificaties-1] an abonnement with an unreachable callback",
+    ),
+    KnownError(
+        r"'NoneType' object has no attribute 'url'.*in process_review_response",
+        "[open-archiefbeheer-6] a review of a zaak deleted elsewhere",
+    ),
+    KnownError(
+        r'"plugin": "worldline", "event": "hosted_checkout_creation_failed"'
+        r'|Internal Server Error: /payment/[0-9a-f-]+/worldline/start|"request": "POST /payment/[0-9a-f-]+/worldline/start"',
+        "[open-formulieren-10] a payment start while Worldline is down",
+    ),
+    KnownError(r'"message":"SmartDocuments is disabled"', "[zac-53] document maken without SmartDocuments"),
+    KnownError(
+        r"Row was already updated or deleted by another transaction for entity \[nl\.info\.zac\.admin\.model\.",
+        "[zac-26] zaakafhandelparameters saved after another save",
+    ),
+    KnownError(
+        r'"message":"Cannot parse null string".*ZaakRestService","method":"terminateZaak"',
+        "[zac-31] afbreken without reden",
+    ),
+    KnownError(
+        r'"message":" : null".*NullFilteringReaderInterceptor', "[zac-28] an unknown vertrouwelijkheidaanduiding"
+    ),
+    KnownError(r"DetachedDocumentService\.create, parameter reason", "[zac-11] ontkoppelen without reden"),
+    KnownError(r"KVK nummer and vestigingsnummer are required", "[zac-27] a vestiging initiator without kvkNummer"),
+    KnownError(r"getBijlagen\(\.\.\.\) must not be null", "[zac-36] an inbox productaanvraag without bijlagen"),
+    KnownError(
+        r"Required field 'vertrouwelijkheidaanduiding' is missing|'ONBEKEND' is not a valid 'vertrouwelijkheidaanduiding'",
+        "the BPMN mail test sends a mail without a valid vertrouwelijkheidaanduiding",
+    ),
+    KnownError(
+        r'"message":"Unexpected failure while reindexing".*"exceptionType":"jakarta\.ws\.rs\.NotFoundException"',
+        "ZAC reindexes a zaak a test deleted",
+    ),
+    KnownError(
+        r"Failed to handle signalering event: \w+ ZAAK_OP_NAAM .*zaak \[invalid_choice\]",
+        "ZAC gets the notification of a rol of a zaak a test deleted",
+    ),
+    KnownError(
+        r'"filename": "ptest-[^"]*", .*"event": "Failed to upload document for zaak"',
+        "the refused upload test sends a document Open Zaak refuses",
+    ),
+    KnownError(
+        r'"reason": "different_owner", "event": "object_ownership_failure"',
+        "the objects prefill test opens a form with another person's object",
+    ),
+    KnownError(
+        r"Uncaught server error: jakarta\.ws\.rs\.WebApplicationException: Feature not enabled",
+        "the Keycloak features test asks for impersonation, which is off",
+    ),
+    KnownError(
+        r"java\.lang\.RuntimeException: org\.frankframework\.xml\.SaxException: exitState=ERROR",
+        "the Zaakbrug test sends a status at a datum that already has one",
+    ),
 )
 # Covers a tier run before this test; Loki on minikube answers a longer window too slowly.
 ERROR_WINDOW = "1h"
