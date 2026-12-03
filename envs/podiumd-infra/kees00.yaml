@@ -110,3 +110,7 @@ settings:
   zgw_client_id: formulier
   # Bootstrap's client for Open Zaak's Autorisaties API; it can grant itself any right, so never on an estate.
   zgw_autorisaties_client: true
+  # podiumd-infra's copy of accp-dimp's admin IP allowlist (NGF SnippetsFilter).
+  admin_allowlist_filter: keycloak-admin-allowlist
+  # NGF trusts X-Forwarded-For from the pod CIDR; an NL address, not on the allowlist.
+  admin_probe_address: 145.100.0.1
