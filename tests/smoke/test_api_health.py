@@ -123,9 +123,6 @@ def test_view_config_checks_pass(http: requests.Session, urls: dict[str, str], c
         assert problems == []
 
 
-RECENT_DELIVERIES = 20
-
-
 @pytest.mark.requires("cluster")
 @pytest.mark.source(
     "upstream maykinmedia/commonground-api-common vng_api_common/views.py",
@@ -135,16 +132,19 @@ RECENT_DELIVERIES = 20
     Given Open Notificaties is deployed
     When its abonnementen and its latest deliveries to its own callback are read
     Then it has an abonnement on kanaal autorisaties with its own callback
-    And its own callback accepted the latest deliveries
+    And its own callback accepted the latest delivery
 """)
 def test_open_notificaties_receives_autorisatie_changes(
     request: pytest.FixtureRequest, podiumd_env: Environment
 ) -> None:
-    """Open Notificaties' own abonnement on kanaal autorisaties exists and its latest deliveries got a 2xx."""
+    """Open Notificaties' own abonnement on kanaal autorisaties exists and its latest delivery got a 2xx.
+
+    Only the latest: refusals from before a fixed abonnement stay in the log until autorisaties change again.
+    """
     if "opennotificaties" not in deployed_components(podiumd_env.deployment_names):
         pytest.skip("Open Notificaties is not deployed")
     expect_autorisaties_abonnement(request, podiumd_env)
-    statuses = delivery_statuses(podiumd_env, CALLBACKS, kanaal="autorisaties", last=RECENT_DELIVERIES)
+    statuses = delivery_statuses(podiumd_env, CALLBACKS, kanaal="autorisaties", last=1)
     if not statuses:
         pytest.skip(
             "Open Notificaties logged no delivery on kanaal autorisaties: no autorisatie changed since the install,"
