@@ -157,7 +157,7 @@ def test_bericht_is_mailed_to_the_inwoner(
     expect_omc_5(request, podiumd_env)
     event = bericht_event(PUBLISHED, str(bericht["uuid"]))
     with symptom():
-        expect_outcome(listen(http, podiumd_env, event), HTTPStatus.ACCEPTED, "Digitale post (email) notification sent")
+        expect_outcome(listen(http, podiumd_env, event), HTTPStatus.CREATED, "Digitale post (email) notification sent")
     notify_request(podiumd_env, EMAIL, adres, "NOTIFY_TEMPLATEID_EMAIL_MESSAGEBOX")
 
 
