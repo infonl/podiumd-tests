@@ -25,8 +25,11 @@ from podiumd_tests.seed.openzaak import ZAKEN
 from podiumd_tests.seed.openzaak import link_document
 from podiumd_tests.seed.openzaak import make_document
 from podiumd_tests.seed.openzaak import make_rol
+from podiumd_tests.seed.openzaak import make_status
+from podiumd_tests.seed.openzaak import make_substatus
 from podiumd_tests.seed.openzaak import make_zaak
 from podiumd_tests.seed.openzaak import objectinformatieobjecten
+from podiumd_tests.sources import SUBSTATUS
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -39,6 +42,9 @@ pytestmark = [pytest.mark.component, pytest.mark.requires("openzaak")]
 
 
 @pytest.mark.source(
+    SUBSTATUS, "Applications add a substatus to a zaak if they have the rights; reading follows the zaak's rights."
+)
+@pytest.mark.source(
     "TA regression/13-va-filter-cross-component.spec.ts",
     "A zaakvertrouwelijke zaak made by ZAC must not be visible to an application with maximum vertrouwelijkheid openbaar.",
 )
@@ -48,22 +54,31 @@ pytestmark = [pytest.mark.component, pytest.mark.requires("openzaak")]
 )
 @pytest.mark.core
 @pytest.mark.scenario("""
-    Given a zaakvertrouwelijke zaak in Open Zaak with an initiator's BSN
-    When an API client with maximum vertrouwelijkheid openbaar searches and reads the zaak
+    Given a zaakvertrouwelijke zaak in Open Zaak with an initiator's BSN and a substatus
+    When an API client with maximum vertrouwelijkheid openbaar searches and reads the zaak and its substatussen
     Then the search by the initiator's BSN finds no zaak
-    And reading the zaak is refused
-    But the API client that made the zaak finds it
+    And reading the zaak and its substatus is refused, and its substatussen list is empty
+    And adding a substatus to the zaak is refused
+    But the API client that made the zaak finds it and its substatus
 """)
 def test_zaakvertrouwelijke_zaak_is_hidden_from_an_openbaar_client(
     openzaak: ApiClient, openzaak_openbaar: ApiClient, registry: ResourceRegistry, parts: ZaaktypeParts
 ) -> None:
-    """The openbaar client neither lists nor reads a zaakvertrouwelijke zaak; the writer does (TA reg-13, 23b)."""
+    """The openbaar client neither lists, reads nor adds to a zaakvertrouwelijke zaak; the writer does (TA reg-13, 23b)."""
     bsn = random_bsn()
     zaak = make_zaak(openzaak, registry, parts.zaaktype, vertrouwelijkheidaanduiding="zaakvertrouwelijk")
     make_rol(openzaak, registry, zaak, parts.roltypen["initiator"], inpBsn=bsn)
+    make_status(openzaak, zaak, str(parts.statustypen[0]["url"]))
+    substatus = make_substatus(openzaak, zaak, "Afspraak gemaakt voor meten van geluidsoverlast.")
     assert openzaak_openbaar.list(f"{ZAKEN}/zaken", {BSN_FILTER: bsn}) == []
     assert [z["url"] for z in openzaak.list(f"{ZAKEN}/zaken", {BSN_FILTER: bsn})] == [zaak["url"]]
     openzaak_openbaar.request("GET", str(zaak["url"]), *REFUSED, 404)
+    by_zaak = {"zaak": str(zaak["url"])}
+    assert openzaak_openbaar.list(f"{ZAKEN}/substatussen", by_zaak) == []
+    assert [s["url"] for s in openzaak.list(f"{ZAKEN}/substatussen", by_zaak)] == [substatus["url"]]
+    openzaak_openbaar.request("GET", str(substatus["url"]), *REFUSED, 404)
+    added = {"zaak": zaak["url"], "omschrijving": "ptest"}
+    openzaak_openbaar.request("POST", f"{ZAKEN}/substatussen", *REFUSED, json=added)
 
 
 @pytest.mark.source(
@@ -181,17 +196,18 @@ def test_bad_tokens_are_refused(openzaak: ApiClient, zgw_secret: str, token: Cal
 )
 @pytest.mark.scenario("""
     Given an API client that Open Zaak knows, without autorisaties
-    When it lists the zaken and creates a zaak
-    Then the list is refused or empty
+    When it lists the zaken and the substatussen and creates a zaak
+    Then each list is refused or empty
     And creating the zaak is refused
 """)
 def test_client_without_autorisaties(
     openzaak_noauth: ApiClient, registry: ResourceRegistry, parts: ZaaktypeParts
 ) -> None:
-    """A known client without autorisaties sees no zaken and cannot create one (TA reg-22d)."""
-    response = openzaak_noauth.request("GET", f"{ZAKEN}/zaken", 200, *REFUSED)
-    if response.status_code == 200:
-        assert response.json()["results"] == []
+    """A known client without autorisaties sees no zaken or substatussen and cannot create a zaak (TA reg-22d)."""
+    for resource in ("zaken", "substatussen"):
+        response = openzaak_noauth.request("GET", f"{ZAKEN}/{resource}", 200, *REFUSED)
+        if response.status_code == 200:
+            assert response.json()["results"] == []
     zaak = {
         "bronorganisatie": "000000000",
         "verantwoordelijkeOrganisatie": "000000000",

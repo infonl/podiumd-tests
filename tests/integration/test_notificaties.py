@@ -28,7 +28,9 @@ from podiumd_tests.seed.openzaak import link_document
 from podiumd_tests.seed.openzaak import make_document
 from podiumd_tests.seed.openzaak import make_rol
 from podiumd_tests.seed.openzaak import make_status
+from podiumd_tests.seed.openzaak import make_substatus
 from podiumd_tests.seed.openzaak import make_zaak
+from podiumd_tests.sources import SUBSTATUS
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -125,6 +127,7 @@ def test_every_subscriber_gets_the_notification(
     "TA regression/27-status-event-keten.spec.ts",
     "A subscriber on kanaal zaken gets both the zaak-create and the status-create event.",
 )
+@pytest.mark.source(SUBSTATUS, "Open Zaak announces a new substatus on kanaal zaken, so a portal can show it.")
 @pytest.mark.source(
     "TA regression/30-rol-event.spec.ts", "Adding a rol to a zaak publishes a rol-create event on kanaal zaken."
 )
@@ -140,7 +143,7 @@ def test_every_subscriber_gets_the_notification(
 )
 @pytest.mark.scenario("""
     Given a subscriber on kanaal zaken in Open Notificaties
-    When a zaak in Open Zaak gets a status, a rol, a change and a document, and loses the rol
+    When a zaak in Open Zaak gets a status, a substatus, a rol, a change and a document, and loses the rol
     Then the subscriber gets a notification of each change, naming the changed object
 """)
 def test_zaak_changes_are_notified_with_their_resource(
@@ -150,16 +153,18 @@ def test_zaak_changes_are_notified_with_their_resource(
     callback: Callback,
     parts: ZaaktypeParts,
 ) -> None:
-    """Status, rol, update, document link and rol removal of a zaak each reach kanaal zaken (TA reg-27, 30, 33, 34, 46)."""
+    """Status, substatus, rol, update, document link and rol removal each reach kanaal zaken (TA reg-27, 30, 33, 34, 46)."""
     make_abonnement(opennotificaties, registry, callback.url, "zaken", OWN)
     zaak = make_zaak(openzaak, registry, parts.zaaktype)
     status = make_status(openzaak, zaak, str(parts.statustypen[0]["url"]))
+    substatus = make_substatus(openzaak, zaak, registry.tagged("substatus"))
     rol = make_rol(openzaak, registry, zaak, parts.roltypen["initiator"], inpBsn="999990019")
     openzaak.patch(str(zaak["url"]), {"toelichting": registry.tagged("gewijzigd")})
     koppeling = link_document(openzaak, registry, zaak, make_document(openzaak, registry, parts.informatieobjecttype))
     openzaak.delete(str(rol["url"]))
     expected = [
         ("status", "create", status["url"]),
+        ("substatus", "create", substatus["url"]),
         ("rol", "create", rol["url"]),
         ("zaak", "partial_update", zaak["url"]),
         ("zaakinformatieobject", "create", koppeling["url"]),

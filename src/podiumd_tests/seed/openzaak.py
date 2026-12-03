@@ -265,6 +265,11 @@ def make_status(
     return openzaak.post(f"{ZAKEN}/statussen", status_body(zaak, statustype, toelichting, gezet))
 
 
+def make_substatus(openzaak: ApiClient, zaak: JsonObject, omschrijving: str, **fields: object) -> JsonObject:
+    """Create a substatus of a zaak; deleted with the zaak."""
+    return openzaak.post(f"{ZAKEN}/substatussen", {"zaak": zaak["url"], "omschrijving": omschrijving, **fields})
+
+
 def close_zaak(
     openzaak: ApiClient, zaak: JsonObject, parts: ZaaktypeParts, gezet: datetime | None = None
 ) -> JsonObject:

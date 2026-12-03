@@ -711,7 +711,7 @@ Steps, the scenario of `tests/integration/test_notificaties.py::test_every_subsc
 | [test_notificaties.py::test_object_is_notified_on_kanaal_objecten](../tests/integration/test_notificaties.py) | A new and a changed object reach kanaal objecten, the new one with its objecttype as kenmerk. | full |  |
 | [test_notificaties.py::test_open_zaak_test_notification_reaches_a_subscriber](../tests/integration/test_notificaties.py) | Open Zaak's send_test_notification publishes with its own credentials and Open Notificaties delivers it. | full |  |
 | [test_notificaties.py::test_partij_changes_are_notified](../tests/integration/test_notificaties.py) | Creating and changing a partij reach kanaal partijen (TA reg-37). | full |  |
-| [test_notificaties.py::test_zaak_changes_are_notified_with_their_resource](../tests/integration/test_notificaties.py) | Status, rol, update, document link and rol removal of a zaak each reach kanaal zaken (TA reg-27, 30, 33, 34, 46). | full |  |
+| [test_notificaties.py::test_zaak_changes_are_notified_with_their_resource](../tests/integration/test_notificaties.py) | Status, substatus, rol, update, document link and rol removal each reach kanaal zaken (TA reg-27, 30, 33, 34, 46). | full |  |
 
 ## Notifications and queued work survive an outage
 

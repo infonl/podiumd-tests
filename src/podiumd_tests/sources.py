@@ -66,6 +66,9 @@ EXTERNE_TAAK = (
     " https://platformvoordienstverlening.notion.site/1a178b5f40108010b86bfa36059eaf67"
 )
 
+# Origin of the PvD story of substatussen in the Zaken API.
+SUBSTATUS = "PvD Zaak & Substatus https://platformvoordienstverlening.notion.site/1a178b5f4db48068803ad9ff5e10420d"
+
 
 def sources(item: pytest.Item) -> list[str]:
     """Return the test's sources as "origin: reason", nearest marker first."""
