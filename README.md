@@ -67,16 +67,31 @@ setting `pytest_workers`).
 
 Tests delete the data they create, pass or fail; its names carry the run tag, so `sweep` finds what a crash left.
 
+```bash
+podiumd-tests run --env kees00 --tier full                                  # whole tier
+podiumd-tests run --env kees00 --tier full -- tests/integration/test_sso.py # one file
+podiumd-tests run --env kees00 --tier full -- -k admin_logout               # tests by name
+podiumd-tests run --env minikube --tier perf -- --perf-ramp 2,4,8           # load ramp
+```
+
 ### check-env
 
 Runs the tests marked `@pytest.mark.check_env(group, fix)` and doctor's checks in about five minutes, without
 bootstrap or lock, so also on smoke-only estates. Findings go to `findings.md` per owner: platform, certificates and
 outbound links, wiring, configuration data, test prerequisites.
 
+```bash
+podiumd-tests check-env --env test-dimp   # prints the findings; results/<YYYY-MM>/<run>/findings.md
+```
+
 ### standards
 
 Prints the workloads against the hosting standard checks (COMP numbers); `--output <file>` writes Markdown. The
 standards and results per component live in podiumd-known-issues, `hosting-standards/`.
+
+```bash
+podiumd-tests standards --env kees00 --output /tmp/kees00-standards.md
+```
 
 ### release-criteria
 
@@ -86,14 +101,33 @@ their severity in podiumd-known-issues (one lower when Mitigated; `mtp:` in the 
 Undecided (exit 2) when the counts cannot tell: an unknown id, a failure without id, runs of different chart
 versions. `--format md` writes a release note section.
 
+Pass the full and chaos runs of the candidate, by folder or run id; podiumd-known-issues is read from
+`../podiumd-known-issues` unless `--known-issues` says otherwise:
+
+```bash
+podiumd-tests release-criteria 2612030845ec48 26120312346a76            # run ids under results/
+podiumd-tests release-criteria results/2026-12/20261203-084545_kees00_full_2612030845ec48 \
+    results/2026-12/20261203-123449_kees00_chaos_26120312346a76 --format md > release-note.md
+```
+
 ### estate-profile
 
 The release gate: [docs/release-gate.md](docs/release-gate.md).
+
+```bash
+podiumd-tests --envs-dir ../podiumd-known-issues/estate-envs estate-profile export --env <estate> --out profile.yaml
+podiumd-tests estate-profile check --profile profile.yaml --target 4.11.0
+```
 
 ### lock
 
 `bootstrap`, `unbootstrap` and every tier except `smoke` hold the environment's lock: a Lease in the cluster, plus
 a lock file and an env ledger booking where the profile sets `lock_file` and `env_ledger`.
+
+```bash
+podiumd-tests lock --env kees00         # who holds the lock
+podiumd-tests lock break --env kees00   # remove a hold a crashed podiumd-tests run left
+```
 
 ## Bootstrap
 
@@ -106,12 +140,26 @@ renews credentials). A test whose step is missing skips and names it.
   Open Inwoner's CMS pages and settings, Open Notificaties and KISS kanalen. Each step stores the old state;
   `unbootstrap` restores it.
 
+```bash
+podiumd-tests bootstrap --env minikube                             # all steps
+podiumd-tests bootstrap --env kees00 --step openzaak-client        # one step
+podiumd-tests sweep --env kees00 --older-than 6h --dry-run         # what crashed runs left
+podiumd-tests seed-volume --env kees00 --scale perf                # perf tier volume data
+podiumd-tests unbootstrap --env minikube                           # remove everything bootstrap made
+```
+
 ## Environment profiles
 
 `envs/**/<name>.yaml`: kube context and namespace, allowed tiers, where each secret is read, `settings`, and the URLs
 that differ from the cluster's: a run adds the URL of each deployed component from the cluster's Ingresses and
 HTTPRoutes. Secrets are never stored there; a missing one skips its tests; `PODIUMD_TESTS_SECRET_<NAME>` overrides
 one. `env show <name>` prints a profile with each secret's source.
+
+```bash
+podiumd-tests env show kees00                                       # URLs, settings, secret sources
+podiumd-tests env init ontw-new --estate externals --context aks-blue-ontw-new   # draft a profile
+podiumd-tests env routes | sudo sh                                  # VPN routes (Linux, macOS)
+```
 
 Settings for the admin IP allowlist test:
 
