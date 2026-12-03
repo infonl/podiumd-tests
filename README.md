@@ -9,7 +9,7 @@ SSC Twente ExternalsPodiumD environment (ontw-*, test-*).
 
 Needs Python 3.12+, `kubectl` with a context for the environment, and for AKS `az` (logged in) and `kubelogin`.
 ExternalsPodiumD and admin pages behind an IP allowlist need the VPN; route their addresses through it with
-`podiumd-tests env routes | sudo sh`. The veraPDF tests need `verapdf` or Docker, else they skip.
+`podiumd-tests env routes | sudo sh` (Linux, macOS). The veraPDF tests need `verapdf` or Docker, else they skip.
 
 ```bash
 python3 -m venv .venv

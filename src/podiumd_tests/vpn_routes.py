@@ -8,9 +8,11 @@ from __future__ import annotations
 
 import ipaddress
 import itertools
+import platform
 import socket
 
 from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass
 from typing import TYPE_CHECKING
 from urllib.parse import urlsplit
 
@@ -87,28 +89,83 @@ def route_targets(
     return {address: targets[address] for address in ordered}, problems
 
 
-def tun_device(runner: Runner = run_process) -> str:
-    """Return the VPN's tun device: the only tun device with an IPv4 address."""
-    command = ["ip", "-o", "-4", "addr", "show"]
-    rows = [line.split() for line in run_checked(runner, command, 10).splitlines()]
-    names = [row[1] for row in rows if len(row) > 1]
-    devices = sorted({name for name in names if name.startswith("tun")})
+def _linux_devices(output: str) -> list[str]:
+    """Return the devices of `ip -o -4 addr show`: each line is one IPv4 address of a device."""
+    return [row[1] for row in map(str.split, output.splitlines()) if len(row) > 1]
+
+
+def _macos_devices(output: str) -> list[str]:
+    """Return the devices of `ifconfig` that have an IPv4 address (an indented `inet` line)."""
+    devices: list[str] = []
+    device = ""
+    for line in output.splitlines():
+        if line and not line[0].isspace():
+            device = line.split(":", 1)[0]
+        elif line.split()[:1] == ["inet"]:
+            devices.append(device)
+    return devices
+
+
+@dataclass(frozen=True)
+class RouteTool:
+    """How one operating system lists IPv4 devices and gets and adds a host route."""
+
+    addresses: tuple[str, ...]
+    devices: Callable[[str], list[str]]
+    prefix: str
+    route_get: tuple[str, ...]
+    device_word: str
+    add: str
+
+
+LINUX = RouteTool(
+    ("ip", "-o", "-4", "addr", "show"),
+    _linux_devices,
+    "tun",
+    ("ip", "-4", "route", "get"),
+    "dev",
+    "ip route replace {address}/32 dev {device}",
+)
+# macOS has utun devices of its own (iCloud, Back to My Mac); only the VPN's has an IPv4 address.
+MACOS = RouteTool(
+    ("ifconfig",),
+    _macos_devices,
+    "utun",
+    ("route", "-n", "get"),
+    "interface:",
+    "route -n add -host {address} -interface {device} || route -n change -host {address} -interface {device}",
+)
+
+
+def route_tool(system: str | None = None) -> RouteTool:
+    """Return the route commands of this operating system (platform.system())."""
+    return MACOS if (system or platform.system()) == "Darwin" else LINUX
+
+
+def tun_device(runner: Runner = run_process, tool: RouteTool = LINUX) -> str:
+    """Return the VPN's device: the only tun device with an IPv4 address."""
+    command = list(tool.addresses)
+    names = tool.devices(run_checked(runner, command, 10))
+    devices = sorted({name for name in names if name.startswith(tool.prefix)})
     if len(devices) != 1:
         found = ", ".join(devices) or "none"
-        raise ProcessError(command, f"expected one tun device with an IPv4 address, found {found}: is the VPN up?")
+        msg = f"expected one {tool.prefix} device with an IPv4 address, found {found}: is the VPN up?"
+        raise ProcessError(command, msg)
     return devices[0]
 
 
-def is_routed(runner: Runner, address: str, device: str) -> bool:
+def is_routed(runner: Runner, address: str, device: str, tool: RouteTool = LINUX) -> bool:
     """Whether the address already goes through the device."""
-    route = run_checked(runner, ["ip", "-4", "route", "get", address], 10).split()
-    return "dev" in route and route[route.index("dev") + 1] == device
+    route = run_checked(runner, [*tool.route_get, address], 10).split()
+    return tool.device_word in route and route[route.index(tool.device_word) + 1] == device
 
 
-def route_commands(targets: dict[str, str], device: str, runner: Runner = run_process) -> list[str]:
-    """`ip route replace` per address that does not go through the device yet, with its host as comment."""
+def route_commands(
+    targets: dict[str, str], device: str, runner: Runner = run_process, tool: RouteTool = LINUX
+) -> list[str]:
+    """Route command per address that does not go through the device yet, with its host as comment."""
     return [
-        f"ip route replace {address}/32 dev {device}  # {label}"
+        f"{tool.add.format(address=address, device=device)}  # {label}"
         for address, label in targets.items()
-        if not is_routed(runner, address, device)
+        if not is_routed(runner, address, device, tool)
     ]

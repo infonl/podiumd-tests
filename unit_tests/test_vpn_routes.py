@@ -70,7 +70,7 @@ def test_route_commands_skip_addresses_already_through_the_device(fake_runner):
 def test_env_routes_prints_the_commands(monkeypatch, capsys):
     monkeypatch.setattr(vpn_routes, "route_targets", lambda _profiles: ({"20.0.0.2": "ontw-x api"}, ["e: gone"]))
     monkeypatch.setattr(
-        vpn_routes, "route_commands", lambda _targets, device: [f"ip route replace 20.0.0.2/32 dev {device}"]
+        vpn_routes, "route_commands", lambda _targets, device, **_: [f"ip route replace 20.0.0.2/32 dev {device}"]
     )
     assert cli.main(["env", "routes", "--env", "minikube", "--device", "tun7"]) == cli.EXIT_OK
     out, err = capsys.readouterr()
@@ -80,9 +80,40 @@ def test_env_routes_prints_the_commands(monkeypatch, capsys):
 
 
 def test_env_routes_stops_without_a_vpn(monkeypatch, capsys):
-    def no_tun():
+    def no_tun(**_):
         raise ProcessError(["ip"], "found none")
 
     monkeypatch.setattr(vpn_routes, "tun_device", no_tun)
     assert cli.main(["env", "routes", "--env", "minikube"]) == cli.EXIT_CONFIG
     assert "found none" in capsys.readouterr().err
+
+
+IFCONFIG = """lo0: flags=8049<UP,LOOPBACK,RUNNING,MULTICAST> mtu 16384
+\tinet 127.0.0.1 netmask 0xff000000
+utun0: flags=8051<UP,POINTOPOINT,RUNNING,MULTICAST> mtu 1380
+\tinet6 fe80::1%utun0 prefixlen 64 scopeid 0xb
+utun4: flags=8051<UP,POINTOPOINT,RUNNING,MULTICAST> mtu 1400
+\tinet 10.101.33.3 --> 10.101.33.3 netmask 0xffffff80
+"""
+
+
+@pytest.mark.parametrize(("platform_name", "expected"), [("Darwin", vpn_routes.MACOS), ("Linux", vpn_routes.LINUX)])
+def test_route_tool_follows_the_operating_system(platform_name, expected):
+    assert vpn_routes.route_tool(platform_name) is expected
+
+
+def test_macos_device_is_the_utun_with_an_ipv4_address(fake_runner):
+    fake_runner.answers["ifconfig"] = (0, IFCONFIG)
+    assert vpn_routes.tun_device(fake_runner, vpn_routes.MACOS) == "utun4"
+
+
+def test_macos_route_commands_skip_addresses_already_through_the_device(fake_runner):
+    fake_runner.answers["get 10.0.0.9"] = (0, "   route to: 10.0.0.9\n  interface: utun4\n")
+    fake_runner.answers["get 20.0.0.2"] = (0, "   route to: default\n  interface: en0\n")
+    targets = {"10.0.0.9": "kees00 zac.kees.test", "20.0.0.2": "ontw-x api.x.azmk8s.io"}
+    assert vpn_routes.route_commands(targets, "utun4", fake_runner, vpn_routes.MACOS) == [
+        (
+            "route -n add -host 20.0.0.2 -interface utun4 || route -n change -host 20.0.0.2 -interface utun4"
+            "  # ontw-x api.x.azmk8s.io"
+        )
+    ]

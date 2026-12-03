@@ -150,16 +150,17 @@ def cmd_env_init(args: argparse.Namespace) -> int:
 
 
 def cmd_env_routes(args: argparse.Namespace) -> int:
-    """Print the `ip route` commands that send the profiles' VPN-only addresses through the VPN."""
+    """Print the route commands that send the profiles' VPN-only addresses through the VPN."""
     envs_dir = Path(args.envs_dir)
     profiles = [config.load_profile(name, envs_dir) for name in args.env or config.list_profiles(envs_dir)]
+    tool = vpn_routes.route_tool()
     try:
-        device = args.device or vpn_routes.tun_device()
+        device = args.device or vpn_routes.tun_device(tool=tool)
     except ProcessError as exc:
         print(exc, file=sys.stderr)
         return EXIT_CONFIG
     targets, problems = vpn_routes.route_targets(profiles)
-    commands = vpn_routes.route_commands(targets, device)
+    commands = vpn_routes.route_commands(targets, device, tool=tool)
     print("\n".join(commands) or f"# every address already goes through {device}")
     already = len(targets) - len(commands)
     print(f"{len(commands)} to route, {already} already through {device}", file=sys.stderr)
@@ -675,9 +676,11 @@ def _add_profile_commands(add_parser: _AddParser) -> None:
     show.add_argument("env", help="profile name")
     show.set_defaults(func=cmd_env_show)
     _add_env_init_command(env.add_parser)
-    routes = env.add_parser("routes", help="print the ip route commands for the VPN-only addresses; pipe to sudo sh")
+    routes = env.add_parser(
+        "routes", help="print the route commands (Linux, macOS) for the VPN-only addresses; pipe to sudo sh"
+    )
     routes.add_argument("--env", action="append", help="only this profile (repeatable; default: all)")
-    routes.add_argument("--device", help="VPN device (default: the only tun device)")
+    routes.add_argument("--device", help="VPN device (default: the only tun or utun device with an IPv4 address)")
     routes.set_defaults(func=cmd_env_routes)
 
 
