@@ -161,11 +161,9 @@ def _part_of_dam(zac: requests.Session, zac_url: str, soort: str) -> str:
     [
         "ADRES",
         "NUMMERAANDUIDING",
-        # Non-strict: a BAG mock that needs no Accept-Crs (minikube's bag-mock) hides it.
         pytest.param(
             "PAND",
             marks=pytest.mark.xfail(
-                strict=False,
                 raises=DefectSymptomError,
                 reason="[open-zaak-23] Open Zaak 1.31.1 validates a zaakobject's pand URL with a GET without"
                 " Accept-Crs; the BAG answers 412, so linking a pand fails with 400; not yet reported upstream",
