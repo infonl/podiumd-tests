@@ -296,6 +296,8 @@ def test_every_component_reports_rate_errors_and_duration(grafana: Grafana, podi
 
 # Error lines that are no finding. The tests cause most of them: refused requests, data a test deleted before a
 # component handled its notification, and components the continuity tests stop (while_disrupted).
+# A 500's django.request line shares no id with the api.uncaught_exception line that names its cause, so each known
+# issue names the paths of its own 500s; a 500 raised outside DRF's handler logs only the django.request line.
 KNOWN_ERRORS = (
     KnownError(r'"status": 4\d\d, "invalid_params"', "vng-api-common logs each refused request (4xx) at level error"),
     KnownError(r'"event": "invalid_jwt_signature"', "the authorisation tests send forged ZGW tokens"),
@@ -354,7 +356,8 @@ KNOWN_ERRORS = (
     ),
     KnownError(
         r"datamodel_(notificati_abonnement_id|scheduledn_sub_id)_\w+_fk|Internal Server Error: /api/v1/abonnement/"
-        r'|"code": 500, "request": "DELETE /api/v1/abonnement/|scheduled_notification_does_not_exist'
+        r'|"code": 500, "request": "(DELETE /api/v1/abonnement/|POST /api/v1/notificaties")'
+        r'|Internal Server Error: /api/v1/notificaties"|scheduled_notification_does_not_exist'
         r"|send_to_sub\[\S+\] raised unexpected: DatabaseError|Save with update_fields did not affect any rows",
         "[open-notificaties-2] an abonnement deleted while Open Notificaties delivers to it",
     ),
@@ -375,35 +378,51 @@ KNOWN_ERRORS = (
         r"CredentialFactory properties to use the new namespace", "[zaakbrug-6] ff-common's legacy CredentialFactory"
     ),
     KnownError(
-        r'"event": "Internal Server Error: /(\w+/)?api/v\d/|"code": 500, "request": "[A-Z]+ /(\w+/)?api/v\d/',
-        "repeats a ZGW API 500 whose api.uncaught_exception line names the cause",
-    ),
-    KnownError(
         r'"event": "Internal Server Error: /500\.json"|views\.py\\", line \d+, in get\\n +raise self\.exception_cls\(\)',
         "Open Zaak renders the page of a 500 whose own line names the cause",
     ),
     KnownError(r"^\s+Severity: ERROR$", "Npgsql repeats the severity of an exception whose fail: line is checked"),
-    KnownError(r"AttributeError: 'StatusType' object has no attribute 'catalogus'", "[open-zaak-5] a statustype URL"),
-    KnownError(r"Key \(zaaktype_id, statustypevolgnummer\)=", "[open-zaak-12] a duplicate statustype volgnummer"),
     KnownError(
-        r"catalogi_roltype_zaaktype_id_omschrijving_\w+_uniq", "[open-zaak-22] a duplicate roltype omschrijving"
+        r"AttributeError: 'StatusType' object has no attribute 'catalogus'"
+        r'|"event": "Internal Server Error: /(besluiten/api/v1/besluiten|zaken/api/v1/zaken)"',
+        "[open-zaak-5] a statustype URL",
     ),
     KnownError(
-        r"Key \(identificatie, verantwoordelijke_organisatie\)=\(BESLUIT-", "[open-zaak-8] concurrent besluit creates"
+        r'Key \(zaaktype_id, statustypevolgnummer\)=|"event": "Internal Server Error: /catalogi/api/v1/statustypen"',
+        "[open-zaak-12] a duplicate statustype volgnummer",
     ),
-    KnownError(r"ValueError: Cannot use None as a query value", "[open-zaak-10] an empty vertrouwelijkheidaanduiding"),
     KnownError(
-        r"The base part of url http://openzaak\.invalid/",
+        r'catalogi_roltype_zaaktype_id_omschrijving_\w+_uniq|"event": "Internal Server Error: /catalogi/api/v1/roltypen"',
+        "[open-zaak-22] a duplicate roltype omschrijving",
+    ),
+    KnownError(
+        r"Key \(identificatie, verantwoordelijke_organisatie\)=\(BESLUIT-"
+        r'|"event": "Internal Server Error: /besluiten/api/v1/besluiten"',
+        "[open-zaak-8] concurrent besluit creates",
+    ),
+    KnownError(
+        r"ValueError: Cannot use None as a query value"
+        r'|"event": "Internal Server Error: /documenten/api/v1/enkelvoudiginformatieobjecten"',
+        "[open-zaak-10] an empty vertrouwelijkheidaanduiding",
+    ),
+    KnownError(
+        r"The base part of url http://openzaak\.invalid/"
+        r'|"event": "Internal Server Error: /documenten/api/v1/objectinformatieobjecten"',
         "[open-zaak-6] the objectinformatieobject test names an object on an unknown host",
     ),
-    KnownError(r"ZaakBesluit\.DoesNotExist", "[open-zaak-7] deleting a besluit of a zaak that holds a document"),
+    KnownError(
+        r'ZaakBesluit\.DoesNotExist|"event": "Internal Server Error: /besluiten/api/v1/besluiten/[0-9a-f-]+"',
+        "[open-zaak-7] deleting a besluit of a zaak that holds a document",
+    ),
     KnownError(r"Reverse for 'zaakeigenschap-detail'", "[open-zaak-15] expand=eigenschappen.eigenschap"),
     KnownError(
-        r"RequestDataTooBig: Request body exceeded|DRC API implementation: 502 .*convertEnkelvoudigInformatieObjectToPDF",
+        r"RequestDataTooBig: Request body exceeded|DRC API implementation: 502 .*convertEnkelvoudigInformatieObjectToPDF"
+        r'|"event": "Internal Server Error: /documenten/api/v1/enkelvoudiginformatieobjecten/[0-9a-f-]+"',
         "[zac-44] the converted PDF exceeds Open Zaak's request limit",
     ),
     KnownError(
-        r"Max retries exceeded with url: /webhook \(Caused by NameResolutionError\(.*\.example\.invalid",
+        r"Max retries exceeded with url: /webhook \(Caused by NameResolutionError\(.*\.example\.invalid"
+        r'|"event": "Internal Server Error: /api/v1/abonnement"|"code": 500, "request": "POST /api/v1/abonnement"',
         "[open-notificaties-1] an abonnement with an unreachable callback",
     ),
     KnownError(
