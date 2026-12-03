@@ -82,6 +82,7 @@ markers = [
     "scenario(text): the test as a Gherkin scenario, lines starting with Given, When, Then, And or But",
     "check_env(group, fix): read-only check of `podiumd-tests check-env`; group of check_env.GROUPS, fix for its finding",
     "flow(name): the chain across components the module's tests follow; a name of flows.FLOWS (docs/flows.md)",
+    "provokes_errors(*components): makes the components log error lines on purpose; the log check explains them while it runs",
 ]
 
 [tool.coverage.run]

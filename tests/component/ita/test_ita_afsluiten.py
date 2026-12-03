@@ -92,6 +92,7 @@ def test_closing_a_contactverzoek_moves_it_to_mijn_historie(
     assert internetaak["uuid"] in uuids(my_internetaken(ita, urls["ita"], afgerond=True))
 
 
+@pytest.mark.provokes_errors("ita")
 @pytest.mark.xfail(
     strict=True,
     reason="[ita-5] ITA 3.3.4 closes a contactverzoek with an empty informatie (KlantcontactRequest.Inhoud is optional; "

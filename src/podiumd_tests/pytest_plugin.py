@@ -654,8 +654,10 @@ def pytest_runtest_makereport(
 
 def pytest_configure(config: pytest.Config) -> None:
     """Register the progress file of --podiumd-progress; the xdist controller writes it, not the workers."""
+    if hasattr(config, "workerinput"):
+        return
     path = config.getoption("--podiumd-progress")
-    if path and not hasattr(config, "workerinput"):
+    if path:
         config.pluginmanager.register(Progress(Path(str(path))), "podiumd-progress")
 
 

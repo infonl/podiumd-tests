@@ -15,6 +15,7 @@ from typing import cast
 
 import pytest
 
+from podiumd_tests import provoked
 from podiumd_tests.components import COMPONENTS
 from podiumd_tests.components import deployed_components
 from podiumd_tests.grafana import LOKI_LAG
@@ -396,7 +397,7 @@ KNOWN_ERRORS = (
         "[open-zaak-22] a duplicate roltype omschrijving",
     ),
     KnownError(
-        r"Key \(identificatie, bronorganisatie\)=\(\S+\) already exists",
+        r"Key \(identificatie, bronorganisatie\)=\([^)]+\) already exists",
         "[open-zaak-24] concurrent creates of zaken with one identificatie",
     ),
     KnownError(
@@ -490,6 +491,23 @@ KNOWN_ERRORS = (
         r"java\.lang\.RuntimeException: org\.frankframework\.xml\.SaxException: exitState=ERROR",
         "the Zaakbrug test sends a status at a datum that already has one",
     ),
+    # Lines with only a logger name, the same for a refusal and a 500: explained only while a test provokes them.
+    KnownError(
+        r"^fail: (InterneTaakAfhandeling\.Web\.Server\.\S+|Microsoft\.AspNetCore\.Diagnostics\.ExceptionHandlerMiddleware"
+        r"|Microsoft\.EntityFrameworkCore\.(Update|Database\.Command))\[\d+\]\s*$",
+        "[ita-7] ITA logs a refused request at level error",
+        while_provoked="ita",
+    ),
+    KnownError(
+        r"^fail: Microsoft\.EntityFrameworkCore\.Database\.Command\[20102\]\s*$",
+        "[pabc-2] PABC logs the foreign key's refusal of a domain delete at level error",
+        while_provoked="pabc",
+    ),
+    KnownError(
+        r"^fail: WebQueries\.(BRP\.KeycloakTokenService|MOBB\.MessageBoxScenarioImplementation)\[\d+\]\s*$",
+        "[omc-6] OMC's letter fallback without Keycloak and BRP settings",
+        while_provoked="omc",
+    ),
 )
 # Covers a tier run before this test; Loki on minikube answers a longer window too slowly.
 ERROR_WINDOW = "1h"
@@ -501,6 +519,7 @@ ERROR_WINDOW = "1h"
     When the lines at level error or worse are read through Grafana
     Then each is a known issue or noise the tests cause
     And errors of a stopped component count as noise only while the environment was booked as disrupted
+    And errors a test provokes on purpose count as noise only while that test ran
 """)
 def test_logs_have_no_unexpected_errors(grafana: Grafana, podiumd_env: Environment) -> None:
     """Loki has no error line of the last ERROR_WINDOW that KNOWN_ERRORS leaves unexplained."""
@@ -508,5 +527,8 @@ def test_logs_have_no_unexpected_errors(grafana: Grafana, podiumd_env: Environme
         pytest.skip("no loki datasource (metrics without logging)")
     # None until env-ledger.py has `status --json`: the while_disrupted errors then explain lines at any time.
     disruptions = disruptive_windows(podiumd_env)
-    found = unexpected_errors(grafana, podiumd_env.namespaces, KNOWN_ERRORS, ERROR_WINDOW, disruptions)
+    windows = provoked.windows(provoked.windows_file(podiumd_env.profile.name), datetime.now(UTC))
+    found = unexpected_errors(
+        grafana, podiumd_env.namespaces, KNOWN_ERRORS, ERROR_WINDOW, disruptions, provoked=windows
+    )
     assert not found, "\n".join([f"unexpected error lines in Loki, last {ERROR_WINDOW}:", *found])

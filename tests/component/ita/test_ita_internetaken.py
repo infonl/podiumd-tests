@@ -262,6 +262,7 @@ def _guarded_calls(taak: JsonObject) -> dict[str, _Call]:
     }
 
 
+@pytest.mark.provokes_errors("ita")
 @pytest.mark.parametrize("action", ["assign to self", "notitie", "forward", "link a zaak", "register a contactmoment"])
 @pytest.mark.source(
     f"{ITA_E2E}/Contactverzoek/ContactverzoekScenarios.cs",

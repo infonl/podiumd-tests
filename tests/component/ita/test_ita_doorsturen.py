@@ -162,6 +162,7 @@ def test_forward_to_a_medewerker_mails_one_party(  # fixtures and parameters
     assert search(mailpit, f"to:{quoted(mailbox(other))}") == []
 
 
+@pytest.mark.provokes_errors("ita")
 @pytest.mark.parametrize("soort", ["Afdeling", "Groep"])
 @pytest.mark.source(
     f"{ITA_E2E}/ContactverzoekDoorsturenGroepsmailboxScenarios.cs",
@@ -190,6 +191,7 @@ def test_forward_without_any_mailbox_is_refused(  # fixtures
     assert _assigned(openklant, internetaak) == []
 
 
+@pytest.mark.provokes_errors("ita")
 @pytest.mark.parametrize("target", ["medewerker only", "afdeling and groep"])
 @pytest.mark.source(
     f"{ITA_E2E}/ContactverzoekDoorsturenScenarios.cs",

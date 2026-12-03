@@ -130,6 +130,7 @@ def test_detail_names_the_klant_of_a_bsn_partij(
     assert detail.get("klantNaam")
 
 
+@pytest.mark.provokes_errors("ita")
 @pytest.mark.source(
     f"{ITA_E2E}/KlantcontactZoekenScenarios.cs",
     "A klantcontactnummer that led to several contactverzoeken gives the generic error.",

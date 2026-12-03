@@ -333,3 +333,27 @@ def test_errors_of_a_disruption_are_explained_without_ledger_answer(fake_http, m
 
 def test_loki_time_is_in_nanoseconds():
     assert loki_time(datetime(1970, 1, 1, 0, 0, 1, 500000, tzinfo=UTC)) == "1500000000"
+
+
+PROVOKED = [KnownError("connect", "[ita-7] ...", while_provoked="ita")]
+
+
+def test_provoked_errors_count_only_outside_their_tests(fake_http, monkeypatch):
+    grafana = grafana_with(fake_http({"/api/datasources": (200, DATASOURCES)}))
+    now = datetime.now(UTC)
+    during, after = now - timedelta(minutes=50), now - timedelta(minutes=10)
+    loki_honouring(grafana, monkeypatch, [during, after])
+    windows = {"ita": [(now - timedelta(minutes=55), now - timedelta(minutes=45))]}
+    assert unexpected_errors(grafana, ["podiumd"], PROVOKED, "1h", provoked=windows) == [f"podiumd/nginx 1x: {STOPPED}"]
+
+
+def test_provoked_errors_count_everywhere_without_windows(fake_http, monkeypatch):
+    grafana = grafana_with(fake_http({"/api/datasources": (200, DATASOURCES)}))
+    loki_honouring(grafana, monkeypatch, [datetime.now(UTC) - timedelta(minutes=10)])
+    assert unexpected_errors(grafana, ["podiumd"], PROVOKED, "1h") == [f"podiumd/nginx 1x: {STOPPED}"]
+
+
+def test_timing_names_the_windows():
+    assert KnownError("x", "y").timing == ""
+    assert KnownError("x", "y", while_disrupted=True).timing == "disrupted"
+    assert KnownError("x", "y", while_provoked="omc").timing == "provoked:omc"

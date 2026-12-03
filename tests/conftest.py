@@ -40,7 +40,7 @@ if TYPE_CHECKING:
     from podiumd_tests.seed.openzaak import ZaaktypeParts
     from podiumd_tests.seed.registry import ResourceRegistry
 
-pytest_plugins = ["podiumd_tests.pytest_plugin", "podiumd_tests.ita"]
+pytest_plugins = ["podiumd_tests.pytest_plugin", "podiumd_tests.ita", "podiumd_tests.provoked"]
 
 
 # pytest-playwright's own fixtures, extended here: a conftest overrides a plugin's fixture.

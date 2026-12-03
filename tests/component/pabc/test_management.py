@@ -170,6 +170,7 @@ def test_zac_is_a_registered_application(pabc: requests.Session, urls: dict[str,
     assert any("zac" in n or "zaakafhandel" in n for n in found), found
 
 
+@pytest.mark.provokes_errors("pabc")
 @pytest.mark.source(
     "podiumd-tests",
     "ZAC team's regression scenarios before PodiumD 4.10 (docs/research/zac-scenario-gaps.md, autorisatie-iam):"

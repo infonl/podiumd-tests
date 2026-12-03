@@ -199,6 +199,7 @@ def expect_celery(env: Environment) -> None:
         pytest.fail(failure)
 
 
+@pytest.mark.provokes_errors("omc")
 @pytest.mark.requires("opennotificaties")
 @pytest.mark.source(*SOURCE_IN_3501)
 @pytest.mark.scenario("""

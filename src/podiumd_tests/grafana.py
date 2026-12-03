@@ -27,6 +27,7 @@ from podiumd_tests.wait import parse_duration
 
 if TYPE_CHECKING:
     from collections.abc import Iterable
+    from collections.abc import Mapping
     from collections.abc import Sequence
 
     import requests
@@ -320,6 +321,15 @@ class KnownError:
     reason: str
     # Explains only lines logged during a disruptive booking of the environment, when the env ledger is known.
     while_disrupted: bool = False
+    # Explains only lines logged while a test marked provokes_errors(<this component>) ran (provoked.windows).
+    while_provoked: str = ""
+
+    @property
+    def timing(self) -> str:
+        """Return the windows that limit this error: "disrupted", "provoked:<component>", or "" for none."""
+        if self.while_disrupted:
+            return "disrupted"
+        return f"provoked:{self.while_provoked}" if self.while_provoked else ""
 
 
 def error_lines_query(namespaces: Iterable[str], known: Iterable[KnownError]) -> str:
@@ -329,27 +339,34 @@ def error_lines_query(namespaces: Iterable[str], known: Iterable[KnownError]) ->
     return f"{selector} |~ `{ERROR_LINE}` !~ `{LOWER_LEVEL}`{ignored}"
 
 
-def unexpected_errors(
+def unexpected_errors(  # noqa: PLR0913  # the query and its two kinds of windows
     grafana: Grafana,
     namespaces: Sequence[str],
     known: Sequence[KnownError],
     window: str,
     disruptions: Sequence[tuple[datetime, datetime]] | None = None,
+    *,
+    provoked: Mapping[str, Sequence[tuple[datetime, datetime]]] | None = None,
 ) -> list[str]:
     """Return the error lines Loki has of the last window that no known error matches, summarised by error_summary.
 
-    A known error with while_disrupted explains only lines inside one of the disruptions; with disruptions None, all.
+    A known error with a timing explains only lines inside its windows: while_disrupted those of disruptions (None:
+    all lines), while_provoked those of provoked for its component (none: no line).
     """
     now = datetime.now(UTC)
     since = now - parse_duration(window)
     results = loki_lines(grafana, error_lines_query(namespaces, known), since, now)
-    timed = [error for error in known if error.while_disrupted]
-    if timed and disruptions is not None:
-        # The lines of those errors, from the stretches of the window outside every disruption.
-        untimed = [error for error in known if not error.while_disrupted]
-        either = "|".join(f"(?:{error.pattern})" for error in timed)
-        query = f"{error_lines_query(namespaces, untimed)} |~ `{either}`"
-        for start, end in outside(disruptions, since, now):
+    spans: dict[str, Sequence[tuple[datetime, datetime]] | None] = {"disrupted": disruptions}
+    spans.update({f"provoked:{component}": found for component, found in (provoked or {}).items()})
+    for timing in sorted({error.timing for error in known if error.timing}):
+        allowed = spans.get(timing, ())
+        if allowed is None:
+            continue
+        # The lines of these errors, from the stretches of the window outside their windows.
+        either = "|".join(f"(?:{error.pattern})" for error in known if error.timing == timing)
+        others = [error for error in known if error.timing != timing]
+        query = f"{error_lines_query(namespaces, others)} |~ `{either}`"
+        for start, end in outside(allowed, since, now):
             results.extend(loki_lines(grafana, query, start, end))
     return error_summary({"data": {"result": results}})
 

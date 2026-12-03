@@ -50,6 +50,7 @@ def fixture_closed_taak(openklant: ApiClient, internetaak: JsonObject) -> JsonOb
     return close_internetaak(openklant, internetaak)
 
 
+@pytest.mark.provokes_errors("ita")
 @pytest.mark.source(
     f"{E2E}/AlleContactverzoeken/AlleContactverzoekenAccessScenarios.cs",
     "A beheerder opens Alle contactverzoeken; a medewerker without the beheerder role is blocked.",
@@ -100,6 +101,7 @@ def test_alle_contactverzoeken_lists_only_open_ones(  # fixtures
     assert listed[str(open_taak["uuid"])].get("urgentie") == {"status": "error", "label": "24u verlopen"}
 
 
+@pytest.mark.provokes_errors("ita")
 @pytest.mark.source(
     f"{E2E}/Contactverzoek/HeropenContactverzoekScenarios.cs",
     "A beheerder reopens a closed contactverzoek with a reason; confirming without a reason is not possible.",
@@ -134,6 +136,7 @@ def test_beheerder_reopens_a_closed_contactverzoek(
     assert ITA_BEHEERDER.attributes["samaccountname"][0] in str(laatste.get("uitgevoerdDoor")), laatste
 
 
+@pytest.mark.provokes_errors("ita")
 @pytest.mark.source(
     f"{E2E}/Kanaal/Kanaal.cs",
     "A beheerder adds, edits and deletes a kanaal; a duplicate name is refused; a KCC user cannot manage kanalen.",

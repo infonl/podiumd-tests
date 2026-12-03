@@ -82,6 +82,7 @@ def _zaken_of(openklant: ApiClient, taak: JsonObject) -> list[str]:
     ]
 
 
+@pytest.mark.provokes_errors("ita")
 @pytest.mark.source(
     f"{ITA_E2E}/ContactverzoekScenarios.cs",
     "A zaak is linked to a contactverzoek by its zaaknummer; an unknown one is refused; a second zaak replaces the first.",
@@ -203,6 +204,7 @@ def test_logboek_lists_each_action(  # fixtures
     ]
 
 
+@pytest.mark.provokes_errors("ita")
 @pytest.mark.xfail(
     strict=True,
     reason="[ita-3] ITA 3.3.4 marks koppel-zaak [AllowAnonymous]: without a login it links the zaak and returns the "
