@@ -60,6 +60,12 @@ CENTRAAL_VERZENDEN = (
     "PvD Testplan Centraal Verzenden https://platformvoordienstverlening.notion.site/26178b5f40748074e9bc4e1121fb77fe8"
 )
 
+# Origin of the PvD werkgroep's refinement of the externe taak: its status model, taak soorten and events.
+EXTERNE_TAAK = (
+    "PvD Werkgroep: refinement externe Taak"
+    " https://platformvoordienstverlening.notion.site/1a178b5f40108010b86bfa36059eaf67"
+)
+
 
 def sources(item: pytest.Item) -> list[str]:
     """Return the test's sources as "origin: reason", nearest marker first."""

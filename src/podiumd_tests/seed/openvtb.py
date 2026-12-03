@@ -35,6 +35,35 @@ TAAK_DETAILS: dict[str, JsonObject] = {
     },
 }
 
+# The werkgroep's status model of an externe taak (PvD refinement externe Taak): the statuses each status may change
+# to; afgebroken and verwerkt are final.
+TAAK_STATUS_CHANGES: dict[str, tuple[str, ...]] = {
+    "open": ("uitgevoerd", "niet_uitgevoerd", "afgebroken"),
+    "uitgevoerd": ("verwerkt",),
+    "niet_uitgevoerd": ("verwerkt",),
+    "afgebroken": (),
+    "verwerkt": (),
+}
+
+
+def status_changes(*, allowed: bool) -> list[tuple[str, str]]:
+    """Return the (from, to) status changes the status model allows, or those it refuses."""
+    return [
+        (old, new)
+        for old, allowed_new in TAAK_STATUS_CHANGES.items()
+        for new in TAAK_STATUS_CHANGES
+        if new != old and (new in allowed_new) == allowed
+    ]
+
+
+def statuses_to(status: str) -> list[str]:
+    """Return the allowed status changes that bring an open taak to status, in order."""
+    for old, allowed_new in TAAK_STATUS_CHANGES.items():
+        if status in allowed_new:
+            return [*statuses_to(old), status]
+    return []
+
+
 # The fields of an externe taak the Open VTB Taken aansluitprofiel (raadpleegTaak) maps to the Interactie API.
 PROFILE_FIELDS = (
     "uuid",
@@ -128,6 +157,9 @@ OPENVTB_BEAT = "openvtb-beat"
 # The type prefix of Open VTB's bericht CloudEvents and the beat task that publishes due berichten.
 BERICHT_EVENTS = "nl.overheid.berichten."
 PUBLISH_TASK = "openvtb.components.berichten.tasks.send_berichten_events"
+# The type prefix of Open VTB's taak CloudEvents and the beat task that sends herinnerd and verlopen of open taken.
+TAAK_EVENTS = "nl.overheid.taken."
+TAAK_EVENTS_TASK = "openvtb.components.taken.tasks.send_taak_events"
 # Open VTB's own pages: the admin of every API's models, each API's index page and the Berichten API's schema.
 ADMIN_MODELS = (
     "berichten/bericht",
@@ -211,6 +243,24 @@ def publish_bericht(env: Environment, bericht: str) -> None:
         f"pk = Bericht.objects.get(uuid={bericht!r}).pk\n"
         "send_bericht.delay(pk)\n"
         "mark_as_published.delay([pk])"
+    )
+    _shell(env, code)
+
+
+def expire_taak(env: Environment, taak: str) -> None:
+    """Expire an open taak (uuid) past its handelingstermijn now, as Open VTB's beat task send_taak_events does.
+
+    Only this taak; the shell fails when the taak is not open, not due or already expired.
+    """
+    code = (
+        "from datetime import date\n"
+        "from celery import chord\n"
+        "from openvtb.components.taken.constants import StatusTaak\n"
+        "from openvtb.components.taken.models import ExterneTaak\n"
+        "from openvtb.components.taken.tasks import mark_expired_sent, send_taak_expired\n"
+        f"pk = ExterneTaak.objects.get(uuid={taak!r}, status=StatusTaak.OPEN,"
+        " einddatum_handelings_termijn__lte=date.today(), is_handelings_termijn_verzonden=False).pk\n"
+        "chord([send_taak_expired.s(pk)])(mark_expired_sent.s())"
     )
     _shell(env, code)
 

@@ -7,9 +7,12 @@ from typing import TYPE_CHECKING
 
 import pytest
 
+from podiumd_tests.defects import DefectSymptomError
+from podiumd_tests.defects import symptom
 from podiumd_tests.json_data import differences
 from podiumd_tests.json_data import section
 from podiumd_tests.mock_server import Callback
+from podiumd_tests.mock_server import cloudevent
 from podiumd_tests.responses import invalid_names
 from podiumd_tests.seed.openklant import random_bsn
 from podiumd_tests.seed.opennotificaties import make_cloudevent_abonnement
@@ -17,16 +20,24 @@ from podiumd_tests.seed.openvtb import BERICHT_EVENTS
 from podiumd_tests.seed.openvtb import PROFILE_FIELDS
 from podiumd_tests.seed.openvtb import PUBLISH_TASK
 from podiumd_tests.seed.openvtb import TAAK_DETAILS
+from podiumd_tests.seed.openvtb import TAAK_EVENTS
+from podiumd_tests.seed.openvtb import TAAK_EVENTS_TASK
 from podiumd_tests.seed.openvtb import enabled_schedules
+from podiumd_tests.seed.openvtb import expire_taak
 from podiumd_tests.seed.openvtb import make_bericht
 from podiumd_tests.seed.openvtb import make_taak
 from podiumd_tests.seed.openvtb import missing_celery
 from podiumd_tests.seed.openvtb import page_statuses
 from podiumd_tests.seed.openvtb import publish_bericht
+from podiumd_tests.seed.openvtb import status_changes
+from podiumd_tests.seed.openvtb import statuses_to
 from podiumd_tests.seed.openvtb import taak_body
 from podiumd_tests.seed.openvtb import without
 from podiumd_tests.seed.openvtb import zaak_urn
 from podiumd_tests.seed.openzaak import make_zaak
+from podiumd_tests.seed.openzaak import today
+from podiumd_tests.sources import EXTERNE_TAAK
+from podiumd_tests.wait import wait_until
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -84,6 +95,11 @@ TAKEN_PROFILE = f"{MIJN_SERVICES}aansluitprofielen/openvtb-taken-api/v0.1"
 
 @pytest.mark.requires("openzaak")
 @pytest.mark.source(
+    EXTERNE_TAAK,
+    "The portal sets the taak to uitgevoerd with the gegevens the inwoner sent; the zaaksysteem reads them and sets"
+    " it to verwerkt.",
+)
+@pytest.mark.source(
     f"{MIJN_SERVICES}scenarios/ontbrekende-informatie-aanleveren.md",
     "Scenario 'Ontbrekende informatie aanleveren' and the Open VTB Taken aansluitprofiel at API level: no PodiumD"
     " portal shows Open VTB taken yet.",
@@ -92,13 +108,15 @@ TAKEN_PROFILE = f"{MIJN_SERVICES}aansluitprofielen/openvtb-taken-api/v0.1"
     Given a zaak of an inwoner in Open Zaak
     When the behandelaar asks the inwoner for missing information as a taak on that zaak
     Then Open VTB lists the taak as the zaak's open taak, with every field Mijn Taken shows
-    When the inwoner has done the taak and the behandelaar has processed it
-    Then the zaak has no open taak left and the taak reads back as verwerkt
+    When the portal reports the taak as uitgevoerd with the gegevens the inwoner sent
+    Then the zaak has no open taak left and the zaaksysteem reads the gegevens from the taak
+    When the zaaksysteem has processed the taak
+    Then the taak reads back as verwerkt, with the gegevens and its uitvraaglink
 """)
 def test_taak_on_a_zaak_is_found_and_completed(
     openvtb_taken: ApiClient, openzaak: ApiClient, test_zaaktype: JsonObject, registry: ResourceRegistry
 ) -> None:
-    """An externe taak related to a zaak's URN is listed by that URN while open, and moves to uitgevoerd and verwerkt."""
+    """A taak on a zaak's URN is listed by that URN while open; uitgevoerd with ontvangenGegevens, then verwerkt."""
     urn = zaak_urn(make_zaak(openzaak, registry, str(test_zaaktype["url"])))
     created = make_taak(
         openvtb_taken,
@@ -120,10 +138,14 @@ def test_taak_on_a_zaak_is_found_and_completed(
     assert [field for field in PROFILE_FIELDS if field not in read] == []
     assert (read["taakSoort"], read["status"], read["isGerelateerdAan"]) == ("urltaak", "open", [{"urn": urn}])
     assert open_taken() == [created["uuid"]]
-    openvtb_taken.patch(taak, {"status": "uitgevoerd"})
+    gegevens = {"bewijsstuk": "ontvangen"}
+    openvtb_taken.patch(taak, {"status": "uitgevoerd", "details": {"ontvangenGegevens": gegevens}})
     assert open_taken() == []
+    assert section(openvtb_taken.get(taak), "details")["ontvangenGegevens"] == gegevens
     openvtb_taken.patch(taak, {"status": "verwerkt"})
-    assert openvtb_taken.get(taak)["status"] == "verwerkt"
+    read = openvtb_taken.get(taak)
+    assert read["status"] == "verwerkt"
+    assert differences({**TAAK_DETAILS["urltaken"], "ontvangenGegevens": gegevens}, read["details"]) == []
 
 
 @pytest.mark.parametrize(("endpoint", "soort"), [("betaaltaken", "betaaltaak"), ("formuliertaken", "formuliertaak")])
@@ -168,6 +190,55 @@ def test_taak_without_a_required_field_is_refused(
     assert any(name.endswith(field) for name in invalid_names(response)), response.text
 
 
+def taak_with_status(taken: ApiClient, registry: ResourceRegistry, status: str) -> str:
+    """Create a url-taak and bring it to status by allowed changes; its path."""
+    taak = f"externetaken/{make_taak(taken, registry, 'urltaken')['uuid']}"
+    for step in statuses_to(status):
+        taken.patch(taak, {"status": step})
+    return taak
+
+
+@pytest.mark.parametrize(("old", "new"), status_changes(allowed=True))
+@pytest.mark.source(EXTERNE_TAAK, "Status model: open, uitgevoerd, niet uitgevoerd, afgebroken and verwerkt.")
+@pytest.mark.scenario("""
+    Given an externe taak in a status
+    When a client changes it to a status the status model allows next
+    Then Open VTB accepts the change and the taak reads back in the new status
+""")
+def test_taak_status_change_allowed_by_the_status_model(
+    openvtb_taken: ApiClient, registry: ResourceRegistry, old: str, new: str
+) -> None:
+    """A status change the status model allows answers 200 and reads back."""
+    taak = taak_with_status(openvtb_taken, registry, old)
+    openvtb_taken.patch(taak, {"status": new})
+    assert openvtb_taken.get(taak)["status"] == new
+
+
+@pytest.mark.xfail(
+    strict=True,
+    raises=DefectSymptomError,
+    reason="[open-vtb-1] Open VTB 0.2.0 accepts every status change of an externe taak (200), also out of afgebroken"
+    " and verwerkt; not yet reported upstream",
+)
+@pytest.mark.parametrize(("old", "new"), status_changes(allowed=False))
+@pytest.mark.source(
+    EXTERNE_TAAK, "Status model: afgebroken and verwerkt are final; only uitgevoerd and niet uitgevoerd go to verwerkt."
+)
+@pytest.mark.scenario("""
+    Given an externe taak in a status
+    When a client changes it to a status the status model does not allow next
+    Then Open VTB refuses the change as a bad request and the taak keeps its status
+""")
+def test_taak_status_change_refused_by_the_status_model(
+    openvtb_taken: ApiClient, registry: ResourceRegistry, old: str, new: str
+) -> None:
+    """A status change the status model does not allow answers 400 and leaves the status."""
+    taak = taak_with_status(openvtb_taken, registry, old)
+    with symptom():
+        openvtb_taken.request("PATCH", taak, HTTPStatus.BAD_REQUEST, json={"status": new})
+    assert openvtb_taken.get(taak)["status"] == old
+
+
 @pytest.mark.source(
     "podiumd-tests", "Component coverage of Open VTB 4.10 berichten: a bericht created against a berichttype."
 )
@@ -190,6 +261,11 @@ SOURCE_IN_3501 = (
     "Jira IN-3501",
     "Open VTB's Celery worker and beat send its bericht CloudEvents through Open Notificaties.",
 )
+
+
+def wait_for_event(callback: Callback, event_type: str, subject: str) -> None:
+    """Wait until the callback got the CloudEvent of this type about subject."""
+    callback.wait_for(cloudevent(event_type, subject), timeout=EVENT_TIMEOUT, description=f"{event_type} {subject}")
 
 
 def expect_celery(env: Environment) -> None:
@@ -224,31 +300,105 @@ def test_bericht_events_reach_open_notificaties_subscribers(  # the chain's clie
     make_cloudevent_abonnement(opennotificaties, registry, callback.url, BERICHT_EVENTS)
     bericht = make_bericht(podiumd_env, openvtb_berichten, registry, f"urn:nld:brp:bsn:{random_bsn()}")
     uuid = str(bericht["uuid"])
-
-    def event(kind: str) -> Callable[[JsonObject], bool]:
-        def is_wanted(entry: JsonObject) -> bool:
-            body = section(entry, "body")
-            return body.get("type") == f"{BERICHT_EVENTS}{kind}" and body.get("subject") == uuid
-
-        return is_wanted
-
-    callback.wait_for(
-        event("bericht-geregistreerd"), timeout=EVENT_TIMEOUT, description=f"bericht-geregistreerd {uuid}"
-    )
+    wait_for_event(callback, f"{BERICHT_EVENTS}bericht-geregistreerd", uuid)
     publish_bericht(podiumd_env, uuid)
-    callback.wait_for(event("bericht-gepubliceerd"), timeout=EVENT_TIMEOUT, description=f"bericht-gepubliceerd {uuid}")
+    wait_for_event(callback, f"{BERICHT_EVENTS}bericht-gepubliceerd", uuid)
 
 
-@pytest.mark.source(*SOURCE_IN_3501)
+@pytest.mark.provokes_errors("omc")
+@pytest.mark.requires("opennotificaties")
+@pytest.mark.parametrize(
+    "statuses", [("uitgevoerd", "verwerkt"), ("niet_uitgevoerd", "verwerkt"), ("afgebroken",)], ids="-".join
+)
+@pytest.mark.source(EXTERNE_TAAK, "Events: the taak is registered, and each status change is announced.")
+@pytest.mark.scenario("""
+    Given a subscriber in Open Notificaties to Open VTB's taak events
+    When the zaaksysteem creates an externe taak
+    Then the subscriber gets the event that the taak was registered
+    When the taak changes status up to its final status
+    Then the subscriber gets the event of each status that announces one
+""")
+def test_taak_events_reach_open_notificaties_subscribers(  # the chain's clients
+    podiumd_env: Environment,
+    need_bootstrap: Callable[..., None],
+    run_tag: str,
+    openvtb_taken: ApiClient,
+    opennotificaties: ApiClient,
+    registry: ResourceRegistry,
+    statuses: tuple[str, ...],
+) -> None:
+    """Open VTB sends externetaak-geregistreerd and externetaak-<status> for uitgevoerd, verwerkt and afgebroken.
+
+    Open VTB 0.2.0 announces no change to niet_uitgevoerd by a client; its beat announces an expired taak.
+    """
+    need_bootstrap("infra-mock-server")
+    expect_celery(podiumd_env)
+    callback = Callback.new(podiumd_env, run_tag)
+    make_cloudevent_abonnement(opennotificaties, registry, callback.url, TAAK_EVENTS)
+    uuid = str(make_taak(openvtb_taken, registry, "urltaken")["uuid"])
+    wait_for_event(callback, f"{TAAK_EVENTS}externetaak-geregistreerd", uuid)
+    for status in statuses:
+        openvtb_taken.patch(f"externetaken/{uuid}", {"status": status})
+        if status != "niet_uitgevoerd":
+            wait_for_event(callback, f"{TAAK_EVENTS}externetaak-{status}", uuid)
+
+
+@pytest.mark.provokes_errors("omc")
+@pytest.mark.requires("opennotificaties")
+@pytest.mark.source(EXTERNE_TAAK, "Status model: an open taak whose handelingstermijn has passed is niet uitgevoerd.")
+@pytest.mark.scenario("""
+    Given a subscriber in Open Notificaties to Open VTB's taak events
+    And an open externe taak whose handelingstermijn ends today
+    When Open VTB's beat looks for expired taken
+    Then the taak is niet uitgevoerd and the subscriber gets the event that the taak has expired
+    And the zaaksysteem can still process the taak
+""")
+def test_expired_taak_is_niet_uitgevoerd(  # the chain's clients
+    podiumd_env: Environment,
+    need_bootstrap: Callable[..., None],
+    run_tag: str,
+    openvtb_taken: ApiClient,
+    opennotificaties: ApiClient,
+    registry: ResourceRegistry,
+) -> None:
+    """The expiry of send_taak_events sets an open taak past its einddatumHandelingsTermijn to niet_uitgevoerd."""
+    need_bootstrap("infra-mock-server")
+    expect_celery(podiumd_env)
+    callback = Callback.new(podiumd_env, run_tag)
+    make_cloudevent_abonnement(opennotificaties, registry, callback.url, TAAK_EVENTS)
+    uuid = str(make_taak(openvtb_taken, registry, "urltaken", einddatumHandelingsTermijn=today())["uuid"])
+    taak = f"externetaken/{uuid}"
+    expire_taak(podiumd_env, uuid)
+    wait_for_event(callback, f"{TAAK_EVENTS}externetaak-verlopen", uuid)
+    wait_until(
+        lambda: openvtb_taken.get(taak)["status"] == "niet_uitgevoerd",
+        timeout=EVENT_TIMEOUT,
+        description=f"taak {uuid} niet_uitgevoerd",
+    )
+    openvtb_taken.patch(taak, {"status": "verwerkt"})
+
+
+@pytest.mark.parametrize(
+    "task",
+    [
+        pytest.param(PUBLISH_TASK, marks=pytest.mark.source(*SOURCE_IN_3501), id="berichten"),
+        pytest.param(
+            TAAK_EVENTS_TASK,
+            marks=pytest.mark.source(EXTERNE_TAAK, "Events herinnerd and verlopen of open taken."),
+            id="taken",
+        ),
+    ],
+)
 @pytest.mark.scenario("""
     Given Open VTB with its worker and beat
     When the beat looks at its schedule
-    Then it publishes the berichten whose publicatiedatum has passed, on a schedule that is switched on
+    Then a schedule that is switched on publishes due berichten
+    And a schedule that is switched on announces open taken due for a herinnering or expired
 """)
-def test_due_berichten_are_published_on_a_schedule(podiumd_env: Environment) -> None:
-    """Open VTB's beat has an enabled periodic task send_berichten_events."""
+def test_due_events_are_sent_on_a_schedule(podiumd_env: Environment, task: str) -> None:
+    """Open VTB's beat has an enabled periodic task for the task (send_berichten_events, send_taak_events)."""
     expect_celery(podiumd_env)
-    assert enabled_schedules(podiumd_env, PUBLISH_TASK), "Open VTB has no enabled periodic task send_berichten_events"
+    assert enabled_schedules(podiumd_env, task), f"Open VTB has no enabled periodic task {task}"
 
 
 @pytest.mark.source("podiumd-tests", "Component coverage of Open VTB: its admin, index and schema pages.")

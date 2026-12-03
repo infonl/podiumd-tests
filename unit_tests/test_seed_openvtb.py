@@ -48,3 +48,29 @@ def test_page_statuses_are_the_snippets_answer(env_factory, fake_runner):
     deployments(fake_runner)
     fake_runner.answers["exec -i deploy/openvtb"] = (0, 'PTEST_VALUE={"/admin/": 200}\n')
     assert openvtb.page_statuses(env_factory()) == {"/admin/": 200}
+
+
+def test_status_changes_split_the_status_model():
+    allowed = openvtb.status_changes(allowed=True)
+    refused = openvtb.status_changes(allowed=False)
+    assert ("open", "uitgevoerd") in allowed
+    assert ("niet_uitgevoerd", "verwerkt") in allowed
+    assert ("open", "verwerkt") in refused
+    assert ("afgebroken", "open") in refused
+    assert len(allowed) + len(refused) == 5 * 4
+    assert not set(allowed) & set(refused)
+
+
+def test_statuses_to_walks_from_open():
+    assert openvtb.statuses_to("open") == []
+    assert openvtb.statuses_to("afgebroken") == ["afgebroken"]
+    assert openvtb.statuses_to("verwerkt") == ["uitgevoerd", "verwerkt"]
+
+
+def test_expire_taak_expires_only_that_due_open_taak(env_factory, fake_runner):
+    deployments(fake_runner)
+    fake_runner.answers["exec -i deploy/openvtb"] = (0, "")
+    openvtb.expire_taak(env_factory(), "t-1")
+    code = next(stdin for stdin in fake_runner.stdins if stdin and "send_taak_expired" in stdin)
+    assert "uuid='t-1', status=StatusTaak.OPEN" in code
+    assert "chord([send_taak_expired.s(pk)])(mark_expired_sent.s())" in code
