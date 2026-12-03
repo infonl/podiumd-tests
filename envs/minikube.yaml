@@ -17,32 +17,7 @@ access:
     configmap: podiumd-ca
     key: ca-bundle.pem
 urls:
-  zac: https://zac.local
-  keycloak: https://keycloak.local
-  keycloak-admin: https://keycloak-admin.local
-  openzaak: https://openzaak.local
-  openklant: https://openklant.local
-  pabc: https://pabc.local
-  kiss: https://contact.local
-  ita: https://ita.local
-  objecten: https://objecten.local
-  objecttypen: https://objecttypen.local
-  openbeheer: https://openbeheer.local
-  referentielijsten: https://referentielijsten.local
-  opennotificaties: https://opennotificaties.local
-  openarchiefbeheer: https://openarchiefbeheer-ui.local
-  openformulieren: https://openformulieren-nginx.local
-  openinwoner: https://openinwoner.local
-  grafana: https://grafana.local
-  mailpit: https://mailpit.local
-  api-proxy: https://api-proxy.local
-  omc: https://omc.local
-  openvtb: https://openvtb.local
-  zaakbrug: https://zaakbrug.local
-  zgw-office-addin: https://office-addin.local
-  # podiumd-minikube profile frankgateway (on with --full).
-  openbao: https://openbao.local
-  inway: https://inway.local
+  # The other components' URLs come from the cluster's Ingresses and HTTPRoutes.
   # No ingress, as on ExternalsPodiumD: reached through a port-forward.
   frankgateway: http://frankgateway-outway.podiumd.svc.cluster.local:9080
 secrets:

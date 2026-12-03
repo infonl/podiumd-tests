@@ -118,11 +118,13 @@ def cmd_env_list(args: argparse.Namespace) -> int:
 
 def cmd_env_show(args: argparse.Namespace) -> int:
     """Show one profile."""
-    profile = _load(args)
+    env = _environment(_load(args))
+    profile = env.profile
     print(f"{profile.name} ({profile.estate}) context={profile.kube.context} namespace={profile.kube.namespace}")
     print(f"allowed tiers: {', '.join(profile.allowed_tiers)}")
+    print("urls (cluster: found in the cluster's Ingresses and HTTPRoutes):")
     for component, url in sorted(profile.urls.items()):
-        print(f"  {component:20} {url}")
+        print(f"  {component:20} {url}{' (cluster)' if component in env.detected_urls else ''}")
     print("secrets (a missing one skips its tests; PODIUMD_TESTS_SECRET_<NAME> overrides):")
     for name, spec in sorted(profile.secrets.items()):
         options = sorted(spec.options.items())
@@ -230,7 +232,7 @@ def cmd_estate_export(args: argparse.Namespace) -> int:
     """Write or print the environment's estate profile."""
     if not _is_duration(args.since, "--since"):
         return EXIT_CONFIG
-    env = Environment(_load(args))
+    env = _environment(_load(args))
     _write_or_print(estate_profile.dump(estate_profile.export(env, args.since)), args.out)
     return EXIT_OK
 
@@ -267,7 +269,7 @@ def _estate_envs(args: argparse.Namespace) -> list[str]:
 def _estate_row(name: str, args: argparse.Namespace, out: Path) -> tuple[str, int]:
     """Export and check one environment into out/<name>/; return its README row and exit code."""
     try:
-        profile = estate_profile.export(Environment(config.load_profile(name, Path(args.envs_dir))), args.since)
+        profile = estate_profile.export(_environment(config.load_profile(name, Path(args.envs_dir))), args.since)
     except (config.ProfileError, ProcessError) as exc:
         return f"| {name} | unknown | error: {estate_profile.reason(exc)} |", EXIT_CONFIG
     findings = release_rules.evaluate(profile, _target(args.target))
@@ -281,7 +283,7 @@ def _estate_row(name: str, args: argparse.Namespace, out: Path) -> tuple[str, in
 
 def _settings_env(args: argparse.Namespace) -> Environment | None:
     """Return the environment apply and restore may change, or None after printing why not."""
-    env = Environment(_load(args))
+    env = _environment(_load(args))
     reason = estate_settings.refusal(env.profile)
     if reason:
         print(f"refused: {reason}", file=sys.stderr)
