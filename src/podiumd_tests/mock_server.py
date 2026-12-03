@@ -108,6 +108,16 @@ def notification(kanaal: str, resource: str, actie: str, hoofd: object) -> Calla
     return lambda entry: _about(entry) == (kanaal, resource, actie, hoofd)
 
 
+def cloudevent(event_type: str, subject: str) -> Callable[[JsonObject], bool]:
+    """Return a match of received entries: a CloudEvent of this type about subject."""
+
+    def is_match(entry: JsonObject) -> bool:
+        body = section(entry, "body")
+        return (body.get("type"), body.get("subject")) == (event_type, subject)
+
+    return is_match
+
+
 @dataclass(frozen=True)
 class Callback:
     """One test's callback path on the mock server."""

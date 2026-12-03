@@ -183,3 +183,10 @@ def test_hosted_checkout_of_a_merchant_that_is_down_gets_503(tmp_path):
     handler.send_json = lambda status, body: sent.append((status, body))
     handler.do_POST()
     assert [status for status, _ in sent] == [503]
+
+
+def test_cloudevent_matches_type_and_subject():
+    match = mock_server.cloudevent("nl.overheid.taken.externetaak-verwerkt", "t-1")
+    entry = {"body": {"type": "nl.overheid.taken.externetaak-verwerkt", "subject": "t-1"}}
+    other = {"body": {"type": "nl.overheid.taken.externetaak-verwerkt", "subject": "t-2"}}
+    assert [match(entry), match(other), match({})] == [True, False, False]

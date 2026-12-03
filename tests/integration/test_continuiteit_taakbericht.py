@@ -23,7 +23,7 @@ from podiumd_tests.celery_broker import lose_task
 from podiumd_tests.celery_broker import worker_stopped
 from podiumd_tests.defects import DefectSymptomError
 from podiumd_tests.defects import symptom
-from podiumd_tests.json_data import section
+from podiumd_tests.mock_server import cloudevent
 from podiumd_tests.pytest_plugin import requiring
 from podiumd_tests.seed.objecten import make_object
 from podiumd_tests.seed.objecten import objecttype_url
@@ -140,13 +140,8 @@ def bericht_cloudevent(request: pytest.FixtureRequest) -> Work:
     berichten: ApiClient = request.getfixturevalue("openvtb_berichten")
     env: Environment = request.getfixturevalue("podiumd_env")
     uuid = str(make_bericht(env, berichten, registry, f"urn:nld:brp:bsn:{random_bsn()}")["uuid"])
-    event = f"{BERICHT_EVENTS}bericht-geregistreerd"
-
-    def is_done() -> bool:
-        bodies = [section(entry, "body") for entry in callback.received()]
-        return any(body.get("type") == event and body.get("subject") == uuid for body in bodies)
-
-    return Work(uuid, is_done)
+    match = cloudevent(f"{BERICHT_EVENTS}bericht-geregistreerd", uuid)
+    return Work(uuid, lambda: any(map(match, callback.received())))
 
 
 def delivery(request: pytest.FixtureRequest) -> Work:
