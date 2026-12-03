@@ -16,8 +16,7 @@ the estates. minikube's `bag-mock` answers 200 without the header and hides it.
 
 1. Let `bag-mock` answer 412 to a request for a resource with a geometry (panden, verblijfsobjecten, ...) without
    `Accept-Crs`, as the LVBAG does.
-2. Add the same workaround as kees00 to minikube's BAG route (Frank!Gateway outway apiproxy-bag, or the api-proxy):
-   set `Accept-Crs: epsg:28992` when the request has none (podiumd-infra's serverless-pre-function, or the api-proxy
-   map helm-charts is asked to add).
+2. No route workaround in minikube's values: Kees wants a generic fix in the podiumd chart (asked from helm-charts);
+   minikube gets it with the chart.
 
-With 1 alone, `test_bag_object_is_linked_once_and_unlinked[PAND]` shows the defect on minikube; with 1 and 2 it passes.
+With 1, `test_bag_object_is_linked_once_and_unlinked[PAND]` shows the defect on minikube until the chart fix is deployed.
