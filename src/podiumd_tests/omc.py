@@ -71,6 +71,9 @@ EVERY = "*"
 # inwoner without a Berichtenbox abonnement is not documented.
 DELIVERED = "delivered"
 PERMANENT_FAILURE = "permanent-failure"
+# Notify's status for an inwoner without a Berichtenbox abonnement is not yet recorded (Testplan Centraal Verzenden,
+# T08: "de exacte terugmelding vastleggen"); OMC 2.4.2 handles every failure status alike.
+NO_ABONNEMENT = PERMANENT_FAILURE
 # The brief a Berichtenbox bericht carries as bijlage.
 BRIEF = "%PDF-1.4\n1 0 obj << /Type /Catalog >> endobj\ntrailer << /Root 1 0 R >>\n%%EOF\n"
 # The bronorganisatie of a bijlage that names no document.
@@ -326,6 +329,16 @@ def omc_klantcontacten(openklant: ApiClient, object_id: str, count: int) -> list
     klantcontacten = [openklant.get(str(section(item, "klantcontact").get("url"))) for item in about]
     klantcontacten.sort(key=lambda klantcontact: str(klantcontact.get("plaatsgevondenOp")))
     return [_omc_klantcontact(openklant, klantcontact) for klantcontact in klantcontacten]
+
+
+def omc_klantcontacten_with(openklant: ApiClient, object_id: str, label: str) -> list[OmcKlantcontact]:
+    """Wait until OMC registered a klantcontact with the label about object_id; return all of them, oldest first."""
+
+    def labelled() -> list[OmcKlantcontact] | None:
+        found = omc_klantcontacten(openklant, object_id, 1)
+        return found if any(klantcontact.label == label for klantcontact in found) else None
+
+    return wait_until(labelled, timeout=MAIL_TIMEOUT, description=f"a {label} klantcontact about {object_id}")
 
 
 def _omc_klantcontact(openklant: ApiClient, klantcontact: JsonObject) -> OmcKlantcontact:

@@ -15,9 +15,11 @@ from typing import TYPE_CHECKING
 
 import pytest
 
+from podiumd_tests import omc
 from podiumd_tests.bootstrap.omc import is_reading_openvtb
 from podiumd_tests.bootstrap.omc import notify_mock_missing
 from podiumd_tests.bootstrap.omc import omc_actor_missing
+from podiumd_tests.defects import DefectSymptomError
 from podiumd_tests.defects import symptom
 from podiumd_tests.json_data import entries
 from podiumd_tests.json_data import section
@@ -28,8 +30,6 @@ from podiumd_tests.omc import DELIVERED
 from podiumd_tests.omc import EMAIL
 from podiumd_tests.omc import LETTER
 from podiumd_tests.omc import MESSAGEBOX
-from podiumd_tests.omc import OMC_LISTEN
-from podiumd_tests.omc import OMC_READS_NEW_OPENVTB
 from podiumd_tests.omc import PERMANENT_FAILURE
 from podiumd_tests.omc import BerichtenboxChain
 from podiumd_tests.omc import OmcKlantcontact
@@ -67,7 +67,7 @@ pytestmark = [
     pytest.mark.integration,
     pytest.mark.flow("omc-bericht"),
     pytest.mark.requires("omc", "openvtb", "cluster"),
-    pytest.mark.xdist_group(OMC_LISTEN),
+    pytest.mark.xdist_group(omc.OMC_LISTEN),
     pytest.mark.source(
         "upstream Worth-NL/NotifyNL-OMC omc-notify.gitbook.io",
         "Bericht ontvangen: OMC forwards a published Open VTB bericht to a citizen, by e-mail when not to MijnOverheid.",
@@ -87,7 +87,7 @@ def expect_omc_5(request: pytest.FixtureRequest, env: Environment) -> None:
         request,
         env,
         "omc",
-        lambda version: version < OMC_READS_NEW_OPENVTB,
+        lambda version: version < omc.OMC_READS_NEW_OPENVTB,
         reason="[omc-5] OMC before 2.3.2 requires mijnOverheidBerichtenbox on an Open VTB 0.2.0 bericht, where it lives "
         "on the berichttype, and cannot read any bericht (206); fixed in OMC v.2.3.2",
     )
@@ -206,6 +206,9 @@ def berichtenbox_requests(chain: BerichtenboxChain, published: Published) -> lis
     return [body for body in notify_bodies(chain.env, MESSAGEBOX) if body.get("recipient") == published.bsn]
 
 
+EMAIL_FALLBACK = "MOBB-fallback: Email"
+
+
 def outcomes(klantcontacten: list[OmcKlantcontact]) -> list[tuple[str, bool, bool]]:
     """Return each klantcontact's label, whether the contact succeeded and whether OMC took further action."""
     return [(klantcontact.label, klantcontact.gelukt, klantcontact.verdere_actie) for klantcontact in klantcontacten]
@@ -286,6 +289,11 @@ def test_berichtenbox_delivery_becomes_a_klantcontact(
     )
 
 
+@pytest.mark.xfail(
+    raises=DefectSymptomError,
+    reason="[omc-11] OMC 2.4.2 registers a failed Berichtenbox klantcontact when the inwoner has no abonnement, which"
+    " PvD's verzendpatroon treats as a normal outcome without one; not yet reported upstream",
+)
 @pytest.mark.requires("openklant", "openzaak", "opennotificaties")
 @pytest.mark.source(
     CENTRAAL_VERZENDEN,
@@ -294,11 +302,11 @@ def test_berichtenbox_delivery_becomes_a_klantcontact(
 )
 @pytest.mark.scenario("""
     Given a bericht that OMC offered to the Berichtenbox of an inwoner with an e-mail address in Open Klant
-    When Notify reports twice that the Berichtenbox did not take it
+    When Notify reports twice that the inwoner has no Berichtenbox abonnement
     Then OMC asks Notify once to send the inwoner the digitale post e-mail
-    And OMC registers one failed Berichtenbox klantcontact saying it took further action
     When Notify reports that the e-mail was delivered
-    Then OMC registers a successful klantcontact for the e-mail, linked to the same partij
+    Then OMC registers a successful klantcontact for the e-mail, linked to the inwoner's partij
+    And no failed Berichtenbox klantcontact, as having no abonnement is a normal outcome
 """)
 def test_berichtenbox_failure_falls_back_to_the_email(http: requests.Session, chain: BerichtenboxChain) -> None:
     """A failed Berichtenbox delivery makes OMC send the digitale post e-mail once; each outcome is a klantcontact."""
@@ -308,17 +316,17 @@ def test_berichtenbox_failure_falls_back_to_the_email(http: requests.Session, ch
     published = publish_berichtenbox_bericht(chain)
     sent = offered(chain, published)
     for _ in range(2):
-        confirm_delivery(http, chain.env, sent, published.bsn, "messagebox", status=PERMANENT_FAILURE)
+        confirm_delivery(http, chain.env, sent, published.bsn, "messagebox", status=omc.NO_ABONNEMENT)
     mail = notify_request(chain.env, EMAIL, published.adres, "NOTIFY_TEMPLATEID_EMAIL_MESSAGEBOX")
-    assert outcomes(omc_klantcontacten(chain.openklant, published.uuid, 1)) == [("MOBB", False, True)]
     confirm_delivery(http, chain.env, mail, published.adres, "email")
-    klantcontacten = omc_klantcontacten(chain.openklant, published.uuid, 2)
-    assert outcomes(klantcontacten) == [("MOBB", False, True), ("MOBB-fallback: Email", True, False)]
-    assert {klantcontact.partijen for klantcontact in klantcontacten} == {
-        (only_partij(chain.openklant, published.bsn),)
-    }
+    klantcontacten = omc.omc_klantcontacten_with(chain.openklant, published.uuid, EMAIL_FALLBACK)
+    email = next(klantcontact for klantcontact in klantcontacten if klantcontact.label == EMAIL_FALLBACK)
+    assert (email.gelukt, email.verdere_actie) == (True, False)
+    assert email.partijen == (only_partij(chain.openklant, published.bsn),)
     mails = notify_bodies(chain.env, EMAIL, "NOTIFY_TEMPLATEID_EMAIL_MESSAGEBOX")
     assert [body for body in mails if body.get("email_address") == published.adres] == [section(mail, "body")]
+    with symptom():
+        assert outcomes(klantcontacten) == [(EMAIL_FALLBACK, True, False)]
 
 
 @pytest.mark.provokes_errors("omc")
