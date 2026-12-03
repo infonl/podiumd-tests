@@ -7,17 +7,21 @@ import tempfile
 from contextlib import ExitStack
 from contextlib import contextmanager
 from contextlib import suppress
+from dataclasses import replace
 from functools import cached_property
 from pathlib import Path
 from typing import TYPE_CHECKING
 from urllib.parse import urlsplit
 from urllib.parse import urlunsplit
 
+from podiumd_tests import discovery
+from podiumd_tests.capabilities import COMPONENTS_WITH_DEPLOYMENT
 from podiumd_tests.capabilities import Capabilities
 from podiumd_tests.capabilities import detect
 from podiumd_tests.cilium import detect_network
 from podiumd_tests.components import COMPONENTS
 from podiumd_tests.components import DJANGO_APPS
+from podiumd_tests.components import deployed_components
 from podiumd_tests.credentials import Redactor
 from podiumd_tests.credentials import SecretResolver
 from podiumd_tests.json_data import section
@@ -55,6 +59,8 @@ class Environment:
         self.kube: Kube = Kube(profile.kube.context, profile.kube.namespace, runner)
         self.redactor: Redactor = Redactor()
         self.credentials: SecretResolver = SecretResolver(profile, self.kube, self.redactor, environ)
+        # URLs that add_detected_urls took from the cluster.
+        self.detected_urls: dict[str, str] = {}
 
     @property
     def namespaces(self) -> list[str]:
@@ -101,6 +107,27 @@ class Environment:
         except KubeError:
             return detect(self.profile, None)
         return detect(self.profile, names, detect_network(self.kube))
+
+    def add_detected_urls(self) -> None:
+        """Add the cluster's URL of each deployed component that the profile has no URL for.
+
+        A component without a workload gets none: its configured host can be a chart placeholder (openbao.example.nl).
+        """
+        try:
+            hosts = discovery.cluster_hosts(self.kube)
+        except KubeError:
+            return
+        found = discovery.component_urls(hosts)
+        deployed = deployed_components(self.workload_names)
+        self.detected_urls = {
+            component: url
+            for component, url in found.items()
+            if component not in self.profile.urls
+            and (component in deployed or component not in COMPONENTS_WITH_DEPLOYMENT)
+        }
+        if self.detected_urls:
+            self.profile = replace(self.profile, urls={**self.profile.urls, **self.detected_urls})
+            self.__dict__.pop("capabilities", None)
 
     def ingress_ip(self) -> str | None:
         """External IP of the ingress service in host-header mode; None in direct mode."""

@@ -60,38 +60,6 @@ def test_env_list(capsys):
     assert "minikube" in capsys.readouterr().out
 
 
-def test_ingress_hosts_from_ingress_rules_and_httproute_hostnames(fake_runner):
-    ingresses = {"items": [{"spec": {"rules": [{"host": "zac.example.test"}, {"http": {}}]}}, {"spec": None}]}
-    routes = {"items": [{"spec": {"hostnames": ["mijn.example.test", "zac.example.test"]}}]}
-    fake_runner.answers["get ingresses"] = (0, json.dumps(ingresses))
-    fake_runner.answers["get httproutes"] = (0, json.dumps(routes))
-    assert cli.ingress_hosts(Kube("ctx", "ns", fake_runner)) == ["mijn.example.test", "zac.example.test"]
-
-
-def test_ingress_hosts_skip_a_missing_gateway_api(fake_runner):
-    fake_runner.answers["get ingresses"] = (0, json.dumps({"items": [{"spec": {"rules": [{"host": "zac.local"}]}}]}))
-    fake_runner.answers["get httproutes"] = (1, 'error: the server doesn\'t have a resource type "httproutes"')
-    assert cli.ingress_hosts(Kube("ctx", "ns", fake_runner)) == ["zac.local"]
-
-
-def test_ingress_hosts_skip_ingresses_the_user_may_not_list(fake_runner, capsys):
-    fake_runner.answers["get ingresses"] = (1, "Error from server (Forbidden): ingresses is forbidden")
-    fake_runner.answers["get httproutes"] = (0, json.dumps({"items": [{"spec": {"hostnames": ["zac.local"]}}]}))
-    assert cli.ingress_hosts(Kube("ctx", "ns", fake_runner)) == ["zac.local"]
-    assert "skipping ingresses" in capsys.readouterr().err
-
-
-def test_configured_hosts_from_deployments_and_config_maps(fake_runner):
-    env = [{"name": "ALLOWED_HOSTS", "value": "openzaak.podiumd"}, {"name": "URL", "value": "https://test-zac.x.nl/"}]
-    deployments = {"items": [{"spec": {"template": {"spec": {"containers": [{"env": env}]}}}}]}
-    config_maps = {
-        "items": [{"data": {"a": "http://openzaak.podiumd.svc.cluster.local", "b": "https://test-mijn.x.nl"}}]
-    }
-    fake_runner.answers["get deployments"] = (0, json.dumps(deployments))
-    fake_runner.answers["get configmaps"] = (0, json.dumps(config_maps))
-    assert cli.configured_hosts(Kube("ctx", "ns", fake_runner)) == ["test-mijn.x.nl", "test-zac.x.nl"]
-
-
 def test_unknown_bootstrap_step_is_a_profile_error():
     with pytest.raises(ProfileError, match="unknown bootstrap steps: nope"):
         cli.selected_steps(["nope"])

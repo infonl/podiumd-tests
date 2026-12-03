@@ -380,6 +380,8 @@ def run_checks(
     infra: also check what bootstrap creates and tiers beyond smoke need: the mock server, the ZAC test users' roles.
     """
     checks = [Check("profile", "ok", str(env.profile.path or env.profile.name))]
+    if env.detected_urls:
+        checks.append(Check("urls from the cluster", "ok", ", ".join(sorted(env.detected_urls))))
     checks.append(_kubectl(which))
     if any(check.status == "fail" and check.name == "tool kubectl" for check in checks):
         return [*checks, Check("cluster", "skip", "kubectl missing")]

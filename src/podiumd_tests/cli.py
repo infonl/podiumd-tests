@@ -29,10 +29,10 @@ import yaml
 from podiumd_tests import check_env
 from podiumd_tests import components
 from podiumd_tests import config
+from podiumd_tests import discovery
 from podiumd_tests import doctor
 from podiumd_tests import estate_profile
 from podiumd_tests import estate_settings
-from podiumd_tests import gateway
 from podiumd_tests import hygiene
 from podiumd_tests import json_data
 from podiumd_tests import lock
@@ -102,6 +102,13 @@ def _load(args: argparse.Namespace) -> config.Profile:
     return config.load_profile(args.env, Path(args.envs_dir))
 
 
+def _environment(profile: config.Profile) -> Environment:
+    """Environment of the profile, with the URLs found in its cluster added."""
+    env = Environment(profile)
+    env.add_detected_urls()
+    return env
+
+
 def cmd_env_list(args: argparse.Namespace) -> int:
     """List all profiles."""
     for name, path in config.list_profiles(Path(args.envs_dir)).items():
@@ -124,47 +131,13 @@ def cmd_env_show(args: argparse.Namespace) -> int:
     return EXIT_OK
 
 
-def ingress_hosts(kube: Kube) -> list[str]:
-    """Hosts of all Ingresses and HTTPRoutes in the cluster; HTTPRoutes count only where the cluster has them."""
-    try:
-        ingresses = kube.items("ingresses", all_namespaces=True)
-    except KubeError as exc:
-        print(f"skipping ingresses: {exc}", file=sys.stderr)
-        ingresses = []
-    rules = [rule for item in ingresses for rule in json_data.entries(json_data.section(item, "spec").get("rules"))]
-    routes = gateway.http_routes(kube, all_namespaces=True)
-    hosts = json_data.strings([rule.get("host") for rule in rules])
-    return sorted({*hosts, *(name for route in routes for name in gateway.route_hostnames(route))})
-
-
-CONFIGURED_HOST = re.compile(r"https?://([a-z0-9-]+(?:\.[a-z0-9-]+){2,})")
-
-
-def configured_hosts(kube: Kube) -> list[str]:
-    """Hosts in the URLs that the namespace's Deployments and ConfigMaps configure.
-
-    For clusters whose routes this user may not list (Azure RBAC without Gateway API rights).
-    """
-    found: set[str] = set()
-    for kind in ("deployments", "configmaps"):
-        for item in kube.items(kind):
-            text = json.dumps([item.get("spec"), item.get("data")])
-            found.update(CONFIGURED_HOST.findall(text))
-    return sorted(host for host in found if ".svc" not in host)
-
-
 def draft_profile(estate: str, context: str, namespace: str, hosts: list[str], scheme: str) -> dict[str, object]:
     """Draft profile from the cluster's hosts; smoke-only until reviewed."""
-    urls: dict[str, str] = {}
-    for host in hosts:
-        component = components.component_for_host(host)
-        if component and component not in urls:
-            urls[component] = f"{scheme}://{host}"
     return {
         "estate": estate,
         "allowed_tiers": ["smoke"],
         "kube": {"context": context, "namespace": namespace},
-        "urls": dict(sorted(urls.items())),
+        "urls": discovery.component_urls(hosts, scheme),
         "secrets": {},
     }
 
@@ -178,9 +151,7 @@ def cmd_env_init(args: argparse.Namespace) -> int:
         print(f"{target} exists; use --force to overwrite", file=sys.stderr)
         return EXIT_CONFIG
     kube = Kube(args.context, args.namespace)
-    hosts = ingress_hosts(kube)
-    if not any(components.component_for_host(host) for host in hosts):
-        hosts = configured_hosts(kube)
+    hosts = discovery.cluster_hosts(kube)
     draft = draft_profile(args.estate, args.context, args.namespace, hosts, args.scheme)
     header = "# Draft from `podiumd-tests env init`; review urls, add secrets and allowed_tiers.\n"
     target.parent.mkdir(parents=True, exist_ok=True)
@@ -205,7 +176,7 @@ def cmd_lock(args: argparse.Namespace) -> int:
 
 def cmd_doctor(args: argparse.Namespace) -> int:
     """Run the preflight checks and print them."""
-    env = Environment(_load(args))
+    env = _environment(_load(args))
     checks = doctor.run_checks(env, infra=True)
     print(doctor.checklist(checks))
     if args.json:
@@ -216,7 +187,7 @@ def cmd_doctor(args: argparse.Namespace) -> int:
 
 def cmd_standards(args: argparse.Namespace) -> int:
     """Print, or write to --output, the matrix of the environment's workloads against the hosting standards."""
-    env = Environment(_load(args))
+    env = _environment(_load(args))
     found, objects = hygiene.hosting_scope(env)
     chart = workloads.chart_version(env) or "unknown"
     today = datetime.now(UTC).date().isoformat()
@@ -444,7 +415,7 @@ def _is_preflight_ok(env: Environment, args: argparse.Namespace, *, infra: bool 
 def _bootstrap_env(args: argparse.Namespace) -> Environment | int:
     """Return the environment for bootstrap and unbootstrap, or the exit code that stops them."""
     profile = _load(args)
-    env = Environment(profile)
+    env = _environment(profile)
     if not _is_preflight_ok(env, args):
         return EXIT_CONFIG
     reason = env.capabilities.skip_reason(CLUSTER)
@@ -491,7 +462,7 @@ def cmd_sweep(args: argparse.Namespace) -> int:
     if reason:
         print(f"refused: {reason}", file=sys.stderr)
         return EXIT_NOT_ALLOWED
-    env = Environment(_load(args))
+    env = _environment(_load(args))
     if not _is_preflight_ok(env, args):
         return EXIT_CONFIG
     if args.dry_run:
@@ -509,7 +480,7 @@ def _volume_env(args: argparse.Namespace) -> Environment | int:
     if "perf" not in profile.allowed_tiers:
         print(f"refused: {profile.name} does not allow tier perf (allowed_tiers), so no volume data", file=sys.stderr)
         return EXIT_NOT_ALLOWED
-    env = Environment(profile)
+    env = _environment(profile)
     return env if _is_preflight_ok(env, args) else EXIT_CONFIG
 
 
@@ -572,7 +543,7 @@ def _run_tier(args: argparse.Namespace) -> int:
         allowed = ", ".join(profile.allowed_tiers)
         print(f"tier {args.tier!r} is not allowed for {profile.name} (allowed: {allowed})", file=sys.stderr)
         return EXIT_NOT_ALLOWED
-    env = Environment(profile)
+    env = _environment(profile)
     with group("doctor"):
         preflight = _is_preflight_ok(env, args, infra=not tiers.TIERS[args.tier].read_only)
     if not preflight:
@@ -642,7 +613,7 @@ def _pytest_run(
 
 def cmd_check_env(args: argparse.Namespace) -> int:
     """Run the check-env checks and print their findings per owner; 1 when any."""
-    env = Environment(_load(args))
+    env = _environment(_load(args))
     with group("doctor"):
         checks = doctor.run_checks(env, infra=True)
     info, details, directory = _pytest_run(env, args, tiers.CHECK_ENV)

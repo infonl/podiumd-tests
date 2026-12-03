@@ -103,7 +103,9 @@ def _environment(config: pytest.Config) -> Environment:
         if not name:
             pytest.exit("no environment: use `podiumd-tests run --env <name>` or pass --podiumd-env", returncode=2)
         profile = load_profile(name, Path(str(config.getoption("--podiumd-envs-dir"))))
-        config.stash[ENVIRONMENT_KEY] = Environment(profile)
+        env = Environment(profile)
+        env.add_detected_urls()
+        config.stash[ENVIRONMENT_KEY] = env
     return config.stash[ENVIRONMENT_KEY]
 
 
