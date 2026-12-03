@@ -440,6 +440,15 @@ KNOWN_ERRORS = (
         "[zac-26] zaakafhandelparameters saved after another save",
     ),
     KnownError(
+        r'"message":"ARJUNA016102: The transaction is not active!.*"method":"handleZaaktype"',
+        "[zac-45] the reaper aborts a new zaaktype version's notification handler stuck on the configuration cache",
+    ),
+    KnownError(
+        r"Failed to handle signalering event: \w+ ZAAK_DOCUMENT_TOEGEVOEGD .*RoltypeNotFoundException: Roltype with aard"
+        r" 'behandelaar'",
+        "[zac-65] a document on a zaak whose zaaktype has no Behandelaar roltype",
+    ),
+    KnownError(
         r'"message":"Cannot parse null string".*ZaakRestService","method":"terminateZaak"',
         "[zac-31] afbreken without reden",
     ),
