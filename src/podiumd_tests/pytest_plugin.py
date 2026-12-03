@@ -22,6 +22,7 @@ from podiumd_tests import replicas
 from podiumd_tests import results
 from podiumd_tests import scenarios
 from podiumd_tests import sources
+from podiumd_tests import workloads
 from podiumd_tests.bootstrap import names
 from podiumd_tests.bootstrap import runner
 from podiumd_tests.bootstrap import steps
@@ -39,7 +40,6 @@ from podiumd_tests.seed import openzaak as openzaak_seed
 from podiumd_tests.seed.objecten import versioned_objecttype_url
 from podiumd_tests.seed.registry import ResourceRegistry
 from podiumd_tests.seed.zac_zaaktype import zac_as_admin
-from podiumd_tests.workloads import skip_older_than
 from podiumd_tests.zac import clean_up_zaak
 from podiumd_tests.zac import create_zaak
 from podiumd_tests.zac import is_confirmation_on
@@ -279,6 +279,22 @@ def fixture_current_test(request: pytest.FixtureRequest) -> Iterator[None]:
     _CURRENT_TEST.reset(token)
 
 
+# A destructive test can end before the pods it evicted are back (a node drain evicts ZAC, which starts in about
+# 3 minutes); the next one would judge that damage.
+READY_WAIT_SECONDS = 420
+
+
+@pytest.fixture(autouse=True, name="_workloads_ready")
+def fixture_workloads_ready(request: pytest.FixtureRequest) -> None:
+    """Before a destructive test, wait until every workload is ready."""
+    if cast("pytest.Item", request.node).get_closest_marker("destructive") is None:
+        return
+    env = cast("Environment", request.getfixturevalue("podiumd_env"))
+    unready = workloads.wait_for_workloads(env, READY_WAIT_SECONDS)
+    if unready:
+        pytest.fail(f"not ready before this destructive test after {READY_WAIT_SECONDS} s: {unready}")
+
+
 def _zgw_client(  # noqa: PLR0913, PLR0917  # fixture plumbing
     run_tag: str, podiumd_env: Environment, need_bootstrap: Callable[..., None], step: str, client_id: str, key: str
 ) -> ApiClient:
@@ -514,7 +530,7 @@ def fixture_zac(podiumd_env: Environment, need_bootstrap: Callable[..., None]) -
 @pytest.fixture(name="zac_as")
 def fixture_zac_as(podiumd_env: Environment, need_bootstrap: Callable[..., None]) -> Callable[[str], requests.Session]:
     """Return a login to ZAC as the test user of one application role; skips below ZAC 5.9.1."""
-    skip_older_than(podiumd_env, "zac", (5, 9, 1), "the role tests follow its policies")
+    workloads.skip_older_than(podiumd_env, "zac", (5, 9, 1), "the role tests follow its policies")
     need_bootstrap("zac-bpmn-process")
 
     def login(role: str) -> requests.Session:

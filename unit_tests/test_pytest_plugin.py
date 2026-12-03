@@ -3,6 +3,7 @@
 import pytest
 
 from podiumd_tests import pytest_plugin
+from podiumd_tests import workloads
 from podiumd_tests.bootstrap import runner
 from podiumd_tests.bootstrap.runner import Outcome
 from podiumd_tests.pytest_plugin import requiring
@@ -87,7 +88,8 @@ def test_requiring_builds_a_param_that_requires_its_component():
     assert [(m.name, m.args) for m in param.marks] == [("requires", ("kiss",))]
 
 
-def test_destructive_tests_share_one_xdist_group(pytester):
+def test_destructive_tests_share_one_xdist_group(pytester, monkeypatch):
+    monkeypatch.setattr(workloads, "wait_for_workloads", lambda *_: [])
     pytester.makeconftest(INNER_CONFTEST)
     pytester.makepyfile(
         """
@@ -105,6 +107,15 @@ def test_other(request):
     )
     result = pytester.runpytest_inprocess("-p", "no:playwright", "-W", "ignore::pytest.PytestUnknownMarkWarning")
     result.assert_outcomes(passed=2)
+
+
+def test_destructive_test_errors_while_a_workload_is_not_ready(pytester, monkeypatch):
+    monkeypatch.setattr(workloads, "wait_for_workloads", lambda *_: ["Deployment/zac 0/1"])
+    pytester.makeconftest(INNER_CONFTEST)
+    pytester.makepyfile("import pytest\n\n\n@pytest.mark.destructive\ndef test_destructive():\n    pass\n")
+    result = pytester.runpytest_inprocess("-p", "no:playwright", "-W", "ignore::pytest.PytestUnknownMarkWarning")
+    result.assert_outcomes(errors=1)
+    result.stdout.fnmatch_lines(["*Deployment/zac 0/1*"])
 
 
 # Inner sessions run in this process, so the plugin's module attributes can be patched from outside.

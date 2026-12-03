@@ -572,3 +572,15 @@ def test_workload_ref_names_the_kind(env_factory):
     env.__dict__["workloads"] = lambda: [{"kind": "StatefulSet", "metadata": {"name": "clamav"}}]
     assert workloads.workload_ref(env, "clamav") == "statefulset/clamav"
     assert workloads.workload_ref(env, "redis") is None
+
+
+@pytest.mark.parametrize(("ready", "expected"), [(1, []), (0, ["Deployment/zac 0/1"])])
+def test_wait_for_workloads_returns_those_still_unready(ready, expected):
+    zac = {
+        "kind": "Deployment",
+        "metadata": {"name": "zac"},
+        "spec": {"replicas": 1},
+        "status": {"readyReplicas": ready},
+    }
+    env = SimpleNamespace(workloads=lambda: [zac])
+    assert workloads.wait_for_workloads(env, timeout=0) == expected  # pyright: ignore[reportArgumentType]

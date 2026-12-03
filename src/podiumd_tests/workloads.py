@@ -40,6 +40,7 @@ from podiumd_tests.kube import metadata_namespace
 from podiumd_tests.responses import is_root_answering
 from podiumd_tests.results import new_run_id
 from podiumd_tests.results import run_tag
+from podiumd_tests.wait import WaitTimeoutError
 from podiumd_tests.wait import wait_until
 
 if TYPE_CHECKING:
@@ -421,6 +422,15 @@ def replace_pod(env: Environment, pod: Item, timeout: float) -> None:
         return gone and len(current) == count and not unhealthy_pods(current)
 
     wait_until(is_replaced, timeout=timeout, description=f"a ready replacement of pod {metadata_name(pod)}")
+
+
+def wait_for_workloads(env: Environment, timeout: float) -> list[str]:
+    """Wait until every Deployment and StatefulSet is ready; return those still not ready after timeout."""
+    try:
+        wait_until(lambda: not unready_workloads(env.workloads()), timeout=timeout, description="every workload ready")
+    except WaitTimeoutError:
+        return unready_workloads(env.workloads())
+    return []
 
 
 def ready_endpoints(env: Environment, service: str) -> list[str]:
