@@ -330,6 +330,11 @@ KNOWN_ERRORS = (
         while_disrupted=True,
     ),
     KnownError(
+        r"parse_domain\(\): failed to parse domain: frankgateway-etcd-\d\.frankgateway-etcd-headless",
+        "Frank!Gateway while a node drain evicts one of its etcd members",
+        while_disrupted=True,
+    ),
+    KnownError(
         r"delete_destruction_list_item_failed.*50[234] Server Error",
         "Open Archiefbeheer while a continuity test stops Open Zaak",
         while_disrupted=True,
