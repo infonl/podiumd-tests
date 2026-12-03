@@ -396,6 +396,10 @@ KNOWN_ERRORS = (
         "[open-zaak-22] a duplicate roltype omschrijving",
     ),
     KnownError(
+        r"Key \(identificatie, bronorganisatie\)=\(\S+\) already exists",
+        "[open-zaak-24] concurrent creates of zaken with one identificatie",
+    ),
+    KnownError(
         r"Key \(identificatie, verantwoordelijke_organisatie\)=\(BESLUIT-"
         r'|"event": "Internal Server Error: /besluiten/api/v1/besluiten"',
         "[open-zaak-8] concurrent besluit creates",
