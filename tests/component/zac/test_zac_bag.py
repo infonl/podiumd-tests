@@ -8,6 +8,8 @@ from typing import TYPE_CHECKING
 import pytest
 
 from podiumd_tests.basisregistraties import BAG_DAM
+from podiumd_tests.defects import DefectSymptomError
+from podiumd_tests.defects import symptom
 from podiumd_tests.json_data import entries
 from podiumd_tests.json_data import section
 from podiumd_tests.responses import describe
@@ -154,7 +156,25 @@ def _part_of_dam(zac: requests.Session, zac_url: str, soort: str) -> str:
 @pytest.mark.tc("ZAC-012", "ZAC-049", "ZAC-050")
 @ZAC_TEAM
 @pytest.mark.source(MANUAL, "BAG-objecten: nummeraanduiding, openbare ruimte, woonplaats and pand are offered.")
-@pytest.mark.parametrize("soort", ["ADRES", "NUMMERAANDUIDING", "PAND", "OPENBARE_RUIMTE", "WOONPLAATS"])
+@pytest.mark.parametrize(
+    "soort",
+    [
+        "ADRES",
+        "NUMMERAANDUIDING",
+        # Non-strict: a BAG mock that needs no Accept-Crs (minikube's bag-mock) hides it.
+        pytest.param(
+            "PAND",
+            marks=pytest.mark.xfail(
+                strict=False,
+                raises=DefectSymptomError,
+                reason="[open-zaak-23] Open Zaak 1.31.1 validates a zaakobject's pand URL with a GET without"
+                " Accept-Crs; the BAG answers 412, so linking a pand fails with 400; not yet reported upstream",
+            ),
+        ),
+        "OPENBARE_RUIMTE",
+        "WOONPLAATS",
+    ],
+)
 @pytest.mark.scenario("""
     Given the adres Dam 1 in Amsterdam in the BAG, its nummeraanduiding, pand, openbare ruimte or woonplaats, and a zaak
     When the behandelaar links that BAG object to the zaak, twice
@@ -173,8 +193,9 @@ def test_bag_object_is_linked_once_and_unlinked(
     zac_url, zaak = urls["zac"], zac_zaak()
     identificatie = _part_of_dam(zac, zac_url, soort)
     gekozen = bag_object(zac, zac_url, soort, identificatie)
-    for _ in range(2):
+    with symptom():
         expect_status(koppel_bag_object(zac, zac_url, zaak, gekozen), HTTPStatus.OK, HTTPStatus.NO_CONTENT)
+    expect_status(koppel_bag_object(zac, zac_url, zaak, gekozen), HTTPStatus.OK, HTTPStatus.NO_CONTENT)
     linked = zaak_bag_objecten(zac, zac_url, zaak)
     assert [section(item, "zaakobject").get("identificatie") for item in linked] == [identificatie]
     unlinked = ontkoppel_bag_object(zac, zac_url, zaak, linked[0], "podiumd-tests")
