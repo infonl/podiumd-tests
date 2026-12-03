@@ -13,11 +13,11 @@ component and integration, without and with the destructive tests; the test suit
 | --- | --- | --- | --- |
 | smoke | 250 | 48 | 12 |
 | component | 1111 | 634 | 84 |
-| integration | 297 | 165 | 45 |
+| integration | 297 | 165 | 46 |
 | perf | 80 | 9 | 0 |
-| **full tier** | **1539** | **780** | **109** |
+| **full tier** | **1539** | **780** | **110** |
 | **chaos tier** | **119** | **67** | **32** |
-| **test suite** | **1738** | **856** | **141** |
+| **test suite** | **1738** | **856** | **142** |
 
 Unit tests (`unit_tests/`, functions): 1237. Perf endpoints (`perf/runs.py`): 32.
 
@@ -164,6 +164,7 @@ Ids of infonl/podiumd-known-issues.
 | open-formulieren-7 | 1 |
 | open-formulieren-8 | 1 |
 | open-formulieren-9 | 1 |
+| open-formulieren-10 | 1 |
 | open-inwoner-1 | 1 |
 | open-inwoner-2 | 7 |
 | open-inwoner-3 | 1 |

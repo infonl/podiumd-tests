@@ -450,6 +450,11 @@ def test_zaak_of_a_paid_form_is_marked_paid(
 
 
 @pytest.mark.tc("CONT-060")
+@pytest.mark.xfail(
+    raises=DefectSymptomError,
+    reason="[open-formulieren-10] Open Formulieren 4.0.10 answers the payment start with HTTP 500 'Failed to retrieve"
+    " redirect URL from payment provider' while Worldline is unavailable; not yet reported upstream",
+)
 @pytest.mark.parametrize("own_merchant", [True])
 @pytest.mark.parametrize("payment_form", [WORLDLINE], indirect=True)
 @pytest.mark.source(
@@ -466,7 +471,7 @@ def test_zaak_of_a_paid_form_is_marked_paid(
     Given a form in Open Formulieren with a price, paid through Worldline
     And Worldline is down
     When an inwoner completes the form and starts the payment
-    Then Open Formulieren answers that the payment provider gave no payment page
+    Then Open Formulieren answers that the payment provider gave no payment page, without a server error
     And the zaak in Open Zaak has no status and is not yet paid
     When Worldline is back and the inwoner starts the payment again and pays
     Then the zaak gets a status
@@ -484,3 +489,5 @@ def test_payment_can_be_made_once_the_provider_is_back(
     _, told = payer.pay("paid")
     assert told["of_payment_status"] == "completed"
     assert payer.registered()["status"]
+    with symptom():
+        assert refused.status_code < HTTPStatus.INTERNAL_SERVER_ERROR, (refused.status_code, refused.text)
