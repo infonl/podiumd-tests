@@ -85,6 +85,7 @@ VERZOEKEN = (
 )
 
 
+@pytest.mark.provokes_errors("openvtb")
 @pytest.mark.source(
     VERZOEKEN,
     "Verzoektypes met valideerschema's: a verzoek that does not match its verzoektype's schema is refused; the"

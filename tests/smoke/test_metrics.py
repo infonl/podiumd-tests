@@ -514,6 +514,11 @@ KNOWN_ERRORS = (
         while_provoked="pabc",
     ),
     KnownError(
+        r'"event": "validate_jsonschema failed: JSON not valid"',
+        "Open VTB logs a verzoek refused by its verzoektype's schema at level error, with a traceback",
+        while_provoked="openvtb",
+    ),
+    KnownError(
         r"^fail: WebQueries\.(BRP\.KeycloakTokenService|MOBB\.MessageBoxScenarioImplementation)\[\d+\]\s*$",
         "[omc-6] OMC's letter fallback without Keycloak and BRP settings",
         while_provoked="omc",
