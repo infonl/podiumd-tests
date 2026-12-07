@@ -76,7 +76,7 @@ def fixture_closed_zaak(
     """
     if not parts.resultaattypen:
         pytest.skip("test zaaktype has no resultaattype (Selectielijst API was unreachable at bootstrap)")
-    return lambda **fields: _closed_zaak(podiumd_env, openzaak, registry, parts, **fields)
+    return lambda of=None, **fields: _closed_zaak(podiumd_env, openzaak, registry, of or parts, **fields)
 
 
 @pytest.fixture(name="zaak")

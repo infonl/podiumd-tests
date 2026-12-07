@@ -183,7 +183,7 @@ the short procedure, the waiting period and abort, destruction with its report, 
 | 2.1 | A list without zaak exceptions can only be approved, one with exceptions only rejected | `test_rejected_list_goes_back_to_the_record_manager` (extended) |
 | 2.2 | The reviewer assigns co-reviewers; a co-reviewer cannot approve or reject | `test_coreviewer_feedback_reaches_the_reviewer` (extended) |
 | 1.3, 1.4 | A list in review cannot be changed; abort makes it new and editable again | `test_record_manager_adds_zaken_before_review` (extended; open-archiefbeheer-2: PATCH changes a list in review) |
-| 1.5 | A changed selectielijstklasse takes the zaak off the list and changes it in Open Zaak | `test_record_manager_takes_the_proposals_over[selectielijstklasse_and_bewaartermijn]` (new case) |
+| 1.5 | A changed selectielijstklasse takes the zaak off the list and changes it, with a resultaat of the chosen resultaattype, in Open Zaak | `test_record_manager_takes_the_proposals_over[selectielijstklasse_and_bewaartermijn]` (new case) |
 | 1.1, 1.7 | A zaak whose archiefactiedatum is still to come is not destroyed | `test_zaak_not_yet_due_is_not_destroyed` (new) |
 | 1.8 | The audit log lists a reviewer change with user, time and reason | `test_record_manager_assigns_another_reviewer` (extended) |
 
@@ -191,9 +191,6 @@ The report zaak's archiefnominatie blijvend bewaren (3.4) is open-archiefbeheer-
 `test_destruction_deletes_the_zaak_and_leaves_a_report`: Open Archiefbeheer creates the zaak with it, but Open Zaak
 1.31.1 takes the archiefnominatie of the resultaattype when the eindstatus is set, and the test zaaktype's only
 resultaattype is vernietigen.
-
-Remaining: the new resultaat of the chosen resultaattype when the selectielijstklasse changes (1.5): Open Archiefbeheer 2.2.0;
-   minikube runs 2.0.0, which accepts only selectielijstklasse and archiefactiedatum.
 
 Not testable here: a user with both record manager and reviewer roles (needs another Keycloak user), list filters and
 confirmations in the UI, the real 7-day wait.

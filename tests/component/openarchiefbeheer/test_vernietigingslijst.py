@@ -322,6 +322,10 @@ def test_record_manager_response_sends_the_list_back_to_review(
     "A zaak whose selectielijstklasse or bewaartermijn the record manager changes leaves the list.",
 )
 @pytest.mark.source(
+    f"{UPSTREAM_E2E}/issues/test_1118_zaak_muteren.py",
+    "With another selectielijstklasse the record manager chooses a resultaattype; the zaak gets a resultaat of it.",
+)
+@pytest.mark.source(
     regressietestscript("ABC"),
     "De recordmanager kan akkoord gaan met enkele wijzigingsvoorstellen van de beoordelaar en deze verwerken",
 )
@@ -333,31 +337,39 @@ def test_record_manager_response_sends_the_list_back_to_review(
     Given a vernietigingslijst of three closed zaken
     And the reviewer rejected it, proposing to keep two of them
     When the record manager agrees to one proposal and declines the other, or agrees to both
-    And gives each agreed zaak a later archiefactiedatum, or also another selectielijstklasse
+    And gives each agreed zaak a later archiefactiedatum, or also another selectielijstklasse and its resultaattype
     Then the list is ready for review again
     And only the third zaak and a declined zaak are on the list
-    And each agreed zaak in Open Zaak has the new archiefactiedatum and selectielijstklasse
+    And each agreed zaak in Open Zaak has the new archiefactiedatum, selectielijstklasse and resultaat
 """)
 def test_record_manager_takes_the_proposals_over(  # fixtures and parameters
     oab: Callable[[str], requests.Session],
     api: str,
     closed_zaak: Callable[..., JsonObject],
     openzaak: ApiClient,
-    parts: ZaaktypeParts,
     registry: ResourceRegistry,
     podiumd_env: Environment,
+    request: pytest.FixtureRequest,
     change: str,
     agreed: str,
 ) -> None:
-    """The record manager agrees to one or both of the reviewer's proposals: OAB changes those zaken; they leave the list."""
-    proposed, stays = [closed_zaak(), closed_zaak()], closed_zaak()
-    lijst = new_list(oab, api, [*proposed, stays], registry)
+    """The record manager agrees to one or both of the reviewer's proposals: OAB changes those zaken; they leave the list.
+
+    The archief zaaktype has resultaattypen besides the one that closed the zaak, all of one selectielijstklasse; its
+    zaken start with another.
+    """
     zaak_change = dict(section(TAKE_OVER, "actionZaak"))
     if change == "selectielijstklasse_and_bewaartermijn":
-        current = str(openzaak.get(parts.resultaattypen[0])["selectielijstklasse"])
-        zaak_change["selectielijstklasse"] = other_selectielijstklasse(
-            oab("recordmanager"), api, str(proposed[0]["url"]), current
-        )
+        archief: ZaaktypeParts = request.getfixturevalue("archief_parts")
+        stays = closed_zaak(of=archief)
+        resultaattype = archief.resultaattypen[-1]
+        klasse = str(openzaak.get(resultaattype)["selectielijstklasse"])
+        before = other_selectielijstklasse(oab("recordmanager"), api, str(stays["url"]), klasse)
+        proposed = [closed_zaak(of=archief, selectielijstklasse=before) for _ in range(2)]
+        zaak_change |= {"selectielijstklasse": klasse, "resultaattype": resultaattype}
+    else:
+        proposed, stays = [closed_zaak(), closed_zaak()], closed_zaak()
+    lijst = new_list(oab, api, [*proposed, stays], registry)
     taken = proposed if agreed == "all" else proposed[:1]
     take_over = {**TAKE_OVER, "actionZaakType": change, "actionZaak": zaak_change}
     respond(
@@ -373,7 +385,10 @@ def test_record_manager_takes_the_proposals_over(  # fixtures and parameters
     assert sorted(map(str, zaken_on(oab, api, lijst))) == sorted(remaining)
     for zaak in taken:
         changed = openzaak.get(str(zaak["url"]))
-        assert {field: changed.get(field) for field in zaak_change} == zaak_change
+        found = {field: changed.get(field) for field in zaak_change if field != "resultaattype"}
+        if "resultaattype" in zaak_change:
+            found["resultaattype"] = openzaak.get(str(changed["resultaat"]))["resultaattype"]
+        assert found == zaak_change
 
 
 @pytest.mark.tc("ABC-012")
