@@ -493,12 +493,15 @@ def test_zaak_document_can_be_downloaded(  # fixtures and a parameter
     " terecht (Zaken van bedrijf zien)",
 )
 @pytest.mark.source(oi.OI_TESTSCRIPT, "B4 Open de keuzelijst bij het uploaden van een document.")
+@pytest.mark.source(oi.OI_MANUAL, "14.10.1: a zaak with an einddatum offers no document upload.")
 @pytest.mark.scenario("""
     Given a zaak in Open Zaak of an inwoner or company, whose zaaktype takes uploads of two document types
     When the inwoner or company opens the zaak in Mijn zaken
     Then the upload offers the two document types, each by its omschrijving only
     When the inwoner or company uploads a file on the zaak
     Then the file is a document of the zaak in Open Zaak
+    When the zaak is closed
+    Then the zaak in Mijn zaken offers no upload
 """)
 def test_uploaded_document_reaches_the_zaak(  # fixtures and a parameter
     page: Page,
@@ -512,7 +515,8 @@ def test_uploaded_document_reaches_the_zaak(  # fixtures and a parameter
 ) -> None:
     """The upload names each document type by its omschrijving; an uploaded file becomes a document of the zaak.
 
-    TA int-111, int-162. Open Inwoner offers the choice of document type only for more than one.
+    TA int-111, int-162. Open Inwoner offers the choice of document type only for more than one, and no upload once
+    the zaak has an einddatum.
     """
     identity = oi.LOGINS[who][0]
     need_bootstrap(identity.name, *oi.MIJN_ZAKEN_WIRING, "openinwoner-zaaktype-config")
@@ -524,7 +528,8 @@ def test_uploaded_document_reaches_the_zaak(  # fixtures and a parameter
     oi.configure_informatieobjecttype(
         podiumd_env, registry, str(zaaktype["identificatie"]), str(tweede["omschrijving"])
     )
-    zaak = oi.portal_zaak(openzaak, registry, zaaktype_parts(openzaak, zaaktype), identity)
+    own = zaaktype_parts(openzaak, zaaktype)
+    zaak = oi.portal_zaak(openzaak, registry, own, identity)
     clean_up_new_documents(openzaak, registry, zaak)
     bestand = f"{registry.tagged('upload')}.txt"
     oi.open_zaak_status(page, podiumd_env, zaak, who)
@@ -537,6 +542,18 @@ def test_uploaded_document_reaches_the_zaak(  # fixtures and a parameter
         lambda: documents_of(openzaak, zaak), timeout=UPLOAD_TIMEOUT, description=f"document {bestand} on the zaak"
     )
     assert bestand in found
+    _expect_no_upload_once_closed(page, openzaak, zaak, own, bestand)
+
+
+def _expect_no_upload_once_closed(
+    page: Page, openzaak: ApiClient, zaak: JsonObject, parts: ZaaktypeParts, bestand: str
+) -> None:
+    """Close the zaak; its status page, reloaded, lists the uploaded file and offers no upload."""
+    close_zaak(openzaak, zaak, parts)
+    page.reload()
+    # The page loads the zaak's documents after the page itself; it names a document by its titel, the file's stem.
+    expect(page.get_by_text(bestand.removesuffix(".txt")).first).to_be_visible(timeout=oi.LIST_TIMEOUT_MS)
+    expect(page.locator("#document-upload")).to_have_count(0)
 
 
 @pytest.mark.requires("cluster")

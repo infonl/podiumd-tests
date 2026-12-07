@@ -125,6 +125,11 @@ def test_mijn_zaken_lists_only_zaken_the_inwoner_may_see(  # fixtures and a para
 # The parts of a zaak's status page that the settings switch.
 CONTACT_FORM = "#contact-form"
 UPLOAD = "#document-upload"
+# Uploads through an external system; Open Inwoner's admin refuses it together with uploads of an informatieobjecttype.
+EXTERNAL_UPLOAD = {
+    "zaaktype": {"document_upload_enabled": True, "external_document_upload_url": "https://upload.example.invalid/"},
+    "iot": {"document_upload_enabled": False},
+}
 
 
 @pytest.mark.ui
@@ -134,6 +139,7 @@ UPLOAD = "#document-upload"
         pytest.param({"zaaktype": {"contact_form_enabled": False}}, CONTACT_FORM, id="zaaktype"),
         pytest.param({"iot": {"document_upload_enabled": False}}, UPLOAD, id="informatieobjecttype"),
         pytest.param({"statustype": {"document_upload_enabled": False}}, UPLOAD, id="statustype"),
+        pytest.param(EXTERNAL_UPLOAD, UPLOAD, id="external-upload"),
     ],
 )
 @pytest.mark.source(
@@ -141,11 +147,15 @@ UPLOAD = "#document-upload"
     "14.10.1, 14.10.2: the contact form is switched on per zaaktype, uploads per informatieobjecttype, and a"
     " statustype can switch uploads off for zaken with that status.",
 )
+@pytest.mark.source(
+    OI_MANUAL, "14.10.1: with uploads through a URL the zaak's page offers a button to the external system."
+)
 @pytest.mark.scenario("""
-    Given a zaaktype whose contact form is off, or whose uploads are off for its informatieobjecttype or its status
+    Given a zaaktype with its contact form off, its uploads off by informatieobjecttype or status, or an upload URL
     And an inwoner's zaak of it
     When the inwoner opens the zaak in Mijn zaken
-    Then the zaak offers no contact form, or no upload
+    Then the zaak offers no contact form, or no upload form
+    And with an upload URL a button to it
     And it still offers the other
 """)
 def test_zaak_page_offers_only_what_the_zaaktype_switches_on(
@@ -159,7 +169,10 @@ def test_zaak_page_offers_only_what_the_zaaktype_switches_on(
     settings: dict[str, dict[str, object]],
     hidden: str,
 ) -> None:
-    """The contact form follows the zaaktype's setting, the upload those of its informatieobjecttype and statustype."""
+    """The contact form follows the zaaktype's setting, the upload those of its informatieobjecttype and statustype.
+
+    An external upload URL replaces the upload form with a button to it.
+    """
     need_bootstrap(INWONER.name, *MIJN_ZAKEN_WIRING, "openinwoner-openklant")
     types = ZaaktypeTypes(informatieobjecttypen=(parts.informatieobjecttype,))
     zaaktype = make_published_zaaktype(podiumd_env, openzaak, registry, selectielijst_zaaktype, types)
@@ -170,3 +183,6 @@ def test_zaak_page_offers_only_what_the_zaaktype_switches_on(
     shown = UPLOAD if hidden == CONTACT_FORM else CONTACT_FORM
     expect(page.locator(shown)).to_be_visible(timeout=LIST_TIMEOUT_MS)
     expect(page.locator(hidden)).to_have_count(0)
+    url = settings.get("zaaktype", {}).get("external_document_upload_url")
+    if url:
+        expect(page.locator(f'a[href="{url}"]')).to_contain_text("Document uploaden")  # noqa: B907  # CSS selector

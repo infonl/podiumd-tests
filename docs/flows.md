@@ -18,7 +18,7 @@ Scenarios: test functions; Tests: the runs pytest collects.
 | Open Formulieren's klantprofiel reads and writes Open Klant | `klantprofiel` | 1 | 1 |
 | A productaanvraag becomes a zaak in ZAC | `productaanvraag` | 19 | 21 |
 | ZAC mails an ontvangstbevestiging for a productaanvraag | `ontvangstbevestiging` | 5 | 6 |
-| A zaak shows in Open Inwoner's Mijn zaken | `mijn-zaken` | 18 | 41 |
+| A zaak shows in Open Inwoner's Mijn zaken | `mijn-zaken` | 18 | 42 |
 | A question asked in Open Inwoner reaches the KCC | `portaal-vragen` | 7 | 10 |
 | A zaak's status or document informs the inwoner through the portal and OMC | `portaal-notificaties` | 3 | 6 |
 | OMC informs the inwoner of a zaak through Notify | `omc-zaak` | 16 | 17 |
