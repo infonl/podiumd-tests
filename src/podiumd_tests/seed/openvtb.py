@@ -279,6 +279,22 @@ def publish_bericht(env: Environment, bericht: str) -> None:
     _shell(env, code)
 
 
+def due_berichten(env: Environment, berichten: list[str]) -> list[str]:
+    """Return those of berichten (uuids) that PUBLISH_TASK would publish now, without publishing any."""
+    code = (
+        "from unittest import mock\n"
+        "from openvtb.components.berichten import tasks\n"
+        "from openvtb.components.berichten.models import Bericht\n"
+        "with mock.patch.object(tasks, 'chord') as chord:\n"
+        "    tasks.send_berichten_events()\n"
+        "ids = [signature.args[0] for signature in chord.call_args.args[0]] if chord.called else []\n"
+        f"for uuid in Bericht.objects.filter(id__in=ids, uuid__in={berichten!r}).values_list('uuid', flat=True):\n"
+        f"    print({DJANGO_VALUE_MARKER!r} + str(uuid))\n"
+        f"print({DJANGO_VALUE_MARKER!r} + 'end')"
+    )
+    return django_values(_shell(env, code))[:-1]
+
+
 def expire_taak(env: Environment, taak: str) -> None:
     """Expire an open taak (uuid) past its handelingstermijn now, as Open VTB's beat task send_taak_events does.
 

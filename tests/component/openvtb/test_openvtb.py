@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+from datetime import UTC
+from datetime import datetime
+from datetime import timedelta
 from http import HTTPStatus
 from typing import TYPE_CHECKING
 
@@ -25,6 +28,7 @@ from podiumd_tests.seed.openvtb import TAAK_DETAILS
 from podiumd_tests.seed.openvtb import TAAK_EVENTS
 from podiumd_tests.seed.openvtb import TAAK_EVENTS_TASK
 from podiumd_tests.seed.openvtb import bericht_body
+from podiumd_tests.seed.openvtb import due_berichten
 from podiumd_tests.seed.openvtb import enabled_schedules
 from podiumd_tests.seed.openvtb import expire_taak
 from podiumd_tests.seed.openvtb import make_bericht
@@ -368,12 +372,14 @@ def expect_celery(env: Environment) -> None:
 @pytest.mark.provokes_errors("omc")
 @pytest.mark.requires("opennotificaties")
 @pytest.mark.source(*SOURCE_IN_3501)
+@pytest.mark.source(BERICHTEN, "A bericht has a publicatiedatum as in the Mijn Overheid Berichtenbox.")
 @pytest.mark.scenario("""
     Given a subscriber in Open Notificaties to Open VTB's bericht events
-    When a client creates a bericht in Open VTB
-    Then the subscriber gets the event that the bericht was registered
-    When Open VTB publishes the bericht
-    Then the subscriber gets the event that the bericht was published
+    When a client creates a bericht in Open VTB, and one with a publicatiedatum of tomorrow
+    Then the subscriber gets the event that each bericht was registered
+    And Open VTB's next publication run publishes only the bericht without a later publicatiedatum
+    When Open VTB publishes that bericht
+    Then the subscriber gets the event that it was published, and none for the bericht of tomorrow
 """)
 def test_bericht_events_reach_open_notificaties_subscribers(  # the chain's clients
     podiumd_env: Environment,
@@ -383,16 +389,24 @@ def test_bericht_events_reach_open_notificaties_subscribers(  # the chain's clie
     opennotificaties: ApiClient,
     registry: ResourceRegistry,
 ) -> None:
-    """Open VTB's worker sends bericht-geregistreerd and bericht-gepubliceerd to Open Notificaties as CloudEvents."""
+    """Open VTB's worker sends bericht-geregistreerd and bericht-gepubliceerd to Open Notificaties as CloudEvents.
+
+    A bericht with a future publicatiedatum is registered but not yet due for send_berichten_events.
+    """
     need_bootstrap("infra-mock-server")
     expect_celery(podiumd_env)
     callback = Callback.new(podiumd_env, run_tag)
     make_cloudevent_abonnement(opennotificaties, registry, callback.url, BERICHT_EVENTS)
-    bericht = make_bericht(podiumd_env, openvtb_berichten, registry, f"urn:nld:brp:bsn:{random_bsn()}")
-    uuid = str(bericht["uuid"])
-    wait_for_event(callback, f"{BERICHT_EVENTS}bericht-geregistreerd", uuid)
+    ontvanger = f"urn:nld:brp:bsn:{random_bsn()}"
+    tomorrow = (datetime.now(tz=UTC) + timedelta(days=1)).isoformat()
+    uuid = str(make_bericht(podiumd_env, openvtb_berichten, registry, ontvanger)["uuid"])
+    later = str(make_bericht(podiumd_env, openvtb_berichten, registry, ontvanger, publicatiedatum=tomorrow)["uuid"])
+    for registered in (uuid, later):
+        wait_for_event(callback, f"{BERICHT_EVENTS}bericht-geregistreerd", registered)
+    assert due_berichten(podiumd_env, [uuid, later]) == [uuid]
     publish_bericht(podiumd_env, uuid)
     wait_for_event(callback, f"{BERICHT_EVENTS}bericht-gepubliceerd", uuid)
+    assert not any(cloudevent(f"{BERICHT_EVENTS}bericht-gepubliceerd", later)(entry) for entry in callback.received())
 
 
 @pytest.mark.provokes_errors("omc")

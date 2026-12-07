@@ -38,6 +38,15 @@ def test_publish_bericht_sends_and_marks_only_that_bericht(env_factory, fake_run
     assert "mark_as_published.delay([pk])" in code
 
 
+def test_due_berichten_runs_the_publish_task_without_publishing(env_factory, fake_runner):
+    deployments(fake_runner)
+    fake_runner.answers["exec -i deploy/openvtb"] = (0, "chatter\nPTEST_VALUE=b-1\nPTEST_VALUE=end\n")
+    assert openvtb.due_berichten(env_factory(), ["b-1", "b-2"]) == ["b-1"]
+    code = next(stdin for stdin in fake_runner.stdins if stdin and "send_berichten_events" in stdin)
+    assert "mock.patch.object(tasks, 'chord')" in code
+    assert "uuid__in=['b-1', 'b-2']" in code
+
+
 def test_notifications_api_root_is_the_printed_api_root(env_factory, fake_runner):
     deployments(fake_runner)
     fake_runner.answers["exec -i deploy/openvtb"] = (0, "chatter\nPTEST_VALUE=https://on.test/api/v1/\n")
