@@ -301,7 +301,10 @@ def test_every_component_reports_rate_errors_and_duration(grafana: Grafana, podi
 # issue names the paths of its own 500s; a 500 raised outside DRF's handler logs only the django.request line.
 KNOWN_ERRORS = (
     KnownError(r'"status": 4\d\d, "invalid_params"', "vng-api-common logs each refused request (4xx) at level error"),
-    KnownError(r'"event": "invalid_jwt_signature"', "the authorisation tests send forged ZGW tokens"),
+    KnownError(
+        r'"event": "(invalid_jwt_signature|Invalid signature - possible payload tampering\?)"',
+        "the authorisation tests send forged ZGW tokens",
+    ),
     KnownError(
         r"\[ERROR\] Response 40[134]: ",
         "the Office Add-in backend logs the refusals and the unknown zaaknummers the tests cause",
@@ -342,6 +345,120 @@ KNOWN_ERRORS = (
     KnownError(
         r"delete_destruction_list_item_failed.*50[234] Server Error",
         "Open Archiefbeheer while a continuity test stops Open Zaak",
+        while_disrupted=True,
+    ),
+    # Start-up and shutdown of components during a deploy, restart or drain.
+    KnownError(
+        r'relation \\?"[\w.]+\\?" does not exist|column [\w.]+ does not exist|"azure_extension_allow_list"'
+        r"|UTC \[\d+\] FATAL:  the database system is shutting down",
+        "a fresh install or a restored dump before the migrations ran, and PostgreSQL's stop",
+        while_disrupted=True,
+    ),
+    KnownError(
+        r"^psql:/work/setup\.sql:\d+: ERROR:  query returned no rows|UTC \[\d+\] ERROR:  query returned no rows",
+        "ensure-podiumd-admin-user before Keycloak created its realm",
+        while_disrupted=True,
+    ),
+    KnownError(
+        r"d\.a\.k\.config\.KeycloakConfigRunner +: Error (during Keycloak import: |Response)",
+        "keycloak-config-cli before Keycloak's admin user exists",
+        while_disrupted=True,
+    ),
+    KnownError(
+        r"org\.jgroups\.protocols\.TCP\] .*: failed sending graceful close to ",
+        "Keycloak's cluster link to a pod that stops",
+        while_disrupted=True,
+    ),
+    KnownError(
+        r'"event": "(Connection to Redis lost: Retry \(\d+/20\)|\\nRetry limit exceeded while trying to reconnect to the'
+        r" Celery redis result store backend|beat: Connection error: Error -?\d+ connecting to redis-ha-master"
+        r"|Couldn't ack '[^']+', reason:ConnectionError\(|Message Error: Couldn't apply scheduled task \S+: (Error -?\d+"
+        r" connecting to redis-ha-master|You can't write against a read only replica)|Unrecoverable error: ReadOnlyError)"
+        r"|\"OperationalError\('Error -?\d+ connecting to redis-ha-master:6379",
+        "a Celery app while redis-ha restarts or fails over",
+        while_disrupted=True,
+    ),
+    KnownError(
+        r'"msg":"(Failed to Get the role Info of the|failed to check redis role, skipping pod|failed to configure sentinel'
+        r' pod|Reconciler error|requeue with error)","controller":"redisreplication"'
+        r"|status\.masterNode not set in RedisReplication CR",
+        "the redis-operator while a redis-ha pod restarts",
+        while_disrupted=True,
+    ),
+    KnownError(
+        r'"code": 500, "request": "GET /_healthz/(livez/|readyz/)?", "event": "request_(finished|failed)"'
+        r'|"event": "Internal Server Error: /_healthz/(livez/)?"',
+        "a health check while the app or a dependency starts",
+        while_disrupted=True,
+    ),
+    KnownError(
+        r"has no healthy etcd endpoint available|config_etcd\.lua:\d+: run_watch or check_worker thread terminates"
+        r"|resty/etcd/v3\.lua:\d+: attempt to compare nil with number"
+        r"|exporter\.lua:\d+: handler\(\): Failed to retrieve cached metrics: data is nil"
+        r'|setting up serving from embedded etcd failed\.","error":"(accept tcp \S+: use of closed network connection'
+        r'|(http|mux): [Ss]erver closed)"',
+        "Frank!Gateway while its etcd members restart",
+        while_disrupted=True,
+    ),
+    KnownError(
+        r'unlink\(\) "/tmp/nginx\.pid" failed \(2: No such file or directory\)'
+        r"|upstream prematurely closed connection while reading response header",
+        "an nginx proxy whose pod or app restarts",
+        while_disrupted=True,
+    ),
+    KnownError(
+        r"core: (skipping invalidation streaming as no GRPC client is present|failed to begin streaming invalidations)",
+        "an OpenBao standby before it reaches the active node",
+        while_disrupted=True,
+    ),
+    KnownError(
+        r'"message":"(MSC000001: Failed to start service jboss\.deployment\.unit\.|WFLYCTL0013: Operation .*zaakafhandelcomponent'
+        r"\.war|WFLYCTL0403: |WFLYSRV0026: .*started \(with errors\)|RESTEASY004655: Unable to invoke request: |UT005071:"
+        r" Undertow request failed|UT00502[23]: |UT015023: This Context has been already destroyed|XNIO00(0011|1009|7007): "
+        r"|WFLYTX0002: |Service is not installed|ARJUNA016102: The transaction is not active!)",
+        "ZAC while Open Zaak or Keycloak does not answer at its start, or while it stops",
+        while_disrupted=True,
+    ),
+    KnownError(
+        r'"log\.level":"FATAL","message":"(Started (Frank!Framework Console|Ladybug TestTool) in \d+ ms'
+        r"|unable to start application)"
+        r"|main ERROR Log4j API could not find a logging provider\.|checkThreadLocalMapForLeaks The web application",
+        "Zaakbrug's Frank!Framework logs its start at level fatal and thread leaks at its stop",
+        while_disrupted=True,
+    ),
+    KnownError(
+        r'msg="(Loki health check failed" error="error from loki: <html>|failed to save dashboard"|Post-timeout activity"'
+        r'|Unhandled Error" err="apiserver (received an error|was unable to write)|Error processing check" app=advisor'
+        r'|failed to fast-join the memberlist cluster at startup"|error getting ingester clients" err="empty ring")',
+        "Grafana and Loki while they start",
+        while_disrupted=True,
+    ),
+    KnownError(
+        r'msg="Failed to connect to clamd" err="dial tcp \[::1\]:3310: connect: connection refused"',
+        "the ClamAV exporter before clamd listens",
+        while_disrupted=True,
+    ),
+    KnownError(
+        r"\]\[ERROR\]\[plugins\.(alerting|ruleRegistry|securitySolution|taskManager)\] .*(resource_already_exists_exception"
+        r"|Request timed out|Error fetching value lists? (overview|items) metrics)",
+        "Kibana while Elasticsearch starts",
+        while_disrupted=True,
+    ),
+    KnownError(
+        r"io\.cloudbeaver\.server\.(CBPlatform - \tDriver '\w+' is missing library"
+        r"|CBApplication - Error loading server auto configuration)",
+        "CloudBeaver at its start",
+        while_disrupted=True,
+    ),
+    KnownError(
+        r"StaticHostProvider Unable to resolve address: zac-solr-solrcloud-zookeeper"
+        r'|Reconciler error\t\{"controller": "solrcloud"|"msg":"Reconciler error","controller":"zookeepercluster"',
+        "ZAC's Solr and ZooKeeper while they start",
+        while_disrupted=True,
+    ),
+    KnownError(
+        r"Signal handler <function worker_ready at 0x[0-9a-f]+> raised: FileNotFoundError",
+        "Open Klant's worker at its start",
         while_disrupted=True,
     ),
     KnownError(r"fk_id_mail_template", "[zac-60] deleting a mailtemplate linked to a zaaktype fails at the database"),
@@ -505,7 +622,8 @@ KNOWN_ERRORS = (
     KnownError(
         r"^fail: (InterneTaakAfhandeling\.Web\.Server\.\S+|Microsoft\.AspNetCore\.Diagnostics\.ExceptionHandlerMiddleware"
         r"|Microsoft\.EntityFrameworkCore\.(Update|Database\.Command))\[\d+\]\s*$",
-        "[ita-7] ITA logs a refused request at level error",
+        "[ita-7] ITA logs a refused request at level error, also every request while Keycloak is not yet reachable",
+        while_disrupted=True,
         while_provoked="ita",
     ),
     KnownError(
