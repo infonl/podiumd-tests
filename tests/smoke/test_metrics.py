@@ -490,6 +490,14 @@ KNOWN_ERRORS = (
         "[open-notificaties-2] an abonnement deleted while Open Notificaties delivers to it",
     ),
     KnownError(
+        r'authorizations_applicatie_uuid_key|"(code": 500, "request": "POST|event": "Internal Server Error:) /api/v1/callbacks"',
+        "[open-notificaties-3] two autorisaties notifications of one new applicatie at once",
+    ),
+    KnownError(
+        r'"event": "log_saving_failed", .*Connection refused.*"elasticapm_service_name": "referentielijsten ',
+        "[podiumd-chart-64] Referentielijsten without a Celery broker",
+    ),
+    KnownError(
         r"KeyError\('selectielijstklasse'\)|get_selectielijstklasse\(",
         "[open-archiefbeheer-16] a destruction after a test restored the empty Archiefinstellingen fails on its report",
     ),
@@ -567,6 +575,11 @@ KNOWN_ERRORS = (
         "[open-formulieren-10] a payment start while Worldline is down",
     ),
     KnownError(r'"message":"SmartDocuments is disabled"', "[zac-53] document maken without SmartDocuments"),
+    KnownError(
+        r"Unable to deserialize property 'resource' because of: Problem adapting object of type class"
+        r" nl\.info\.zac\.notification\.Resource ",
+        "[zac-66] a notification of a resource ZAC does not know, such as substatus",
+    ),
     KnownError(
         r"Row was already updated or deleted by another transaction for entity \[nl\.info\.zac\.admin\.model\.",
         "[zac-26] zaakafhandelparameters saved after another save",
