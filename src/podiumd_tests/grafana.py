@@ -79,15 +79,19 @@ class Grafana:
         uids = (str(datasource["uid"]) for datasource in self.datasources if datasource.get("type") == kind)
         return next(uids, None)
 
-    def proxy(self, kind: str, path: str, params: dict[str, str] | None = None) -> Json:
-        """GET through the proxy of the datasource of a type; the JSON body."""
+    def proxy(self, kind: str, path: str, params: dict[str, str] | None = None, *, post: bool = False) -> Json:
+        """GET (or POST, as a form) through the proxy of the datasource of a type; the JSON body."""
         uid = self.uid(kind)
         if uid is None:
             msg = f"no {kind} datasource"
             raise GrafanaError(msg)
         url = f"{self.base}/api/datasources/proxy/uid/{uid}{path}"
         timeout = SLOW_QUERY_TIMEOUT if kind == "loki" else DEFAULT_TIMEOUT
-        response = expect_status(self.http.get(url, params=params, auth=self.auth, timeout=timeout), HTTPStatus.OK)
+        if post:
+            response = self.http.post(url, data=params, auth=self.auth, timeout=timeout)
+        else:
+            response = self.http.get(url, params=params, auth=self.auth, timeout=timeout)
+        expect_status(response, HTTPStatus.OK)
         return cast("Json", response.json())
 
 
@@ -380,7 +384,8 @@ def loki_lines(grafana: Grafana, query: str, start: datetime, end: datetime) -> 
     while end > start:
         low = max(start, end - LOKI_SLICE)
         params = {"query": query, "start": loki_time(low), "end": loki_time(end), "limit": str(_ERROR_LINES_LIMIT)}
-        streams += entries(section(grafana.proxy("loki", _QUERY_RANGE, params), "data").get("result"))
+        # POST: the query with every known error outgrows the edge's URL limit (414).
+        streams += entries(section(grafana.proxy("loki", _QUERY_RANGE, params, post=True), "data").get("result"))
         end = low
     return streams
 

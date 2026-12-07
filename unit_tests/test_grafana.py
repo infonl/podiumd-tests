@@ -8,7 +8,6 @@ from datetime import timedelta
 from urllib.parse import parse_qs
 from urllib.parse import unquote
 from urllib.parse import unquote_plus
-from urllib.parse import urlsplit
 
 import pytest
 import requests
@@ -259,9 +258,9 @@ def test_error_summary_counts_lines_that_differ_in_numbers_and_ids():
 
 def test_unexpected_errors_asks_loki_for_the_window_in_slices(fake_http):
     path = "/api/datasources/proxy/uid/loki-1/loki/api/v1/query_range"
-    sent = fake_http({"/api/datasources": (200, DATASOURCES), path: (200, {"data": {"result": []}})})
+    sent = fake_http({"/api/datasources": (200, DATASOURCES), f"POST {path}": (200, {"data": {"result": []}})})
     assert unexpected_errors(grafana_with(sent), ["podiumd"], [], "1h") == []
-    ranges = [parse_qs(urlsplit(request.url).query) for request in sent if path in request.url]
+    ranges = [parse_qs(request.body) for request in sent if path in request.url]
     spans = [int(query["end"][0]) - int(query["start"][0]) for query in ranges]
     assert len(spans) == 4
     assert set(spans) == {15 * 60 * 10**9}
@@ -287,7 +286,8 @@ def loki_honouring(grafana, monkeypatch, moments):
     """Grafana whose Loki returns a STOPPED line per moment within a query's range, unless the query excludes it."""
     queries = []
 
-    def proxy(_kind, _path, params=None):
+    def proxy(_kind, _path, params=None, *, post=False):
+        assert post
         params = params or {}
         queries.append(params)
         now = datetime.now(UTC)
