@@ -31,6 +31,9 @@ from podiumd_tests.seed.openzaak import ZAKEN
 from podiumd_tests.seed.openzaak import delete_zaak
 from podiumd_tests.wait import Clock
 from podiumd_tests.wait import wait_until
+from podiumd_tests.zgw_services import OF_OBJECTS_GROUP
+from podiumd_tests.zgw_services import ServiceReference
+from podiumd_tests.zgw_services import service_key
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -623,10 +626,8 @@ def referentielijsten_service(env: Environment) -> str:
 
 def objects_token(env: Environment, api_root: str) -> str:
     """Return the Objecten token of Open Formulieren's Objects API group on the API root; "" when it has none."""
-    found = run_snippet(
-        env.kube, env.deployment_for("openformulieren"), "openformulieren_objects_token", {"api_root": api_root}
-    )
-    return str(cast("dict[str, object]", found)["token"])
+    group = ServiceReference(OF_OBJECTS_GROUP, "objects_service", (("objects_service__api_root", api_root),))
+    return service_key(env, "openformulieren", group)
 
 
 def redacteur_session(env: Environment) -> requests.Session:

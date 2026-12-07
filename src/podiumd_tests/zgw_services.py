@@ -71,6 +71,7 @@ class ServiceReference:
 
 NOTIFICATIONS = ServiceReference("notifications_api_common.NotificationsConfig", "notifications_api_service")
 OF_ZGW_GROUP = "zgw_apis.ZGWApiGroupConfig"
+OF_OBJECTS_GROUP = "objects_api.ObjectsAPIGroupConfig"
 OI_ZGW_GROUP = "openzaak.ZGWApiGroupConfig"
 
 # Per app, the Service references PodiumD configures.
@@ -78,8 +79,8 @@ SERVICE_REFERENCES: dict[str, tuple[ServiceReference, ...]] = {
     "openzaak": (NOTIFICATIONS, ServiceReference("selectielijst.ReferentieLijstConfig", "service")),
     "openklant": (NOTIFICATIONS,),
     "openformulieren": (
-        ServiceReference("objects_api.ObjectsAPIGroupConfig", "objects_service"),
-        ServiceReference("objects_api.ObjectsAPIGroupConfig", "objecttypes_service"),
+        ServiceReference(OF_OBJECTS_GROUP, "objects_service"),
+        ServiceReference(OF_OBJECTS_GROUP, "objecttypes_service"),
         ServiceReference(OF_ZGW_GROUP, "zrc_service"),
         ServiceReference(OF_ZGW_GROUP, "drc_service"),
         ServiceReference(OF_ZGW_GROUP, "ztc_service"),
@@ -199,19 +200,33 @@ def _unverified(api_root: str, pem: str) -> str | None:
     return None
 
 
-def reference_problems(env: Environment, component: str) -> list[str]:
-    """Return the component's SERVICE_REFERENCES without rows or with an unset field; [] when all are set."""
-    references = SERVICE_REFERENCES[component]
+def _referenced(
+    env: Environment, component: str, references: tuple[ServiceReference, ...], *, key: bool = False
+) -> list[list[str | None]]:
+    """Run snippet zgw_service_references: per reference, per row, the Service's name or, with key, its API key."""
     params: dict[str, object] = {
         "references": [
             {"model": reference.model, "field": reference.field, "where": dict(reference.where)}
             for reference in references
-        ]
+        ],
+        "key": key,
     }
-    found = cast(
+    return cast(
         "list[list[str | None]]",
         run_snippet(env.kube, env.deployment_for(component), "zgw_service_references", params),
     )
+
+
+def service_key(env: Environment, component: str, reference: ServiceReference) -> str:
+    """Return the API key of the Service the reference's first row selects; "" when it has none."""
+    rows = _referenced(env, component, (reference,), key=True)[0]
+    return str(rows[0] or "") if rows else ""
+
+
+def reference_problems(env: Environment, component: str) -> list[str]:
+    """Return the component's SERVICE_REFERENCES without rows or with an unset field; [] when all are set."""
+    references = SERVICE_REFERENCES[component]
+    found = _referenced(env, component, references)
     problems: list[str] = []
     for reference, rows in zip(references, found, strict=True):
         if not rows:

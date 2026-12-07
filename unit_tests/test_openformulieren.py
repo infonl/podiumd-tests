@@ -351,9 +351,11 @@ def test_need_opt_in_skips_unless_the_profile_allows_the_step(env_factory, profi
 
 
 def test_objects_token_is_what_the_snippet_finds(env_factory, profile_factory, fake_runner):
-    snippet_answers(fake_runner, {"token": "t0ken"})
+    snippet_answers(fake_runner, [["t0ken"]])
     env = env_factory(profile_factory(urls={"openformulieren": OF}))
     assert openformulieren.objects_token(env, "https://objecten.test/api/v2/") == "t0ken"
+    snippet_answers(fake_runner, [[]])
+    assert not openformulieren.objects_token(env, "https://objecten.test/api/v2/")
 
 
 def test_referentielijsten_service_is_the_slug_the_snippet_finds(env_factory, profile_factory, fake_runner):
