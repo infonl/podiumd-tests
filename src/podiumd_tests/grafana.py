@@ -330,10 +330,10 @@ class KnownError:
 
     @property
     def timing(self) -> str:
-        """Return the windows that limit this error: "disrupted", "provoked:<component>", or "" for none."""
-        if self.while_disrupted:
-            return "disrupted"
-        return f"provoked:{self.while_provoked}" if self.while_provoked else ""
+        """Return the windows that limit this error: "disrupted", "provoked:<component>", both joined by "+", or ""."""
+        parts = ["disrupted"] if self.while_disrupted else []
+        parts += [f"provoked:{self.while_provoked}"] if self.while_provoked else []
+        return "+".join(parts)
 
 
 def error_lines_query(namespaces: Iterable[str], known: Iterable[KnownError]) -> str:
@@ -355,7 +355,7 @@ def unexpected_errors(  # noqa: PLR0913  # the query and its two kinds of window
     """Return the error lines Loki has of the last window that no known error matches, summarised by error_summary.
 
     A known error with a timing explains only lines inside its windows: while_disrupted those of disruptions (None:
-    all lines), while_provoked those of provoked for its component (none: no line).
+    all lines), while_provoked those of provoked for its component (none: no line); with both, either.
     """
     now = datetime.now(UTC)
     since = now - parse_duration(window)
@@ -363,7 +363,7 @@ def unexpected_errors(  # noqa: PLR0913  # the query and its two kinds of window
     spans: dict[str, Sequence[tuple[datetime, datetime]] | None] = {"disrupted": disruptions}
     spans.update({f"provoked:{component}": found for component, found in (provoked or {}).items()})
     for timing in sorted({error.timing for error in known if error.timing}):
-        allowed = spans.get(timing, ())
+        allowed = _union(spans, timing)
         if allowed is None:
             continue
         # The lines of these errors, from the stretches of the window outside their windows.
@@ -373,6 +373,19 @@ def unexpected_errors(  # noqa: PLR0913  # the query and its two kinds of window
         for start, end in outside(allowed, since, now):
             results.extend(loki_lines(grafana, query, start, end))
     return error_summary({"data": {"result": results}})
+
+
+def _union(
+    spans: Mapping[str, Sequence[tuple[datetime, datetime]] | None], timing: str
+) -> list[tuple[datetime, datetime]] | None:
+    """Return the windows of each part of the timing together; None when one part allows every line."""
+    found: list[tuple[datetime, datetime]] = []
+    for part in timing.split("+"):
+        allowed = spans.get(part, ())
+        if allowed is None:
+            return None
+        found += allowed
+    return found
 
 
 def loki_lines(grafana: Grafana, query: str, start: datetime, end: datetime) -> list[JsonObject]:

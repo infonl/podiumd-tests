@@ -357,3 +357,16 @@ def test_timing_names_the_windows():
     assert KnownError("x", "y").timing == ""
     assert KnownError("x", "y", while_disrupted=True).timing == "disrupted"
     assert KnownError("x", "y", while_provoked="omc").timing == "provoked:omc"
+    assert KnownError("x", "y", while_disrupted=True, while_provoked="omc").timing == "disrupted+provoked:omc"
+
+
+def test_an_error_of_both_timings_counts_only_outside_either_window(fake_http, monkeypatch):
+    grafana = grafana_with(fake_http({"/api/datasources": (200, DATASOURCES)}))
+    now = datetime.now(UTC)
+    provoked, disrupted, after = now - timedelta(minutes=50), now - timedelta(minutes=30), now - timedelta(minutes=10)
+    loki_honouring(grafana, monkeypatch, [provoked, disrupted, after])
+    both = [KnownError("connect", "[ita-7] ...", while_disrupted=True, while_provoked="ita")]
+    windows = {"ita": [(now - timedelta(minutes=55), now - timedelta(minutes=45))]}
+    disruptions = [(now - timedelta(minutes=35), now - timedelta(minutes=25))]
+    found = unexpected_errors(grafana, ["podiumd"], both, "1h", disruptions, provoked=windows)
+    assert found == [f"podiumd/nginx 1x: {STOPPED}"]
