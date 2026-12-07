@@ -806,13 +806,6 @@ Steps, the scenario of `tests/component/openarchiefbeheer/test_vernietiging.py::
 | [test_vernietiging.py::test_zaak_not_yet_due_is_not_destroyed](../tests/component/openarchiefbeheer/test_vernietiging.py) | OAB refuses to plan, or fails to destroy, a zaak whose archiefactiedatum has not passed. | chaos |  |
 | [test_vernietiging.py::test_zaak_reopened_in_zac_is_not_destroyed](../tests/component/openarchiefbeheer/test_vernietiging.py) | Reopening clears the zaak's archiefnominatie and archiefactiedatum in Open Zaak, so the zaak is not due. | chaos | open-archiefbeheer-9 |
 
-## Not covered by tests
-
-Steps of the flows above that no test follows; the work list for new tests.
-
-- Notifications and queued work survive an outage:
-  - A lost Celery task message of Open Zaak's notificatie or Open Formulieren's registration: only Open Notificaties' delivery task is tested.
-
 ## Integration modules without a test in a flow
 
 - [test_continuiteit.py](../tests/integration/test_continuiteit.py)

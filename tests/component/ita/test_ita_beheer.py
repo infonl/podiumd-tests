@@ -51,6 +51,7 @@ def fixture_closed_taak(openklant: ApiClient, internetaak: JsonObject) -> JsonOb
 
 
 @pytest.mark.provokes_errors("ita")
+@pytest.mark.tc("ITA-022")
 @pytest.mark.source(
     f"{E2E}/AlleContactverzoeken/AlleContactverzoekenAccessScenarios.cs",
     "A beheerder opens Alle contactverzoeken; a medewerker without the beheerder role is blocked.",

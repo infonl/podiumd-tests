@@ -21,8 +21,8 @@ Classes: **covered** (a test checks it), **extend** (add a step to the named tes
 | Office Add-in | 9 | 9 | 0 | 0 | 0 |
 | FB (functioneel beheer) | 17 | 12 | 0 | 0 | 5 |
 | Continuïteit - Connectiviteit | 58 | 40 | 0 | 0 | 18 |
-| Integratieteam | 18 | 16 | 0 | 1 | 1 |
-| **Total** | **521** | **391** | **0** | **5** | **125** |
+| Integratieteam | 18 | 17 | 0 | 0 | 1 |
+| **Total** | **521** | **392** | **0** | **4** | **125** |
 
 Three scenario headings in the export have no body (rules without scenarios); they are left out.
 
@@ -40,7 +40,7 @@ Work in this order; each batch is one or a few commits, each test gets `@pytest.
    - Partial Open Klant failure message (F5, done): destructive `test_portaal_openklant.py::test_mijn_vragen_warns_when_replies_are_missing`. Open Inwoner warns only when looking the replies up times out or errors (a missing parent, 404, counts as complete), so the test gives the inwoner 40 questions and limits the lookup to one worker for 1 s (OpenKlant2Config, set back afterwards and by sweep). A Cilium L7 deny is not possible: minikube and the estates run Cilium without the L7 proxy.
    - Metrics RED and Loki error-log check (3184-3201, done) in `tests/smoke/test_metrics.py`: RED series of Keycloak, Frank!Gateway and the Django apps (skipped by name where OpenTelemetry is off, as on minikube); error lines of the last hour less `KNOWN_ERRORS`.
    - Open Inwoner version check (620, done): the admin footer against the image. Open Archiefbeheer zaak link to ZAC (2573, done): the link comes from `OAB_ZAAK_URL_TEMPLATE`, deployment configuration that minikube sets to ZAC; no bootstrap step.
-   - SmartDocuments through a WireMock on minikube (3177): changes ZAC's deployment; the earlier decision keeps SmartDocuments off.
+   - SmartDocuments (3177, done): `test_smartdocuments_koppeling_off_makes_no_document` checks the koppeling off; a WireMock would change ZAC's deployment, and the earlier decision keeps SmartDocuments off.
    - ZAC UI prefills (2027, 2038, 2155, 2161): Playwright only; `zac-scenario-gaps.md` marks the ZAP default prefills "not planned". Recommendation: leave them.
 8. **Correct `docs/draaiboek-coverage.md`** (done): the report comes only from `@pytest.mark.tc` markers on tests that assert the case and from `MIGRATION.md`'s Draaiboek reasons.
 
@@ -353,7 +353,7 @@ Work in this order; each batch is one or a few commits, each test gets `@pytest.
 | 3127-3149 | BRP, BAG, PDOK, NHR, KvK | covered | `basisregistraties/`, `openformulieren/test_formulier_api.py` | mocks and test upstreams |
 | 3154, 3160 | Signicat DigiD, eHerkenning | covered | `int/test_formulier_login.py` | mock broker |
 | 3165, 3171 | Ogone, mail | covered | `int/test_formulier_betaling.py`, `int/test_formulier_mail.py` | |
-| 3177 | SmartDocuments | new | `zac/test_zac_smartdocuments.py` | WireMock on minikube; changes ZAC's deployment |
+| 3177 | SmartDocuments | covered | `zac/test_zac_smartdocuments.py::test_smartdocuments_koppeling_off_makes_no_document` | the koppeling off, strict xfail zac-53; SmartDocuments itself is off on every estate |
 | 3184-3194 | Grafana RED | covered | `smoke/test_metrics.py::test_every_component_reports_rate_errors_and_duration` | request, status code and duration series per component; Django apps skipped where OpenTelemetry is off (minikube) |
 | 3201 | No unexpected errors in the logs | covered | `smoke/test_metrics.py::test_logs_have_no_unexpected_errors` | Loki, last hour, `KNOWN_ERRORS`; fails on minikube 2026-12-02 (Open Archiefbeheer nginx, Grafana provisioning, ClamAV exporter) |
 | 3206 | eSuite logging | not feasible | - | |

@@ -14,8 +14,6 @@ class Flow:
     hops: tuple[tuple[str, str], ...]
     # The test ("<path from the repository root>::<function>") whose scenario gives the flow's steps.
     steps: str
-    # Steps of the chain that no test checks.
-    missing: tuple[str, ...] = ()
 
 
 # Diagram labels of the components in the flows.
@@ -249,12 +247,6 @@ FLOWS = {
             ("opennotificaties", "zac"),
         ),
         "tests/integration/test_continuiteit_belasting.py::test_no_notificatie_is_lost_while_the_notifier_is_down",
-        missing=(
-            (
-                "A lost Celery task message of Open Zaak's notificatie or Open Formulieren's registration: only Open "
-                "Notificaties' delivery task is tested"
-            ),
-        ),
     ),
     "archiefvernietiging": Flow(
         "Open Archiefbeheer destroys a zaak",

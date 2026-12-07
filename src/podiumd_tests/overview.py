@@ -296,15 +296,6 @@ def _flow_section(name: str, of_flow: list[Case]) -> list[str]:
     return lines + markdown_table(("Test", "Checks", "Tier", "Known issue"), rows)
 
 
-def _gaps() -> list[str]:
-    return [
-        line
-        for flow in FLOWS.values()
-        if flow.missing
-        for line in (f"- {flow.title}:", *(f"  - {step}." for step in flow.missing))
-    ]
-
-
 def _summary_row(name: str, of_flow: list[Case]) -> tuple[object, ...]:
     return FLOWS[name].title, f"`{name}`", _scenarios(of_flow), len(of_flow)
 
@@ -317,12 +308,7 @@ def render_flows(cases: list[Case]) -> str:
     in_flow = {case.module for case in cases if case.flows}
     unassigned = sorted({case.module for case in cases if case.tier == "integration"} - in_flow)
     lines = [FLOWS_HEADER, *markdown_table(("Flow", "Marker", "Scenarios", "Tests"), rows), *sections]
-    lines += [
-        "## Not covered by tests",
-        "",
-        "Steps of the flows above that no test follows; the work list for new tests.",
-    ]
-    lines += ["", *_gaps(), "", "## Integration modules without a test in a flow", ""]
+    lines += ["## Integration modules without a test in a flow", ""]
     lines += [f"- {_link(module, module.rpartition('/')[2])}" for module in unassigned]
     lines.append("")
     return "\n".join(lines)

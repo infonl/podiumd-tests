@@ -288,7 +288,6 @@ them as out of scope with this reason.
 | KI-040, KI-041 | a shared Afdeling/Groep/Medewerker component, not in PodiumD |
 | OI-039, OI-080 | Open Inwoner links no anonymous question to a zaak |
 | ABC-003 | traceable selection, not in Open Archiefbeheer 2.0.0 |
-| ITA-022 | organisation-wide list, not in ITA 3.3 |
 | INT-006 | Signicat's real DigiD broker |
 | CONT-056, CONT-057, CONT-058, CONT-059 | DigiD or eHerkenning down needs the real broker chain; the mocks log in at Keycloak |
 | ZAC-035, ZAC-036, INT-010, CONT-045 | SmartDocuments is off in ZAC on every estate; pointing ZAC at a mock changes its deployment, which is the owner's (docs/research/zac-smartdocuments.md) |

@@ -9,7 +9,6 @@ FLOW = Flow(
     "A zaak informs",
     (("openzaak", "omc"), ("omc", "notify")),
     "tests/integration/test_omc.py::test_a",
-    ("Notify itself",),
 )
 
 
@@ -137,7 +136,7 @@ def test_flow_problems_name_a_marker_of_an_unknown_flow(monkeypatch):
     ]
 
 
-def test_render_flows_shows_the_chain_its_steps_tests_and_gaps(monkeypatch):
+def test_render_flows_shows_the_chain_its_steps_and_tests(monkeypatch):
     monkeypatch.setattr(overview, "FLOWS", {"zaak": FLOW})
     cases = [
         _flow_case(known_issues=("omc-4",)),
@@ -154,7 +153,6 @@ def test_render_flows_shows_the_chain_its_steps_tests_and_gaps(monkeypatch):
     link = "[test_omc.py::test_a](../tests/integration/test_omc.py)"
     assert f"| {link} | OMC mails \\| texts. | full | omc-4 |" in text
     assert "| chaos |  |" in text
-    assert "- A zaak informs:\n  - Notify itself." in text
     assert text.endswith(
         "## Integration modules without a test in a flow\n\n- [test_mail.py](../tests/integration/test_mail.py)\n"
     )
