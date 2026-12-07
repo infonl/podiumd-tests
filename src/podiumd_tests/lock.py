@@ -17,7 +17,8 @@ podiumd-tests hold.
 
 With settings.env_ledger (env-ledger.py, relative to the directory that holds podiumd-tests), the hold is also a
 disruptive booking of the environment named as the profile in that ledger, kept alive by heartbeats and closed when
-the hold ends. The ledger skips the run's own locks (--ignore-lock-holder).
+the hold ends. The ledger skips the run's own locks (--ignore-lock-holder). Any conflicting booking refuses the run,
+except the one PODIUMD_TESTS_BOOKING names: a booking made by hand for this work, which the run joins.
 
 With PODIUMD_TESTS_HELD_BY set, an orchestrator holds the lease, lock file and booking for the run: the run only
 checks that the lease names that holder.
@@ -67,6 +68,8 @@ if TYPE_CHECKING:
 HOLDER = "podiumd-tests"
 # The holderIdentity of the lease an orchestrator holds for the run.
 HELD_BY = "PODIUMD_TESTS_HELD_BY"
+# The id of the env ledger booking, made by hand for this work, that the run joins.
+JOINS = "PODIUMD_TESTS_BOOKING"
 LEASE = "podiumd-tests-lock"
 LEASE_SECONDS = 600
 # Renewals per lease window: a missed renewal or two does not let the lease expire.
@@ -498,7 +501,7 @@ def book(env: Environment, who: str, what: str) -> Booking | None:
         answer = {"ok": False, "error": answer}
     end = datetime.now(tz=UTC) + BOOKING
     booking = Booking(script, ledger, env.kube.runner, str(answer.get("booking")), end)
-    return booking if answer.get("ok") else _join_own(booking, answer)
+    return booking if answer.get("ok") else _join_own(booking, answer, os.environ.get(JOINS))
 
 
 def _ledger_answer(
@@ -516,20 +519,23 @@ def _ledger_answer(
     return cast("JsonObject", answer) if isinstance(answer, dict) else f"not a JSON object: {out.strip()}"
 
 
-def _join_own(booking: Booking, answer: JsonObject) -> Booking:
-    """Join podiumd-tests' own booking (booked by hand for this work) when only its own bookings conflict.
+def _join_own(booking: Booking, answer: JsonObject, own_id: str | None) -> Booking:
+    """Join the booking `own_id` names when it is the only conflict; LockBusyError for any other refusal.
 
-    Of two sessions' bookings it joins the first. LockBusyError for any other refusal.
+    The agent name does not identify the booking: every podiumd-tests session books as podiumd-tests.
     """
     conflicts = entries(answer.get("conflicts"))
-    own = [other for other in conflicts if other.get("agent") == HOLDER]
-    if answer.get("locks") or not own or len(own) != len(conflicts):
-        msg = f"env ledger refused {booking.ledger}: {_refusal(answer)}"
+    if answer.get("locks") or not own_id or [other.get("id") for other in conflicts] != [own_id]:
+        msg = (
+            f"env ledger refused {booking.ledger}: {_refusal(answer)}; wait, or ask its holder"
+            f" (a booking of this work: set {JOINS} to its id)"
+        )
         raise LockBusyError(msg)
+    own = conflicts[0]
     booking.is_own = False
-    booking.booking = str(own[0]["id"])
-    booking.end = datetime.fromisoformat(str(own[0]["to"]))
-    if own[0].get("state") == "booked":
+    booking.booking = own_id
+    booking.end = datetime.fromisoformat(str(own["to"]))
+    if own.get("state") == "booked":
         # The ledger refuses a start that overlaps another agent's entry; the booking itself still holds the slot.
         try:
             booking.call("start")
@@ -539,13 +545,17 @@ def _join_own(booking: Booking, answer: JsonObject) -> Booking:
 
 
 def _refusal(answer: JsonObject) -> str:
-    """Return the ledger's error, conflicting bookings and lock holders in one line."""
+    """Return the ledger's error, conflicting bookings (id, agent, until, what) and lock holders in one line."""
     parts = [str(answer["error"])] if answer.get("error") else []
     conflicts = entries(answer.get("conflicts"))
-    parts += [f"{other['agent']}: {other['what']}" for other in conflicts]
+    parts += [_conflict(other) for other in conflicts]
     locks = entries(answer.get("locks"))
     parts += [f"{lock['lock']}: {lock['holder']}" for lock in locks]
     return "; ".join(parts) or "refused"
+
+
+def _conflict(other: JsonObject) -> str:
+    return f"{other['id']} {other['agent']} until {other['to']}: {other['what']}"
 
 
 def disruptive_windows(env: Environment) -> list[tuple[datetime, datetime]] | None:

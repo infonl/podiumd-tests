@@ -226,16 +226,21 @@ def test_held_books_the_environment_in_the_env_ledger_and_closes_the_booking(tmp
 
 
 def test_a_conflicting_booking_refuses_and_releases_the_lock(tmp_path, profile_factory, fake_runner):
-    refused = {"ok": False, "conflicts": [{"agent": "podiumd-minikube", "what": "reset"}], "locks": []}
+    refused = {
+        "ok": False,
+        "conflicts": [{"agent": "podiumd-minikube", "id": "x", "to": "12:00", "what": "reset"}],
+        "locks": [],
+    }
     # The ledger exits 3 with this on stdout; the code reads only "ok".
     fake_runner.answers = {" book ": (0, json.dumps(refused))}
     env = ledger_env(tmp_path, profile_factory, fake_runner)
-    with pytest.raises(LockBusyError, match="podiumd-minikube: reset"), held(env, "bootstrap"):  # noqa: WPS328  # enter is under test
+    with pytest.raises(LockBusyError, match="x podiumd-minikube until 12:00: reset"), held(env, "bootstrap"):  # noqa: WPS328  # enter is under test
         ...
     assert not (tmp_path / "lock").exists()
 
 
-def test_a_run_beats_podiumd_tests_own_booking_and_leaves_it_open(tmp_path, profile_factory, fake_runner):
+def test_a_run_beats_the_booking_it_joins_and_leaves_it_open(tmp_path, profile_factory, fake_runner, monkeypatch):
+    monkeypatch.setenv("PODIUMD_TESTS_BOOKING", "test-env-1124-1116-a40f")
     own = {"agent": "podiumd-tests", "id": "test-env-1124-1116-a40f", "state": "booked", "to": "2026-11-24T11:46:03Z"}
     fake_runner.answers = {
         " book ": (0, json.dumps({"ok": False, "conflicts": [own], "locks": []})),
@@ -247,18 +252,43 @@ def test_a_run_beats_podiumd_tests_own_booking_and_leaves_it_open(tmp_path, prof
     assert ledger_calls[1:] == [["start", "test-env", "test-env-1124-1116-a40f"]]
 
 
-def test_a_run_joins_the_first_of_two_podiumd_tests_bookings(tmp_path, profile_factory, fake_runner):
-    conflicts = [
-        {"agent": "podiumd-tests", "id": "a", "state": "active", "to": "2026-12-02T11:20:19Z"},
-        {"agent": "podiumd-tests", "id": "b", "state": "active", "to": "2026-12-02T11:22:34Z"},
-    ]
+def incident_conflict():
+    """The hand booking of another podiumd-tests session that a run joined on 2026-12-07."""
+    return {
+        "agent": "podiumd-tests",
+        "id": "minikube-kvv-chopin-1207-1755-acf5",
+        "state": "active",
+        "to": "2026-12-07T17:55:24Z",
+        "what": "ZAC REST client timeouts",
+    }
+
+
+@pytest.mark.parametrize("joins", [None, "minikube-kvv-chopin-1207-1839-444e"])
+def test_another_podiumd_tests_sessions_booking_refuses_and_names_it(
+    tmp_path, profile_factory, fake_runner, monkeypatch, joins
+):
+    if joins:
+        monkeypatch.setenv("PODIUMD_TESTS_BOOKING", joins)
+    else:
+        monkeypatch.delenv("PODIUMD_TESTS_BOOKING", raising=False)
+    fake_runner.answers = {" book ": (0, json.dumps({"ok": False, "conflicts": [incident_conflict()], "locks": []}))}
+    expected = "minikube-kvv-chopin-1207-1755-acf5 podiumd-tests until 2026-12-07T17:55:24Z: ZAC REST client timeouts"
+    with pytest.raises(LockBusyError, match=f"{expected}; wait, or ask its holder"):
+        book(ledger_env(tmp_path, profile_factory, fake_runner), holder("run full"), "run full")
+
+
+def test_a_run_does_not_join_its_booking_next_to_another_sessions(tmp_path, profile_factory, fake_runner, monkeypatch):
+    monkeypatch.setenv("PODIUMD_TESTS_BOOKING", "a")
+    conflicts = [{**incident_conflict(), "id": "a"}, incident_conflict()]
     fake_runner.answers = {" book ": (0, json.dumps({"ok": False, "conflicts": conflicts, "locks": []}))}
-    joined = book(ledger_env(tmp_path, profile_factory, fake_runner), holder("run full"), "run full")
-    assert joined is not None
-    assert (joined.booking, joined.is_own) == ("a", False)
+    with pytest.raises(LockBusyError, match="1755-acf5"):
+        book(ledger_env(tmp_path, profile_factory, fake_runner), holder("run full"), "run full")
 
 
-def test_a_refused_start_of_our_own_booking_does_not_stop_the_run(tmp_path, profile_factory, fake_runner, capsys):
+def test_a_refused_start_of_our_own_booking_does_not_stop_the_run(
+    tmp_path, profile_factory, fake_runner, capsys, monkeypatch
+):
+    monkeypatch.setenv("PODIUMD_TESTS_BOOKING", "test-env-1124-1312-4d28")
     own = {"agent": "podiumd-tests", "id": "test-env-1124-1312-4d28", "state": "booked", "to": "2026-11-24T14:12:16Z"}
     fake_runner.answers = {
         " book ": (0, json.dumps({"ok": False, "conflicts": [own], "locks": []})),
@@ -270,14 +300,15 @@ def test_a_refused_start_of_our_own_booking_does_not_stop_the_run(tmp_path, prof
     assert "not started" in capsys.readouterr().err
 
 
-def test_another_agents_booking_next_to_our_own_still_refuses(tmp_path, profile_factory, fake_runner):
+def test_another_agents_booking_next_to_our_own_still_refuses(tmp_path, profile_factory, fake_runner, monkeypatch):
+    monkeypatch.setenv("PODIUMD_TESTS_BOOKING", "a")
     conflicts = [
-        {"agent": "podiumd-tests", "id": "a", "what": "drain"},
-        {"agent": "podiumd-minikube", "what": "deploy"},
+        {"agent": "podiumd-tests", "id": "a", "to": "11:00", "what": "drain"},
+        {"agent": "podiumd-minikube", "id": "b", "to": "12:00", "what": "deploy"},
     ]
     fake_runner.answers = {" book ": (0, json.dumps({"ok": False, "conflicts": conflicts, "locks": []}))}
     env = ledger_env(tmp_path, profile_factory, fake_runner)
-    with pytest.raises(LockBusyError, match="podiumd-minikube: deploy"), held(env, "run chaos"):  # noqa: WPS328  # enter is under test
+    with pytest.raises(LockBusyError, match="b podiumd-minikube until 12:00: deploy"), held(env, "run chaos"):  # noqa: WPS328  # enter is under test
         ...
 
 

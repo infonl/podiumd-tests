@@ -124,7 +124,9 @@ podiumd-tests estate-profile check --profile profile.yaml --target 4.11.0
 ### lock
 
 `bootstrap`, `unbootstrap` and every tier except `smoke` hold the environment's lock: a Lease in the cluster, plus
-a lock file and an env ledger booking where the profile sets `lock_file` and `env_ledger`.
+a lock file and an env ledger booking where the profile sets `lock_file` and `env_ledger`. A conflicting booking
+refuses the run (exit 4), except the booking `PODIUMD_TESTS_BOOKING` names: one made by hand for this work, which the
+run joins.
 
 ```bash
 podiumd-tests lock --env <qa-env>       # who holds the lock
