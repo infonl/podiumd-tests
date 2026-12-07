@@ -207,7 +207,8 @@ def openinwoner_openklant_params(ctx: Context) -> dict[str, object]:
         "api_root": f"{ctx.env.profile.urls['openklant']}/klantinteracties/api/v1/",
         "token": ctx.store.read().get(names.OPENKLANT_OI_STORE_KEY, ""),
         "config": {
-            "mijn_vragen_kanaal": "contactformulier",
+            # The kanaal of ExternalsPodiumD's ontw-dim2, which runs Open Inwoner on Open Klant 2.
+            "mijn_vragen_kanaal": "Portaal",
             "mijn_vragen_actor": str(actor[0]["uuid"]),
             "mijn_vragen_organisatie_naam": "podiumd-tests",
             "interne_taak_gevraagde_handeling": "Vraag beantwoorden",
