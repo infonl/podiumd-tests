@@ -7,10 +7,9 @@ from typing import TYPE_CHECKING
 import pytest
 
 from podiumd_tests.bootstrap.steps import ADMIN
-from podiumd_tests.browser import keycloak_login
 from podiumd_tests.browser import refuse_cookies
-from podiumd_tests.oidc import LOGIN_PATHS
 from podiumd_tests.openinwoner import ADMIN_GROUP
+from podiumd_tests.openinwoner import admin_login
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -83,7 +82,6 @@ def test_admin_pages_raise_no_policy_violation(
     """The admin, logged in as staff through Keycloak, raises no CSP or Permissions-Policy violation."""
     need_bootstrap(ADMIN.name)
     base = podiumd_env.profile.urls["openinwoner"]
-    page.goto(base + LOGIN_PATHS["openinwoner"])
-    keycloak_login(page, ADMIN.username, podiumd_env.credentials.get(ADMIN.store_key))
+    admin_login(page, podiumd_env)
     assert not visit(page, base, ADMIN_PAGES)
     assert page.url == base + ADMIN_PAGES[-1], f"not logged in to the admin: {page.url}"

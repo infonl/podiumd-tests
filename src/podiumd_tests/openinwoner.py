@@ -129,15 +129,20 @@ def portal_login_url(env: Environment, method: str, next_path: str = "/") -> str
     return f"{env.profile.urls['openinwoner']}/{method}-oidc/authenticate/?next={next_path}"
 
 
+def admin_login(page: Page, env: Environment) -> None:
+    """Log the Keycloak test admin in to Open Inwoner's admin: staff, without BSN or KvK number."""
+    portal = env.profile.urls["openinwoner"]
+    page.goto(portal + LOGIN_PATHS["openinwoner"])
+    keycloak_login(page, steps.ADMIN.username, env.credentials.get(steps.ADMIN.store_key))
+    leave_login_callback(page, portal, "oidc/callback")
+
+
 def superuser_session(page: Page, env: Environment, registry: ResourceRegistry) -> requests.Session:
     """Log the Keycloak test admin in to Open Inwoner's admin and make it superuser; cleanup takes that back.
 
     Its Keycloak groups give it no superuser (admin-oidc superuser_group_names); each login syncs that again.
     """
-    portal = env.profile.urls["openinwoner"]
-    page.goto(portal + LOGIN_PATHS["openinwoner"])
-    keycloak_login(page, steps.ADMIN.username, env.credentials.get(steps.ADMIN.store_key))
-    leave_login_callback(page, portal, "oidc/callback")
+    admin_login(page, env)
     deployment = env.deployment_for("openinwoner")
     params: dict[str, object] = {"email": user_email(steps.ADMIN.username), "fields": {"is_superuser": True}}
     old = run_snippet(env.kube, deployment, "oi_account", params)

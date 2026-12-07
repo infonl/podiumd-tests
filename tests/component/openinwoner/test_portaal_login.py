@@ -16,16 +16,22 @@ from playwright.sync_api import expect
 from podiumd_tests.auth.keycloak_admin import user_email
 from podiumd_tests.bootstrap.openinwoner import OI_PAGES
 from podiumd_tests.bootstrap.openinwoner import SITE_CONFIGURATION
+from podiumd_tests.bootstrap.steps import ADMIN
 from podiumd_tests.bootstrap.steps import BEDRIJF
 from podiumd_tests.bootstrap.steps import INWONER
 from podiumd_tests.bootstrap.steps import INWONER2
 from podiumd_tests.bootstrap.steps import openinwoner_account
 from podiumd_tests.browser import cancel_login
 from podiumd_tests.mailpit import received_message
+from podiumd_tests.openinwoner import ADMIN_GROUP
 from podiumd_tests.openinwoner import HOMEPAGE_TITLE
+from podiumd_tests.openinwoner import LIST_TIMEOUT_MS
+from podiumd_tests.openinwoner import MIJN_ZAKEN
+from podiumd_tests.openinwoner import OI_MANUAL
 from podiumd_tests.openinwoner import OI_TESTSCRIPT
 from podiumd_tests.openinwoner import PORTAAL
 from podiumd_tests.openinwoner import USER_MENU
+from podiumd_tests.openinwoner import admin_login
 from podiumd_tests.openinwoner import count_accounts
 from podiumd_tests.openinwoner import delete_account
 from podiumd_tests.openinwoner import follow_verification_link
@@ -121,6 +127,27 @@ def test_logout_ends_the_session(page: Page, podiumd_env: Environment, need_boot
     page.goto(f"{portal}/digid-oidc/logout/")
     page.goto(f"{portal}/mijn-zaken/")
     expect(page).to_have_url(re.compile(r"/accounts/login/\?next=/mijn-zaken/"))
+
+
+@pytest.mark.xdist_group(ADMIN_GROUP)
+@pytest.mark.source(
+    OI_MANUAL,
+    "14.1.9: a user without BSN or KvK number gets the message that he has no access to the page (403) in Mijn zaken.",
+)
+@pytest.mark.scenario("""
+    Given the test admin, who has no BSN or KvK number
+    When the admin logs in to Open Inwoner through Keycloak and opens Mijn zaken
+    Then Mijn zaken says the admin has no access to the page (403)
+""")
+def test_login_without_bsn_or_kvk_gets_no_mijn_zaken(
+    page: Page, podiumd_env: Environment, need_bootstrap: Callable[..., None]
+) -> None:
+    """A Keycloak admin login, without BSN or KvK number, gets Open Inwoner's 403 message in Mijn zaken."""
+    need_bootstrap(ADMIN.name, "openinwoner-cms-pages")
+    admin_login(page, podiumd_env)
+    page.goto(podiumd_env.profile.urls["openinwoner"] + MIJN_ZAKEN)
+    # Staff may open the page itself; its list, loaded after the page, refuses.
+    expect(page.get_by_text("geen toegang tot deze pagina (403)")).to_be_visible(timeout=LIST_TIMEOUT_MS)
 
 
 @pytest.mark.tc("OI-005", "OI-021")

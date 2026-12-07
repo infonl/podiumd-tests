@@ -153,6 +153,13 @@ KvK (`tests/component/openinwoner/`).
 | 14.10.1, 14.10.2 | Contact form off per zaaktype; uploads off per informatieobjecttype or statustype | `test_portaal_zichtbaarheid.py::test_zaak_page_offers_only_what_the_zaaktype_switches_on` (new) |
 | 9.1.2 | A question's klantcontact has kanaal `mijn_vragen_kanaal`, its interne taak goes to `mijn_vragen_actor` | `test_question_shows_in_mijn_vragen` (extended) |
 | 9.1.2 | Mijn vragen shows answers of every kanaal | `test_question_answered_in_ita_shows_as_answered` (extended: the answer is on kanaal telefoon) |
+| 9.1 | A login takes the e-mail address and phone number of the partij in Open Klant into the profile | `test_profile_contact_details_reach_open_klant` (extended) |
+| 14.1.9 | A login without BSN or KvK number (the Keycloak admin) gets the 403 message in Mijn zaken | `test_login_without_bsn_or_kvk_gets_no_mijn_zaken` (new) |
+
+Settled: at each DigiD or eHerkenning login Open Inwoner 2.5.x pulls the partij's digitale adressen from Open Klant
+(`update_user_from_partij`): a known adres takes the value of Open Klant, a new one is added, a removed one deleted;
+Open Klant's standaard e-mail address becomes the account's e-mail address unless another account has it. Only the
+primary backend (`KlantenSysteemConfig.primary_backend`) is read; `partij_cache_timeout` caches only the partij's uuid.
 
 Settled: Mijn vragen fetches the klantcontacten of the partij on every kanaal from Open Inwoner 2.5.0
 (`klantcontacten_for_partij`, no kanaal filter); 2.4.3 listed only `mijn_vragen_kanaal`. The manual is right for
@@ -161,9 +168,7 @@ kanaal below 2.5.0.
 
 Gaps, by value:
 
-1. A login refreshes the klantgegevens from Open Klant (9.1); a Keycloak admin without BSN or KvK gets 403 on Mijn
-   zaken (14.1.9).
-2. Uploads off after the zaak is closed (einddatum) and the external upload URL (14.10.1).
+1. Uploads off after the zaak is closed (einddatum) and the external upload URL (14.10.1).
 
 Not testable here: eSuite settings, several klantensystemen, eIDAS and RSIN-type eHerkenning (need new mock claims),
 session renewal, notificatiebericht retry and retention. The defaults of 14.3.1 (zaken without status hidden, maximum

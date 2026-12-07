@@ -26,6 +26,7 @@ from podiumd_tests.bootstrap.steps import BEDRIJF
 from podiumd_tests.bootstrap.steps import INWONER
 from podiumd_tests.bootstrap.steps import INWONER2
 from podiumd_tests.json_data import section
+from podiumd_tests.openinwoner import OI_MANUAL
 from podiumd_tests.openinwoner import OI_TESTSCRIPT
 from podiumd_tests.openinwoner import PORTAAL
 from podiumd_tests.openinwoner import USER_MENU
@@ -411,10 +412,15 @@ def _save_profile_contact(page: Page, podiumd_env: Environment, adres: str, tele
     "An e-mail address changed in the portal profile lands as a DigitaalAdres in Open Klant.",
 )
 @pytest.mark.source(PORTAAL, "Contactgegevens Telefoonnummer/email zijn te wijzigen: Deze komen door in Open Klant.")
+@pytest.mark.source(
+    OI_MANUAL, "9.1: at a login Open Inwoner updates the user's klantgegevens from the primary backend, Open Klant."
+)
 @pytest.mark.scenario("""
     Given an inwoner logged in with DigiD
     When the inwoner saves a new e-mail address and phone number in Mijn profiel
     Then both appear as digitale adressen of the inwoner in Open Klant
+    When both are changed in Open Klant and the inwoner logs in again
+    Then Mijn profiel shows the e-mail address and phone number of Open Klant
 """)
 def test_profile_contact_details_reach_open_klant(
     page: Page,
@@ -423,22 +429,33 @@ def test_profile_contact_details_reach_open_klant(
     registry: ResourceRegistry,
     inwoner2: str,
 ) -> None:
-    """An e-mail address and phone number saved in the profile become digitale adressen of the partij (TA reg-179)."""
+    """Contact details saved in the profile become digitale adressen of the partij; a login takes changes back (TA reg-179)."""
     adres = f"{registry.tagged('profiel')}@example.invalid"
     telefoon = random_phone_number()
     # Open Klant gets the phone number as Open Inwoner normalises it (+316... becomes 00316...).
-    nummer = telefoon[-9:]
+    nieuw = {
+        "email": f"{registry.tagged('openklant')}@example.invalid",
+        "telefoonnummer": f"00{random_phone_number()[1:]}",
+    }
+    adressen = {adres, nieuw["email"]}
+    nummers = {telefoon[-9:], nieuw["telefoonnummer"][-9:]}
 
-    def stored() -> list[JsonObject]:
-        return [a for partij in partijen_of(openklant, inwoner2) for a in digitale_adressen_of(openklant, partij)]
+    def ours() -> list[JsonObject]:
+        stored = [a for partij in partijen_of(openklant, inwoner2) for a in digitale_adressen_of(openklant, partij)]
+        return [a for a in stored if a.get("adres") in adressen or str(a.get("adres"))[-9:] in nummers]
 
-    def ours() -> list[str]:
-        return [str(a["url"]) for a in stored() if a.get("adres") == adres or str(a.get("adres")).endswith(nummer)]
-
-    registry.add(f"digitale adressen {adres}, {telefoon}", lambda: [openklant.delete(url) for url in ours()])
+    registry.add(f"digitale adressen {adres}, {telefoon}", lambda: [openklant.delete(str(a["url"])) for a in ours()])
     _save_profile_contact(page, podiumd_env, adres, telefoon)
     # Open Inwoner sends the addresses to Open Klant asynchronously.
     wait_until(lambda: len(ours()) == 2, timeout=60, description=f"{adres} and {telefoon} in Open Klant")
+    for stored in ours():
+        openklant.patch(str(stored["url"]), {"adres": nieuw[str(stored["soortDigitaalAdres"])]})
+    page.context.clear_cookies()
+    portal_login(page, podiumd_env, "digid", INWONER2, "/mijn-profiel/")
+    main = page.locator("main")
+    for value in nieuw.values():
+        expect(main).to_contain_text(value)
+    expect(main).not_to_contain_text(adres)
 
 
 @pytest.mark.requires("api-proxy", "cluster")
