@@ -59,10 +59,13 @@ def _present(params, config, klanten, group):
     if linked and service.slug == SLUG:
         linked = service.secret == params.get("token")
     backend = group is None or group.klant_backend == BACKEND
-    klanten_set = all(getattr(klanten, field) == value for field, value in KLANTEN.items())
-    wanted = params["config"]
-    config_set = all(getattr(config, field) == value for field, value in wanted.items())
+    klanten_set = _fields_set(klanten, KLANTEN)
+    config_set = config is not None and _fields_set(config, params["config"])
     return bool(linked and backend and klanten_set and config_set)
+
+
+def _fields_set(config, wanted):
+    return all(getattr(config, field) == value for field, value in wanted.items())
 
 
 def _configure(params, record, config, *, existed):
