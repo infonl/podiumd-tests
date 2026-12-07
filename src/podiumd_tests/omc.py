@@ -67,13 +67,12 @@ MESSAGEBOX = (NOTIFY_MESSAGEBOX, "recipient")
 LETTER = NOTIFY_LETTER
 # OMC's whitelist value that allows every zaaktype identificatie.
 EVERY = "*"
-# Notify's delivery statuses in a receipt. OMC treats every failure status alike; which one Notify reports for an
-# inwoner without a Berichtenbox abonnement is not documented.
+# Notify's delivery statuses in a receipt.
 DELIVERED = "delivered"
 PERMANENT_FAILURE = "permanent-failure"
-# Notify's status for an inwoner without a Berichtenbox abonnement is not yet recorded (Testplan Centraal Verzenden,
-# T08: "de exacte terugmelding vastleggen"); OMC 2.4.2 handles every failure status alike.
-NO_ABONNEMENT = PERMANENT_FAILURE
+# Logius' VerwerkingsCode in a failed Berichtenbox receipt's detailed_status_code for an inwoner without Berichtenbox or
+# abonnement; OMC reads it from 2.4.3 on.
+NO_ABONNEMENT = "NietActiefOfGeabonneerd"
 # The brief a Berichtenbox bericht carries as bijlage.
 BRIEF = "%PDF-1.4\n1 0 obj << /Type /Catalog >> endobj\ntrailer << /Root 1 0 R >>\n%%EOF\n"
 # The bronorganisatie of a bijlage that names no document.
@@ -84,6 +83,8 @@ NO_ORGANISATIE = "002564440"
 OMC_READS_NEW_OPENVTB = (2, 3, 2)
 # The first OMC that keeps each request's notification to that request (QueryBase scoped, not a singleton).
 OMC_REQUEST_SCOPED_QUERIES = (2, 4, 1)
+# The first OMC that reads Logius' reason: no failed Berichtenbox klantcontact without abonnement (omc-11).
+OMC_READS_LOGIUS_REASON = (2, 4, 3)
 # xdist_group of the tests that make OMC process notifications: older OMCs mix up concurrent ones (omc-8).
 OMC_LISTEN = "omc-listen"
 
@@ -256,11 +257,19 @@ def notify_bodies(env: Environment, channel: tuple[str, str], template: str = ""
 
 
 def confirm_delivery(  # noqa: PLR0913  # the receipt's fields
-    http: requests.Session, env: Environment, sent: JsonObject, to: str, kind: str, *, status: str = DELIVERED
+    http: requests.Session,
+    env: Environment,
+    sent: JsonObject,
+    to: str,
+    kind: str,
+    *,
+    status: str = DELIVERED,
+    reason: str | None = None,
 ) -> None:
     """POST Notify's delivery receipt with this status for the sent notification (a mock server record) to OMC.
 
     kind: Notify's notification_type (email, sms, messagebox, letter).
+    reason: the receipt's detailed_status_code, for the Berichtenbox Logius' VerwerkingsCode.
     """
     body = section(sent, "body")
     now = datetime.now(tz=UTC).isoformat()
@@ -275,6 +284,7 @@ def confirm_delivery(  # noqa: PLR0913  # the receipt's fields
         "notification_type": kind,
         "template_id": body.get("template_id"),
         "template_version": 1,
+        "detailed_status_code": reason,
     }
     token = omc_token(env, time.time())
     url = env.profile.urls["omc"] + CONFIRM_PATH
@@ -317,9 +327,8 @@ def notify_requests_about(env: Environment, path: str, object_id: str) -> list[J
 
 @dataclass(frozen=True)
 class OmcKlantcontact:
-    """A klantcontact OMC registered: its channel label and kanaal, outcome, text and whom it links."""
+    """A klantcontact OMC registered: its kanaal, outcome, text and whom it links."""
 
-    label: str
     kanaal: str
     gelukt: bool
     verdere_actie: bool
@@ -329,10 +338,7 @@ class OmcKlantcontact:
 
 
 def omc_klantcontacten(openklant: ApiClient, object_id: str, count: int) -> list[OmcKlantcontact]:
-    """Wait until OMC registered `count` klantcontacten about object_id (a bericht uuid); return them, oldest first.
-
-    label: the onderwerp's prefix in brackets, such as MOBB or "MOBB-fallback: Email".
-    """
+    """Wait until OMC registered `count` klantcontacten about object_id (a bericht uuid); return them, oldest first."""
 
     def registered() -> list[JsonObject] | None:
         found = onderwerpobjecten_about(openklant, object_id)
@@ -348,21 +354,19 @@ def omc_klantcontacten(openklant: ApiClient, object_id: str, count: int) -> list
     return [_omc_klantcontact(openklant, klantcontact) for klantcontact in klantcontacten]
 
 
-def omc_klantcontacten_with(openklant: ApiClient, object_id: str, label: str) -> list[OmcKlantcontact]:
-    """Wait until OMC registered a klantcontact with the label about object_id; return all of them, oldest first."""
+def omc_klantcontacten_with(openklant: ApiClient, object_id: str, kanaal: str) -> list[OmcKlantcontact]:
+    """Wait until OMC registered a klantcontact with the kanaal about object_id; return all of them, oldest first."""
 
-    def labelled() -> list[OmcKlantcontact] | None:
+    def found_kanaal() -> list[OmcKlantcontact] | None:
         found = omc_klantcontacten(openklant, object_id, 1)
-        return found if any(klantcontact.label == label for klantcontact in found) else None
+        return found if any(klantcontact.kanaal == kanaal for klantcontact in found) else None
 
-    return wait_until(labelled, timeout=MAIL_TIMEOUT, description=f"a {label} klantcontact about {object_id}")
+    return wait_until(found_kanaal, timeout=MAIL_TIMEOUT, description=f"a {kanaal} klantcontact about {object_id}")
 
 
 def _omc_klantcontact(openklant: ApiClient, klantcontact: JsonObject) -> OmcKlantcontact:
-    onderwerp = str(klantcontact.get("onderwerp"))
     betrokkenen = expanded(openklant, str(klantcontact["url"]), "hadBetrokkenen")
     return OmcKlantcontact(
-        label=onderwerp[1 : onderwerp.find("]")] if onderwerp.startswith("[") else "",
         kanaal=str(klantcontact.get("kanaal")),
         gelukt=klantcontact.get("indicatieContactGelukt") is True,
         verdere_actie=klantcontact.get("verdereActieOndernomen") is True,

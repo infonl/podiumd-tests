@@ -263,15 +263,15 @@ def test_confirm_delivery_reports_the_given_status(fake_http, env_factory, profi
     sent = fake_http({"POST /Notify/Confirm": (200, {})})
     env = env_factory(profile=profile_factory(urls={"omc": "https://omc.example.test"}))
     record = {"id": "n1", "body": {"reference": "r"}}
-    omc.confirm_delivery(requests.Session(), env, record, "", "letter", status=omc.PERMANENT_FAILURE)
-    assert json.loads(sent[0].body)["status"] == "permanent-failure"
+    omc.confirm_delivery(requests.Session(), env, record, "", "letter", status=omc.PERMANENT_FAILURE, reason="r")
+    receipt = json.loads(sent[0].body)
+    assert (receipt["status"], receipt["detailed_status_code"]) == ("permanent-failure", "r")
 
 
-def omc_klantcontact(name, onderwerp, plaatsgevonden, gelukt):
+def omc_klantcontact(name, kanaal, plaatsgevonden, gelukt):
     return {
         "url": f"{API}/klantcontacten/{name}",
-        "onderwerp": onderwerp,
-        "kanaal": "Mobb",
+        "kanaal": kanaal,
         "indicatieContactGelukt": gelukt,
         "verdereActieOndernomen": not gelukt,
         "inhoud": "tekst",
@@ -281,13 +281,13 @@ def omc_klantcontact(name, onderwerp, plaatsgevonden, gelukt):
     }
 
 
-def test_omc_klantcontacten_read_label_outcome_partij_and_actor_oldest_first(fake_http, monkeypatch):
+def test_omc_klantcontacten_read_kanaal_outcome_partij_and_actor_oldest_first(fake_http, monkeypatch):
     about = [
         {"klantcontact": {"url": f"{API}/klantcontacten/{name}"}, "onderwerpobjectidentificator": {"objectId": "b1"}}
         for name in ("k2", "k1")
     ]
-    failed = omc_klantcontact("k1", "[MOBB] Mislukt", "2026-12-03T10:00:00Z", gelukt=False)
-    mailed = omc_klantcontact("k2", "[MOBB-fallback: Email] Mail", "2026-12-03T10:01:00Z", gelukt=True)
+    failed = omc_klantcontact("k1", "Mobb", "2026-12-03T10:00:00Z", gelukt=False)
+    mailed = omc_klantcontact("k2", "Email", "2026-12-03T10:01:00Z", gelukt=True)
     fake_http(
         {
             "GET /onderwerpobjecten": (200, {"results": about, "next": None}),
@@ -297,13 +297,11 @@ def test_omc_klantcontacten_read_label_outcome_partij_and_actor_oldest_first(fak
     )
     monkeypatch.setattr(omc, "wait_until", lambda probe, **_: probe())
     found = omc.omc_klantcontacten(ApiClient(requests.Session(), API, {}), "b1", 2)
-    assert [(item.label, item.gelukt, item.verdere_actie) for item in found] == [
-        ("MOBB", False, True),
-        ("MOBB-fallback: Email", True, False),
+    assert [(item.kanaal, item.gelukt, item.verdere_actie) for item in found] == [
+        ("Mobb", False, True),
+        ("Email", True, False),
     ]
-    assert {(item.kanaal, item.inhoud, item.partijen, item.actoren) for item in found} == {
-        ("Mobb", "tekst", ("p1",), ("a1",))
-    }
+    assert {(item.inhoud, item.partijen, item.actoren) for item in found} == {("tekst", ("p1",), ("a1",))}
 
 
 def berichtenbox_chain(monkeypatch, env_factory):

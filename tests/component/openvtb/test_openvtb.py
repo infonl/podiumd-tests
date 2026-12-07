@@ -45,6 +45,7 @@ from podiumd_tests.seed.openvtb import without
 from podiumd_tests.seed.openvtb import zaak_urn
 from podiumd_tests.seed.openzaak import make_zaak
 from podiumd_tests.seed.openzaak import today
+from podiumd_tests.sources import BERICHTEN
 from podiumd_tests.sources import EXTERNE_TAAK
 from podiumd_tests.wait import wait_until
 
@@ -309,10 +310,6 @@ def test_bericht_needs_a_berichttype(
     assert openvtb_berichten.get(str(created["url"]))["onderwerp"] == registry.tagged("bericht")
 
 
-BERICHTEN = (
-    "PvD Concept - Berichten [voor publicatie]"
-    " https://platformvoordienstverlening.notion.site/20178b5f4db48036a429ea5ef8d39583"
-)
 # Open VTB's maximum length of bericht fields: the Berichtenbox's limits from Logius' aansluithandleiding.
 BERICHT_LIMITS = {"onderwerp": 50, "berichtTekst": 4000, "referentie": 25, "bijlagen.0.omschrijving": 40}
 
