@@ -3,15 +3,15 @@
 from __future__ import annotations
 
 import re
-import time
 
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 import pytest
 
+from podiumd_tests.basisregistraties import BrpCall
+from podiumd_tests.basisregistraties import BrpLog
 from podiumd_tests.json_data import json_lines
-from podiumd_tests.wait import wait_until
 from podiumd_tests.workloads import component_variables
 from podiumd_tests.workloads import component_versions
 from podiumd_tests.zac_beheer import listed_values
@@ -41,17 +41,6 @@ ZAAKTYPE_FIELDS = {
     "raadpleegWaarde": ("brp-doelbinding-raadpleeg-waarde", "BRP_DOELBINDING_RAADPLEEGMET"),
     "verwerkingregisterWaarde": ("brp-verwerkingregister-waarde", "BRP_VERWERKINGSREGISTER"),
 }
-LOG_TIMEOUT = 30
-# Seconds read back before the start, for a clock difference between this console and the node.
-LOG_MARGIN = 5
-
-
-@dataclass(frozen=True)
-class BrpCall:
-    """A BRP call in ZAC's log: its query type and the protocollering headers ZAC sent."""
-
-    query_type: str
-    headers: Mapping[str, str]
 
 
 def brp_calls(log: str) -> list[BrpCall]:
@@ -66,6 +55,9 @@ def brp_calls(log: str) -> list[BrpCall]:
         headers = {found["name"]: found["value"] for found in HEADER.finditer(logged)}
         calls.append(BrpCall(query_type["type"] if query_type else "", headers))
     return calls
+
+
+ZAC_LOG = BrpLog("ZAC", lambda env: env.deployment_for("zac"), "zac", brp_calls)
 
 
 @dataclass(frozen=True)
@@ -129,21 +121,3 @@ def zaaktype_waarden(http: requests.Session, zac_url: str, settings: Protocoller
             pytest.skip(f"ZAC's referentietabel {tabel} has no value but {default}: add one in ZAC's beheer")
         found[field] = others[0]
     return found
-
-
-def wait_for_brp_call(
-    env: Environment, started: float, query_type: str, headers: Mapping[str, str], *, times: int = 1
-) -> None:
-    """Wait until ZAC logged `times` BRP calls of query_type with these headers since started (time.monotonic())."""
-
-    def has_logged() -> bool:
-        since = f"{int(time.monotonic() - started) + LOG_MARGIN}s"
-        calls = brp_calls(env.kube.logs(env.deployment_for("zac"), since=since, container="zac"))
-        # Only the expected headers: the others can hold the BRP API key.
-        sent = [(call.query_type, {name: call.headers.get(name) for name in headers}) for call in calls]
-        if sent.count((query_type, dict(headers))) >= times:
-            return True
-        msg = f"ZAC logged fewer than {times} {query_type} calls with headers {dict(headers)}; it logged {sent}"
-        raise AssertionError(msg)
-
-    wait_until(has_logged, timeout=LOG_TIMEOUT, description=f"ZAC's log of a BRP call {query_type}")

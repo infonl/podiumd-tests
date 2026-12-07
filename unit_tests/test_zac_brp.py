@@ -6,14 +6,16 @@ import time
 import pytest
 import requests
 
+from podiumd_tests import basisregistraties
 from podiumd_tests import zac_brp
+from podiumd_tests.basisregistraties import BrpCall
+from podiumd_tests.basisregistraties import wait_for_brp_call
 from podiumd_tests.zac import person_lookup
 from podiumd_tests.zac_brp import RAADPLEEG
-from podiumd_tests.zac_brp import BrpCall
+from podiumd_tests.zac_brp import ZAC_LOG
 from podiumd_tests.zac_brp import Protocollering
 from podiumd_tests.zac_brp import brp_calls
 from podiumd_tests.zac_brp import protocollering
-from podiumd_tests.zac_brp import wait_for_brp_call
 from podiumd_tests.zac_brp import zaaktype_waarden
 
 ON = {
@@ -131,7 +133,7 @@ def test_zaaktype_waarden_takes_the_first_value_that_is_not_the_default(fake_htt
 def test_wait_for_brp_call_counts_the_calls_with_the_headers_and_hides_the_others(
     monkeypatch, env_factory, fake_runner
 ):
-    monkeypatch.setattr(zac_brp, "wait_until", lambda probe, **_kw: probe())
+    monkeypatch.setattr(basisregistraties, "wait_until", lambda probe, **_kw: probe())
     env = env_factory()
     env.__dict__["deployment_for"] = lambda _component: "zac"
     fake_runner.answers["get deployment zac"] = (0, json.dumps({"spec": {"selector": {"matchLabels": {"app": "zac"}}}}))
@@ -140,9 +142,9 @@ def test_wait_for_brp_call_counts_the_calls_with_the_headers_and_hides_the_other
         record(f"PersonenApi.personen() >>>\nquery type = {RAADPLEEG}\ncontext = [{CONTEXT}]"),
     )
     started = time.monotonic()
-    wait_for_brp_call(env, started, RAADPLEEG, {"x-gebruiker": "PA"})
+    wait_for_brp_call(env, ZAC_LOG, started, BrpCall(RAADPLEEG, {"x-gebruiker": "PA"}))
     with pytest.raises(AssertionError, match="fewer than 2") as failed:
-        wait_for_brp_call(env, started, RAADPLEEG, {"x-gebruiker": "PA"}, times=2)
+        wait_for_brp_call(env, ZAC_LOG, started, BrpCall(RAADPLEEG, {"x-gebruiker": "PA"}), times=2)
     assert "x-api-key" not in str(failed.value)
 
 

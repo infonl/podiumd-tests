@@ -26,6 +26,7 @@ from podiumd_tests.kcc import kcc_login
 from podiumd_tests.kcc import kennisartikel_data
 from podiumd_tests.kcc import kiss_actor
 from podiumd_tests.kcc import kiss_betrokkene
+from podiumd_tests.kcc import kiss_brp_headers
 from podiumd_tests.kcc import kiss_brp_personen
 from podiumd_tests.kcc import kiss_contactmomentdetails
 from podiumd_tests.kcc import kiss_contactmomenten
@@ -47,6 +48,7 @@ from podiumd_tests.kcc import kiss_website_crawlers
 from podiumd_tests.kcc import kiss_zaak
 from podiumd_tests.kcc import kiss_zaken
 from podiumd_tests.kcc import medewerker_data
+from podiumd_tests.kcc import medewerker_identificatie
 from podiumd_tests.kcc import vac_data
 from podiumd_tests.responses import UnexpectedStatusError
 from podiumd_tests.seed.registry import ResourceRegistry
@@ -78,6 +80,58 @@ def test_kiss_brp_personen_sends_compact_json(fake_http):
     query = {"type": "RaadpleegMetBurgerservicenummer", "burgerservicenummer": ["1"]}
     assert kiss_brp_personen(requests.Session(), KISS, query) == [{"burgerservicenummer": "1"}]
     assert sent[0].body == '{"type":"RaadpleegMetBurgerservicenummer","burgerservicenummer":["1"]}'
+
+
+KISS_BRP = {
+    "HAAL_CENTRAAL_USER_HEADER_NAME": "x-gebruiker",
+    "HAAL_CENTRAAL_CUSTOM_HEADERS__x-verwerking": "DigitaleDienstverlening",
+    "HAAL_CENTRAAL_CUSTOM_HEADERS__x-doelbinding": "BRPACT-ZoekenAlgemeen",
+    "HAAL_CENTRAAL_CUSTOM_HEADERS__x-doelbinding__RaadpleegMetBurgerservicenummer": "BRPACT-Totaal",
+    "HAAL_CENTRAAL_CUSTOM_HEADERS__x-doelbinding__ZoekMetPostcodeEnHuisnummer": " ",
+    "OIDC_MEDEWERKER_IDENTIFICATIE_CLAIM": "samaccountname",
+}
+
+
+@pytest.mark.parametrize(
+    ("query_type", "doelbinding"),
+    [("RaadpleegMetBurgerservicenummer", "BRPACT-Totaal"), ("ZoekMetPostcodeEnHuisnummer", "BRPACT-ZoekenAlgemeen")],
+)
+def test_kiss_brp_headers_take_a_zoektypes_own_value_over_the_general_one(
+    monkeypatch, env_factory, query_type, doelbinding
+):
+    monkeypatch.setattr(kcc, "component_variables", lambda _env, _c: {k: {v} for k, v in KISS_BRP.items()})
+    env = env_factory()
+    env.__dict__["deployment_names"] = ["contact-web", "brp-personen-mock"]
+    assert kiss_brp_headers(env, KCC, query_type) == {
+        "x-verwerking": "DigitaleDienstverlening",
+        "x-doelbinding": doelbinding,
+        "x-gebruiker": KCC.attributes["samaccountname"][0],
+    }
+
+
+@pytest.mark.parametrize(
+    ("variables", "deployments", "reason"),
+    [
+        ({"OIDC_MEDEWERKER_IDENTIFICATIE_CLAIM": "email"}, ["brp-personen-mock"], "sends no BRP protocollering"),
+        (KISS_BRP, ["contact-web"], "no brp-personen-mock"),
+    ],
+)
+def test_kiss_brp_headers_skip_without_headers_or_brp_mock(monkeypatch, env_factory, variables, deployments, reason):
+    monkeypatch.setattr(kcc, "component_variables", lambda _env, _c: {k: {v} for k, v in variables.items()})
+    env = env_factory()
+    env.__dict__["deployment_names"] = deployments
+    with pytest.raises(pytest.skip.Exception, match=reason):
+        kiss_brp_headers(env, KCC, "RaadpleegMetBurgerservicenummer")
+
+
+@pytest.mark.parametrize(
+    ("claim", "expected"),
+    [("", "ptest-bootstrap-kcc@example.invalid"), ("preferred_username", "ptest-bootstrap-kcc")],
+)
+def test_medewerker_identificatie_is_the_users_value_by_kiss_setting(claim, expected):
+    assert medewerker_identificatie({"OIDC_MEDEWERKER_IDENTIFICATIE_CLAIM": claim}, KCC) == expected
+    with pytest.raises(pytest.skip.Exception, match="has no attribute sub"):
+        medewerker_identificatie({"OIDC_MEDEWERKER_IDENTIFICATIE_CLAIM": "sub"}, KCC)
 
 
 def test_kiss_register_skips_without_an_open_klant_2_systeem(fake_http):

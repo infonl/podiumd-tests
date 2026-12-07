@@ -1,14 +1,21 @@
 """Unit tests for the BRP and KvK helpers."""
 
 import json
+import time
 
 import pytest
 import requests
 
+from podiumd_tests import basisregistraties
+from podiumd_tests.basisregistraties import BRP_MOCK
+from podiumd_tests.basisregistraties import BRP_MOCK_LOG
 from podiumd_tests.basisregistraties import BRP_PERSONEN
+from podiumd_tests.basisregistraties import BrpCall
 from podiumd_tests.basisregistraties import brp_gevonden
+from podiumd_tests.basisregistraties import brp_mock_calls
 from podiumd_tests.basisregistraties import brp_persoon
 from podiumd_tests.basisregistraties import kvk_foutcodes
+from podiumd_tests.basisregistraties import wait_for_brp_call
 
 PROXY = "https://api-proxy.example.test"
 RAADPLEEG = "RaadpleegMetBurgerservicenummer"
@@ -40,3 +47,34 @@ def test_kvk_foutcodes_lists_the_codes_of_the_fout_list(response_factory):
 
 def test_kvk_foutcodes_is_empty_without_a_fout_list(response_factory):
     assert kvk_foutcodes(response_factory(json_body={"resultaten": []})) == set()
+
+
+def mock_record(headers, body):
+    return json.dumps({"message": "HTTP POST", "metadata": {"request.headers": headers, "request.body": body}})
+
+
+def test_brp_mock_calls_reads_the_query_type_and_the_received_headers():
+    log = "\n".join(
+        [
+            mock_record({"x-gebruiker": ["kcc"], "X-API-KEY": "***MASKED***"}, {"type": RAADPLEEG}),
+            json.dumps({"message": "Starting"}),
+        ]
+    )
+    assert brp_mock_calls(log) == [BrpCall(RAADPLEEG, {"x-gebruiker": "kcc", "X-API-KEY": "***MASKED***"})]
+
+
+def test_wait_for_brp_call_reads_the_brp_mocks_log_and_hides_the_other_headers(monkeypatch, env_factory, fake_runner):
+    monkeypatch.setattr(basisregistraties, "wait_until", lambda probe, **_kw: probe())
+    fake_runner.answers[f"get deployment {BRP_MOCK}"] = (
+        0,
+        json.dumps({"spec": {"selector": {"matchLabels": {"app": "m"}}}}),
+    )
+    fake_runner.answers["logs -l app=m"] = (
+        0,
+        mock_record({"x-gebruiker": ["kcc"], "X-API-KEY": ["k"]}, {"type": RAADPLEEG}),
+    )
+    started = time.monotonic()
+    wait_for_brp_call(env_factory(), BRP_MOCK_LOG, started, BrpCall(RAADPLEEG, {"x-gebruiker": "kcc"}))
+    with pytest.raises(AssertionError, match="The BRP mock logged fewer than 1") as failed:
+        wait_for_brp_call(env_factory(), BRP_MOCK_LOG, started, BrpCall(RAADPLEEG, {"x-gebruiker": "pa"}))
+    assert "X-API-KEY" not in str(failed.value)

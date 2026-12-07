@@ -15,7 +15,9 @@ from urllib.parse import quote
 import pytest
 import yaml
 
+from podiumd_tests.auth.keycloak_admin import user_email
 from podiumd_tests.auth.zgw_jwt import hs256_jwt
+from podiumd_tests.basisregistraties import BRP_MOCK
 from podiumd_tests.bootstrap.steps import KCC
 from podiumd_tests.browser import challenge_login
 from podiumd_tests.json_data import entries
@@ -34,6 +36,7 @@ from podiumd_tests.seed.openklant import random_kvk_nummer
 from podiumd_tests.seed.openklant import random_nummer
 from podiumd_tests.seed.openklant import random_vestigingsnummer
 from podiumd_tests.seed.openzaak import today
+from podiumd_tests.workloads import component_variables
 from podiumd_tests.workloads import expect_defect
 
 if TYPE_CHECKING:
@@ -58,6 +61,8 @@ KISS_POST_KLANTCONTACTEN = "/api/postklantcontacten"
 KISS_CONTACTMOMENTDETAILS = "/api/contactmomentdetails"
 # KISS's managementinformatie API: contactmomentdetails with bronnen, for reporting systems.
 KISS_RAPPORTAGE = "/api/contactmomentendetails"
+# KISS's static BRP headers: HAAL_CENTRAAL_CUSTOM_HEADERS__<header>, or __<header>__<zoektype> for one zoektype.
+KISS_BRP_HEADERS = "HAAL_CENTRAAL_CUSTOM_HEADERS__"
 KISS_POST_INTERNETAAK = "/api/postinternetaak"
 # The codeObjecttype KISS gives the actor of a contactverzoek (getActorConfig); ITA reads afd and grp.
 KISS_ACTOR_CODES = {"afdeling": "afd", "groep": "grp", "medewerker": "mdw"}
@@ -105,6 +110,49 @@ def kiss_brp_personen(kiss: requests.Session, kiss_url: str, query: JsonObject) 
         f"{kiss_url}/api/haalcentraal/brp/personen", data=body, headers={"Content-Type": "application/json"}
     )
     return entries(expect_status(found, HTTPStatus.OK).json()["personen"])
+
+
+def kiss_brp_headers(env: Environment, user: KeycloakUser, query_type: str) -> dict[str, str]:
+    """Return the protocollering headers KISS sends with a BRP query of this type for the user.
+
+    Skips where KISS sends none, or where its BRP calls end at no BRP mock, whose log shows the headers.
+    """
+    variables = {name: min(values) for name, values in component_variables(env, "kiss").items()}
+    headers = custom_brp_headers(variables, query_type)
+    gebruiker = variables.get("HAAL_CENTRAAL_USER_HEADER_NAME", "")
+    if gebruiker:
+        headers[gebruiker] = medewerker_identificatie(variables, user)
+    if not headers:
+        msg = "KISS sends no BRP protocollering headers: HAAL_CENTRAAL_USER_HEADER_NAME and _CUSTOM_HEADERS__ are unset"
+        pytest.skip(f"{msg} on {env.profile.name}")
+    if BRP_MOCK not in env.deployment_names:
+        pytest.skip(f"no {BRP_MOCK} on {env.profile.name}: only its log shows the headers KISS sends to the BRP")
+    return headers
+
+
+def custom_brp_headers(variables: dict[str, str], query_type: str) -> dict[str, str]:
+    """Return KISS's static BRP headers for a query type: a non-blank value for the zoektype over the general one."""
+    custom = {
+        name.removeprefix(KISS_BRP_HEADERS): value
+        for name, value in variables.items()
+        if name.startswith(KISS_BRP_HEADERS)
+    }
+    general = {name: value for name, value in custom.items() if "__" not in name}
+    suffix = f"__{query_type}"
+    own = {name.removesuffix(suffix): value for name, value in custom.items() if name.endswith(suffix)}
+    return general | {name: value for name, value in own.items() if value.strip()}
+
+
+def medewerker_identificatie(variables: dict[str, str], user: KeycloakUser) -> str:
+    """Return the user's value of the claim KISS identifies the medewerker by (OIDC_MEDEWERKER_IDENTIFICATIE_CLAIM)."""
+    claim = variables.get("OIDC_MEDEWERKER_IDENTIFICATIE_CLAIM") or "email"
+    if claim == "email":
+        return user_email(user.username)
+    if claim == "preferred_username":
+        return user.username
+    if claim not in user.attributes:
+        pytest.skip(f"the test user {user.username} has no attribute {claim}, KISS's medewerker identificatie claim")
+    return user.attributes[claim][0]
 
 
 def kiss_klantcontact(

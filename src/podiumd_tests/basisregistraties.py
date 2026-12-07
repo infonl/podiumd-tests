@@ -2,18 +2,27 @@
 
 from __future__ import annotations
 
+import time
+
+from dataclasses import dataclass
 from http import HTTPStatus
 from typing import TYPE_CHECKING
 from typing import NamedTuple
 
 from podiumd_tests.json_data import entries
+from podiumd_tests.json_data import json_lines
+from podiumd_tests.json_data import section
+from podiumd_tests.json_data import strings
 from podiumd_tests.responses import expect_status
+from podiumd_tests.wait import wait_until
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
     from collections.abc import Mapping
 
     import requests
 
+    from podiumd_tests.environment import Environment
     from podiumd_tests.json_data import JsonObject
 
 BRP_PERSONEN = "/haalcentraal/api/brp/personen"
@@ -134,3 +143,67 @@ def kvk_vestigingsprofiel(http: requests.Session, proxy_url: str, vestigingsnumm
 def kvk_foutcodes(response: requests.Response) -> set[str]:
     """Return the codes of a KvK error answer's fout list."""
     return {str(fout.get("code")) for fout in entries(response.json().get("fout"))}
+
+
+@dataclass(frozen=True)
+class BrpCall:
+    """A BRP call in a log: its query type and the protocollering headers sent."""
+
+    query_type: str
+    headers: Mapping[str, str]
+
+
+@dataclass(frozen=True)
+class BrpLog:
+    """A workload whose log shows the BRP calls: its name in messages, its deployment and container, its parser."""
+
+    name: str
+    deployment: Callable[[Environment], str]
+    container: str | None
+    parse: Callable[[str], list[BrpCall]]
+
+
+# podiumd's BRP stand-in; it logs each request with the headers it received.
+BRP_MOCK = "brp-personen-mock"
+LOG_TIMEOUT = 30
+# Seconds read back before the start, for a clock difference between this console and the node.
+LOG_MARGIN = 5
+
+
+def brp_mock_calls(log: str) -> list[BrpCall]:
+    """Return the BRP calls in the BRP mock's ECS log, with the request headers it received."""
+    calls: list[BrpCall] = []
+    for record in json_lines(log):
+        metadata = section(record, "metadata")
+        received = section(metadata, "request.headers")
+        if not received:
+            continue
+        headers = {name: _received(value) for name, value in received.items()}
+        query_type = str(section(metadata, "request.body").get("type", ""))
+        calls.append(BrpCall(query_type, headers))
+    return calls
+
+
+def _received(header: object) -> str:
+    """Return a received header's values joined, or the mask that replaced them."""
+    return ", ".join(strings(header)) or str(header)
+
+
+BRP_MOCK_LOG = BrpLog("The BRP mock", lambda _env: BRP_MOCK, None, brp_mock_calls)
+
+
+def wait_for_brp_call(env: Environment, log: BrpLog, started: float, call: BrpCall, *, times: int = 1) -> None:
+    """Wait until the log shows `times` calls of the query type with these headers since started (time.monotonic())."""
+    query_type, headers = call.query_type, call.headers
+
+    def has_logged() -> bool:
+        since = f"{int(time.monotonic() - started) + LOG_MARGIN}s"
+        calls = log.parse(env.kube.logs(log.deployment(env), since=since, container=log.container))
+        # Only the expected headers: the others can hold the BRP API key.
+        sent = [(found.query_type, {name: found.headers.get(name) for name in headers}) for found in calls]
+        if sent.count((query_type, dict(headers))) >= times:
+            return True
+        msg = f"{log.name} logged fewer than {times} {query_type} calls with headers {dict(headers)}; it logged {sent}"
+        raise AssertionError(msg)
+
+    wait_until(has_logged, timeout=LOG_TIMEOUT, description=f"{log.name}'s log of a BRP call {query_type}")
