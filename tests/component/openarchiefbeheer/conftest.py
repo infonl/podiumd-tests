@@ -71,8 +71,8 @@ def fixture_closed_zaak(
 ) -> Callable[..., JsonObject]:
     """Makes a zaak of the test that ended two days ago with archiefnominatie vernietigen, in OAB's zaken cache.
 
-    Its archiefactiedatum is yesterday, not ten years ahead: queue_destruction accepts it. Keyword archiefactiedatum
-    sets another date.
+    Its archiefactiedatum is yesterday, not ten years ahead: queue_destruction accepts it. Keyword fields set other
+    zaak fields (archiefactiedatum None: none); of, the types of another zaaktype.
     """
     if not parts.resultaattypen:
         pytest.skip("test zaaktype has no resultaattype (Selectielijst API was unreachable at bootstrap)")
@@ -90,12 +90,12 @@ def _closed_zaak(
     openzaak: ApiClient,
     registry: ResourceRegistry,
     parts: ZaaktypeParts,
-    archiefactiedatum: str | None = None,
+    **fields: object,
 ) -> JsonObject:
     gezet = datetime.now(UTC) - timedelta(days=2)
     zaak = close_zaak(openzaak, make_zaak(openzaak, registry, parts.zaaktype), parts, gezet)
-    datum = {"archiefactiedatum": archiefactiedatum or due_date()}
-    zaak = openzaak.request("PATCH", str(zaak["url"]), HTTPStatus.OK, json=datum).json()
+    changed = {"archiefactiedatum": due_date(), **fields}
+    zaak = openzaak.request("PATCH", str(zaak["url"]), HTTPStatus.OK, json=changed).json()
     cache_for_test(podiumd_env, registry, [str(zaak["url"])])
     return zaak
 

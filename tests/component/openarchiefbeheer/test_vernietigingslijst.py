@@ -498,6 +498,10 @@ def test_record_manager_takes_archivist_proposals_over(  # OAB, its zaken and th
     f"{MANUAL}/1-record-manager/1.4-beoordelingsproces-afbreken.rst",
     "A list offered for review cannot be edited; aborting the review makes it new and editable again.",
 )
+@pytest.mark.source(
+    "upstream maykinmedia/open-archiefbeheer CHANGELOG 2.1.0 #1032",
+    "A zaak without archiefactiedatum cannot be put on a vernietigingslijst.",
+)
 @pytest.mark.xfail(
     strict=True,
     raises=DefectSymptomError,
@@ -506,6 +510,8 @@ def test_record_manager_takes_archivist_proposals_over(  # OAB, its zaken and th
 )
 @pytest.mark.scenario("""
     Given a vernietigingslijst of one closed zaak, not yet offered for review
+    When the record manager adds a closed zaak without archiefactiedatum
+    Then Open Archiefbeheer refuses it
     When the record manager adds a second closed zaak
     Then both zaken are on the list
     When the record manager offers the list for review and aborts the review
@@ -517,10 +523,11 @@ def test_record_manager_takes_archivist_proposals_over(  # OAB, its zaken and th
 def test_record_manager_adds_zaken_before_review(
     oab: Callable[[str], requests.Session], api: str, closed_zaak: Callable[..., JsonObject], registry: ResourceRegistry
 ) -> None:
-    """Only a new list can be changed: before review, and again after the review is aborted."""
-    first, second = closed_zaak(), closed_zaak()
+    """Only a new list can be changed, before review and after an aborted review; never with a zaak without archiefactiedatum."""
+    first, second, undated = closed_zaak(), closed_zaak(), closed_zaak(archiefactiedatum=None)
     lijst = new_list(oab, api, first, registry, ready=False)
     url = f"{api}/destruction-lists/{lijst}/"
+    expect_status(oab("recordmanager").patch(url, json={"add": [{"zaak": undated["url"]}]}), HTTPStatus.BAD_REQUEST)
     add = {"add": [{"zaak": second["url"]}]}
     expect_status(oab("recordmanager").patch(url, json=add), HTTPStatus.OK)
     assert sorted(map(str, zaken_on(oab, api, lijst))) == sorted([str(first["url"]), str(second["url"])])

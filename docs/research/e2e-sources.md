@@ -120,7 +120,8 @@ Port value:
     that a test makes itself.
   - OAB's plugin health check (`check_config`: plugin disabled, or no service) as a doctor or smoke check: both
     registers enabled with a service.
-  - 2.1.0 #1032: a zaak without an archiefactiedatum cannot be put on a list or queued for deletion.
+  - 2.1.0 #1032: a zaak without an archiefactiedatum cannot be put on a list (covered by
+    `test_record_manager_adds_zaken_before_review`) or queued for deletion (not covered).
 
 How to port: extend `tests/component/openarchiefbeheer/test_vernietiging.py`, using the existing list fixtures,
 `make_besluit` and `make_onderwerpobject`. These tests are tier chaos, like the module. Reimplement; do not copy
