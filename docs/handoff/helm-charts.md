@@ -148,3 +148,21 @@ Open points:
   needs a step that removes the environment's routes when `gateway.routes.enabled` is turned on.
 
 Tell podiumd-tests the PR; it checks the routes on minikube and podiumd-infra (QA) once they deploy it.
+
+## BRP mock: mask the API key in its request log (integration team, 2026-12-07)
+
+podiumd-tests checks the BRP protocollering headers KISS and ZAC send by reading the BRP mock's log. The mock
+(personen-mock 2.7.0) writes one ECS JSON line per request to stdout, with the received request headers in
+`metadata["request.headers"]` (`Ecs:Path` is on by default; the `/var/log` file is not writable, stdout is). That
+needs no chart change, but the line shows every header in clear, also `X-API-KEY` and `Authorization` when a
+component sends them. The mock masks the properties named in `SensitiveProperties` (array, case-insensitive, also
+inside `request.headers`): with `SensitiveProperties__0=X-API-KEY` the line shows `"X-API-KEY": "***MASKED***"`
+(checked on a local 2.7.0 container).
+
+1. In the brp-personen-mock chart: set `SensitiveProperties__0=X-API-KEY` and `SensitiveProperties__1=Authorization`
+   by default, through a dedicated value (e.g. `brppersonenmock.maskedHeaders`, default those two) or `extraEnvVars`.
+2. Do not switch on `Ecs__SecuredPath` for this: the secure logger adds request bodies (BSNs) and writes a second
+   stdout line without masking.
+
+Tell podiumd-tests the PR; until it is deployed, the test compares only the protocollering headers and never prints
+the others.
