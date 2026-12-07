@@ -83,3 +83,21 @@ kiss:
           ZoekMetGeslachtsnaamEnGeboortedatum: "BRPACT-ZoekenAlgemeen"
           ZoekMetPostcodeEnHuisnummer: "BRPACT-ZoekenAlgemeen"
 ```
+
+## kees00: DNS, API server and Azure PostgreSQL unreachable for 3 minutes outside any booking (integration team, 2026-12-07)
+
+On 2026-12-07 from 12:19:20 to 12:21:56 UTC kees00 had no disruptive booking, and every app lost its dependencies at
+once:
+
+- `Temporary failure in name resolution` for `podiumd-kees00-pg.postgres.database.azure.com` (Open Formulieren, Open
+  Notificaties, Open Zaak, Objecten, Open VTB, Open Beheer); OpenBao lost its PostgreSQL lock and restarted.
+- API server timeouts (`10.98.0.1:443 Read timed out` in Grafana's sidecars), `leader election lost` in redis-operator
+  and solr-operator; cilium-operator, vpa-recommender and vpa-updater restarted at 12:20:41-12:20:57.
+- CoreDNS pod `coredns-5bf45f87d-24ghn` was created at 12:20:51 on vmss000001; Elasticsearch could not read its data
+  path at 12:19:47; redis-ha failed over (workers exited with `ReadOnlyError`).
+- Keycloak-0 rejected its health checks (`SRHCK01000 ... No executor queue space remaining`) until 12:35:21, when a
+  database connection stuck in validation closed.
+
+Please find the cause (AKS control plane or node event, CoreDNS, Azure PostgreSQL network) in the cluster's Azure
+activity log and events of that day; the cluster is rebuilt nightly, so it may come back. podiumd-tests' log check
+reports these lines as unexpected on purpose.
