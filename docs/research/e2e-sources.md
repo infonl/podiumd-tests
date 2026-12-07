@@ -80,7 +80,9 @@ Port value (checked against `tests/component/zac/test_zac_bpmn*.py` and `ptestBp
   - automatic ontvangstbevestiging at process start (Mailpit; needs capability `mailpit`);
   - status changes at several points, with their order in Open Zaak;
   - a taak form select filled from a ZAC referentietabel;
-  - a besluit chosen in a taak form;
+  - a besluit chosen in a taak form: not feasible in ZAC 5.13, which has no besluit form component (`ZAC_TYPE`);
+    ZAC #8229 adds "Besluit vastleggen" to a BPMN zaak's action menu, not yet in a release. Once a ZAC release
+    contains #8229: a besluit recorded from a BPMN zaak's action menu;
   - assignment to the previous behandelaar (`taken:behandelaar(...)`).
 - Out of scope: SmartDocuments "Document aanmaken" (no environment has SmartDocuments).
 - Corpus test: upload each municipal process and its forms through ZAC's procesdefinitie beheer, check that ZAC
