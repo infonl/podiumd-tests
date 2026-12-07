@@ -7,7 +7,8 @@ klanten backend, like ontw-dim2 (both Open Inwoner 2.5.1, read read-only on 2026
 these by hand; their values hold only `oidc_db_config_admin_auth`, `zgw_consumers` and `sites_config`. Open Inwoner's
 setup configuration has steps for most of them (`objects_api_config`, `openzaak_config`, `site_config`,
 `klantensysteem_config`); how you set them is your call. podiumd-tests' bootstrap keeps setting the test wiring only:
-the DigiD and eHerkenning mock logins, CMS pages, Open Klant 2 as klanten backend and the Mijn zaken values
+the DigiD and eHerkenning mock logins (and adds eIDAS, `loa_settings` and eHerkenning's `acting_subject_claim_path`,
+as on test-dimp: the same OIDC clients), CMS pages, Open Klant 2 as klanten backend and the Mijn zaken values
 (zaken filter off, no zaken without status, openbaar only, as on both estates).
 
 1. Objects API connection, used by the Mijn taken block: zgw_consumers services for Objecten (`/api/v2/`) and
@@ -20,10 +21,6 @@ the DigiD and eHerkenning mock logins, CMS pages, Open Klant 2 as klanten backen
    of an Open Formulieren user for Open Inwoner. test-dimp has it; empty today.
 4. Admin login group sync: the `admin-oidc` client's `groups_settings` with `sync_pattern: "*"` and
    `default_groups: []`, as in every estate's `oidc_db_config_admin_auth` except four. Missing today.
-5. eIDAS login client `oidc-eidas`: an OIDC provider plus `identity_settings` (company name, legal entity and legal
-   subject claim paths) and `loa_settings` (`claim_path: ["acr"]`), as on test-dimp and ontw-dim2. No provider today.
-   The DigiD and eHerkenning clients there also have `loa_settings` (`claim_path` null) and eHerkenning
-   `acting_subject_claim_path: ["urn:etoegang:core:ActingSubjectID"]`.
 
 Not copied: test-dimp's eSuite klanten and zaken services (Dimpact's eSuite, out of reach), branding (colours, logo,
 images), CMS pages and zaaktype configurations (content), and test-dimp's request logging to the database (ontw-dim2
