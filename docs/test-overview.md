@@ -12,12 +12,12 @@ component and integration, without and with the destructive tests; the test suit
 | Tier | Tests | Scenarios | Expected failures |
 | --- | --- | --- | --- |
 | smoke | 250 | 48 | 12 |
-| component | 1153 | 646 | 101 |
+| component | 1153 | 646 | 103 |
 | integration | 320 | 174 | 59 |
 | perf | 80 | 9 | 0 |
-| **full tier** | **1598** | **799** | **129** |
+| **full tier** | **1598** | **799** | **131** |
 | **chaos tier** | **125** | **69** | **43** |
-| **test suite** | **1803** | **877** | **172** |
+| **test suite** | **1803** | **877** | **174** |
 
 Unit tests (`unit_tests/`, functions): 1278. Perf endpoints (`perf/runs.py`): 32.
 
@@ -122,10 +122,10 @@ The origin of each test's first source marker (`sources.ORIGINS`).
 | POO | 10 |
 | PZW | 46 |
 | PvD | 70 |
-| TA | 266 |
+| TA | 265 |
 | ZAC | 10 |
 | draaiboek | 68 |
-| external | 217 |
+| external | 218 |
 | hosting | 40 |
 | podiumd-tests | 525 |
 | upstream | 271 |
@@ -193,6 +193,7 @@ Ids of infonl/podiumd-known-issues.
 | open-zaak-22 | 1 |
 | open-zaak-23 | 1 |
 | open-zaak-24 | 1 |
+| open-zaak-25 | 2 |
 | pabc-1 | 1 |
 | podiumd-chart-1 | 1 |
 | podiumd-chart-5 | 1 |

@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import time
 
+from http import HTTPStatus
 from typing import TYPE_CHECKING
 
 import pytest
@@ -15,6 +16,8 @@ import pytest
 from podiumd_tests.auth.zgw_jwt import zgw_headers
 from podiumd_tests.auth.zgw_jwt import zgw_jwt
 from podiumd_tests.bootstrap.names import ZGW_CLIENT_ID
+from podiumd_tests.defects import DefectSymptomError
+from podiumd_tests.defects import symptom
 from podiumd_tests.json_data import entries
 from podiumd_tests.json_data import section
 from podiumd_tests.responses import REFUSED
@@ -22,6 +25,7 @@ from podiumd_tests.seed.openklant import random_bsn
 from podiumd_tests.seed.openzaak import BSN_FILTER
 from podiumd_tests.seed.openzaak import DOCUMENTEN
 from podiumd_tests.seed.openzaak import ZAKEN
+from podiumd_tests.seed.openzaak import clean_up_new_documents
 from podiumd_tests.seed.openzaak import link_document
 from podiumd_tests.seed.openzaak import make_document
 from podiumd_tests.seed.openzaak import make_rol
@@ -89,23 +93,32 @@ def test_zaakvertrouwelijke_zaak_is_hidden_from_an_openbaar_client(
     "external OneGround/ZGW-APIs-postman-tests ZGW business rule drc-00x",
     "A client that may not read a document does not see the objectinformatieobject its zaakinformatieobject made.",
 )
+@pytest.mark.source(
+    "external OneGround/ZGW-APIs-postman-tests ZGW features, Bug fix single zaakinformatieobject handler",
+    "A client without rights on a document cannot create or read the zaakinformatieobject that links it.",
+)
 @pytest.mark.scenario("""
     Given a vertrouwelijk informatieobject in Open Zaak, linked to an openbaar zaak
-    When an API client with maximum vertrouwelijkheid openbaar lists and reads informatieobjecten
-    Then the list does not contain the informatieobject
-    And reading it is refused
+    When an API client with maximum vertrouwelijkheid openbaar lists and reads informatieobjecten and their links
+    Then the list does not contain the informatieobject, and reading it is refused
     And it sees no record in Documenten of the informatieobject's link to the zaak
+    And the zaak's links do not show it, and reading its link is refused
     But the API client that made it finds it in the list, and the record of its link
 """)
+@pytest.mark.xfail(
+    strict=True,
+    raises=DefectSymptomError,
+    reason="[open-zaak-25] Open Zaak 1.31.1; not yet reported upstream",
+)
 def test_vertrouwelijk_document_is_hidden_from_an_openbaar_client(
     openzaak: ApiClient, openzaak_openbaar: ApiClient, registry: ResourceRegistry, parts: ZaaktypeParts
 ) -> None:
-    """The openbaar client neither lists nor reads a vertrouwelijk document or its objectinformatieobject (TA reg-17)."""
+    """The openbaar client neither lists nor reads a vertrouwelijk document or its links (TA reg-17)."""
     zaak = make_zaak(openzaak, registry, parts.zaaktype)
     document = make_document(
         openzaak, registry, parts.informatieobjecttype, vertrouwelijkheidaanduiding="vertrouwelijk"
     )
-    link_document(openzaak, registry, zaak, document)
+    link = link_document(openzaak, registry, zaak, document)
     # Not titel: every document of a run has the same one. Compare URLs: Open Zaak can give a parallel worker's
     # document the same identificatie.
     own = {"identificatie": str(document["identificatie"])}
@@ -117,21 +130,35 @@ def test_vertrouwelijk_document_is_hidden_from_an_openbaar_client(
     assert objectinformatieobjecten(openzaak_openbaar, document) == []
     mirrored = objectinformatieobjecten(openzaak, document)
     assert [(o["object"], o["objectType"]) for o in mirrored] == [(zaak["url"], "zaak")]
+    with symptom():
+        assert openzaak_openbaar.list(f"{ZAKEN}/zaakinformatieobjecten", {"zaak": str(zaak["url"])}) == []
+        openzaak_openbaar.request("GET", str(link["url"]), *REFUSED, 404)
 
 
 @pytest.mark.source(
     "TA regression/23-va-escalatie.spec.ts",
     "An application with maximum vertrouwelijkheid openbaar may never write or read above that level.",
 )
+@pytest.mark.source(
+    "external OneGround/ZGW-APIs-postman-tests ZGW features, Bug fix single zaakinformatieobject handler",
+    "A client without rights on a document cannot create or read the zaakinformatieobject that links it.",
+)
 @pytest.mark.scenario("""
     Given an API client with maximum vertrouwelijkheid openbaar
     When it creates a zaakvertrouwelijke zaak and a vertrouwelijk informatieobject in Open Zaak
     Then Open Zaak refuses both
+    And it may link an openbaar informatieobject to an openbaar zaak
+    But linking a vertrouwelijk informatieobject to that zaak is refused
 """)
+@pytest.mark.xfail(
+    strict=True,
+    raises=DefectSymptomError,
+    reason="[open-zaak-25] Open Zaak 1.31.1; not yet reported upstream",
+)
 def test_openbaar_client_cannot_create_above_its_level(
-    openzaak_openbaar: ApiClient, registry: ResourceRegistry, parts: ZaaktypeParts
+    openzaak: ApiClient, openzaak_openbaar: ApiClient, registry: ResourceRegistry, parts: ZaaktypeParts
 ) -> None:
-    """Creating a zaakvertrouwelijke zaak or a vertrouwelijk document is refused (TA reg-23a, 23c)."""
+    """Creating a zaakvertrouwelijke zaak, a vertrouwelijk document or a link to one is refused (TA reg-23a, 23c)."""
     zaak = {
         "bronorganisatie": "000000000",
         "verantwoordelijkeOrganisatie": "000000000",
@@ -151,6 +178,24 @@ def test_openbaar_client_cannot_create_above_its_level(
         "vertrouwelijkheidaanduiding": "vertrouwelijk",
     }
     openzaak_openbaar.request("POST", f"{DOCUMENTEN}/enkelvoudiginformatieobjecten", 400, *REFUSED, json=document)
+    openbaar_zaak = make_zaak(openzaak, registry, parts.zaaktype)
+    links = {
+        vertrouwelijkheid: {
+            "zaak": openbaar_zaak["url"],
+            "informatieobject": make_document(
+                openzaak, registry, parts.informatieobjecttype, vertrouwelijkheidaanduiding=vertrouwelijkheid
+            )["url"],
+        }
+        for vertrouwelijkheid in ("openbaar", "vertrouwelijk")
+    }
+    # The openbaar client cannot delete its links.
+    clean_up_new_documents(openzaak, registry, openbaar_zaak)
+    openzaak_openbaar.post(f"{ZAKEN}/zaakinformatieobjecten", links["openbaar"])
+    with symptom():
+        refused = openzaak_openbaar.request(
+            "POST", f"{ZAKEN}/zaakinformatieobjecten", HTTPStatus.FORBIDDEN, json=links["vertrouwelijk"]
+        )
+        assert refused.json()["code"] == "permission_denied", refused.text
 
 
 @pytest.mark.source("podiumd-tests", "Checks that a client without zaken.verwijderen cannot delete a zaak.")
