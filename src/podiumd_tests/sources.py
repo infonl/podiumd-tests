@@ -60,6 +60,12 @@ CENTRAAL_VERZENDEN = (
     "PvD Testplan Centraal Verzenden https://platformvoordienstverlening.notion.site/26178b5f40748074e9bc4e1121fb77fe8"
 )
 
+# Origin of the PvD pattern of berichten: notification, klantcontact and the Berichtenbox's limits and fallback.
+BERICHTEN = (
+    "PvD Concept - Berichten [voor publicatie]"
+    " https://platformvoordienstverlening.notion.site/20178b5f4db48036a429ea5ef8d39583"
+)
+
 # Origin of the PvD werkgroep's refinement of the externe taak: its status model, taak soorten and events.
 EXTERNE_TAAK = (
     "PvD Werkgroep: refinement externe Taak"

@@ -568,7 +568,7 @@ Steps, the scenario of `tests/integration/test_omc_bericht.py::test_published_be
 
 | Test | Checks | Tier | Known issue |
 | --- | --- | --- | --- |
-| [test_omc_bericht.py::test_bericht_is_mailed_to_the_inwoner](../tests/integration/test_omc_bericht.py) | A bericht to a citizen with an e-mail address makes OMC send the digitale post e-mail. | full |  |
+| [test_omc_bericht.py::test_bericht_is_mailed_to_the_inwoner](../tests/integration/test_omc_bericht.py) | A bericht to a citizen with an e-mail address: the digitale post e-mail, and its receipt as klantcontact. | full |  |
 | [test_omc_bericht.py::test_bericht_to_a_non_citizen_is_dropped](../tests/integration/test_omc_bericht.py) | An ontvanger URN without a BSN: 202 "Dropped", no notification. | full |  |
 | [test_omc_bericht.py::test_bericht_with_a_missing_bijlage_becomes_a_failed_klantcontact](../tests/integration/test_omc_bericht.py) | OMC never sends a bericht without its bijlage: a missing document gives a failed klantcontact instead. | full |  |
 | [test_omc_bericht.py::test_berichtenbox_delivery_becomes_a_klantcontact](../tests/integration/test_omc_bericht.py) | IN-3532 flow 2: Notify's delivery receipt makes OMC register a klantcontact about the bericht. | full |  |

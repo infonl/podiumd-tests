@@ -120,14 +120,14 @@ The origin of each test's first source marker (`sources.ORIGINS`).
 | PI | 53 |
 | POO | 10 |
 | PZW | 46 |
-| PvD | 53 |
+| PvD | 54 |
 | TA | 272 |
 | ZAC | 10 |
 | draaiboek | 68 |
 | external | 217 |
 | hosting | 40 |
 | podiumd-tests | 524 |
-| upstream | 267 |
+| upstream | 266 |
 
 ## Expected failures per known issue
 
