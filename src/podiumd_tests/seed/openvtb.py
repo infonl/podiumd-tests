@@ -113,6 +113,17 @@ def make_taak(taken: ApiClient, registry: ResourceRegistry, endpoint: str, **fie
     return taak
 
 
+def bericht_body(registry: ResourceRegistry, berichttype: str, ontvanger: str, **fields: object) -> dict[str, object]:
+    """Return a bericht of berichttype (url) to ontvanger (a URN), onderwerp run-tagged; fields override defaults."""
+    return {
+        "onderwerp": registry.tagged("bericht"),
+        "berichtTekst": "ptest",
+        "ontvanger": ontvanger,
+        "berichtType": berichttype,
+        **fields,
+    }
+
+
 def make_bericht(  # the berichttype's flag is not a field of the bericht
     env: Environment,
     berichten: ApiClient,
@@ -122,7 +133,7 @@ def make_bericht(  # the berichttype's flag is not a field of the bericht
     berichtenbox: bool = False,
     **fields: object,
 ) -> JsonObject:
-    """Create a bericht to ontvanger (a URN) of a new berichttype, onderwerp run-tagged; fields override defaults.
+    """Create a bericht as bericht_body describes it, of a new berichttype.
 
     berichtenbox: the berichttype is for MijnOverheid's Berichtenbox.
     """
@@ -137,14 +148,7 @@ def make_bericht(  # the berichttype's flag is not a field of the bericht
     )
     berichttype_url = str(berichttype["url"])
     registry.add(f"openvtb berichttype {berichttype_url}", lambda: berichten.delete(berichttype_url))
-    body = {
-        "onderwerp": registry.tagged("bericht"),
-        "berichtTekst": "ptest",
-        "ontvanger": ontvanger,
-        "berichtType": berichttype_url,
-        **fields,
-    }
-    bericht = berichten.post("berichten", body)
+    bericht = berichten.post("berichten", bericht_body(registry, berichttype_url, ontvanger, **fields))
     bericht_uuid = str(bericht["uuid"])
     registry.add(f"openvtb bericht {bericht_uuid}", lambda: _delete_bericht(env, bericht_uuid))
     return bericht

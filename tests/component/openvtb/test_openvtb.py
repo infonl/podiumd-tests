@@ -24,6 +24,7 @@ from podiumd_tests.seed.openvtb import PUBLISH_TASK
 from podiumd_tests.seed.openvtb import TAAK_DETAILS
 from podiumd_tests.seed.openvtb import TAAK_EVENTS
 from podiumd_tests.seed.openvtb import TAAK_EVENTS_TASK
+from podiumd_tests.seed.openvtb import bericht_body
 from podiumd_tests.seed.openvtb import enabled_schedules
 from podiumd_tests.seed.openvtb import expire_taak
 from podiumd_tests.seed.openvtb import make_bericht
@@ -301,6 +302,47 @@ def test_bericht_needs_a_berichttype(
     """A bericht created against a berichttype reads back (Open VTB 0.2.0 berichten API)."""
     created = make_bericht(podiumd_env, openvtb_berichten, registry, "urn:ptest:ontvanger:1")
     assert openvtb_berichten.get(str(created["url"]))["onderwerp"] == registry.tagged("bericht")
+
+
+BERICHTEN = (
+    "PvD Concept - Berichten [voor publicatie]"
+    " https://platformvoordienstverlening.notion.site/20178b5f4db48036a429ea5ef8d39583"
+)
+# Open VTB's maximum length of bericht fields: the Berichtenbox's limits from Logius' aansluithandleiding.
+BERICHT_LIMITS = {"onderwerp": 50, "berichtTekst": 4000, "referentie": 25, "bijlagen.0.omschrijving": 40}
+
+
+def field_of_length(field: str, length: int) -> dict[str, object]:
+    """Return the bericht field (a BERICHT_LIMITS key) with a text of length."""
+    text = "x" * length
+    if field.startswith("bijlagen"):
+        return {"bijlagen": [{"informatieObject": "urn:ptest:informatieobject:1", "omschrijving": text}]}
+    return {field: text}
+
+
+@pytest.mark.parametrize(("field", "limit"), BERICHT_LIMITS.items())
+@pytest.mark.source(
+    BERICHTEN, "A formal bericht has the content of its Mijn Overheid Berichtenbox bericht, within its limits."
+)
+@pytest.mark.scenario("""
+    Given a berichttype in Open VTB
+    When a client creates a bericht whose onderwerp, tekst, referentie or bijlage omschrijving is as long as the Berichtenbox allows
+    Then Open VTB registers it
+    When the field is one character longer
+    Then Open VTB refuses the bericht as a bad request naming that field
+""")
+def test_bericht_over_the_berichtenbox_limits_is_refused(
+    openvtb_berichten: ApiClient, podiumd_env: Environment, registry: ResourceRegistry, field: str, limit: int
+) -> None:
+    """A bericht field at its maximum length is accepted (201); one character more answers 400 naming the field."""
+    ontvanger = "urn:ptest:ontvanger:1"
+    at_limit = field_of_length(field, limit)
+    berichttype = str(
+        make_bericht(podiumd_env, openvtb_berichten, registry, ontvanger, berichtenbox=False, **at_limit)["berichtType"]
+    )
+    body = bericht_body(registry, berichttype, ontvanger, **field_of_length(field, limit + 1))
+    response = openvtb_berichten.request("POST", "berichten", HTTPStatus.BAD_REQUEST, json=body)
+    assert invalid_names(response) == {field}
 
 
 # Open VTB's worker and Open Notificaties each hand the event on in a background task.
