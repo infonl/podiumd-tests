@@ -20,15 +20,12 @@ from playwright.sync_api import expect
 
 from podiumd_tests.auth.keycloak import form_login
 from podiumd_tests.auth.keycloak_admin import user_email
+from podiumd_tests.bootstrap import steps
 from podiumd_tests.bootstrap.openinwoner import KVK_CONFIG
 from podiumd_tests.bootstrap.openinwoner import OI_CMS_PAGES
 from podiumd_tests.bootstrap.openinwoner import OI_PAGES
 from podiumd_tests.bootstrap.openinwoner import OI_SETTINGS
 from podiumd_tests.bootstrap.openinwoner import SITE_CONFIGURATION
-from podiumd_tests.bootstrap.steps import ADMIN
-from podiumd_tests.bootstrap.steps import IDENTITIES
-from podiumd_tests.bootstrap.steps import OI_BEGELEIDER
-from podiumd_tests.bootstrap.steps import OI_ZAAKTYPE_CONFIG
 from podiumd_tests.browser import browser_session
 from podiumd_tests.browser import keycloak_login
 from podiumd_tests.browser import leave_login_callback
@@ -61,9 +58,12 @@ if TYPE_CHECKING:
     from podiumd_tests.seed.openzaak import ZaaktypeParts
     from podiumd_tests.seed.registry import ResourceRegistry
 
-INWONER, _, BEDRIJF = IDENTITIES
 # The portal's kinds of user: their test identity and login method.
-LOGINS = {"inwoner": (INWONER, "digid"), "bedrijf": (BEDRIJF, "eherkenning")}
+LOGINS = {
+    "inwoner": (steps.INWONER, "digid"),
+    "bedrijf": (steps.BEDRIJF, "eherkenning"),
+    "bedrijf-kvk": (steps.BEDRIJF_KVK, "eherkenning"),
+}
 # The kinds of user of a test that opens a zaak's detail or searches Mijn zaken.
 WHO = [
     "inwoner",
@@ -78,6 +78,8 @@ WHO = [
         ),
     ),
 ]
+# Open Inwoner asks an eHerkenning login without vestigingsnummer to choose the rechtspersoon or a vestiging.
+BRANCH_CHOICE = "Selecteer de rechtspersoon of vestiging waarmee u wilt inloggen"
 # The name a first login without BRP registers, as the test identities' accounts have it.
 REGISTRATION_NAME = {"first_name": "PodiumD", "last_name": "test"}
 # Bootstrap steps of Mijn zaken: the logins (wiring W1), pages (W5), zaken (W4) and settings.
@@ -133,13 +135,15 @@ def superuser_session(page: Page, env: Environment, registry: ResourceRegistry) 
     """
     portal = env.profile.urls["openinwoner"]
     page.goto(portal + LOGIN_PATHS["openinwoner"])
-    keycloak_login(page, ADMIN.username, env.credentials.get(ADMIN.store_key))
+    keycloak_login(page, steps.ADMIN.username, env.credentials.get(steps.ADMIN.store_key))
     leave_login_callback(page, portal, "oidc/callback")
     deployment = env.deployment_for("openinwoner")
-    params: dict[str, object] = {"email": user_email(ADMIN.username), "fields": {"is_superuser": True}}
+    params: dict[str, object] = {"email": user_email(steps.ADMIN.username), "fields": {"is_superuser": True}}
     old = run_snippet(env.kube, deployment, "oi_account", params)
     undo = {**params, "fields": old}
-    registry.add_snippet(f"superuser of {ADMIN.username} in Open Inwoner", env.kube, deployment, "oi_account", undo)
+    registry.add_snippet(
+        f"superuser of {steps.ADMIN.username} in Open Inwoner", env.kube, deployment, "oi_account", undo
+    )
     return browser_session(page, env)
 
 
@@ -161,11 +165,18 @@ def portal_login(  # noqa: PLR0913  # the login and an optional registration ste
     keycloak_login(page, user.username, env.credentials.get(user.store_key))
     leave_login_callback(page, portal, "-oidc/callback")
     refuse_cookies(page)
-    if "/register/necessary/" in page.url:
+    choice = page.get_by_text(BRANCH_CHOICE).count() > 0
+    if choice:
+        # The preselected choice is the rechtspersoon: the zaken of the company and all its vestigingen.
+        with page.expect_navigation():
+            page.get_by_role("button", name="Ga door").click()
+    registers = "/register/necessary/" in page.url
+    if registers:
         if registration:
             registration(page)
         _complete_registration(page, user)
-        # Open Inwoner ignores `next` after the registration.
+    if choice or registers:
+        # Open Inwoner ignores `next` after the registration and the choice of vestiging.
         page.goto(portal + next_path)
 
 
@@ -207,17 +218,18 @@ def portal_zaak(  # noqa: PLR0913, PLR0917  # the zaak's initiator
     openzaak: ApiClient,
     registry: ResourceRegistry,
     parts: ZaaktypeParts,
-    identity: KeycloakUser = INWONER,
+    identity: KeycloakUser = steps.INWONER,
     generiek: str = "initiator",
     machtiging: str = "",
     *,
     first_status: bool = True,
+    vestigingsnummer: str = "",
     **fields: object,
 ) -> JsonObject:
     """Create an openbaar zaak with its first status and the identity's rol.
 
     generiek and machtiging: the omschrijvingGeneriek of the identity's roltype and its indicatieMachtiging;
-    fields override the zaak's, as in make_zaak.
+    vestigingsnummer: of a company's rol, instead of the identity's; fields override the zaak's, as in make_zaak.
     """
     zaak = make_zaak(openzaak, registry, parts.zaaktype, **fields)
     attributes = identity.attributes
@@ -225,9 +237,10 @@ def portal_zaak(  # noqa: PLR0913, PLR0917  # the zaak's initiator
     if "bsn" in attributes:
         make_rol(openzaak, registry, zaak, roltype, "natuurlijk_persoon", machtiging, inpBsn=attributes["bsn"][0])
     else:
-        # The login carries the vestiging, and Open Inwoner filters on it too.
-        vestiging = {"kvkNummer": attributes["kvk"][0], "vestigingsNummer": attributes["vestigingsnummer"][0]}
-        make_rol(openzaak, registry, zaak, roltype, "niet_natuurlijk_persoon", machtiging, **vestiging)
+        # A login with a vestiging lists only that vestiging's zaken, one without all of the company's.
+        vestiging = vestigingsnummer or attributes.get("vestigingsnummer", [""])[0]
+        company = {"kvkNummer": attributes["kvk"][0], **({"vestigingsNummer": vestiging} if vestiging else {})}
+        make_rol(openzaak, registry, zaak, roltype, "niet_natuurlijk_persoon", machtiging, **company)
     if first_status:
         make_status(openzaak, zaak, str(parts.statustypen[0]["url"]))
     return zaak
@@ -281,7 +294,7 @@ def ask_anonymously(page: Page, env: Environment, subject: str, vraag: str, emai
 
 
 def begeleider_login(page: Page, env: Environment) -> None:
-    """Log the test begeleider (bootstrap OI_BEGELEIDER) in with its password.
+    """Log the test begeleider (bootstrap steps.OI_BEGELEIDER) in with its password.
 
     The login page shows the password form only when registration is allowed, so the browser
     posts it itself, with the CSRF token of the contact form page.
@@ -290,8 +303,8 @@ def begeleider_login(page: Page, env: Environment) -> None:
     page.goto(f"{portal}/contactformulier/")
     body = {
         "csrfmiddlewaretoken": page.locator('input[name="csrfmiddlewaretoken"]').first.input_value(),
-        "username": str(OI_BEGELEIDER.params["email"]),
-        "password": env.credentials.get(str(OI_BEGELEIDER.store_key)),
+        "username": str(steps.OI_BEGELEIDER.params["email"]),
+        "password": env.credentials.get(str(steps.OI_BEGELEIDER.store_key)),
     }
     page.evaluate(
         "([url, body]) => fetch(url, {method: 'POST', body: new URLSearchParams(body), redirect: 'manual'})",
@@ -302,7 +315,7 @@ def begeleider_login(page: Page, env: Environment) -> None:
 
 def reset_begeleider(env: Environment) -> None:
     """Delete the test begeleider's plans and drop its contacts (snippet oi_begeleider_reset)."""
-    params = {"email": OI_BEGELEIDER.params["email"]}
+    params = {"email": steps.OI_BEGELEIDER.params["email"]}
     run_snippet(env.kube, env.deployment_for("openinwoner"), "oi_begeleider_reset", params)
 
 
@@ -464,7 +477,7 @@ def configure_zaaktype(
     configures each statustype. fields zaaktype, iot and statustype: fields of the zaaktype's, the test
     informatieobjecttype's and (with notify) each statustype's configuration, such as zaken_visible_from.
     """
-    params = {**OI_ZAAKTYPE_CONFIG.params, "identificatie": identificatie, "fields": fields}
+    params = {**steps.OI_ZAAKTYPE_CONFIG.params, "identificatie": identificatie, "fields": fields}
     if notify is not None:
         params["notify"] = notify
     _apply_zaaktype_config(env, registry, params)
@@ -474,7 +487,7 @@ def configure_informatieobjecttype(
     env: Environment, registry: ResourceRegistry, identificatie: str, omschrijving: str
 ) -> None:
     """Configure another informatieobjecttype of a zaaktype of the test catalogus in Open Inwoner, uploads on."""
-    params = {**OI_ZAAKTYPE_CONFIG.params, "identificatie": identificatie, "iot_omschrijving": omschrijving}
+    params = {**steps.OI_ZAAKTYPE_CONFIG.params, "identificatie": identificatie, "iot_omschrijving": omschrijving}
     _apply_zaaktype_config(env, registry, {**params, "fields": {}})
 
 
@@ -482,11 +495,11 @@ def _apply_zaaktype_config(env: Environment, registry: ResourceRegistry, params:
     """Apply the zaaktype configuration snippet with params and register its undo."""
     deployment = env.deployment_for("openinwoner")
     applied = cast(
-        "JsonObject", run_snippet(env.kube, deployment, OI_ZAAKTYPE_CONFIG.snippet, {**params, "action": "apply"})
+        "JsonObject", run_snippet(env.kube, deployment, steps.OI_ZAAKTYPE_CONFIG.snippet, {**params, "action": "apply"})
     )
     undo = {**params, "action": "remove", "record": applied["record"]}
     registry.add_snippet(
-        f"Open Inwoner zaaktype {params['identificatie']}", env.kube, deployment, OI_ZAAKTYPE_CONFIG.snippet, undo
+        f"Open Inwoner zaaktype {params['identificatie']}", env.kube, deployment, steps.OI_ZAAKTYPE_CONFIG.snippet, undo
     )
 
 

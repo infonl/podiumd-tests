@@ -16,11 +16,11 @@ from podiumd_tests.accessibility import violation_line
 from podiumd_tests.accessibility import wcag_violations
 from podiumd_tests.bootstrap.names import TEST_FORM
 from podiumd_tests.bootstrap.steps import ADMIN
+from podiumd_tests.bootstrap.steps import INWONER
 from podiumd_tests.bootstrap.steps import KCC
 from podiumd_tests.browser import redirect_login
 from podiumd_tests.browser import refuse_cookies
 from podiumd_tests.kcc import kcc_login
-from podiumd_tests.openinwoner import INWONER
 from podiumd_tests.openinwoner import MIJN_ZAKEN_WIRING
 from podiumd_tests.openinwoner import mijn_zaken_login
 from podiumd_tests.pytest_plugin import requiring

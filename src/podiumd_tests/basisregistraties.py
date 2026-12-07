@@ -51,6 +51,8 @@ KVK_TEST_HOOFDVESTIGING = "000037178598"
 KVK_TEST_VESTIGING = "000037178601"
 # A vestiging of another company in the KvK test set (Test VOF Guus de 2e).
 KVK_ANDERE_VESTIGING = "000038509490"
+# The nevenvestiging of Regional Qvolane - MA (KVK_RECHTSVORMEN["vof"]).
+KVK_VOF_NEVENVESTIGING = "990000821206"
 KVK_TEST_ADRES = {"postcode": "8823SJ", "huisnummer": "3"}
 
 

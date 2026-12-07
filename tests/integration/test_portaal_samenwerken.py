@@ -127,7 +127,7 @@ def _upload_files(page: Page, title: str) -> list[str]:
 
 
 @pytest.mark.tc("OI-089", "OI-090")
-@pytest.mark.parametrize("who", sorted(LOGINS))
+@pytest.mark.parametrize("who", ["bedrijf", "inwoner"])
 @pytest.mark.scenario("""
     Given an inwoner or company has an account in Open Inwoner
     When the begeleider of the gemeente adds the account as contact

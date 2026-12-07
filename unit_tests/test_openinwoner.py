@@ -13,8 +13,10 @@ from podiumd_tests import django_snippets
 from podiumd_tests import openinwoner
 from podiumd_tests.auth.keycloak_admin import user_email
 from podiumd_tests.bootstrap.openinwoner import SITE_CONFIGURATION
+from podiumd_tests.bootstrap.steps import BEDRIJF_KVK
 from podiumd_tests.bootstrap.steps import OI_ZAAKTYPE_CONFIG
 from podiumd_tests.clients.api import ApiClient
+from podiumd_tests.openinwoner import BRANCH_CHOICE
 from podiumd_tests.openinwoner import LOGINS
 from podiumd_tests.openinwoner import MIJN_ZAKEN
 from podiumd_tests.openinwoner import ask_about_zaak
@@ -64,6 +66,13 @@ def test_portal_login_logs_in_and_closes_the_cookie_banner(fake_page, env):
     landed = page.waits[0]
     assert landed(f"{PORTAL}/zaken")
     assert not landed("https://keycloak.example.test/realms/podiumd")
+
+
+def test_an_eherkenning_login_without_vestigingsnummer_keeps_the_rechtspersoon(fake_page, env):
+    user, method = LOGINS["bedrijf-kvk"]
+    page = fake_page(landings=[f"{PORTAL}/kvk/branches/"], texts={f"text:{BRANCH_CHOICE}": BRANCH_CHOICE})
+    portal_login(page, env, method, user, "/zaken")
+    assert page.actions[-2:] == [("click", "button:Ga door"), ("goto", f"{PORTAL}/zaken")]
 
 
 def test_a_first_eherkenning_login_completes_the_registration(fake_page, env):
@@ -249,27 +258,39 @@ def test_portal_session_logs_in_through_the_portal_login(monkeypatch, env, respo
 
 INWONER_ATTRIBUTES = LOGINS["inwoner"][0].attributes
 BEDRIJF_ATTRIBUTES = LOGINS["bedrijf"][0].attributes
+KVK_ONLY = BEDRIJF_KVK.attributes["kvk"][0]
 
 
 @pytest.mark.parametrize(
-    ("who", "betrokkene_type", "identificatie"),
+    ("who", "vestigingsnummer", "betrokkene_type", "identificatie"),
     [
-        ("inwoner", "natuurlijk_persoon", {"inpBsn": INWONER_ATTRIBUTES["bsn"][0]}),
+        ("inwoner", "", "natuurlijk_persoon", {"inpBsn": INWONER_ATTRIBUTES["bsn"][0]}),
         (
             "bedrijf",
+            "",
             "niet_natuurlijk_persoon",
             {"kvkNummer": BEDRIJF_ATTRIBUTES["kvk"][0], "vestigingsNummer": BEDRIJF_ATTRIBUTES["vestigingsnummer"][0]},
         ),
+        ("bedrijf-kvk", "", "niet_natuurlijk_persoon", {"kvkNummer": KVK_ONLY}),
+        (
+            "bedrijf-kvk",
+            "000000000001",
+            "niet_natuurlijk_persoon",
+            {"kvkNummer": KVK_ONLY, "vestigingsNummer": "000000000001"},
+        ),
     ],
 )
-def test_portal_zaak_has_a_status_and_the_identity_as_initiator(monkeypatch, who, betrokkene_type, identificatie):
+def test_portal_zaak_has_a_status_and_the_identity_as_initiator(  # parameters
+    monkeypatch, who, vestigingsnummer, betrokkene_type, identificatie
+):
     calls = []
     monkeypatch.setattr(openinwoner, "make_zaak", lambda _oz, _registry, zaaktype: {"zaaktype": zaaktype})
     monkeypatch.setattr(openinwoner, "make_rol", lambda *args, **kwargs: calls.append(("rol", args[3:], kwargs)))
     monkeypatch.setattr(openinwoner, "make_status", lambda _oz, _zaak, statustype: calls.append(("status", statustype)))
     parts = ZaaktypeParts("zt", [{"url": "st1"}, {"url": "st2"}], {"initiator": "rt"}, "iot", {}, "", [])
     client = ApiClient(requests.Session(), "https://openzaak.example.test", {})
-    assert portal_zaak(client, ResourceRegistry("ptest-x"), parts, LOGINS[who][0]) == {"zaaktype": "zt"}
+    made = portal_zaak(client, ResourceRegistry("ptest-x"), parts, LOGINS[who][0], vestigingsnummer=vestigingsnummer)
+    assert made == {"zaaktype": "zt"}
     assert calls == [("rol", ("rt", betrokkene_type, ""), identificatie), ("status", "st1")]
 
 

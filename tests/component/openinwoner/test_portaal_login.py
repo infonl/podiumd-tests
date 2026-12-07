@@ -16,7 +16,9 @@ from playwright.sync_api import expect
 from podiumd_tests.auth.keycloak_admin import user_email
 from podiumd_tests.bootstrap.openinwoner import OI_PAGES
 from podiumd_tests.bootstrap.openinwoner import SITE_CONFIGURATION
-from podiumd_tests.bootstrap.steps import IDENTITIES
+from podiumd_tests.bootstrap.steps import BEDRIJF
+from podiumd_tests.bootstrap.steps import INWONER
+from podiumd_tests.bootstrap.steps import INWONER2
 from podiumd_tests.bootstrap.steps import openinwoner_account
 from podiumd_tests.browser import cancel_login
 from podiumd_tests.mailpit import received_message
@@ -52,7 +54,6 @@ pytestmark = [
     pytest.mark.requires("openinwoner", "keycloak"),
 ]
 
-INWONER, INWONER2, BEDRIJF = IDENTITIES
 NOTIFICATIES = "/mijn-profiel/notificaties/"
 FAILED = re.compile(r"/(accounts/login|login/failure)/")
 # The page of bootstrap step openinwoner-cms-pages for Mijn zaken.

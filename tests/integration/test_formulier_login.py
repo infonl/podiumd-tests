@@ -15,7 +15,8 @@ import pytest
 from playwright.sync_api import expect
 
 from podiumd_tests.bootstrap.names import TEST_FORM
-from podiumd_tests.bootstrap.steps import IDENTITIES
+from podiumd_tests.bootstrap.steps import BEDRIJF
+from podiumd_tests.bootstrap.steps import INWONER
 from podiumd_tests.bootstrap.steps import NAW_DATA
 from podiumd_tests.browser import browser_session
 from podiumd_tests.browser import cancel_login
@@ -58,7 +59,6 @@ pytestmark = [
     pytest.mark.requires("openformulieren", "openzaak", "keycloak"),
 ]
 
-INWONER, _, BEDRIJF = IDENTITIES
 REGISTRATION_TIMEOUT = 90
 PRODUCTAANVRAAG = "productaanvraag"
 # zgw: Open Formulieren registers the zaak; productaanvraag: through Objecten, from which ZAC starts the zaak.

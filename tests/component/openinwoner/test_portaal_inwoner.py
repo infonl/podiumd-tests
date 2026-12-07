@@ -22,7 +22,9 @@ from podiumd_tests.basisregistraties import kvk_vestigingsprofiel
 from podiumd_tests.bootstrap.openinwoner import MIJN_VRAGEN
 from podiumd_tests.bootstrap.openinwoner import OI_PAGES
 from podiumd_tests.bootstrap.openinwoner import OI_SETTINGS
-from podiumd_tests.bootstrap.steps import IDENTITIES
+from podiumd_tests.bootstrap.steps import BEDRIJF
+from podiumd_tests.bootstrap.steps import INWONER
+from podiumd_tests.bootstrap.steps import INWONER2
 from podiumd_tests.json_data import section
 from podiumd_tests.openinwoner import OI_TESTSCRIPT
 from podiumd_tests.openinwoner import PORTAAL
@@ -60,7 +62,6 @@ pytestmark = [
     pytest.mark.requires("openinwoner", "keycloak"),
 ]
 
-INWONER, INWONER2, BEDRIJF = IDENTITIES
 INBOX = {
     "slug": "berichten",
     "title": "Berichten",

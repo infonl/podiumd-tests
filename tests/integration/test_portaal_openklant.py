@@ -20,7 +20,8 @@ from playwright.sync_api import expect
 from podiumd_tests import openinwoner as oi
 from podiumd_tests.auth.keycloak_admin import user_email
 from podiumd_tests.bootstrap.openinwoner import OPENKLANT2_CONFIG
-from podiumd_tests.bootstrap.steps import IDENTITIES
+from podiumd_tests.bootstrap.steps import BEDRIJF
+from podiumd_tests.bootstrap.steps import INWONER
 from podiumd_tests.bootstrap.steps import ITA_GROEP
 from podiumd_tests.bootstrap.steps import KCC
 from podiumd_tests.ita import answer_body
@@ -66,7 +67,6 @@ pytestmark = [
     pytest.mark.xdist_group("openinwoner-vragen"),
 ]
 
-INWONER, _, BEDRIJF = IDENTITIES
 SUBJECT = "Algemene vraag"
 # Open Inwoner's logins (W1), pages (W5) and Open Klant with the contact flow (W6, W8).
 PORTAL_WIRING = ("openinwoner-oidc-mock", "openinwoner-cms-pages", "openinwoner-openklant")
@@ -256,7 +256,7 @@ def _logged_in_with_questions(
 
 
 @pytest.mark.tc("OI-040", "OI-050", "OI-081")
-@pytest.mark.parametrize("who", sorted(oi.LOGINS))
+@pytest.mark.parametrize("who", ["bedrijf", "inwoner"])
 @pytest.mark.source(
     "draaiboek OI-040, OI-081", "Since PodiumD 3.3.0: more than 25 contactmomenten are shown correctly."
 )

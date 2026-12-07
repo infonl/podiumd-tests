@@ -203,6 +203,9 @@ class FakePage:  # pylint: disable=too-many-instance-attributes  # one per Page 
     def get_by_label(self, label):
         return FakeLocator(self, f"label:{label}")
 
+    def get_by_text(self, text):
+        return FakeLocator(self, f"text:{text}")
+
     def goto(self, url, **_kw):
         if self.errors:
             raise PlaywrightError(self.errors.pop(0))

@@ -19,7 +19,6 @@ import pytest
 from podiumd_tests import zac_documents
 from podiumd_tests.basisregistraties import EREBOS
 from podiumd_tests.bootstrap.steps import ADMIN
-from podiumd_tests.bootstrap.steps import IDENTITIES
 from podiumd_tests.defects import symptom
 from podiumd_tests.json_data import section
 from podiumd_tests.json_data import strings
@@ -74,7 +73,6 @@ NATIVE_PDFA = (5, 12, 0)
 
 pytestmark = [pytest.mark.component, pytest.mark.requires("zac", "openzaak", "keycloak")]
 
-_, _, BEDRIJF = IDENTITIES
 SUSPENSION_DAYS = 5
 # ZAC's reden for the group and behandelaar it links to a zaak it creates.
 AANMAKEN_ZAAK = "Aanmaken zaak"

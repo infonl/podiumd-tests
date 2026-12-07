@@ -15,7 +15,7 @@ import pytest
 
 from playwright.sync_api import expect
 
-from podiumd_tests.bootstrap.steps import IDENTITIES
+from podiumd_tests.bootstrap.steps import INWONER2
 from podiumd_tests.browser import keycloak_login
 from podiumd_tests.browser import refuse_cookies
 from podiumd_tests.mailpit import quoted
@@ -57,7 +57,7 @@ pytestmark = [
     ),
 ]
 
-_, COSIGNER, _ = IDENTITIES
+COSIGNER = INWONER2
 TIMEOUT = 90
 # Open Formulieren's subject of the mail with the co-signer's one-time code (Dutch submissions).
 OTP_SUBJECT = "Mede-ondertekentoegangscode"

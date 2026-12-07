@@ -18,7 +18,8 @@ import pytest
 from podiumd_tests.auth.django_admin import submit_form
 from podiumd_tests.auth.keycloak_admin import user_email
 from podiumd_tests.bootstrap.steps import ADMIN
-from podiumd_tests.bootstrap.steps import IDENTITIES
+from podiumd_tests.bootstrap.steps import BEDRIJF
+from podiumd_tests.bootstrap.steps import INWONER
 from podiumd_tests.django_snippets import run_snippet
 from podiumd_tests.json_data import section
 from podiumd_tests.openinwoner import ADMIN_GROUP
@@ -49,7 +50,6 @@ if TYPE_CHECKING:
 pytestmark = [pytest.mark.component, pytest.mark.requires("openinwoner")]
 SUPERUSER = pytest.mark.xdist_group(ADMIN_GROUP)
 
-INWONER, _, BEDRIJF = IDENTITIES
 # The admin menu's top-level groups, in order (Open Inwoner 2.5.0, gh-2894).
 MENU_GROUPS = ["Gebruikers & Authenticatie", "Modules", "Koppelingen", "Beheer", "Logging", "Overige"]
 # A top-level group of the admin menu (django-admin-index); its subgroups follow up to the next group.

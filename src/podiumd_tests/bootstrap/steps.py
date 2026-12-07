@@ -9,6 +9,7 @@ from typing import cast
 
 from podiumd_tests.auth.keycloak_admin import user_email
 from podiumd_tests.basisregistraties import EREBOS
+from podiumd_tests.basisregistraties import KVK_RECHTSVORMEN
 from podiumd_tests.basisregistraties import KVK_TEST_NUMMER
 from podiumd_tests.basisregistraties import KVK_TEST_VESTIGING
 from podiumd_tests.bootstrap import names
@@ -372,12 +373,14 @@ ITA_BEHEERDER = KeycloakUser(
 )
 # Test identities for DigiD and eHerkenning logins (TA testinwoner, testinwoner2, testbedrijf):
 # the Keycloak attributes become the bsn and eHerkenning claims of the mock.
-IDENTITIES = (
-    KeycloakUser("inwoner", attributes={"bsn": [EREBOS]}),
-    # Not TA's 999990038: it fails the eleven-test, and Open Klant refuses it.
-    KeycloakUser("inwoner2", attributes={"bsn": ["999993653"]}),
-    KeycloakUser("bedrijf", attributes={"kvk": [KVK_TEST_NUMMER], "vestigingsnummer": [KVK_TEST_VESTIGING]}),
-)
+INWONER = KeycloakUser("inwoner", attributes={"bsn": [EREBOS]})
+# Not TA's 999990038: it fails the eleven-test, and Open Klant refuses it.
+INWONER2 = KeycloakUser("inwoner2", attributes={"bsn": ["999993653"]})
+BEDRIJF = KeycloakUser("bedrijf", attributes={"kvk": [KVK_TEST_NUMMER], "vestigingsnummer": [KVK_TEST_VESTIGING]})
+# An eHerkenning login without vestigingsnummer: the company and all its vestigingen. Not an eenmanszaak: Open
+# Inwoner refuses its eHerkenning login ("Gebruik DigiD om in te loggen als eenmanszaak").
+BEDRIJF_KVK = KeycloakUser("bedrijf-kvk", attributes={"kvk": [KVK_RECHTSVORMEN["vof"].kvk_nummer]})
+IDENTITIES = (INWONER, INWONER2, BEDRIJF, BEDRIJF_KVK)
 DIGID_IDENTITIES = tuple(user for user in IDENTITIES if "bsn" in user.attributes)
 # A gemeente employee in Open Inwoner who starts a samenwerking (plan) with an inwoner or company.
 OI_BEGELEIDER = django_user_step(

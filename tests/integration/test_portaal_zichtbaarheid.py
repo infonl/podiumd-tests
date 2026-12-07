@@ -15,7 +15,7 @@ import pytest
 
 from playwright.sync_api import expect
 
-from podiumd_tests.bootstrap.steps import IDENTITIES
+from podiumd_tests.bootstrap.steps import INWONER
 from podiumd_tests.browser import browser_session
 from podiumd_tests.openinwoner import LIST_TIMEOUT_MS
 from podiumd_tests.openinwoner import LOGINS
@@ -49,8 +49,6 @@ pytestmark = [
     pytest.mark.flow("mijn-zaken"),
     pytest.mark.requires("openinwoner", "openzaak", "keycloak"),
 ]
-
-INWONER = IDENTITIES[0]
 
 
 @pytest.mark.tc("OI-015", "OI-069")

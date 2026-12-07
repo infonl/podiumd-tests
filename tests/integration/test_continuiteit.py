@@ -67,6 +67,8 @@ if TYPE_CHECKING:
 
 pytestmark = [pytest.mark.integration, pytest.mark.destructive, pytest.mark.requires("cluster")]
 
+INWONER, _ = portal.LOGINS["inwoner"]
+
 REGISTRATION_TIMEOUT = 90
 # ZAC's call to a down Open Klant: on Cilium the zero-endpoint Service black-holes the connection, so ZAC
 # answers 500 only after its own upstream timeout, longer than the session's default 15 s.
@@ -227,10 +229,10 @@ def test_without_open_zaak_the_apps_say_so(  # fixtures
     need_bootstrap: Callable[..., None],
 ) -> None:
     """Without Open Zaak: forms start, Mijn zaken and KISS say the zaken cannot be fetched, ZAC refuses writes."""
-    need_bootstrap("openformulieren-form", portal.INWONER.name, *portal.MIJN_ZAKEN_WIRING)
+    need_bootstrap("openformulieren-form", INWONER.name, *portal.MIJN_ZAKEN_WIRING)
     zaak, zac_url = zac_zaak(), podiumd_env.profile.urls["zac"]
     kiss, kiss_url = kiss_session(KCC), podiumd_env.profile.urls["kiss"]
-    portal.portal_login(page, podiumd_env, "digid", portal.INWONER, "/")
+    portal.portal_login(page, podiumd_env, "digid", INWONER, "/")
     with component_down(podiumd_env, http, "openzaak"):
         form_starts(podiumd_env, http, registry)
         response = page.goto(f"{podiumd_env.profile.urls['openinwoner']}/mijn-zaken/")
@@ -411,9 +413,9 @@ def test_without_objecten_forms_portal_kiss_and_zac_work(  # fixtures
     need_bootstrap: Callable[..., None],
 ) -> None:
     """Without Objecten: Mijn zaken and KISS answer, a form becomes a zaak and ZAC starts a zaak."""
-    need_bootstrap(portal.INWONER.name, *portal.MIJN_ZAKEN_WIRING, *forms.KLACHT_STEPS)
+    need_bootstrap(INWONER.name, *portal.MIJN_ZAKEN_WIRING, *forms.KLACHT_STEPS)
     with component_down(podiumd_env, http, "objecten"):
-        portal.portal_login(page, podiumd_env, "digid", portal.INWONER, portal.MIJN_ZAKEN)
+        portal.portal_login(page, podiumd_env, "digid", INWONER, portal.MIJN_ZAKEN)
         klacht_becomes_a_zaak(podiumd_env, openzaak, registry)
         assert not is_server_error(http.get(f"{urls['kiss']}/", timeout=ROOT_TIMEOUT)), "KISS fails without Objecten"
         assert zac_zaak()["identificatie"]
@@ -559,10 +561,10 @@ def test_without_open_klant_the_inwoner_logs_in_to_the_portal(
     page: Page, http: requests.Session, podiumd_env: Environment, need_bootstrap: Callable[..., None]
 ) -> None:
     """Without Open Klant the inwoner logs in to Open Inwoner and its pages answer without a server error."""
-    need_bootstrap(portal.INWONER.name, *portal.MIJN_ZAKEN_WIRING)
+    need_bootstrap(INWONER.name, *portal.MIJN_ZAKEN_WIRING)
     oi_url = podiumd_env.profile.urls["openinwoner"]
     with component_down(podiumd_env, http, "openklant"):
-        portal.portal_login(page, podiumd_env, "digid", portal.INWONER, "/")
+        portal.portal_login(page, podiumd_env, "digid", INWONER, "/")
         failing = {}
         for path in ("/", portal.MIJN_ZAKEN, "/mijn-profiel/"):
             response = page.goto(oi_url + path)

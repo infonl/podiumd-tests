@@ -22,7 +22,7 @@ from podiumd_tests.basisregistraties import KVK_RECHTSVORMEN
 from podiumd_tests.basisregistraties import KVK_TEST_ADRES
 from podiumd_tests.basisregistraties import KVK_TEST_NUMMER
 from podiumd_tests.basisregistraties import kvk_foutcodes
-from podiumd_tests.bootstrap.steps import IDENTITIES
+from podiumd_tests.bootstrap.steps import BEDRIJF
 from podiumd_tests.bootstrap.steps import KCC
 from podiumd_tests.json_data import entries
 from podiumd_tests.json_data import section
@@ -40,7 +40,6 @@ if TYPE_CHECKING:
 pytestmark = [pytest.mark.component, pytest.mark.requires("kiss", "keycloak")]
 
 E2E = "upstream klantinteractie-servicesysteem/KISS-frontend Kiss.Bff.EndToEndTest/ContactMomentSearch"
-_, _, BEDRIJF = IDENTITIES
 
 
 POSTCODE = "ZoekMetPostcodeEnHuisnummer"

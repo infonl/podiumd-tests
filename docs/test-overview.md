@@ -13,13 +13,13 @@ component and integration, without and with the destructive tests; the test suit
 | --- | --- | --- | --- |
 | smoke | 250 | 48 | 12 |
 | component | 1152 | 645 | 101 |
-| integration | 314 | 173 | 59 |
+| integration | 318 | 173 | 60 |
 | perf | 80 | 9 | 0 |
-| **full tier** | **1592** | **798** | **129** |
+| **full tier** | **1596** | **798** | **130** |
 | **chaos tier** | **124** | **68** | **43** |
-| **test suite** | **1796** | **875** | **172** |
+| **test suite** | **1800** | **875** | **173** |
 
-Unit tests (`unit_tests/`, functions): 1276. Perf endpoints (`perf/runs.py`): 32.
+Unit tests (`unit_tests/`, functions): 1277. Perf endpoints (`perf/runs.py`): 32.
 
 ## Per area
 
@@ -91,7 +91,7 @@ Unit tests (`unit_tests/`, functions): 1276. Perf endpoints (`perf/runs.py`): 32
 | integration | portaal_notificaties | 6 | 3 |
 | integration | portaal_openklant | 10 | 7 |
 | integration | portaal_samenwerken | 2 | 1 |
-| integration | portaal_zaken | 32 | 16 |
+| integration | portaal_zaken | 36 | 16 |
 | integration | portaal_zichtbaarheid | 5 | 2 |
 | integration | productaanvraag | 11 | 10 |
 | integration | productaanvraag_bevestiging | 6 | 5 |
@@ -111,7 +111,7 @@ The origin of each test's first source marker (`sources.ORIGINS`).
 | Origin | Tests |
 | --- | --- |
 | DS | 11 |
-| Dimpact | 152 |
+| Dimpact | 150 |
 | EX | 16 |
 | Jira | 4 |
 | MK | 45 |
@@ -120,8 +120,8 @@ The origin of each test's first source marker (`sources.ORIGINS`).
 | PI | 53 |
 | POO | 10 |
 | PZW | 46 |
-| PvD | 57 |
-| TA | 272 |
+| PvD | 69 |
+| TA | 266 |
 | ZAC | 10 |
 | draaiboek | 68 |
 | external | 217 |
@@ -172,6 +172,7 @@ Ids of infonl/podiumd-known-issues.
 | open-inwoner-2 | 7 |
 | open-inwoner-3 | 1 |
 | open-inwoner-9 | 1 |
+| open-inwoner-11 | 1 |
 | open-notificaties-1 | 1 |
 | open-vtb-1 | 15 |
 | open-zaak-2 | 1 |
