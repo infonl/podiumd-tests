@@ -150,6 +150,34 @@ def make_bericht(  # the berichttype's flag is not a field of the bericht
     return bericht
 
 
+# A verzoektype version's aanvraagGegevens schema: one required integer.
+AANVRAAG_SCHEMA: JsonObject = {
+    "type": "object",
+    "properties": {"diameter": {"type": "integer"}},
+    "required": ["diameter"],
+}
+
+
+def make_verzoektype(verzoeken: ApiClient, registry: ResourceRegistry, schema: JsonObject | None = None) -> JsonObject:
+    """Create a verzoektype, naam run-tagged, with a published version of schema when given."""
+    verzoektype = verzoeken.post("verzoektypen", {"naam": registry.tagged("verzoektype")})
+    url = str(verzoektype["url"])
+    registry.add(f"openvtb verzoektype {url}", lambda: verzoeken.delete(url))
+    if schema is not None:
+        verzoeken.post(f"{url}/versies", {"aanvraagGegevensSchema": schema, "status": "published"})
+    return verzoektype
+
+
+def make_verzoek(
+    verzoeken: ApiClient, registry: ResourceRegistry, verzoektype: str, aanvraag: JsonObject
+) -> JsonObject:
+    """Create a verzoek of verzoektype (url) with aanvraagGegevens."""
+    verzoek = verzoeken.post("verzoeken", {"verzoekType": verzoektype, "aanvraagGegevens": aanvraag})
+    url = str(verzoek["url"])
+    registry.add(f"openvtb verzoek {url}", lambda: verzoeken.delete(url))
+    return verzoek
+
+
 # Open VTB's Celery worker, which sends its CloudEvents to Open Notificaties, and its beat, which publishes due
 # berichten (podiumd chart from helm-charts #746).
 OPENVTB_WORKER = "openvtb-worker"

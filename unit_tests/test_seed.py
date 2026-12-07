@@ -91,6 +91,8 @@ def created(path: str) -> dict[str, _Answer]:
         (lambda c, r: make_abonnement(c, r, "https://cb.test/", "zaken", {}), "abonnement"),
         (lambda c, r: make_cloudevent_abonnement(c, r, "https://cb.test/", "nl.overheid.berichten."), "abonnement"),
         (lambda c, r: openvtb.make_taak(c, r, "betaaltaken"), "betaaltaken"),
+        (openvtb.make_verzoektype, "verzoektypen"),
+        (lambda c, r: openvtb.make_verzoek(c, r, "vt", {"diameter": 1}), "verzoeken"),
     ],
 )
 def test_factories_post_and_delete_at_cleanup(fake_http, factory, path):
@@ -257,6 +259,12 @@ def test_bericht_is_deleted_in_the_django_shell_before_its_berichttype(fake_http
     assert shell[0][0] == "openvtb-deploy"
     assert "uuid='b1'" in shell[0][1]
     assert calls(sent)[-1] == ("DELETE", "/berichttypen/new")
+
+
+def test_verzoektype_with_a_schema_gets_a_published_version(fake_http):
+    sent = fake_http(created("verzoektypen") | {"POST /v1/verzoektypen/new/versies": (201, {"versie": 1})})
+    openvtb.make_verzoektype(api(), ResourceRegistry("run1"), openvtb.AANVRAAG_SCHEMA)
+    assert body(sent[1]) == {"aanvraagGegevensSchema": openvtb.AANVRAAG_SCHEMA, "status": "published"}
 
 
 def test_taak_body_has_the_required_fields_and_drops_none():

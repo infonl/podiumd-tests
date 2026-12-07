@@ -13,9 +13,11 @@ from podiumd_tests.json_data import differences
 from podiumd_tests.json_data import section
 from podiumd_tests.mock_server import Callback
 from podiumd_tests.mock_server import cloudevent
+from podiumd_tests.responses import invalid_codes
 from podiumd_tests.responses import invalid_names
 from podiumd_tests.seed.openklant import random_bsn
 from podiumd_tests.seed.opennotificaties import make_cloudevent_abonnement
+from podiumd_tests.seed.openvtb import AANVRAAG_SCHEMA
 from podiumd_tests.seed.openvtb import BERICHT_EVENTS
 from podiumd_tests.seed.openvtb import PROFILE_FIELDS
 from podiumd_tests.seed.openvtb import PUBLISH_TASK
@@ -26,6 +28,8 @@ from podiumd_tests.seed.openvtb import enabled_schedules
 from podiumd_tests.seed.openvtb import expire_taak
 from podiumd_tests.seed.openvtb import make_bericht
 from podiumd_tests.seed.openvtb import make_taak
+from podiumd_tests.seed.openvtb import make_verzoek
+from podiumd_tests.seed.openvtb import make_verzoektype
 from podiumd_tests.seed.openvtb import missing_celery
 from podiumd_tests.seed.openvtb import page_statuses
 from podiumd_tests.seed.openvtb import publish_bericht
@@ -63,13 +67,49 @@ pytestmark = [pytest.mark.component, pytest.mark.requires("openvtb", "cluster")]
 """)
 def test_verzoektype_roundtrip(openvtb_verzoeken: ApiClient, registry: ResourceRegistry) -> None:
     """A verzoektype created with a token reads back by url and is gone after DELETE (204)."""
-    naam = registry.tagged("verzoektype")
-    created = openvtb_verzoeken.post("verzoektypen", {"naam": naam})
+    created = make_verzoektype(openvtb_verzoeken, registry)
     url = str(created["url"])
-    registry.add(f"openvtb verzoektype {naam}", lambda: openvtb_verzoeken.delete(url))
-    assert openvtb_verzoeken.get(url)["naam"] == naam
+    assert openvtb_verzoeken.get(url)["naam"] == created["naam"]
     openvtb_verzoeken.delete(url)
     openvtb_verzoeken.request("GET", url, 404)
+
+
+VERZOEKEN = (
+    "PvD Werkgroep: refinement verzoeken"
+    " https://platformvoordienstverlening.notion.site/1c778b5f4db4800f8d50c5e715a478d9"
+)
+
+
+@pytest.mark.source(
+    VERZOEKEN,
+    "Verzoektypes met valideerschema's: a verzoek that does not match its verzoektype's schema is refused; the"
+    " afhandelende component sets the verzoek from geregistreerd to verwerkt.",
+)
+@pytest.mark.scenario("""
+    Given a verzoektype with a schema of the aanvraaggegevens
+    When a formulier registers a verzoek whose aanvraaggegevens do not match the schema
+    Then Open VTB refuses it as a bad request naming the aanvraaggegevens
+    When the formulier registers a verzoek that matches the schema
+    Then the verzoek is geregistreerd, with its url, URN and uuid
+    When the zaaksysteem has processed the verzoek
+    Then the verzoek reads back as verwerkt
+""")
+def test_verzoek_must_match_its_verzoektype_schema(openvtb_verzoeken: ApiClient, registry: ResourceRegistry) -> None:
+    """A verzoek breaking its verzoektype's schema answers 400 invalid-json-schema; a valid one goes to verwerkt."""
+    verzoektype = str(make_verzoektype(openvtb_verzoeken, registry, AANVRAAG_SCHEMA)["url"])
+    body = {"verzoekType": verzoektype, "aanvraagGegevens": {"diameter": "groot"}}
+    response = openvtb_verzoeken.request("POST", "verzoeken", HTTPStatus.BAD_REQUEST, json=body)
+    assert (invalid_names(response), invalid_codes(response)) == (
+        {"aanvraagGegevens.diameter"},
+        ["invalid-json-schema"],
+    )
+    verzoek = make_verzoek(openvtb_verzoeken, registry, verzoektype, {"diameter": 10})
+    url = str(verzoek["url"])
+    assert str(verzoek["uuid"]) in url
+    assert str(verzoek["uuid"]) in str(verzoek["urn"])
+    assert verzoek["verwerkStatus"] == "geregistreerd"
+    openvtb_verzoeken.patch(url, {"verwerkStatus": "verwerkt"})
+    assert openvtb_verzoeken.get(url)["verwerkStatus"] == "verwerkt"
 
 
 @pytest.mark.core

@@ -12,14 +12,14 @@ component and integration, without and with the destructive tests; the test suit
 | Tier | Tests | Scenarios | Expected failures |
 | --- | --- | --- | --- |
 | smoke | 250 | 48 | 12 |
-| component | 1147 | 643 | 101 |
+| component | 1148 | 644 | 101 |
 | integration | 310 | 172 | 59 |
 | perf | 80 | 9 | 0 |
-| **full tier** | **1584** | **795** | **129** |
+| **full tier** | **1585** | **796** | **129** |
 | **chaos tier** | **123** | **68** | **43** |
-| **test suite** | **1787** | **872** | **172** |
+| **test suite** | **1788** | **873** | **172** |
 
-Unit tests (`unit_tests/`, functions): 1271. Perf endpoints (`perf/runs.py`): 32.
+Unit tests (`unit_tests/`, functions): 1272. Perf endpoints (`perf/runs.py`): 32.
 
 ## Per area
 
@@ -50,7 +50,7 @@ Unit tests (`unit_tests/`, functions): 1271. Perf endpoints (`perf/runs.py`): 32
 | component | openinwoner | 51 | 38 |
 | component | openklant | 15 | 11 |
 | component | opennotificaties | 13 | 9 |
-| component | openvtb | 42 | 13 |
+| component | openvtb | 43 | 14 |
 | component | openzaak | 188 | 83 |
 | component | pabc | 10 | 10 |
 | component | platform | 115 | 25 |
@@ -120,7 +120,7 @@ The origin of each test's first source marker (`sources.ORIGINS`).
 | PI | 53 |
 | POO | 10 |
 | PZW | 46 |
-| PvD | 47 |
+| PvD | 48 |
 | TA | 272 |
 | ZAC | 10 |
 | draaiboek | 68 |
