@@ -505,7 +505,38 @@ EHERKENNING_CLAIMS = {
 
 
 # Open Formulieren's level of assurance: the mock sends none, so every login gets the default.
-OF_LOA = {"claim_path": ["authsp_level"], "default": LOA_DEFAULT, "value_mapping": []}
+OF_LOA: dict[str, object] = {"claim_path": ["authsp_level"], "default": LOA_DEFAULT, "value_mapping": []}
+# Open Inwoner's DigiD and eHerkenning level of assurance, as on test-dimp: no claim, no default.
+OI_LOA: dict[str, object] = {"claim_path": None, "default": "", "value_mapping": []}
+# Open Inwoner's eIDAS claims as on test-dimp; Keycloak's mock has no mappers for them.
+EIDAS_CLAIMS = {
+    "company_name_claim_path": ["company_name"],
+    "legal_entity_identifier_claim_path": ["company_identifier"],
+    "legal_subject_bsn_identifier_claim_path": ["person_bsn_identifier"],
+    "legal_subject_date_of_birth_claim_path": ["birthdate"],
+    "legal_subject_family_name_claim_path": ["family_name"],
+    "legal_subject_first_name_claim_path": ["first_name"],
+    "legal_subject_pseudo_identifier_claim_path": ["person_pseudo_identifier"],
+}
+
+
+def mock_clients(loa: dict[str, object], acting_subject: str) -> dict[str, object]:
+    """Return the app's DigiD and eHerkenning OIDC clients at Keycloak's mock, for snippet oidc_mock."""
+    return {
+        "oidc-digid": {
+            "provider": f"{names.PREFIX}-digid",
+            "scopes": ["openid", "bsn"],
+            "options": {"identity_settings": {"bsn_claim_path": ["bsn"]}, "loa_settings": loa},
+        },
+        "oidc-eherkenning": {
+            "provider": f"{names.PREFIX}-eherkenning",
+            "scopes": ["openid", "eherkenning"],
+            "options": {
+                "identity_settings": {**EHERKENNING_CLAIMS, "acting_subject_claim_path": [acting_subject]},
+                "loa_settings": loa,
+            },
+        },
+    }
 
 
 def openinwoner_number(user: KeycloakUser) -> dict[str, str]:
@@ -849,7 +880,7 @@ STEPS: tuple[Step, ...] = (
     OpenKlantActor("kcc"),
     ItaMedewerker(KCC),
     *IDENTITIES,
-    # Wiring W1: DigiD and eHerkenning through Keycloak's mock (TA seed-*-oidc-mock.sh, seed-of-digid-oidc.sh).
+    # Wiring W1: DigiD, eHerkenning and eIDAS through Keycloak's mock (TA seed-*-oidc-mock.sh, seed-of-digid-oidc.sh).
     KeycloakOidcMock(),
     # The accounts Open Inwoner makes at the identities' mock logins; removed at unbootstrap.
     SnippetStep("openinwoner-identity-accounts", ("openinwoner",), "oi_identity_accounts", None, wiring=True),
@@ -860,15 +891,14 @@ STEPS: tuple[Step, ...] = (
         "ptest_bootstrap_openinwoner_oidc_mock_record",
         {
             "clients": {
-                "oidc-digid": {
-                    "provider": f"{names.PREFIX}-digid",
-                    "scopes": ["openid", "bsn"],
-                    "options": {"identity_settings": {"bsn_claim_path": ["bsn"]}},
-                },
-                "oidc-eherkenning": {
-                    "provider": f"{names.PREFIX}-eherkenning",
-                    "scopes": ["openid", "eherkenning"],
-                    "options": {"identity_settings": EHERKENNING_CLAIMS},
+                **mock_clients(OI_LOA, "urn:etoegang:core:ActingSubjectID"),
+                "oidc-eidas": {
+                    "provider": f"{names.PREFIX}-eidas",
+                    "scopes": ["openid", "email", "profile"],
+                    "options": {
+                        "identity_settings": EIDAS_CLAIMS,
+                        "loa_settings": {"claim_path": ["acr"], "default": "", "value_mapping": []},
+                    },
                 },
             },
             "eherkenning_site": True,
@@ -886,22 +916,8 @@ STEPS: tuple[Step, ...] = (
         "oidc_mock",
         "ptest_bootstrap_openformulieren_oidc_mock_record",
         {
-            "clients": {
-                "oidc-digid": {
-                    "provider": f"{names.PREFIX}-digid",
-                    "scopes": ["openid", "bsn"],
-                    "options": {"identity_settings": {"bsn_claim_path": ["bsn"]}, "loa_settings": OF_LOA},
-                },
-                "oidc-eherkenning": {
-                    "provider": f"{names.PREFIX}-eherkenning",
-                    "scopes": ["openid", "eherkenning"],
-                    # The mock sends no acting subject; Open Formulieren needs it only in strict mode.
-                    "options": {
-                        "identity_settings": {**EHERKENNING_CLAIMS, "acting_subject_claim_path": ["acting_subject"]},
-                        "loa_settings": OF_LOA,
-                    },
-                },
-            },
+            # The mock sends no acting subject; Open Formulieren needs it only in strict mode.
+            "clients": mock_clients(OF_LOA, "acting_subject"),
         },
         record=True,
         wiring=True,

@@ -227,3 +227,48 @@ def test_cms_pages_at_the_root_or_out_of_the_navigation_are_not_in_place_and_app
     assert (home.in_navigation, zaken.parent_id, zaken.in_navigation) == (True, 1, True)
     assert in_place(HOME_PAGE, home, home)
     assert in_place(ZAKEN_PAGE, zaken, home)
+
+
+@pytest.fixture(name="oidc_mock")
+def fixture_oidc_mock():
+    """Snippet oidc_mock's namespace."""
+    namespace: dict[str, object] = {}
+    exec(compile(snippet_source("oidc_mock"), "oidc_mock", "exec"), namespace)  # noqa: S102  # pylint: disable=exec-used  # as the Django shell runs it
+    return namespace
+
+
+OIDC_ENDPOINT = "https://keycloak.example.invalid/realms/podiumd/protocol/openid-connect"
+OIDC_WANTED = {"provider": "ptest-bootstrap-eidas", "scopes": ["openid"], "options": {"loa_settings": {"default": ""}}}
+
+
+def _oidc_client(**changes: object) -> types.SimpleNamespace:
+    """An OIDCClient as snippet oidc_mock applies OIDC_WANTED, with changes."""
+    provider = types.SimpleNamespace(
+        identifier="ptest-bootstrap-eidas", oidc_op_token_endpoint=f"{OIDC_ENDPOINT}/token"
+    )
+    fields: dict[str, object] = {
+        "enabled": True,
+        "oidc_rp_client_id": "openinwoner",
+        "oidc_provider": provider,
+        "oidc_rp_scopes_list": ["openid"],
+        "options": {"loa_settings": {"default": ""}, "identity_settings": {}},
+    }
+    return types.SimpleNamespace(**{**fields, **changes})
+
+
+@pytest.mark.parametrize(
+    ("changes", "present"),
+    [
+        ({}, True),
+        ({"enabled": False}, False),
+        ({"oidc_provider": None}, False),
+        ({"oidc_provider": types.SimpleNamespace(identifier="other")}, False),
+        ({"oidc_rp_scopes_list": ["openid", "email"]}, False),
+        ({"options": {"identity_settings": {}}}, False),
+        ({"options": {"loa_settings": {"default": "x"}}}, False),
+    ],
+    ids=["applied", "disabled", "no-provider", "other-provider", "other-scopes", "no-loa", "other-loa"],
+)
+def test_oidc_mock_client_is_present_only_with_the_wanted_provider_scopes_and_options(oidc_mock, changes, present):
+    params = {"endpoint": OIDC_ENDPOINT, "client_id": "openinwoner"}
+    assert oidc_mock["_client_present"](params, _oidc_client(**changes), OIDC_WANTED) is present

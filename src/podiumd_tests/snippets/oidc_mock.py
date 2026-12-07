@@ -1,4 +1,4 @@
-"""Wiring W1 in Open Inwoner or Open Formulieren: DigiD/eHerkenning login through Keycloak's mock.
+"""Wiring W1 in Open Inwoner or Open Formulieren: DigiD, eHerkenning and eIDAS login through Keycloak's mock.
 
 Actions: status, apply, remove. Params: action, endpoint (Keycloak's openid-connect base as the
 app calls it), client_id, secret (apply only), clients ({identifier: {provider, scopes, options}}),
@@ -110,16 +110,26 @@ def _present(params, clients):
 
 
 def _clients_present(params, clients):
-    from mozilla_django_oidc_db.models import OIDCProvider
+    wanted = params["clients"]
+    return all(_client_present(params, clients.get(name), wanted[name]) for name in wanted)
 
-    for identifier, wanted in params["clients"].items():
-        client = clients.get(identifier)
-        if client is None or not client.enabled or client.oidc_rp_client_id != params["client_id"]:
-            return False
-        provider = OIDCProvider.objects.filter(identifier=wanted["provider"]).first()
-        if provider is None or provider.oidc_op_token_endpoint != f"{params['endpoint']}/token":
-            return False
-    return True
+
+def _client_present(params, client, wanted):
+    """Return whether the client is enabled with the wanted provider at Keycloak, scopes and options."""
+    if client is None or not client.enabled or client.oidc_rp_client_id != params["client_id"]:
+        return False
+    options = client.options or {}
+    return (
+        _provider_present(params, client.oidc_provider, wanted["provider"])
+        and client.oidc_rp_scopes_list == wanted["scopes"]
+        and all(options.get(key) == value for key, value in wanted["options"].items())
+    )
+
+
+def _provider_present(params, provider, identifier):
+    if provider is None or provider.identifier != identifier:
+        return False
+    return provider.oidc_op_token_endpoint == f"{params['endpoint']}/token"
 
 
 def _site_present(params):

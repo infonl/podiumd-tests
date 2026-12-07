@@ -138,7 +138,7 @@ renews credentials). A test whose step is missing skips and names it.
 
 - Test objects: API clients and tokens, a test catalogus and zaaktype, test forms, test users, the mock server in
   `infra/`. All named `ptest-bootstrap-*`; credentials in the Secret `podiumd-tests-credentials`.
-- Wiring, only with `bootstrap.wiring: true` (minikube, podiumd-infra): DigiD and eHerkenning through a mock,
+- Wiring, only with `bootstrap.wiring: true` (minikube, podiumd-infra): DigiD, eHerkenning and eIDAS through a mock,
   Open Inwoner's CMS pages and settings, Open Notificaties and KISS kanalen. Each step stores the old state;
   `unbootstrap` restores it.
 
