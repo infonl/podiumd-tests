@@ -339,7 +339,7 @@ Work in this order; each batch is one or a few commits, each test gets `@pytest.
 | 2922 | Open Notificaties down: form becomes a zaak | covered | `cont::test_forms_become_zaken_without_open_klant_or_open_notificaties[opennotificaties]` | |
 | 2928-2940 | Open Notificaties down: OF, portal, Contact | covered | same, `int/test_continuiteit_belasting.py::test_no_notificatie_is_lost_while_the_notifier_is_down` | |
 | 2946 | Open Notificaties down: ZAC catches up | covered | `int/test_continuiteit_belasting.py::test_no_notificatie_is_lost_while_the_notifier_is_down` | |
-| 2954, 2961 | Objecten down: forms | covered | `cont::test_without_objecten_forms_portal_kiss_and_zac_work` | the test forms have no field that searches Objecten |
+| 2954, 2961 | Objecten down: forms | covered | `cont::test_without_objecten_forms_portal_kiss_and_zac_work` | the test forms have no field that searches Objecten; a productaanvraag sent while Objecten is down becomes a ZAC zaak after Open Formulieren's retry: `cont::test_form_sent_during_an_outage_becomes_a_zaak_later[objecten]` |
 | 2968-2982 | Objecten down: portal, Contact, ZAC | covered | same | |
 | 3011, 3017 | BAG down: ZAC, form | covered | `cont::test_frankgateway_outage_does_not_cascade` | BAG through the stopped Frank!Gateway outway: ZAC's BAG lookup fails, a zaak without BAG object and a form without location field work |
 | 3089 | Payment provider down | covered | `int/test_formulier_betaling.py::test_unpaid_form_tells_the_inwoner_and_registers_nothing` | the sheet expects a zaak; Open Formulieren registers none |

@@ -47,6 +47,7 @@ from podiumd_tests.workloads import component_down
 from podiumd_tests.workloads import scaled
 from podiumd_tests.zac_betrokkenen import make_person_initiator
 from podiumd_tests.zac_productaanvraag import productaanvraag_zaak
+from podiumd_tests.zac_productaanvraag import submit_form_aanvraag
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -250,36 +251,95 @@ def test_without_open_zaak_the_apps_say_so(  # fixtures
         assert is_root_answering(zac, zac_url, ROOT_TIMEOUT), "ZAC itself fails"
 
 
+type Route = tuple[Callable[[], JsonObject], Callable[[JsonObject], JsonObject]]
+
+
+def klacht_route(request: pytest.FixtureRequest, env: Environment, registry: ResourceRegistry) -> Route:
+    """Send the test form with a klacht, and return its status; its zaak is the one it registered in Open Zaak."""
+    request.getfixturevalue("need_bootstrap")(*forms.KLACHT_STEPS)
+    openzaak: ApiClient = request.getfixturevalue("openzaak")
+
+    def send() -> JsonObject:
+        session, submission, status_url = forms.send_klacht(env, registry, timeout=REGISTRATION_TIMEOUT)
+        return forms.submission_result(session, status_url, submission, timeout=REGISTRATION_TIMEOUT)
+
+    # The zaak takes over the reference Open Formulieren confirmed the form with.
+    return send, lambda status: forms.registered_zaak(env, openzaak, registry, status)
+
+
+def aanvraag_route(request: pytest.FixtureRequest, env: Environment, registry: ResourceRegistry) -> Route:
+    """Send a new form that registers a productaanvraag in Objecten; its zaak is the one ZAC starts for it."""
+    http: requests.Session = request.getfixturevalue("http")
+    objecten: ApiClient = request.getfixturevalue("objecten")
+    openzaak: ApiClient = request.getfixturevalue("openzaak_productaanvraag")
+    registration = forms.productaanvraag_registration(
+        env, request.getfixturevalue("productaanvraag_objecttype"), request.getfixturevalue("productaanvraagtype")
+    )
+    data = {"omschrijving": registry.tagged("aanvraag-storing")}
+
+    def send() -> JsonObject:
+        return submit_form_aanvraag(
+            env, http, objecten, registry, registration, [forms.OMSCHRIJVING], data, registers=False
+        )
+
+    return send, lambda status: productaanvraag_zaak(openzaak, registry, str(status["publicReference"]))
+
+
+ROUTES = {"openzaak": klacht_route, "objecten": aanvraag_route}
+
+
+@pytest.mark.parametrize(
+    "component",
+    [
+        requiring(
+            "openzaak",
+            "openzaak",
+            marks=[
+                pytest.mark.source(
+                    CONTINUITEIT,
+                    "Open Zaak niet beschikbaar, Formulier: ingevulde formulieren blijven in een queue en leiden"
+                    " alsnog tot zaken zodra Open Zaak weer beschikbaar is.",
+                )
+            ],
+        ),
+        requiring(
+            "objecten",
+            "objecten",
+            marks=[
+                pytest.mark.requires("opennotificaties", "zac"),
+                pytest.mark.source(
+                    "podiumd-tests",
+                    "Objecten down while Open Formulieren registers a productaanvraag: the aanvraag becomes a zaak"
+                    " once Objecten is back.",
+                ),
+            ],
+        ),
+    ],
+)
 @pytest.mark.tc("CONT-024")
 @pytest.mark.requires("openzaak", "openformulieren")
-@pytest.mark.source(
-    CONTINUITEIT,
-    "Open Zaak niet beschikbaar, Formulier: ingevulde formulieren blijven in een queue en leiden alsnog tot zaken"
-    " zodra Open Zaak weer beschikbaar is.",
-)
 @pytest.mark.scenario("""
-    Given Open Zaak is stopped
-    When an anonymous inwoner submits the test form
+    Given Open Zaak or Objecten is stopped
+    When an anonymous inwoner submits a form that registers a klacht as zaak in Open Zaak, or a productaanvraag in Objecten
     Then Open Formulieren confirms the form with a reference
-    And the form is registered as a zaak with that reference once Open Zaak is started again
+    And Open Formulieren registers the form once the component is started again
+    And the klacht is a zaak with that reference, or ZAC starts a zaak for the productaanvraag
 """)
-def test_form_sent_without_open_zaak_becomes_a_zaak_later(
+def test_form_sent_during_an_outage_becomes_a_zaak_later(
+    request: pytest.FixtureRequest,
     http: requests.Session,
     podiumd_env: Environment,
-    openzaak: ApiClient,
     registry: ResourceRegistry,
-    need_bootstrap: Callable[..., None],
+    component: str,
 ) -> None:
-    """A form submitted while Open Zaak is down is registered as a zaak by Open Formulieren's retry once it is back."""
-    need_bootstrap(*forms.KLACHT_STEPS)
-    with component_down(podiumd_env, http, "openzaak"):
-        sent = forms.send_klacht(podiumd_env, registry, timeout=REGISTRATION_TIMEOUT)
-        session, submission, status_url = sent
-        status = forms.submission_result(session, status_url, submission, timeout=REGISTRATION_TIMEOUT)
-    forms.wait_for_registration(podiumd_env, submission, timeout=REGISTRATION_RETRY_TIMEOUT, retried=True)
-    zaak = forms.klacht_zaak(podiumd_env, openzaak, registry, sent, timeout=REGISTRATION_TIMEOUT)
-    # Open Formulieren confirmed the form with a reference of its own; the zaak it registers later takes it over.
-    assert zaak["identificatie"] == status["publicReference"]
+    """A form whose registration target is down becomes a zaak through Open Formulieren's retry once it is back."""
+    send, zaak_of = ROUTES[component](request, podiumd_env, registry)
+    with component_down(podiumd_env, http, component):
+        status = send()
+    forms.wait_for_registration(
+        podiumd_env, str(status["submission"]), timeout=REGISTRATION_RETRY_TIMEOUT, retried=True
+    )
+    assert zaak_of(status)["url"]
 
 
 @pytest.mark.parametrize("component", [requiring(c, c) for c in ("openklant", "opennotificaties")])

@@ -335,6 +335,11 @@ KNOWN_ERRORS = (
         while_disrupted=True,
     ),
     KnownError(
+        r'"trigger": "on_completion", .*"event": "(pre_)?registration(s\.error|_failure)"',
+        "Open Formulieren's first registration attempt while a continuity test stops Open Zaak or Objecten",
+        while_disrupted=True,
+    ),
+    KnownError(
         r"delete_destruction_list_item_failed.*50[234] Server Error",
         "Open Archiefbeheer while a continuity test stops Open Zaak",
         while_disrupted=True,
