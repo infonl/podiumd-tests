@@ -125,7 +125,7 @@ MONTHS = (
 
 
 def portal_login_url(env: Environment, method: str, next_path: str = "/") -> str:
-    """Return the URL that starts the portal's login with "digid", "eherkenning" or "eidas" and returns to next_path."""
+    """Return the URL that starts the portal's login with "digid" or "eherkenning" and returns to next_path."""
     return f"{env.profile.urls['openinwoner']}/{method}-oidc/authenticate/?next={next_path}"
 
 

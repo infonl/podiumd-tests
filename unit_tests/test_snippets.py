@@ -261,14 +261,27 @@ def _oidc_client(**changes: object) -> types.SimpleNamespace:
     [
         ({}, True),
         ({"enabled": False}, False),
+        ({"enabled": False, "wanted": {**OIDC_WANTED, "enabled": False}}, True),
+        ({"wanted": {**OIDC_WANTED, "enabled": False}}, False),
         ({"oidc_provider": None}, False),
         ({"oidc_provider": types.SimpleNamespace(identifier="other")}, False),
         ({"oidc_rp_scopes_list": ["openid", "email"]}, False),
         ({"options": {"identity_settings": {}}}, False),
         ({"options": {"loa_settings": {"default": "x"}}}, False),
     ],
-    ids=["applied", "disabled", "no-provider", "other-provider", "other-scopes", "no-loa", "other-loa"],
+    ids=[
+        "applied",
+        "disabled",
+        "disabled-as-wanted",
+        "enabled-unwanted",
+        "no-provider",
+        "other-provider",
+        "other-scopes",
+        "no-loa",
+        "other-loa",
+    ],
 )
 def test_oidc_mock_client_is_present_only_with_the_wanted_provider_scopes_and_options(oidc_mock, changes, present):
     params = {"endpoint": OIDC_ENDPOINT, "client_id": "openinwoner"}
-    assert oidc_mock["_client_present"](params, _oidc_client(**changes), OIDC_WANTED) is present
+    wanted = changes.pop("wanted", OIDC_WANTED)
+    assert oidc_mock["_client_present"](params, _oidc_client(**changes), wanted) is present

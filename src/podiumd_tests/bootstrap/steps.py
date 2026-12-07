@@ -508,7 +508,7 @@ EHERKENNING_CLAIMS = {
 OF_LOA: dict[str, object] = {"claim_path": ["authsp_level"], "default": LOA_DEFAULT, "value_mapping": []}
 # Open Inwoner's DigiD and eHerkenning level of assurance, as on test-dimp: no claim, no default.
 OI_LOA: dict[str, object] = {"claim_path": None, "default": "", "value_mapping": []}
-# Open Inwoner's eIDAS claims as on test-dimp; Keycloak's mock has no mappers for them.
+# Open Inwoner's eIDAS claims as on test-dimp.
 EIDAS_CLAIMS = {
     "company_name_claim_path": ["company_name"],
     "legal_entity_identifier_claim_path": ["company_identifier"],
@@ -892,7 +892,9 @@ STEPS: tuple[Step, ...] = (
         {
             "clients": {
                 **mock_clients(OI_LOA, "urn:etoegang:core:ActingSubjectID"),
+                # Disabled, as on the estates: Keycloak's mock sends no eIDAS claims.
                 "oidc-eidas": {
+                    "enabled": False,
                     "provider": f"{names.PREFIX}-eidas",
                     "scopes": ["openid", "email", "profile"],
                     "options": {

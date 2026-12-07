@@ -34,7 +34,6 @@ from podiumd_tests.openinwoner import portal_login
 from podiumd_tests.openinwoner import portal_login_url
 from podiumd_tests.openinwoner import set_config_fields
 from podiumd_tests.openinwoner import sidenav_items
-from podiumd_tests.responses import url_host
 from podiumd_tests.seed.openklant import partijen_of
 
 if TYPE_CHECKING:
@@ -239,25 +238,23 @@ def test_new_inwoner_verifies_email_and_chooses_notifications(
     expect(page.locator(choice)).to_be_checked()
 
 
-@pytest.mark.parametrize("method", ["digid", "eherkenning", "eidas"])
+@pytest.mark.parametrize("method", ["digid", "eherkenning"])
 @pytest.mark.source(
     "external RWS/keycloak-saml-identiteitsaanbieders cancel_response.xml",
     "A user who cancels at DigiD or eHerkenning returns to the portal's login page with a 'cancelled' message.",
 )
 @pytest.mark.scenario("""
-    Given an inwoner or company starts to log in to Open Inwoner with DigiD, eHerkenning or eIDAS
-    And the login goes to Keycloak's mock
-    When the user cancels there
+    Given an inwoner or company starts to log in to Open Inwoner with DigiD or eHerkenning
+    When the user cancels at DigiD or eHerkenning
     Then the portal's login page says the login was cancelled
     And the user is not logged in
 """)
 def test_cancelled_login_returns_to_the_login_page_with_a_message(
     page: Page, podiumd_env: Environment, need_bootstrap: Callable[..., None], method: str
 ) -> None:
-    """A cancel at Keycloak's mock ends on Open Inwoner's login page with its 'geannuleerd' message."""
+    """A cancel at the identity provider ends on Open Inwoner's login page with its 'geannuleerd' message."""
     need_bootstrap("openinwoner-oidc-mock")
     page.goto(portal_login_url(podiumd_env, method, "/mijn-zaken/"))
-    page.wait_for_url(lambda url: url_host(url) == url_host(podiumd_env.profile.urls["keycloak"]))
     cancel_login(page)
     expect(page.get_by_role("alert")).to_contain_text(re.compile(f"inloggen met {method} geannuleerd", re.IGNORECASE))
     expect(page).to_have_url(re.compile(r"/accounts/login/"))

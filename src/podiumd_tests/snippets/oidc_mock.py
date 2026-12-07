@@ -1,8 +1,8 @@
 """Wiring W1 in Open Inwoner or Open Formulieren: DigiD, eHerkenning and eIDAS login through Keycloak's mock.
 
 Actions: status, apply, remove. Params: action, endpoint (Keycloak's openid-connect base as the
-app calls it), client_id, secret (apply only), clients ({identifier: {provider, scopes, options}}),
-and app extras: eherkenning_site (Open Inwoner SiteConfiguration.eherkenning_enabled), identities
+app calls it), client_id, secret (apply only), clients ({identifier: {provider, scopes, options,
+enabled (default true)}}), and app extras: eherkenning_site (Open Inwoner SiteConfiguration.eherkenning_enabled), identities
 (the test identities' numbers [{bsn} or {kvk}]), accounts (Open Inwoner accounts to prepare
 [{bsn, email, first, last}]), and record ({"clients": {identifier: old field values}, "providers":
 [created], "created": [client identifiers created], "eherkenning_enabled": old value, "accounts_before":
@@ -60,7 +60,7 @@ def _clients(params, clients, record):
         client.oidc_rp_sign_algo = "RS256"
         client.oidc_rp_scopes_list = wanted["scopes"]
         client.options = {**(client.options or {}), **wanted["options"]}
-        client.enabled = True
+        client.enabled = wanted.get("enabled", True)
         if not client.pk:
             record["created"].append(identifier)
         client.save()
@@ -115,8 +115,10 @@ def _clients_present(params, clients):
 
 
 def _client_present(params, client, wanted):
-    """Return whether the client is enabled with the wanted provider at Keycloak, scopes and options."""
-    if client is None or not client.enabled or client.oidc_rp_client_id != params["client_id"]:
+    """Return whether the client has the wanted enabled, provider at Keycloak, scopes and options."""
+    if client is None or client.enabled != wanted.get("enabled", True):
+        return False
+    if client.oidc_rp_client_id != params["client_id"]:
         return False
     options = client.options or {}
     return (
