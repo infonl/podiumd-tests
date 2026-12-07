@@ -174,14 +174,21 @@ class Published:
         return str(self.bericht["uuid"])
 
 
-def publish_berichtenbox_bericht(  # the bericht's variants
-    chain: BerichtenboxChain, *, partij: bool = True, brief: bool = True, brieven: int = 1, via_openvtb: bool = True
+def publish_berichtenbox_bericht(  # noqa: PLR0913  # the bericht's variants
+    chain: BerichtenboxChain,
+    *,
+    partij: bool = True,
+    brief: bool = True,
+    brieven: int = 1,
+    via_openvtb: bool = True,
+    berichtenbox: bool = True,
 ) -> Published:
     """Create a Berichtenbox bericht with bijlagen to a new inwoner and publish it through Open VTB.
 
     partij: the inwoner has a partij with an e-mail address beforehand; otherwise OMC creates the partij.
     brief: brieven bijlagen, each BRIEF in Open Zaak named brief-<n>.pdf; otherwise one document that does not exist.
     via_openvtb: Open VTB publishes it; otherwise its publicatiedatum is tomorrow and the caller sends the event.
+    berichtenbox: the berichttype is for MijnOverheid's Berichtenbox; otherwise a gemeentelijk berichttype.
     """
     registry, openklant = chain.registry, chain.openklant
     adres = own_address(registry) if partij else ""
@@ -206,7 +213,7 @@ def publish_berichtenbox_bericht(  # the bericht's variants
     later = {} if via_openvtb else {"publicatiedatum": tomorrow.isoformat()}
     ontvanger = f"urn:nld:brp:bsn:{bsn}"
     bericht = make_bericht(
-        chain.env, chain.berichten, registry, ontvanger, berichtenbox=True, bijlagen=bijlagen, **later
+        chain.env, chain.berichten, registry, ontvanger, berichtenbox=berichtenbox, bijlagen=bijlagen, **later
     )
     clean_up_klantcontacten(openklant, registry, str(bericht["uuid"]))
     if via_openvtb:
@@ -303,6 +310,11 @@ def notify_request_about(env: Environment, path: str, object_id: str) -> JsonObj
     )
 
 
+def notify_requests_about(env: Environment, path: str, object_id: str) -> list[JsonObject]:
+    """Return the mock server's records of OMC's Notify requests on path whose reference names object_id."""
+    return [entry for entry in Callback(env, path).received() if is_about(section(entry, "body"), object_id)]
+
+
 @dataclass(frozen=True)
 class OmcKlantcontact:
     """A klantcontact OMC registered: its channel label and kanaal, outcome, text and whom it links."""
@@ -384,6 +396,11 @@ def is_listed(env: Environment, setting: str, value: str) -> bool:
     """Return whether OMC's comma-separated setting lists value or EVERY."""
     listed = comma_list(env.variable("omc", setting))
     return value in listed or EVERY in listed
+
+
+def is_switched_on(env: Environment, setting: str) -> bool:
+    """Return whether OMC's boolean setting is true."""
+    return env.variable("omc", setting).strip().lower() in {"true", "1"}
 
 
 def setting_skip(env: Environment, setting: str, value: str, *, listed: bool) -> str | None:

@@ -90,6 +90,13 @@ def test_setting_skip_names_the_setting_and_its_value(env_factory, fake_runner):
     )
 
 
+@pytest.mark.parametrize(
+    ("value", "on"), [("true", True), (" True\n", True), ("1", True), ("false", False), ("", False)]
+)
+def test_is_switched_on_reads_a_boolean_setting(env_factory, fake_runner, value, on):
+    assert omc.is_switched_on(omc_env(env_factory, fake_runner, "FLAG", value), "FLAG") is on
+
+
 def test_expect_outcome_wants_the_status_and_the_reason(response_factory):
     answer = response_factory(status=206, json_body={"statusCode": 206, "statusDescription": "Dropped: why"})
     omc.expect_outcome(answer, 206, "Dropped")
@@ -238,6 +245,13 @@ def test_notify_request_about_waits_for_the_reference_naming_the_object(env_fact
     assert omc.notify_request_about(env_factory(), omc.LETTER, "b1") == wanted
 
 
+def test_notify_requests_about_lists_those_naming_the_object(env_factory, fake_runner):
+    wanted = {"path": NOTIFY_LETTER, "body": {"reference": omc_reference("b1")}}
+    mock_lines(fake_runner, {"path": NOTIFY_LETTER, "body": {"reference": omc_reference("b2")}}, wanted)
+    assert omc.notify_requests_about(env_factory(), omc.LETTER, "b1") == [wanted]
+    assert omc.notify_requests_about(env_factory(), omc.LETTER, "b3") == []
+
+
 def test_notify_bodies_without_template_are_the_berichtenbox_requests(env_factory, fake_runner):
     berichtenbox = {"path": NOTIFY_MESSAGEBOX, "body": {"recipient": "999990019", "template_id": None}}
     mock_lines(fake_runner, berichtenbox, {"path": NOTIFY_MESSAGEBOX, "body": {"template_id": "t"}})
@@ -332,6 +346,14 @@ def test_publish_berichtenbox_bericht_names_each_brief(monkeypatch, env_factory)
     omc.publish_berichtenbox_bericht(chain, brieven=3)
     _, kwargs = calls["make_bericht"]
     assert [bijlage["omschrijving"] for bijlage in kwargs["bijlagen"]] == ["brief-1.pdf", "brief-2.pdf", "brief-3.pdf"]
+
+
+def test_publish_berichtenbox_bericht_gemeentelijk_without_bijlagen(monkeypatch, env_factory):
+    chain, calls = berichtenbox_chain(monkeypatch, env_factory)
+    omc.publish_berichtenbox_bericht(chain, brieven=0, berichtenbox=False)
+    _, kwargs = calls["make_bericht"]
+    assert (kwargs["berichtenbox"], kwargs["bijlagen"]) == (False, [])
+    assert "make_document" not in calls
 
 
 def test_publish_berichtenbox_bericht_without_partij_brief_or_publishing(monkeypatch, env_factory):
