@@ -9,6 +9,8 @@ from __future__ import annotations
 
 import re
 
+from datetime import date
+from datetime import timedelta
 from http import HTTPStatus
 from typing import TYPE_CHECKING
 
@@ -37,6 +39,7 @@ from podiumd_tests.seed.openzaak import link_document
 from podiumd_tests.seed.openzaak import make_document
 from podiumd_tests.seed.openzaak import make_rol
 from podiumd_tests.seed.openzaak import make_status
+from podiumd_tests.seed.openzaak import today
 from podiumd_tests.seed.openzaak import zaaktype_parts
 from podiumd_tests.sources import REGISTRATIE_BEDRIJVEN
 from podiumd_tests.wait import is_never
@@ -259,8 +262,11 @@ def test_open_and_closed_zaken_are_in_mijn_zaken(  # fixtures and a parameter
     lopend = oi.portal_zaak(openzaak, registry, parts, identity)
     closed = oi.portal_zaak(openzaak, registry, parts, identity, vestigingsnummer=OTHER_VESTIGING.get(who, ""))
     afgerond = close_zaak(openzaak, closed, parts)
+    # Mijn zaken lists the newest startdatum first: these zaken start a day earlier, so the zaken that tests on
+    # other workers create for the same identity stay on the first page.
+    earlier = (date.fromisoformat(today()) - timedelta(days=1)).isoformat()
     for _ in range(oi.PAGE_SIZE - 1):
-        oi.portal_zaak(openzaak, registry, parts, identity)
+        oi.portal_zaak(openzaak, registry, parts, identity, startdatum=earlier)
     oi.mijn_zaken_login(page, podiumd_env, who)
     portal = browser_session(page, podiumd_env)
     missing = [
