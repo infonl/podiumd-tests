@@ -8,8 +8,9 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from podiumd_tests.basisregistraties import BRP_MOCK_LOG
 from podiumd_tests.basisregistraties import EREBOS
+from podiumd_tests.basisregistraties import RAADPLEEG
+from podiumd_tests.basisregistraties import ZOEK_NAAM_GEBOORTEDATUM
 from podiumd_tests.basisregistraties import BrpCall
 from podiumd_tests.basisregistraties import wait_for_brp_call
 from podiumd_tests.bootstrap.steps import KCC
@@ -34,8 +35,6 @@ pytestmark = [
     ),
 ]
 
-RAADPLEEG = "RaadpleegMetBurgerservicenummer"
-ZOEK_NAAM_GEBOORTEDATUM = "ZoekMetGeslachtsnaamEnGeboortedatum"
 QUERIES = {
     RAADPLEEG: {"burgerservicenummer": [EREBOS]},
     ZOEK_NAAM_GEBOORTEDATUM: {"geslachtsnaam": "Kierkegaard", "geboortedatum": "1931-07-06"},
@@ -58,4 +57,4 @@ def test_brp_calls_carry_the_configured_protocollering_headers(
     for query_type, query in QUERIES.items():
         kiss_brp_personen(kiss, urls["kiss"], {"type": query_type, **query, "fields": ["burgerservicenummer"]})
     for query_type, headers in expected.items():
-        wait_for_brp_call(podiumd_env, BRP_MOCK_LOG, started, BrpCall(query_type, headers))
+        wait_for_brp_call(podiumd_env, started, BrpCall(query_type, headers))

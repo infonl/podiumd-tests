@@ -33,13 +33,12 @@ For podiumd-infra (QA): as a post-deploy step, like the Open Inwoner abonnement 
 On the estates that switch it on, ZAC sends BRP protocollering headers (doelbinding, verwerking, gebruiker,
 toepassing) to the BRP; the api-proxy passes them on unchanged. The fullest variant is the iConnect pattern of
 ExternalsPodiumD's asse/accp (also asse, gron, geme and laar). podiumd-tests' tests
-`test_zac_brp_protocollering.py` skip until ZAC sends and logs the headers. Please set in the podiumd values, with the
-BRP target unchanged (the BRP mock ignores the headers):
+`test_zac_brp_protocollering.py` skip until ZAC sends the headers; they read them from the BRP mock's log. Please set
+in the podiumd values, with the BRP target unchanged (the BRP mock ignores the headers):
 
 ```yaml
 zac:
   brpApi:
-    logLevel: "INFO"              # ZAC logs the headers it sends
     protocollering:
       enabled: true
       systemUser: "SystemUser"

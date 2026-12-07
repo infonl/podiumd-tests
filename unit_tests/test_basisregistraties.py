@@ -8,8 +8,8 @@ import requests
 
 from podiumd_tests import basisregistraties
 from podiumd_tests.basisregistraties import BRP_MOCK
-from podiumd_tests.basisregistraties import BRP_MOCK_LOG
 from podiumd_tests.basisregistraties import BRP_PERSONEN
+from podiumd_tests.basisregistraties import RAADPLEEG
 from podiumd_tests.basisregistraties import BrpCall
 from podiumd_tests.basisregistraties import brp_gevonden
 from podiumd_tests.basisregistraties import brp_mock_calls
@@ -18,7 +18,6 @@ from podiumd_tests.basisregistraties import kvk_foutcodes
 from podiumd_tests.basisregistraties import wait_for_brp_call
 
 PROXY = "https://api-proxy.example.test"
-RAADPLEEG = "RaadpleegMetBurgerservicenummer"
 
 
 def test_brp_persoon_posts_a_raadpleeg_query_and_returns_the_one_person(fake_http):
@@ -74,7 +73,7 @@ def test_wait_for_brp_call_reads_the_brp_mocks_log_and_hides_the_other_headers(m
         mock_record({"x-gebruiker": ["kcc"], "X-API-KEY": ["k"]}, {"type": RAADPLEEG}),
     )
     started = time.monotonic()
-    wait_for_brp_call(env_factory(), BRP_MOCK_LOG, started, BrpCall(RAADPLEEG, {"x-gebruiker": "kcc"}))
+    wait_for_brp_call(env_factory(), started, BrpCall(RAADPLEEG, {"x-gebruiker": "kcc"}))
     with pytest.raises(AssertionError, match="The BRP mock logged fewer than 1") as failed:
-        wait_for_brp_call(env_factory(), BRP_MOCK_LOG, started, BrpCall(RAADPLEEG, {"x-gebruiker": "pa"}))
+        wait_for_brp_call(env_factory(), started, BrpCall(RAADPLEEG, {"x-gebruiker": "pa"}))
     assert "X-API-KEY" not in str(failed.value)

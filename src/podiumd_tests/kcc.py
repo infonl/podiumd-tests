@@ -17,7 +17,7 @@ import yaml
 
 from podiumd_tests.auth.keycloak_admin import user_email
 from podiumd_tests.auth.zgw_jwt import hs256_jwt
-from podiumd_tests.basisregistraties import BRP_MOCK
+from podiumd_tests.basisregistraties import require_brp_mock
 from podiumd_tests.bootstrap.steps import KCC
 from podiumd_tests.browser import challenge_login
 from podiumd_tests.json_data import entries
@@ -125,8 +125,7 @@ def kiss_brp_headers(env: Environment, user: KeycloakUser, query_type: str) -> d
     if not headers:
         msg = "KISS sends no BRP protocollering headers: HAAL_CENTRAAL_USER_HEADER_NAME and _CUSTOM_HEADERS__ are unset"
         pytest.skip(f"{msg} on {env.profile.name}")
-    if BRP_MOCK not in env.deployment_names:
-        pytest.skip(f"no {BRP_MOCK} on {env.profile.name}: only its log shows the headers KISS sends to the BRP")
+    require_brp_mock(env, "KISS")
     return headers
 
 
