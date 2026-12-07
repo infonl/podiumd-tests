@@ -29,12 +29,7 @@ from podiumd_tests.json_data import section
 from podiumd_tests.mailpit import received_message
 from podiumd_tests.responses import expect_status
 from podiumd_tests.seed import catalogi
-from podiumd_tests.seed.openklant import clean_up_object_klantcontacten
-from podiumd_tests.seed.openklant import expanded
-from podiumd_tests.seed.openklant import make_onderwerpobject
-from podiumd_tests.seed.openklant import make_reply
-from podiumd_tests.seed.openklant import object_klantcontacten
-from podiumd_tests.seed.openklant import random_bsn
+from podiumd_tests.seed import openklant as klanten
 from podiumd_tests.seed.openzaak import ZAKEN
 from podiumd_tests.seed.openzaak import clean_up_new_documents
 from podiumd_tests.seed.openzaak import close_zaak
@@ -43,6 +38,7 @@ from podiumd_tests.seed.openzaak import make_document
 from podiumd_tests.seed.openzaak import make_rol
 from podiumd_tests.seed.openzaak import make_status
 from podiumd_tests.seed.openzaak import zaaktype_parts
+from podiumd_tests.sources import REGISTRATIE_BEDRIJVEN
 from podiumd_tests.wait import is_never
 from podiumd_tests.wait import wait_until
 from podiumd_tests.workloads import scaled
@@ -151,7 +147,7 @@ PHONES = {
 OTHER_VESTIGING = {"bedrijf-kvk": basisregistraties.KVK_VOF_NEVENVESTIGING}
 # A company's eHerkenning login without vestigingsnummer, as in the PvD RFC.
 WITHOUT_VESTIGING = (
-    "PvD RFC registratie bedrijven",
+    REGISTRATIE_BEDRIJVEN,
     "Logged in with eHerkenning without vestigingsnummer, a company sees its own zaken and its vestigingen's.",
 )
 
@@ -369,7 +365,7 @@ def test_gemachtigde_sees_the_zaak_in_mijn_zaken(
     need_bootstrap(oi.LOGINS[who][0].name, *oi.MIJN_ZAKEN_WIRING)
     zaak = oi.portal_zaak(openzaak, registry, parts, oi.LOGINS[who][0], "belanghebbende", "gemachtigde")
     initiator = parts.roltypen["initiator"]
-    make_rol(openzaak, registry, zaak, initiator, "natuurlijk_persoon", "machtiginggever", inpBsn=random_bsn())
+    make_rol(openzaak, registry, zaak, initiator, "natuurlijk_persoon", "machtiginggever", inpBsn=klanten.random_bsn())
     oi.mijn_zaken_login(page, podiumd_env, who)
     expect_listed(page, zaak)
 
@@ -759,12 +755,12 @@ def test_question_about_a_zaak_reaches_open_klant(  # fixtures and a parameter
     identity = oi.LOGINS[who][0]
     need_bootstrap(identity.name, *oi.MIJN_ZAKEN_WIRING, "openinwoner-zaaktype-config", "openinwoner-openklant")
     zaak = oi.portal_zaak(openzaak, registry, parts, identity)
-    clean_up_object_klantcontacten(openklant, registry, str(zaak["uuid"]))
+    klanten.clean_up_object_klantcontacten(openklant, registry, str(zaak["uuid"]))
     vraag = registry.tagged("zaakvraag")
     oi.open_zaak_status(page, podiumd_env, zaak, who)
     oi.ask_about_zaak(page, vraag)
     found = wait_until(
-        lambda: object_klantcontacten(openklant, str(zaak["uuid"])),
+        lambda: klanten.object_klantcontacten(openklant, str(zaak["uuid"])),
         timeout=30,
         description=f"klantcontact about zaak {zaak['uuid']}",
     )
@@ -794,11 +790,11 @@ def _reply_about_question_and_zaak(
     podiumd_env: Environment, openklant: ApiClient, registry: ResourceRegistry, question: str, zaak: JsonObject
 ) -> str:
     """Answer the question with a reaction whose onderwerpobjecten name the question and the zaak; its text."""
-    partij = section(expanded(openklant, question, "hadBetrokkenen")[0], "wasPartij")
+    partij = section(klanten.expanded(openklant, question, "hadBetrokkenen")[0], "wasPartij")
     antwoord = registry.tagged("zaakantwoord")
     asked = openklant.get(question)
-    reply = make_reply(openklant, registry, asked, partij, kanaal="email", onderwerp=antwoord, inhoud=antwoord)
-    make_onderwerpobject(openklant, registry, reply, str(zaak["uuid"]))
+    reply = klanten.make_reply(openklant, registry, asked, partij, kanaal="email", onderwerp=antwoord, inhoud=antwoord)
+    klanten.make_onderwerpobject(openklant, registry, reply, str(zaak["uuid"]))
     oi.forget_questions(podiumd_env, str(partij["uuid"]))
     return antwoord
 

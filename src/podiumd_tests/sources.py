@@ -82,6 +82,12 @@ GEGEVENSLAAG = (
     " https://platformvoordienstverlening.notion.site/32078b5f4db4806589a1fe3703e48dc8"
 )
 
+# Origin of the PvD proposal of how a company is registered and logs in, also without vestigingsnummer.
+REGISTRATIE_BEDRIJVEN = (
+    "PvD Github voorstel: RFC Registratie bedrijven"
+    " https://platformvoordienstverlening.notion.site/1a078b5f4db4808aa7bbfb367e554000"
+)
+
 
 def sources(item: pytest.Item) -> list[str]:
     """Return the test's sources as "origin: reason", nearest marker first."""
