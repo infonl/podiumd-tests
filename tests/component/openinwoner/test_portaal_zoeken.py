@@ -17,13 +17,14 @@ from typing import TYPE_CHECKING
 import pytest
 
 from podiumd_tests import defects
+from podiumd_tests.bootstrap.openinwoner import SITE_CONFIGURATION
 from podiumd_tests.defects import DefectSymptomError
 from podiumd_tests.json_data import entries
 from podiumd_tests.json_data import section
 from podiumd_tests.openinwoner import PORTAAL
 from podiumd_tests.openinwoner import search_data
 from podiumd_tests.openinwoner import search_page
-from podiumd_tests.openinwoner import set_site_configuration
+from podiumd_tests.openinwoner import set_config_fields
 from podiumd_tests.responses import expect_status
 from podiumd_tests.wait import wait_until
 
@@ -200,7 +201,7 @@ def test_no_results_suggest_what_was_meant(http: requests.Session, urls: dict[st
 
 def _restore_search(podiumd_env: Environment, old: dict[str, object], search_on: Callable[[], bool]) -> None:
     """Set the search settings back and wait until the search answers again."""
-    set_site_configuration(podiumd_env, **old)
+    set_config_fields(podiumd_env, SITE_CONFIGURATION, **old)
     wait_until(search_on, timeout=SOLO_TIMEOUT, description="search back on")
 
 
@@ -228,7 +229,7 @@ def test_search_can_be_switched_off(http: requests.Session, urls: dict[str, str]
     def is_form_shown() -> bool:
         return 'id="search-form"' in expect_status(http.get(f"{urls['openinwoner']}/"), HTTPStatus.OK).text
 
-    old = set_site_configuration(podiumd_env, search_enabled=False)
+    old = set_config_fields(podiumd_env, SITE_CONFIGURATION, search_enabled=False)
     try:
         wait_until(
             lambda: is_search_answering(HTTPStatus.NOT_FOUND) and not is_form_shown(),

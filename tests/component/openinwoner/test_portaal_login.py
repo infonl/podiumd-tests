@@ -15,6 +15,7 @@ from playwright.sync_api import expect
 
 from podiumd_tests.auth.keycloak_admin import user_email
 from podiumd_tests.bootstrap.openinwoner import OI_PAGES
+from podiumd_tests.bootstrap.openinwoner import SITE_CONFIGURATION
 from podiumd_tests.bootstrap.steps import IDENTITIES
 from podiumd_tests.bootstrap.steps import openinwoner_account
 from podiumd_tests.browser import cancel_login
@@ -29,7 +30,7 @@ from podiumd_tests.openinwoner import follow_verification_link
 from podiumd_tests.openinwoner import forget_inwoner
 from podiumd_tests.openinwoner import portal_login
 from podiumd_tests.openinwoner import portal_login_url
-from podiumd_tests.openinwoner import set_site_configuration
+from podiumd_tests.openinwoner import set_config_fields
 from podiumd_tests.openinwoner import sidenav_items
 from podiumd_tests.seed.openklant import partijen_of
 
@@ -178,8 +179,10 @@ def fixture_new_inwoner2(
 ) -> None:
     """The second inwoner without an account or e-mail address in Open Klant; e-mail verification and the notification channel choice switched on."""
     need_bootstrap(INWONER2.name, "openinwoner-oidc-mock", "openinwoner-cms-pages")
-    old = set_site_configuration(podiumd_env, email_verification_required=True, enable_notification_channel_choice=True)
-    registry.add("Open Inwoner's SiteConfiguration", lambda: set_site_configuration(podiumd_env, **old))
+    old = set_config_fields(
+        podiumd_env, SITE_CONFIGURATION, email_verification_required=True, enable_notification_channel_choice=True
+    )
+    registry.add("Open Inwoner's SiteConfiguration", lambda: set_config_fields(podiumd_env, SITE_CONFIGURATION, **old))
     bsn = INWONER2.attributes["bsn"][0]
     forget_inwoner(podiumd_env, openklant, bsn)
     # The test registers the inwoner again, with a verified e-mail address and a channel choice; bootstrap's

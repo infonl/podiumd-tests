@@ -32,7 +32,7 @@ from podiumd_tests.openinwoner import portal_zaak
 from podiumd_tests.openinwoner import reset_begeleider
 from podiumd_tests.openinwoner import search_data
 from podiumd_tests.openinwoner import set_account
-from podiumd_tests.openinwoner import set_site_configuration
+from podiumd_tests.openinwoner import set_config_fields
 from podiumd_tests.openinwoner import solve_captcha
 from podiumd_tests.openinwoner import upload_document
 from podiumd_tests.openinwoner import zaak_status_url
@@ -150,7 +150,7 @@ def test_snippet_helpers_pass_their_parameters(env):
     }
     reset_begeleider(env)
     assert set_account(env, "999", phonenumber="06")["old"] == 1
-    assert set_site_configuration(env, name="x") == {"name": "y"}
+    assert set_config_fields(env, SITE_CONFIGURATION, name="x") == {"name": "y"}
     assert search_data(env, "read", "ptest")["old"] == 1
     assert is_virus_scan_enabled(env)
     assert kvk_api_root(env) == "https://kvk.example.invalid/api/v1/"

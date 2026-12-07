@@ -2,11 +2,11 @@
 
 import pytest
 
-from podiumd_tests.bootstrap.openinwoner import ACCEPTANCE_SETTINGS
 from podiumd_tests.bootstrap.openinwoner import HAALCENTRAAL_CONFIG
 from podiumd_tests.bootstrap.openinwoner import MIJN_VRAGEN
 from podiumd_tests.bootstrap.openinwoner import OI_PAGES
 from podiumd_tests.bootstrap.openinwoner import OI_VIRUS_SCAN
+from podiumd_tests.bootstrap.openinwoner import PORTAL_SETTINGS
 from podiumd_tests.bootstrap.openinwoner import SITE_CONFIGURATION
 from podiumd_tests.bootstrap.runner import Context
 from podiumd_tests.credential_store import CredentialStore
@@ -29,7 +29,7 @@ def test_virus_scan_sets_clamav_of_the_profile(env_factory, profile_factory, fak
 
 
 def test_settings_link_brp_and_the_pages_have_mijn_vragen_but_no_inbox():
-    assert ACCEPTANCE_SETTINGS[HAALCENTRAAL_CONFIG] == {"service": {"service": "brp-api"}}
+    assert PORTAL_SETTINGS[HAALCENTRAAL_CONFIG] == {"service": {"service": "brp-api"}}
     apphooks = [page.get("apphook") for page in OI_PAGES]
     assert "InboxApphook" not in apphooks
     # The redirect points into the cases apphook, so its page comes first.

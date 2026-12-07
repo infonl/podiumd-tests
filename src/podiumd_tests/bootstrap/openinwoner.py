@@ -1,4 +1,4 @@
-"""Open Inwoner's portal pages and admin settings that bootstrap sets, as Dimpact's acceptance has them."""
+"""Open Inwoner's portal pages and admin settings that bootstrap sets."""
 
 from __future__ import annotations
 
@@ -79,15 +79,15 @@ OI_CMS_PAGES = SnippetStep(
     # their mails fail with NoReverseMatch "'cases' is not a registered namespace".
     restart=("openinwoner-worker", "openinwoner-low-latency-worker"),
 )
-# Mijn zaken as on Dimpact's acceptance: the status filter, zaken without status, and zaken and documents up to beperkt
-# openbaar; registration of new accounts; the site name (the logo link's accessible name); the BRP through the
-# environment's service.
-ACCEPTANCE_SETTINGS = {
+# Mijn zaken as on the environments ontw-dim2 and test-dimp: no status filter, no zaken without status, zaken and
+# documents up to openbaar; registration of new accounts; the site name (the logo link's accessible name); the BRP
+# through the environment's service.
+PORTAL_SETTINGS = {
     OPENZAAK_CONFIG: {
-        "zaken_filter_enabled": True,
-        "show_cases_without_status": True,
-        "zaak_max_confidentiality": "beperkt_openbaar",
-        "document_max_confidentiality": "beperkt_openbaar",
+        "zaken_filter_enabled": False,
+        "show_cases_without_status": False,
+        "zaak_max_confidentiality": "openbaar",
+        "document_max_confidentiality": "openbaar",
     },
     SITE_CONFIGURATION: {"login_allow_registration": True, "name": "Dimpact - OIP/PORTAAL"},
     HAALCENTRAAL_CONFIG: {"service": {"service": names.BRP_SERVICE}},
@@ -97,7 +97,7 @@ OI_SETTINGS = SnippetStep(
     ("openinwoner",),
     "solo_config",
     "ptest_bootstrap_openinwoner_settings_record",
-    {"configs": ACCEPTANCE_SETTINGS},
+    {"configs": PORTAL_SETTINGS},
     record=True,
     wiring=True,
 )

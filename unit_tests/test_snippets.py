@@ -128,6 +128,16 @@ def test_solo_config_records_old_values_and_restores_them(solo_config):
     assert (config.flag, config.level, config.service_id) == (False, "geheim", None)
 
 
+def test_solo_config_moves_fields_to_changed_wanted_values_and_keeps_the_first_old_ones(solo_config):
+    run, config = solo_config
+    first = run({"action": "apply", "configs": WANTED})["record"]
+    changed = {"fake.models.Config": {"flag": False, "level": "openbaar"}}
+    assert run({"action": "status", "configs": changed}) == {"present": False}
+    record = run({"action": "apply", "configs": changed, "record": first})["record"]
+    assert record["old"] == first["old"]
+    assert (config.flag, config.level) == (False, "openbaar")
+
+
 def test_solo_config_remove_compares_with_the_applied_value_not_the_wanted_one(solo_config):
     run, config = solo_config
     record = run({"action": "apply", "configs": {"fake.models.Config": {"level": "geheim"}}})["record"]

@@ -80,8 +80,7 @@ WHO = [
 ]
 # The name a first login without BRP registers, as the test identities' accounts have it.
 REGISTRATION_NAME = {"first_name": "PodiumD", "last_name": "test"}
-# Bootstrap steps of Mijn zaken: the logins (wiring W1), pages (W5), zaken (W4) and settings as on Dimpact's
-# acceptance.
+# Bootstrap steps of Mijn zaken: the logins (wiring W1), pages (W5), zaken (W4) and settings.
 MIJN_ZAKEN_WIRING = ("openinwoner-oidc-mock", "openinwoner-cms-pages", "openinwoner-zgw-group", OI_SETTINGS.name)
 MIJN_ZAKEN = "/mijn-zaken/"
 MIJN_VRAGEN = "/mijn-zaken/contactmomenten/"
@@ -253,14 +252,10 @@ def filter_on_a_phone(page: Page, status: str) -> None:
     page.locator("button:visible", has_text="Toon").click()
 
 
-def mijn_zaken_link(portal: requests.Session, env: Environment, zaak: JsonObject, status: str = "") -> str | None:
-    """Return the zaak's status page URL in Mijn zaken searched on its identificatie; None when not listed.
-
-    status: a value of the status filter (OpenZaakConfig.zaken_filter_enabled), such as "Lopende zaken".
-    """
+def mijn_zaken_link(portal: requests.Session, env: Environment, zaak: JsonObject) -> str | None:
+    """Return the zaak's status page URL in Mijn zaken searched on its identificatie; None when not listed."""
     list_url = f"{env.profile.urls['openinwoner']}{MIJN_ZAKEN}content/"
-    query = {"search": str(zaak["identificatie"]), **({"status": status} if status else {})}
-    found = portal.get(list_url, params=query, headers=HTMX)
+    found = portal.get(list_url, params={"search": str(zaak["identificatie"])}, headers=HTMX)
     try:
         return zaak_status_url(expect_status(found, HTTPStatus.OK).text, list_url, zaak)
     except LookupError:
@@ -508,9 +503,9 @@ def notification_outcome(env: Environment, resource_url: str) -> JsonObject | No
     return cast("JsonObject | None", found)
 
 
-def set_site_configuration(env: Environment, **fields: object) -> dict[str, object]:
-    """Set fields of Open Inwoner's SiteConfiguration; the old values of those it changed, to set back."""
-    return set_solo_fields(env.kube, env.deployment_for("openinwoner"), SITE_CONFIGURATION, fields)
+def set_config_fields(env: Environment, model: str, **fields: object) -> dict[str, object]:
+    """Set fields of one of Open Inwoner's configuration models; the old values of those it changed, to set back."""
+    return set_solo_fields(env.kube, env.deployment_for("openinwoner"), model, fields)
 
 
 def search_data(env: Environment, action: str, tag: str, products: list[dict[str, object]] | None = None) -> JsonObject:
