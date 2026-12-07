@@ -70,7 +70,7 @@ def test_portal_login_logs_in_and_closes_the_cookie_banner(fake_page, env):
 
 def test_an_eherkenning_login_without_vestigingsnummer_keeps_the_rechtspersoon(fake_page, env):
     user, method = LOGINS["bedrijf-kvk"]
-    page = fake_page(landings=[f"{PORTAL}/kvk/branches/"], texts={f"text:{BRANCH_CHOICE}": BRANCH_CHOICE})
+    page = fake_page(landings=[f"{PORTAL}{BRANCH_CHOICE}?next=/zaken"])
     portal_login(page, env, method, user, "/zaken")
     assert page.actions[-2:] == [("click", "button:Ga door"), ("goto", f"{PORTAL}/zaken")]
 

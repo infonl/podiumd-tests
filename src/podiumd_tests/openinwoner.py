@@ -78,8 +78,9 @@ WHO = [
         ),
     ),
 ]
-# Open Inwoner asks an eHerkenning login without vestigingsnummer to choose the rechtspersoon or a vestiging.
-BRANCH_CHOICE = "Selecteer de rechtspersoon of vestiging waarmee u wilt inloggen"
+# Where Open Inwoner asks an eHerkenning login without vestigingsnummer to choose the rechtspersoon or a vestiging;
+# the page renders its text with JavaScript after the load.
+BRANCH_CHOICE = "/kvk/branches/"
 # The name a first login without BRP registers, as the test identities' accounts have it.
 REGISTRATION_NAME = {"first_name": "PodiumD", "last_name": "test"}
 # Bootstrap steps of Mijn zaken: the logins (wiring W1), pages (W5), zaken (W4) and settings.
@@ -165,7 +166,7 @@ def portal_login(  # noqa: PLR0913  # the login and an optional registration ste
     keycloak_login(page, user.username, env.credentials.get(user.store_key))
     leave_login_callback(page, portal, "-oidc/callback")
     refuse_cookies(page)
-    choice = page.get_by_text(BRANCH_CHOICE).count() > 0
+    choice = BRANCH_CHOICE in page.url
     if choice:
         # The preselected choice is the rechtspersoon: the zaken of the company and all its vestigingen.
         with page.expect_navigation():
