@@ -10,34 +10,14 @@ kube:
   # doctor rewrites the kube context from this cluster when its API address changed (fresh install).
   aks: {subscription: e84e9255-f636-4592-afc3-d9d61fb79c6e, resource_group: rg-podiumd-kees00, name: podiumd-kees00-aks}
 urls:
-  zac: https://zac.kees00.pd.test-rig.nl
-  openzaak: https://openzaak.kees00.pd.test-rig.nl
-  keycloak: https://keycloak.kees00.pd.test-rig.nl
-  keycloak-admin: https://keycloak-admin.kees00.pd.test-rig.nl
-  kiss: https://contact.kees00.pd.test-rig.nl
+  # The other components' URLs come from the cluster's Ingresses and HTTPRoutes.
+  # ITA has two HTTPRoutes; the cluster's first is internetaakafhandeling.kees00.pd.test-rig.nl.
   ita: https://ita.kees00.pd.test-rig.nl
-  pabc: https://pabc.kees00.pd.test-rig.nl
-  openinwoner: https://portaal.kees00.pd.test-rig.nl
-  openformulieren: https://formulier.kees00.pd.test-rig.nl
-  openklant: https://openklant.kees00.pd.test-rig.nl
-  objecten: https://objecten.kees00.pd.test-rig.nl
-  objecttypen: https://objecttypen.kees00.pd.test-rig.nl
-  opennotificaties: https://notificaties.kees00.pd.test-rig.nl
-  omc: https://omc.kees00.pd.test-rig.nl
-  grafana: https://grafana.kees00.pd.test-rig.nl
-  mailpit: https://mailpit.kees00.pd.test-rig.nl
-  openbeheer: https://openbeheer.kees00.pd.test-rig.nl
-  referentielijsten: https://referentielijsten.kees00.pd.test-rig.nl
-  openarchiefbeheer: https://abc.kees00.pd.test-rig.nl
-  openvtb: https://openvtb.kees00.pd.test-rig.nl
-  zaakbrug: https://zaakbrug.kees00.pd.test-rig.nl
   # No ingress: reached through a port-forward.
   api-proxy: http://api-proxy.podiumd.svc.cluster.local
   frankgateway: http://frankgateway-outway.podiumd.svc.cluster.local:9080
   # Off the public edge until known issue zgw-office-addin-1 is fixed.
   zgw-office-addin: http://zgw-office-addin-frontend.podiumd.svc.cluster.local
-  openbao: https://openbao.kees00.pd.test-rig.nl
-  inway: https://inway.kees00.pd.test-rig.nl
 secrets:
   # The inway's test identities: podiumd-infra's waf-mtls-check --setup makes and registers them.
   inway_partner_a:
