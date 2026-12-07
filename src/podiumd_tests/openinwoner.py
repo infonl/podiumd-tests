@@ -412,9 +412,20 @@ def set_account(env: Environment, bsn: str, **fields: object) -> dict[str, objec
     return cast("dict[str, object]", run_snippet(env.kube, env.deployment_for("openinwoner"), "oi_account", params))
 
 
-def delete_account(env: Environment, bsn: str) -> None:
-    """Delete the Open Inwoner accounts with this BSN."""
-    run_snippet(env.kube, env.deployment_for("openinwoner"), "oi_account", {"delete": bsn})
+def delete_account(env: Environment, bsn: str, prepared: dict[str, str] | None = None) -> None:
+    """Delete the Open Inwoner accounts with this BSN; then create the prepared account, as bootstrap does."""
+    params: dict[str, object] = {"delete": bsn, **({"prepare": [prepared]} if prepared else {})}
+    run_snippet(env.kube, env.deployment_for("openinwoner"), "oi_account", params)
+
+
+def forget_inwoner(env: Environment, openklant: ApiClient, bsn: str) -> None:
+    """Delete the Open Inwoner accounts with this BSN and its partijen's digitale adressen.
+
+    Open Inwoner skips the registration form, and its channel choice, when the partij has an e-mail address.
+    """
+    delete_account(env, bsn)
+    for partij in partijen_of(openklant, bsn):
+        delete_digitale_adressen(openklant, partij)
 
 
 def register_anew(page: Page, env: Environment, openklant: ApiClient, user: KeycloakUser) -> None:
@@ -423,10 +434,7 @@ def register_anew(page: Page, env: Environment, openklant: ApiClient, user: Keyc
     The account then has one e-mail address, the identity's, in Open Inwoner and Open Klant. The partij stays: Open
     Inwoner caches its uuid (OpenKlant2Config.partij_cache_timeout).
     """
-    bsn = user.attributes["bsn"][0]
-    delete_account(env, bsn)
-    for partij in partijen_of(openklant, bsn):
-        delete_digitale_adressen(openklant, partij)
+    forget_inwoner(env, openklant, user.attributes["bsn"][0])
     portal_login(page, env, "digid", user)
     page.context.clear_cookies()
 

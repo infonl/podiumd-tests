@@ -10,6 +10,8 @@ and app extras: eherkenning_site (Open Inwoner SiteConfiguration.eherkenning_ena
 the ones Open Inwoner creates itself at a login.
 """
 
+# include: _oi_accounts
+
 ENDPOINTS = {
     "oidc_op_authorization_endpoint": "auth",
     "oidc_op_token_endpoint": "token",  # nosec B105  # an endpoint path, not a password
@@ -31,7 +33,7 @@ def run(params):
     if params["action"] == "remove":
         _remove(record, clients)
         if params.get("identities") and "accounts_before" in record:
-            _delete(_accounts(params["identities"]).exclude(pk__in=record["accounts_before"]))
+            delete_accounts(_accounts(params["identities"]).exclude(pk__in=record["accounts_before"]))
         return {"present": False}
     for key, empty in (("clients", {}), ("created", []), ("providers", [])):
         record.setdefault(key, empty)
@@ -40,7 +42,7 @@ def run(params):
         _site(record)
     if params.get("identities"):
         record.setdefault("accounts_before", list(_accounts(params["identities"]).values_list("pk", flat=True)))
-        _create(params.get("accounts") or [])
+        create_prepared_accounts(params.get("accounts") or [])
     return {"present": True, "record": record}
 
 
@@ -101,42 +103,6 @@ def _accounts(identities):
     for identity in identities:
         query |= Q(**identity)
     return User.objects.filter(query)
-
-
-def _delete(accounts):
-    # Rendering a page for a logged-in account creates CMS static alias Versions with
-    # created_by that account, a protected, non-null foreign key: hand them over to another user,
-    # a superuser when there is one (with SSO-only admins there is none).
-    from django.contrib.auth import get_user_model
-    from djangocms_versioning.models import Version
-
-    versions = Version.objects.filter(created_by__in=accounts)
-    if versions.exists():
-        others = get_user_model().objects.exclude(pk__in=accounts.values("pk"))
-        heir = others.order_by("-is_superuser", "-is_staff", "pk").first()
-        if heir is None:
-            msg = "no other Open Inwoner user to own the CMS versions of the test accounts"
-            raise LookupError(msg)
-        versions.update(created_by=heir)
-    accounts.delete()
-
-
-def _create(accounts):
-    from open_inwoner.accounts.choices import LoginTypeChoices
-    from open_inwoner.accounts.models import User
-
-    for user in accounts:
-        if User.objects.filter(bsn=user["bsn"]).exists():
-            continue
-        User.objects.create(
-            bsn=user["bsn"],
-            email=user["email"],
-            verified_email=user["email"],
-            first_name=user["first"],
-            last_name=user["last"],
-            login_type=LoginTypeChoices.digid,
-            is_active=True,
-        )
 
 
 def _present(params, clients):

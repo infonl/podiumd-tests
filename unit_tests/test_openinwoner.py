@@ -167,9 +167,16 @@ def test_snippet_helpers_pass_their_parameters(env):
     assert env.snippets[3][2] == {"action": "read", "tag": "ptest", "products": []}
 
 
-def test_account_deletion_names_the_bsn(env):
-    openinwoner.delete_account(env, "999")
-    assert [sent[1:] for sent in env.snippets] == [("oi_account", {"delete": "999"})]
+PREPARED = {"bsn": "999", "email": "a@example.invalid", "first": "PodiumD", "last": "a"}
+
+
+@pytest.mark.parametrize(
+    ("prepared", "params"),
+    [(None, {"delete": "999"}), (PREPARED, {"delete": "999", "prepare": [PREPARED]})],
+)
+def test_account_deletion_names_the_bsn_and_the_account_to_prepare(env, prepared, params):
+    openinwoner.delete_account(env, "999", prepared)
+    assert [sent[1:] for sent in env.snippets] == [("oi_account", params)]
 
 
 def test_register_anew_forgets_the_account_and_its_addresses_before_the_login(monkeypatch, fake_page, env):

@@ -16,6 +16,7 @@ from playwright.sync_api import expect
 from podiumd_tests.auth.keycloak_admin import user_email
 from podiumd_tests.bootstrap.openinwoner import OI_PAGES
 from podiumd_tests.bootstrap.steps import IDENTITIES
+from podiumd_tests.bootstrap.steps import openinwoner_account
 from podiumd_tests.browser import cancel_login
 from podiumd_tests.mailpit import received_message
 from podiumd_tests.openinwoner import HOMEPAGE_TITLE
@@ -25,6 +26,7 @@ from podiumd_tests.openinwoner import USER_MENU
 from podiumd_tests.openinwoner import count_accounts
 from podiumd_tests.openinwoner import delete_account
 from podiumd_tests.openinwoner import follow_verification_link
+from podiumd_tests.openinwoner import forget_inwoner
 from podiumd_tests.openinwoner import portal_login
 from podiumd_tests.openinwoner import portal_login_url
 from podiumd_tests.openinwoner import set_site_configuration
@@ -172,16 +174,18 @@ def test_second_login_reuses_the_account(  # fixtures and parameters
 
 @pytest.fixture(name="new_inwoner2")
 def fixture_new_inwoner2(
-    podiumd_env: Environment, registry: ResourceRegistry, need_bootstrap: Callable[..., None]
+    podiumd_env: Environment, openklant: ApiClient, registry: ResourceRegistry, need_bootstrap: Callable[..., None]
 ) -> None:
-    """The second inwoner without an account; e-mail verification and the notification channel choice switched on."""
+    """The second inwoner without an account or e-mail address in Open Klant; e-mail verification and the notification channel choice switched on."""
     need_bootstrap(INWONER2.name, "openinwoner-oidc-mock", "openinwoner-cms-pages")
     old = set_site_configuration(podiumd_env, email_verification_required=True, enable_notification_channel_choice=True)
     registry.add("Open Inwoner's SiteConfiguration", lambda: set_site_configuration(podiumd_env, **old))
     bsn = INWONER2.attributes["bsn"][0]
-    delete_account(podiumd_env, bsn)
-    # The test registers the inwoner again, with a verified e-mail address and a channel choice.
-    registry.add(f"Open Inwoner account of {INWONER2.name}", lambda: delete_account(podiumd_env, bsn))
+    forget_inwoner(podiumd_env, openklant, bsn)
+    # The test registers the inwoner again, with a verified e-mail address and a channel choice; bootstrap's
+    # step openinwoner-oidc-mock prepares the account the cleanup puts back.
+    prepared = openinwoner_account(INWONER2)
+    registry.add(f"Open Inwoner account of {INWONER2.name}", lambda: delete_account(podiumd_env, bsn, prepared))
 
 
 # Switches e-mail verification on for every account without a verified address.
@@ -200,7 +204,7 @@ def fixture_new_inwoner2(
 @pytest.mark.usefixtures("new_inwoner2")
 @pytest.mark.scenario("""
     Given Open Inwoner asks a new account to verify its e-mail address and to choose how it gets zaak notifications
-    And an inwoner without an Open Inwoner account
+    And an inwoner without an Open Inwoner account or an e-mail address in Open Klant
     When the inwoner logs in with DigiD and completes the registration, choosing digital only
     Then the portal mails a verification link, and shows no side navigation on either page
     When the inwoner follows the link

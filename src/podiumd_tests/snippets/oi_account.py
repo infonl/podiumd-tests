@@ -3,8 +3,11 @@
 Params: bsn (or email), fields ({field: value}; a date as "YYYY-MM-DD", null clears). email also sets
 verified_email. With params count ({field: value}, e.g. {"kvk": ...}) instead: how many accounts match.
 With params create ({"bsn": ..., "email": ..., "cases_notifications": true or false}): a new DigiD account.
-With params delete (a BSN): delete the accounts with that BSN.
+With params delete (a BSN): delete the accounts with that BSN; then create the prepare accounts
+([{bsn, email, first, last}]), as bootstrap prepares them.
 """
+
+# include: _oi_accounts
 
 
 def run(params):
@@ -23,7 +26,9 @@ def run(params):
         )
         return user.pk
     if "delete" in params:
-        return User.objects.filter(bsn=params["delete"]).delete()[0]
+        deleted = delete_accounts(User.objects.filter(bsn=params["delete"]))
+        create_prepared_accounts(params.get("prepare", []))
+        return deleted
     lookup = {"email": params["email"]} if "email" in params else {"bsn": params["bsn"]}
     user = User.objects.get(**lookup)
     fields = dict(params["fields"])
