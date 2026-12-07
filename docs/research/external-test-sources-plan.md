@@ -244,7 +244,7 @@ per round, 1 s apart; `perf.yaml` holds the p95 and failure thresholds, per endp
 
 The adapter (chart `podiumd`, `kiss.adapter`, service `kiss-adapter`) translates KISS's ZGW and Klanten calls to
 the e-Suite; Smoelenboek reads the Objecten registration. podiumd-infra deploys it with `deploy-adapter.yml` to
-test00 to test02 and podiumd-minikube to minikube, only inside the cluster; kees00 does not run it. Its tests mock every
+test00 to test02 and podiumd-minikube to minikube, only inside the cluster; podiumd-infra (QA) does not run it. Its tests mock every
 upstream call. No environment of this suite has an e-Suite, so every test class is dropped.
 
 | Test class | Checks | Coverage | Decision | Reason | Target |
@@ -267,7 +267,7 @@ is the environment owner's configuration: a request in `docs/handoff/` to podium
 ## Order of work
 
 Each batch is one or a few commits. Days include unit tests for new `src/` helpers and a run on minikube and
-kees00.
+podiumd-infra (QA).
 
 ### Batch 1: validation of a zaak's own fields (1 day, 2 tests)
 
@@ -278,7 +278,7 @@ kees00.
 - Bootstrap: none; the concept zaaktype comes from `make_concept_zaaktype`, the second zaak's identificatie from
   `make_zaak`.
 - Risks: refused writes leave nothing. A communicatiekanaal URL makes Open Zaak call out; a network policy that
-  blocks it turns 400 into a timeout or 500 (check egress on kees00).
+  blocks it turns 400 into a timeout or 500 (check egress on podiumd-infra (QA)).
 
 ### Batch 2: zaak relations and the zaak-document link (1.5 days, 5 tests)
 

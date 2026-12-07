@@ -96,7 +96,7 @@ Port value: only "found", "unknown" and "invalid" BSNs are tested now. Edge pers
 | in onderzoek | 999970422 (Lg01_138) | `inOnderzoek` fields passed through |
 | gezag | 999998778 family (Lg01_001 to _003) | `gezag` for minors (BRP API's gezag information product) |
 
-Verify first, per environment, that the BRP behind the api-proxy serves these persons: the mock on minikube. On kees00
+Verify first, per environment, that the BRP behind the api-proxy serves these persons: the mock on minikube. On podiumd-infra (QA)
 and other estates the outway may route to the RvIG proefomgeving.
 
 How to run: use as data. Parametrize `tests/component/basisregistraties/test_brp.py` and the ZAC and KISS person
@@ -230,7 +230,7 @@ Port value:
   baseline, which municipalities ask for under Haven.
 - Not for minikube.
 - The volumes check creates a PVC, and the CNCF and kubescape checks run Jobs with cluster-admin. These are
-  disruptive on a shared cluster, so take the lock or run only on kees00 with Kees's go.
+  disruptive on a shared cluster, so take the lock or run only on podiumd-infra (QA) with the integration team's go.
 
 How to run: as an external tool against an environment, with `--output json` read into the results sink (verify the
 flag); not a pytest port.

@@ -28,6 +28,8 @@ podiumd-tests bootstrap --env <name>          # once per install
 podiumd-tests run --env <name> --tier smoke   # results in results/<YYYY-MM>/<run>/
 ```
 
+`<qa-env>` stands for a podiumd-infra (QA) environment profile in `envs/podiumd-infra/`.
+
 Extra pytest arguments go after `--`: `podiumd-tests run --env <name> --tier full -- tests/integration/test_sso.py`.
 Each run writes `summary.md`, `report.html`, `junit.xml` and `run.json`; outcomes: [results/README.md](results/README.md).
 
@@ -68,10 +70,10 @@ setting `pytest_workers`).
 Tests delete the data they create, pass or fail; its names carry the run tag, so `sweep` finds what a crash left.
 
 ```bash
-podiumd-tests run --env kees00 --tier full                                  # whole tier
-podiumd-tests run --env kees00 --tier full -- tests/integration/test_sso.py # one file
-podiumd-tests run --env kees00 --tier full -- -k admin_logout               # tests by name
-podiumd-tests run --env minikube --tier perf -- --perf-ramp 2,4,8           # load ramp
+podiumd-tests run --env <qa-env> --tier full                                  # whole tier
+podiumd-tests run --env <qa-env> --tier full -- tests/integration/test_sso.py # one file
+podiumd-tests run --env <qa-env> --tier full -- -k admin_logout               # tests by name
+podiumd-tests run --env minikube --tier perf -- --perf-ramp 2,4,8             # load ramp
 ```
 
 ### check-env
@@ -90,7 +92,7 @@ Prints the workloads against the hosting standard checks (COMP numbers); `--outp
 standards and results per component live in podiumd-known-issues, `hosting-standards/`.
 
 ```bash
-podiumd-tests standards --env kees00 --output /tmp/kees00-standards.md
+podiumd-tests standards --env <qa-env> --output /tmp/<qa-env>-standards.md
 ```
 
 ### release-criteria
@@ -125,8 +127,8 @@ podiumd-tests estate-profile check --profile profile.yaml --target 4.11.0
 a lock file and an env ledger booking where the profile sets `lock_file` and `env_ledger`.
 
 ```bash
-podiumd-tests lock --env kees00         # who holds the lock
-podiumd-tests lock break --env kees00   # remove a hold a crashed podiumd-tests run left
+podiumd-tests lock --env <qa-env>       # who holds the lock
+podiumd-tests lock break --env <qa-env> # remove a hold a crashed podiumd-tests run left
 ```
 
 ## Bootstrap
@@ -142,9 +144,9 @@ renews credentials). A test whose step is missing skips and names it.
 
 ```bash
 podiumd-tests bootstrap --env minikube                             # all steps
-podiumd-tests bootstrap --env kees00 --step openzaak-client        # one step
-podiumd-tests sweep --env kees00 --older-than 6h --dry-run         # what crashed runs left
-podiumd-tests seed-volume --env kees00 --scale perf                # perf tier volume data
+podiumd-tests bootstrap --env <qa-env> --step openzaak-client      # one step
+podiumd-tests sweep --env <qa-env> --older-than 6h --dry-run       # what crashed runs left
+podiumd-tests seed-volume --env <qa-env> --scale perf              # perf tier volume data
 podiumd-tests unbootstrap --env minikube                           # remove everything bootstrap made
 ```
 
@@ -156,7 +158,7 @@ HTTPRoutes. Secrets are never stored there; a missing one skips its tests; `PODI
 one. `env show <name>` prints a profile with each secret's source.
 
 ```bash
-podiumd-tests env show kees00                                       # URLs, settings, secret sources
+podiumd-tests env show <qa-env>                                     # URLs, settings, secret sources
 podiumd-tests env init ontw-new --estate externals --context aks-blue-ontw-new   # draft a profile
 podiumd-tests env routes | sudo sh                                  # VPN routes (Linux, macOS)
 ```

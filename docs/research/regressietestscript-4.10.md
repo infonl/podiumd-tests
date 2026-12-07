@@ -4,7 +4,7 @@ Source: Dimpact's manual regression test sheet for the release of PodiumD 4.10 (
 
 It is the successor of the draaiboek 4.6 that `docs/draaiboek-coverage.md` maps (same tabs, case ids ARCH-, OF-, ZAC-, ABC-, FB-, INT-, CONT-). Each scenario below is checked against what the tests assert, not against file names.
 
-Classes: **covered** (a test checks it), **extend** (add a step to the named test), **new** (no test checks it; automatable on minikube or kees00), **not feasible** (reason given).
+Classes: **covered** (a test checks it), **extend** (add a step to the named test), **new** (no test checks it; automatable on minikube or podiumd-infra (QA)), **not feasible** (reason given).
 
 ## Summary
 
@@ -328,7 +328,7 @@ Work in this order; each batch is one or a few commits, each test gets `@pytest.
 | --- | --- | --- | --- | --- |
 | 2740-2843 | Formulier, Portaal, Contact, ZAC stopped and restarted | covered | `cont::test_stopped_component_harms_no_other` | |
 | 2746, 2779, 2805, 2831 | Monitoring shows the stopped component | covered | same | Prometheus available replicas 0; checked only where Prometheus collects kube-state-metrics (off on minikube and ExternalsPodiumD) |
-| 2851 | Open Zaak down: form becomes a zaak later | covered | `cont::test_form_sent_without_open_zaak_becomes_a_zaak_later` | Open Formulieren retries the registration every 5 minutes; the inwoner gets the usual confirmation with Open Formulieren's own reference (OF-...), which becomes the zaak's identificatie, not the message the sheet expects |
+| 2851 | Open Zaak down: form becomes a zaak later | covered | `cont::test_form_sent_during_an_outage_becomes_a_zaak_later[openzaak]` | Open Formulieren retries the registration every 5 minutes; the inwoner gets the usual confirmation with Open Formulieren's own reference (OF-...), which becomes the zaak's identificatie, not the message the sheet expects |
 | 2857, 2863, 2875 | Open Zaak down: OF, portal, ZAC | covered | `cont::test_without_open_zaak_the_apps_say_so` | |
 | 2869, 2881 | Open Zaak down: KISS lookup, ZAC writes | covered | same | KISS zaak lookup fails, ZAC refuses a change to a zaak; contactverzoeken (breng) go to Open Klant, not checked |
 | 2889 | Open Klant down: anonymous zaak | covered | `cont::test_forms_become_zaken_without_open_klant_or_open_notificaties[openklant]` | the test form has no prefill |

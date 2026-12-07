@@ -2,10 +2,10 @@
 
 Open items for the helm-charts session. Delete an item when it is done; delete the file when nothing is open.
 
-## Known issues to fix in PodiumD 4.11.0 (Kees, 2026-11-17)
+## Known issues to fix in PodiumD 4.11.0 (integration team, 2026-11-17)
 
 1. SD-10 (rest), Medium: `openinwoner.eck-elasticsearch.image` with digest
-   (`docker.elastic.co/elasticsearch/elasticsearch:9.2.0@sha256:...`). Not in the 4.11.0 batch (Kees): first a release-tooling
+   (`docker.elastic.co/elasticsearch/elasticsearch:9.2.0@sha256:...`). Not in the 4.11.0 batch (integration team): first a release-tooling
    PR on main (one image string, the repository at 9.2.0 and 8.19.24, ACR mirror name elasticsearch/elasticsearch),
    then the pin; send podiumd-tests the PR number.
 
@@ -18,11 +18,11 @@ Open items for the helm-charts session. Delete an item when it is done; delete t
    Dimpact's instructions. The 4.11.0 release notes do not mention it yet. podiumd-tests covers the fix in
    `test_zac_zaakspecifiek.py::test_taak_of_a_marked_zaak_is_read_only_by_its_behandelaar` (dffe898).
 
-## OMC's Documenten endpoint for the Berichtenbox (MOBB) scenario (Kees, 2026-11-19)
+## OMC's Documenten endpoint for the Berichtenbox (MOBB) scenario (integration team, 2026-11-19)
 
 OMC downloads a bericht's bijlagen (the PDF of a brief) from the Documenten API at
 `omc.settings.zgw.endpoint.documenten` (`ZGW_ENDPOINT_DOCUMENTEN`, notifynl-omc-nodep 0.17.8: "MOBB fetches real
-attachment content from here"). The podiumd chart sets no default, and no environment sets it (minikube, kees00,
+attachment content from here"). The podiumd chart sets no default, and no environment sets it (minikube, podiumd-infra (QA),
 every ExternalsPodiumD gemeente at 8fb69ad). OMC then logs "0 usable attachment(s)" and offers the bericht to the
 Berichtenbox without its PDF. podiumd-tests `test_berichtenbox_bericht_is_offered_to_the_berichtenbox` (IN-3532 item 1)
 fails on it on minikube.
@@ -39,7 +39,7 @@ fails on it on minikube.
 
 Tell podiumd-tests the PR; it reruns the IN-3532 tests on minikube once podiumd-minikube deploys it.
 
-## Automatic failover for redis-ha (podiumd-chart-24; Kees, 2026-11-23)
+## Automatic failover for redis-ha (podiumd-chart-24; integration team, 2026-11-23)
 
 Gemeenten still report admin 500s and 504s on the Maykin apps (IN-2869, IN-3210: Objecten `/admin/login/`, Taiga issue
 611). PRs #634 and #681 shortened the window; redis-ha still promotes no replica, so Redis is down until the old
@@ -69,21 +69,21 @@ Requirements:
    state the expected outage per failure (pod, node, partition).
 10. Visible: each master change shows in a log line or metric (which pod, when).
 
-Verification by podiumd-tests (tier chaos; minikube has one node, so node tests run on kees00):
+Verification by podiumd-tests (tier chaos; minikube has one node, so node tests run on podiumd-infra (QA)):
 
 - `test_redis_ha_master_recovers_when_the_master_pod_is_deleted` changes to expect a takeover: a replica (not the
   recreated pod) is master behind `redis-ha-master` within 30 s and holds the key; sampled every second, never two
   endpoints and never an endpoint that reports `role:slave`; the old pod rejoins as a replica.
-- New: the master's node is drained (kees00): takeover within 30 s.
+- New: the master's node is drained (podiumd-infra (QA)): takeover within 30 s.
 - New: the master pod and one sentinel are deleted together: takeover within 30 s.
 - `test_continuiteit_opslag.py` (Redis master restart under load): the apps' outage stays under 30 s, no READONLY
   error count on the replicas afterwards and no app connection on them; `/admin/login/` of every Maykin app answers
   without 500 or 504 after the failover (the IN-3210 symptom).
 - Existing: `test_redis_ha_master_service_points_at_the_master` (#634) keeps passing.
 
-Tell podiumd-tests the PR; it runs these tests on minikube and kees00 before the merge.
+Tell podiumd-tests the PR; it runs these tests on minikube and podiumd-infra (QA) before the merge.
 
-## Worker liveness probes that kill working Celery workers after a Redis restart (maykin-common-1; Kees, 2026-11-23)
+## Worker liveness probes that kill working Celery workers after a Redis restart (maykin-common-1; integration team, 2026-11-23)
 
 maykin-common's `EventLoopProbe` (0.22.0; 0.23.0 has the same code) touches the event-loop liveness file from a timer
 entry of the Celery worker. When the worker loses its broker connection, Celery's `Consumer.on_close` calls
@@ -93,7 +93,7 @@ them 3 to 6 minutes after every Redis restart or failover. Seen on minikube 2026
 workers of Open Zaak, Open Klant, Open VTB and Open Inwoner. Objecten and Open Notificaties use `celery inspect ...
 active` and are not affected. Details: podiumd-known-issues `issues/maykin-common-1-*.md`.
 
-Interim fix until maykin-common starts the probe again with the consumer (Kees reports upstream):
+Interim fix until maykin-common starts the probe again with the consumer (the integration team reports upstream):
 
 1. The liveness probes of `openzaak-worker`, `openklant-worker`, `openvtb-worker` and `openinwoner-worker` stop
    relying on the event-loop file, e.g. `maykin-common worker-health-check --skip-event-loop-liveness --no-skip-ping
@@ -106,9 +106,9 @@ the Redis restart) no longer lists these four workers.
 
 Tell podiumd-tests the PR; it runs the test on minikube.
 
-## Chart-rendered gateway routes with an admin allowlist (Kees, 2026-12-02)
+## Chart-rendered gateway routes with an admin allowlist (integration team, 2026-12-02)
 
-Every environment now runs NGINX Gateway Fabric (Gateway API) at the edge: the SSC estates, kees00 (podiumd-infra, `edge: ngf`;
+Every environment now runs NGINX Gateway Fabric (Gateway API) at the edge: the SSC estates, podiumd-infra (QA) (`edge: ngf`;
 Traefik is being phased out) and minikube. Each environment writes its own HTTPRoutes and its own IP allowlist for the
 admin paths (an NGF `SnippetsFilter` with `allow`/`deny`, ExtensionRef'd from an `/admin` rule). A list kept by hand per
 environment misses components; the chart is the only place that knows every component and its admin path.
@@ -140,11 +140,11 @@ Open points:
 - Route namespace: the chart's release namespace with the Gateway's `allowedRoutes` opened for it, or render into the
   edge namespace (needs RBAC there).
 - NGF snippets must be enabled (`nginxGateway.snippetsFilters.enable` or the NGF version's equivalent); minikube may not have it.
-- Source address (Kees, 2026-12-02): today the path is client -> Application Gateway/WAF -> NGF -> component, so NGF
+- Source address (integration team, 2026-12-02): today the path is client -> Application Gateway/WAF -> NGF -> component, so NGF
   sees the Application Gateway's address. The allowlist needs the client address it forwards (`X-Forwarded-For`), trusted
   only from the Application Gateway subnet (`real_ip_header` with `set_real_ip_from` limited to that subnet). The future
   path, not 4.11, puts Frank!Gateway between WAF and NGF: then trust only Frank!Gateway, or move the allowlist there.
 - Migration for environments that keep their own routes today: two routes for one hostname conflict; the upgrade guide
   needs a step that removes the environment's routes when `gateway.routes.enabled` is turned on.
 
-Tell podiumd-tests the PR; it checks the routes on minikube and kees00 once they deploy it.
+Tell podiumd-tests the PR; it checks the routes on minikube and podiumd-infra (QA) once they deploy it.
