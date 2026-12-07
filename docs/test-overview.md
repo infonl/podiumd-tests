@@ -13,11 +13,11 @@ component and integration, without and with the destructive tests; the test suit
 | --- | --- | --- | --- |
 | smoke | 250 | 48 | 12 |
 | component | 1152 | 645 | 101 |
-| integration | 318 | 173 | 60 |
+| integration | 319 | 174 | 60 |
 | perf | 80 | 9 | 0 |
 | **full tier** | **1596** | **798** | **130** |
-| **chaos tier** | **124** | **68** | **43** |
-| **test suite** | **1800** | **875** | **173** |
+| **chaos tier** | **125** | **69** | **43** |
+| **test suite** | **1801** | **876** | **173** |
 
 Unit tests (`unit_tests/`, functions): 1277. Perf endpoints (`perf/runs.py`): 32.
 
@@ -91,6 +91,7 @@ Unit tests (`unit_tests/`, functions): 1277. Perf endpoints (`perf/runs.py`): 32
 | integration | portaal_notificaties | 6 | 3 |
 | integration | portaal_openklant | 10 | 7 |
 | integration | portaal_samenwerken | 2 | 1 |
+| integration | portaal_taken | 1 | 1 |
 | integration | portaal_zaken | 36 | 16 |
 | integration | portaal_zichtbaarheid | 5 | 2 |
 | integration | productaanvraag | 11 | 10 |
@@ -120,7 +121,7 @@ The origin of each test's first source marker (`sources.ORIGINS`).
 | PI | 53 |
 | POO | 10 |
 | PZW | 46 |
-| PvD | 69 |
+| PvD | 70 |
 | TA | 266 |
 | ZAC | 10 |
 | draaiboek | 68 |

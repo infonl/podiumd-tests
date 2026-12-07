@@ -118,7 +118,7 @@ def test_objecttype_is_run_tagged_and_deleted_by_its_snippet(fake_http, monkeypa
 
 
 @pytest.mark.parametrize(("notes", "error"), [([], None), (["1 granted key(s) are no Objecten token"], "no Objecten")])
-def test_granted_objecttype_is_published_with_write_rights_for_the_tokens(monkeypatch, notes, error):
+def test_granted_objecttype_is_published_with_rights_for_the_tokens(monkeypatch, notes, error):
     ran = []
 
     def run(_kube, deployment, name, params):
@@ -133,12 +133,12 @@ def test_granted_objecttype_is_published_with_write_rights_for_the_tokens(monkey
         with pytest.raises(AssertionError, match=error):
             objecten_module.make_granted_objecttype(env, registry, {"type": "object"}, ["t1", "t2"])  # pyright: ignore[reportArgumentType]
         return
-    name = objecten_module.make_granted_objecttype(env, registry, {"type": "object"}, ["t1", "t2"])  # pyright: ignore[reportArgumentType]
+    name = objecten_module.make_granted_objecttype(env, registry, {"type": "object"}, ["t1", "t2"], ["r1"])  # pyright: ignore[reportArgumentType]
     assert name.startswith("ptest-2611111200abcd-objecttype-")
     params = ran[0][2]
     assert (ran[0][:2], params["grants"], params["schema"]) == (
         ("objecttypen-deploy", "objecttypen_published"),
-        {"t1": "read_and_write", "t2": "read_and_write"},
+        {"r1": "read_only", "t1": "read_and_write", "t2": "read_and_write"},
         {"type": "object"},
     )
     registry.cleanup()

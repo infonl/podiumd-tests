@@ -822,3 +822,4 @@ Steps of the flows above that no test follows; the work list for new tests.
 - [test_klacht_bezwaar.py](../tests/integration/test_klacht_bezwaar.py)
 - [test_mail.py](../tests/integration/test_mail.py)
 - [test_portaal_samenwerken.py](../tests/integration/test_portaal_samenwerken.py)
+- [test_portaal_taken.py](../tests/integration/test_portaal_taken.py)

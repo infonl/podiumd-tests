@@ -134,15 +134,20 @@ def make_objecttype(env: Environment, objecttypen: ApiClient, registry: Resource
 
 
 def make_granted_objecttype(
-    env: Environment, registry: ResourceRegistry, schema: Mapping[str, object], tokens: Sequence[str]
+    env: Environment,
+    registry: ResourceRegistry,
+    schema: Mapping[str, object],
+    tokens: Sequence[str],
+    readers: Sequence[str] = (),
 ) -> str:
     """Create a run-tagged objecttype with a published version 1 whose Objecten tokens may write it; its name.
 
-    Through Django: only there Open Object grants a token rights on an objecttype.
+    readers: Objecten tokens that may only read it. Through Django: only there Open Object grants a token rights on
+    an objecttype.
     """
     name = registry.tagged(f"objecttype-{secrets.token_hex(3)}")
     OBJECTTYPES.forget(env, registry, name)
-    grants = dict.fromkeys(tokens, "read_and_write")
+    grants = dict.fromkeys(readers, "read_only") | dict.fromkeys(tokens, "read_and_write")
     params: dict[str, object] = {"action": "apply", "name": name, "schema": dict(schema), "grants": grants}
     found = run_snippet(env.kube, env.deployment_for("objecttypen"), "objecttypen_published", params)
     notes = cast("dict[str, list[str]]", found).get("notes")

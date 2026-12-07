@@ -4,8 +4,8 @@ TA seed-oi-cms-pages.sh. CMS 4 with djangocms-versioning: a page is published th
 Version. An apphook with an app_config (ProfileApphook) answers 404 until a config with its
 namespace exists. A redirect page (redirect: a URL name, reverse_id) is a side navigation entry for
 a view of another page's apphook, as Open Inwoner's setup_configuration makes it. Actions: status,
-apply, remove. Params: action, pages ([{slug, title, apphook, namespace, template, home, plugin,
-redirect, reverse_id}]; the home page first, the others its children, all in the navigation; apply moves a page
+apply, remove. Params: action, pages ([{slug, title, apphook, namespace, template, home, plugin ({slot, type,
+fields}), redirect, reverse_id}]; the home page first, the others its children, all in the navigation; apply moves a page
 found elsewhere), author (email of the inactive user that creates the pages; Version.created_by needs a user and a
 fresh Open Inwoner has none; remove deletes the pages it authored), contact_email
 (KlantenSysteemConfig.register_contact_email when empty), record ({"app_configs": [[apphook, config pk]],
@@ -175,7 +175,7 @@ def _create(wanted, user, home):
         content = _contents(page).filter(language="nl").latest("pk")
         plugin = wanted["plugin"]
         placeholder = content.get_placeholders().get(slot=plugin["slot"])
-        api.add_plugin(placeholder, plugin["type"], "nl")
+        api.add_plugin(placeholder, plugin["type"], "nl", **plugin.get("fields", {}))
     _publish(page, user)
     return page
 
