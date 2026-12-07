@@ -22,7 +22,7 @@ Scenarios: test functions; Tests: the runs pytest collects.
 | A question asked in Open Inwoner reaches the KCC | `portaal-vragen` | 7 | 10 |
 | A zaak's status or document informs the inwoner through the portal and OMC | `portaal-notificaties` | 3 | 6 |
 | OMC informs the inwoner of a zaak through Notify | `omc-zaak` | 16 | 17 |
-| OMC delivers an Open VTB bericht to the Berichtenbox or by e-mail | `omc-bericht` | 9 | 11 |
+| OMC delivers an Open VTB bericht to the Berichtenbox or by e-mail | `omc-bericht` | 9 | 12 |
 | A contactverzoek registered in KISS reaches ITA | `kiss-contactverzoek` | 4 | 9 |
 | A klantcontact about a zaak, in Open Klant and through KISS | `kiss-zaak` | 3 | 3 |
 | KISS finds kennisartikelen, VAC's and websites | `kiss-zoeken` | 5 | 10 |
@@ -561,10 +561,10 @@ flowchart LR
 Steps, the scenario of `tests/integration/test_omc_bericht.py::test_published_bericht_reaches_the_berichtenbox_with_its_brief`:
 
 - Given an inwoner, and a bericht in Open VTB for MijnOverheid's Berichtenbox to the inwoner's BSN
-- And the bericht carries a brief in Open Zaak as bijlage
+- And the bericht carries one or three brieven in Open Zaak as bijlagen
 - When Open VTB publishes the bericht
 - Then Open Notificaties hands Open VTB's event to OMC
-- And OMC asks Notify to deliver the bericht's onderwerp, tekst, type and brief to the inwoner's Berichtenbox
+- And OMC asks Notify to deliver the bericht's onderwerp, tekst, type and every brief to the inwoner's Berichtenbox
 
 | Test | Checks | Tier | Known issue |
 | --- | --- | --- | --- |
@@ -575,7 +575,7 @@ Steps, the scenario of `tests/integration/test_omc_bericht.py::test_published_be
 | [test_omc_bericht.py::test_berichtenbox_failure_falls_back_to_a_letter](../tests/integration/test_omc_bericht.py) | Without e-mail address OMC prints the bijlage as the letter; its receipt becomes the second klantcontact. | full |  |
 | [test_omc_bericht.py::test_berichtenbox_failure_falls_back_to_the_email](../tests/integration/test_omc_bericht.py) | A failed Berichtenbox delivery makes OMC send the digitale post e-mail once; each outcome is a klantcontact. | full | omc-11 |
 | [test_omc_bericht.py::test_event_delivered_again_is_sent_once](../tests/integration/test_omc_bericht.py) | The same CloudEvent twice: 201 forwarded, then 202 already sent; one Berichtenbox request. | full |  |
-| [test_omc_bericht.py::test_published_bericht_reaches_the_berichtenbox_with_its_brief](../tests/integration/test_omc_bericht.py) | IN-3532 flow 1: OMC's Berichtenbox request carries the bericht's BSN, onderwerp, tekst, type and brief. | full |  |
+| [test_omc_bericht.py::test_published_bericht_reaches_the_berichtenbox_with_its_brief](../tests/integration/test_omc_bericht.py) | IN-3532 flow 1: OMC's Berichtenbox request carries the bericht's BSN, onderwerp, tekst, type and brieven. | full | omc-12 |
 | [test_omc_bericht.py::test_registered_bericht_needs_no_action](../tests/integration/test_omc_bericht.py) | bericht-geregistreerd: 202, no notification. | full |  |
 
 ## A contactverzoek registered in KISS reaches ITA

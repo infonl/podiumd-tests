@@ -13,13 +13,13 @@ component and integration, without and with the destructive tests; the test suit
 | --- | --- | --- | --- |
 | smoke | 250 | 48 | 12 |
 | component | 1147 | 643 | 101 |
-| integration | 309 | 172 | 58 |
+| integration | 310 | 172 | 59 |
 | perf | 80 | 9 | 0 |
-| **full tier** | **1583** | **795** | **128** |
+| **full tier** | **1584** | **795** | **129** |
 | **chaos tier** | **123** | **68** | **43** |
-| **test suite** | **1786** | **872** | **171** |
+| **test suite** | **1787** | **872** | **172** |
 
-Unit tests (`unit_tests/`, functions): 1270. Perf endpoints (`perf/runs.py`): 32.
+Unit tests (`unit_tests/`, functions): 1271. Perf endpoints (`perf/runs.py`): 32.
 
 ## Per area
 
@@ -86,7 +86,7 @@ Unit tests (`unit_tests/`, functions): 1270. Perf endpoints (`perf/runs.py`): 32
 | integration | mail | 9 | 2 |
 | integration | notificaties | 11 | 11 |
 | integration | omc | 5 | 5 |
-| integration | omc_bericht | 11 | 9 |
+| integration | omc_bericht | 12 | 9 |
 | integration | omc_scenarios | 12 | 11 |
 | integration | portaal_notificaties | 6 | 3 |
 | integration | portaal_openklant | 10 | 7 |
@@ -120,7 +120,7 @@ The origin of each test's first source marker (`sources.ORIGINS`).
 | PI | 53 |
 | POO | 10 |
 | PZW | 46 |
-| PvD | 46 |
+| PvD | 47 |
 | TA | 272 |
 | ZAC | 10 |
 | draaiboek | 68 |
@@ -150,6 +150,7 @@ Ids of infonl/podiumd-known-issues.
 | omc-3 | 1 |
 | omc-4 | 1 |
 | omc-11 | 1 |
+| omc-12 | 1 |
 | open-archiefbeheer-2 | 2 |
 | open-archiefbeheer-3 | 1 |
 | open-archiefbeheer-5 | 1 |

@@ -322,9 +322,16 @@ def test_publish_berichtenbox_bericht_attaches_the_brief_and_publishes(monkeypat
     assert (published.uuid, published.bsn, published.adres) == ("b1", "999990019", "a@example.invalid")
     args, kwargs = calls["make_bericht"]
     assert args[3] == "urn:nld:brp:bsn:999990019"
-    assert kwargs["bijlagen"] == [{"informatieObject": "urn:nld:oin:1:uuid:doc1", "omschrijving": "brief.pdf"}]
+    assert kwargs["bijlagen"] == [{"informatieObject": "urn:nld:oin:1:uuid:doc1", "omschrijving": "brief-1.pdf"}]
     assert "publicatiedatum" not in kwargs
     assert calls["publish_bericht"][0][1] == "b1"
+
+
+def test_publish_berichtenbox_bericht_names_each_brief(monkeypatch, env_factory):
+    chain, calls = berichtenbox_chain(monkeypatch, env_factory)
+    omc.publish_berichtenbox_bericht(chain, brieven=3)
+    _, kwargs = calls["make_bericht"]
+    assert [bijlage["omschrijving"] for bijlage in kwargs["bijlagen"]] == ["brief-1.pdf", "brief-2.pdf", "brief-3.pdf"]
 
 
 def test_publish_berichtenbox_bericht_without_partij_brief_or_publishing(monkeypatch, env_factory):

@@ -228,16 +228,30 @@ def outcomes(klantcontacten: list[OmcKlantcontact]) -> list[tuple[str, bool, boo
     "T01-T06: a pdf in the Documenten API and a bericht in the Berichten API; Open Notificaties delivers"
     " bericht-gepubliceerd to OMC's abonnement (T03a), and OMC offers the bericht with its pdf to the Berichtenbox.",
 )
+@pytest.mark.parametrize(
+    "brieven",
+    [
+        1,
+        pytest.param(
+            3,
+            marks=pytest.mark.xfail(
+                raises=DefectSymptomError,
+                reason="[omc-12] OMC 2.4.2 and 2.4.3 send at most 2 bijlagen of a bericht (MaxAttachments) and drop"
+                " the rest without a failed klantcontact; not yet reported upstream",
+            ),
+        ),
+    ],
+)
 @pytest.mark.scenario("""
     Given an inwoner, and a bericht in Open VTB for MijnOverheid's Berichtenbox to the inwoner's BSN
-    And the bericht carries a brief in Open Zaak as bijlage
+    And the bericht carries one or three brieven in Open Zaak as bijlagen
     When Open VTB publishes the bericht
     Then Open Notificaties hands Open VTB's event to OMC
-    And OMC asks Notify to deliver the bericht's onderwerp, tekst, type and brief to the inwoner's Berichtenbox
+    And OMC asks Notify to deliver the bericht's onderwerp, tekst, type and every brief to the inwoner's Berichtenbox
 """)
-def test_published_bericht_reaches_the_berichtenbox_with_its_brief(chain: BerichtenboxChain) -> None:
-    """IN-3532 flow 1: OMC's Berichtenbox request carries the bericht's BSN, onderwerp, tekst, type and brief."""
-    published = publish_berichtenbox_bericht(chain)
+def test_published_bericht_reaches_the_berichtenbox_with_its_brief(chain: BerichtenboxChain, brieven: int) -> None:
+    """IN-3532 flow 1: OMC's Berichtenbox request carries the bericht's BSN, onderwerp, tekst, type and brieven."""
+    published = publish_berichtenbox_bericht(chain, brieven=brieven)
     body = section(offered(chain, published), "body")
     attachments = entries(body.get("attachments"))
     bericht = published.bericht
@@ -247,7 +261,10 @@ def test_published_bericht_reaches_the_berichtenbox_with_its_brief(chain: Berich
         f"{bericht['berichtTekst']}{OMC_POSTFIX}",
         BERICHTENBOX_TYPE,
     )
-    assert [base64.b64decode(str(item.get("file"))).decode() for item in attachments] == [BRIEF]
+    names = [f"brief-{number}.pdf" for number in range(1, brieven + 1)]
+    with symptom():
+        assert [item.get("filename") for item in attachments] == names
+    assert [base64.b64decode(str(item.get("file"))).decode() for item in attachments] == [BRIEF for _ in names]
 
 
 @pytest.mark.requires("openklant", "openzaak", "opennotificaties")

@@ -174,13 +174,13 @@ class Published:
         return str(self.bericht["uuid"])
 
 
-def publish_berichtenbox_bericht(
-    chain: BerichtenboxChain, *, partij: bool = True, brief: bool = True, via_openvtb: bool = True
+def publish_berichtenbox_bericht(  # the bericht's variants
+    chain: BerichtenboxChain, *, partij: bool = True, brief: bool = True, brieven: int = 1, via_openvtb: bool = True
 ) -> Published:
-    """Create a Berichtenbox bericht with one bijlage to a new inwoner and publish it through Open VTB.
+    """Create a Berichtenbox bericht with bijlagen to a new inwoner and publish it through Open VTB.
 
     partij: the inwoner has a partij with an e-mail address beforehand; otherwise OMC creates the partij.
-    brief: the bijlage is BRIEF in Open Zaak; otherwise a document that does not exist.
+    brief: brieven bijlagen, each BRIEF in Open Zaak named brief-<n>.pdf; otherwise one document that does not exist.
     via_openvtb: Open VTB publishes it; otherwise its publicatiedatum is tomorrow and the caller sends the event.
     """
     registry, openklant = chain.registry, chain.openklant
@@ -190,18 +190,23 @@ def publish_berichtenbox_bericht(
     else:
         bsn = random_bsn()
         registry.add(f"partij of {bsn}", lambda: [delete_partij(openklant, url) for url in partijen_of(openklant, bsn)])
-    document_uuid, bronorganisatie = str(uuid.uuid4()), NO_ORGANISATIE
+    documents: list[tuple[str, str, str]] = [(NO_ORGANISATIE, str(uuid.uuid4()), "brief.pdf")]
     if brief:
-        pdf = {"bestandsnaam": "brief.pdf", "formaat": "application/pdf"}
-        document = make_document(chain.openzaak, registry, chain.parts.informatieobjecttype, BRIEF, **pdf)
-        document_uuid = str(document["url"]).rsplit("/", 1)[-1]
-        bronorganisatie = str(document["bronorganisatie"])
-    bijlage = {"informatieObject": f"urn:nld:oin:{bronorganisatie}:uuid:{document_uuid}", "omschrijving": "brief.pdf"}
+        documents = []
+        for number in range(1, brieven + 1):
+            pdf = {"bestandsnaam": f"brief-{number}.pdf", "formaat": "application/pdf"}
+            document = make_document(chain.openzaak, registry, chain.parts.informatieobjecttype, BRIEF, **pdf)
+            document_uuid = str(document["url"]).rsplit("/", 1)[-1]
+            documents.append((str(document["bronorganisatie"]), document_uuid, pdf["bestandsnaam"]))
+    bijlagen = [
+        {"informatieObject": f"urn:nld:oin:{bronorganisatie}:uuid:{document_uuid}", "omschrijving": naam}
+        for bronorganisatie, document_uuid, naam in documents
+    ]
     tomorrow = datetime.now(tz=UTC) + timedelta(days=1)
     later = {} if via_openvtb else {"publicatiedatum": tomorrow.isoformat()}
     ontvanger = f"urn:nld:brp:bsn:{bsn}"
     bericht = make_bericht(
-        chain.env, chain.berichten, registry, ontvanger, berichtenbox=True, bijlagen=[bijlage], **later
+        chain.env, chain.berichten, registry, ontvanger, berichtenbox=True, bijlagen=bijlagen, **later
     )
     clean_up_klantcontacten(openklant, registry, str(bericht["uuid"]))
     if via_openvtb:
