@@ -376,6 +376,8 @@ def test_booking_windows_cover_the_disruptive_bookings_that_ran():
         },
         {"from": "2026-12-02T17:00:00Z", "ended": None, "expired": False, "heartbeat": "x", "disruptive": True},
         {"from": "2026-12-02T11:00:00Z", "ended": "2026-12-02T10:00:00Z", "heartbeat": None, "disruptive": True},
+        {"from": "2026-12-02T15:00:00Z", "ended": "2026-12-02T15:20:00Z", "state": "done", "disruptive": True},
+        {"from": "2026-12-02T16:00:00Z", "ended": "2026-12-02T16:10:00Z", "state": "cancelled", "disruptive": True},
         {"from": "2026-12-02T12:00:00Z", "ended": "2026-12-02T13:00:00Z", "heartbeat": "x", "disruptive": False},
         {"from": "2026-12-02T14:00:00Z", "ended": "2026-12-02T13:00:00Z", "heartbeat": "x", "disruptive": True},
     ]
@@ -384,6 +386,7 @@ def test_booking_windows_cover_the_disruptive_bookings_that_ran():
         window("2026-12-02T09:40:00+00:00", "2026-12-02T09:50:00+00:00"),
         window("2026-12-02T10:00:00+00:00", "2026-12-02T10:20:00+00:00"),
         (datetime(2026, 12, 2, 17, tzinfo=UTC), OPEN_END),
+        window("2026-12-02T15:00:00+00:00", "2026-12-02T15:20:00+00:00"),
     ]
 
 

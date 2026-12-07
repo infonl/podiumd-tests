@@ -583,10 +583,14 @@ OPEN_END = datetime.max.replace(tzinfo=UTC)
 def booking_windows(bookings: Sequence[JsonObject]) -> list[tuple[datetime, datetime]]:
     """Return (start, end) of each disruptive booking that ran: to its close, last heartbeat when it expired, or open.
 
-    A booking without a heartbeat never started.
+    A booking ran when it has a heartbeat, or was closed by done: deploy agents close their bookings without starting.
     """
-    windows = [_window(booking) for booking in bookings if booking.get("disruptive") and booking.get("heartbeat")]
+    windows = [_window(booking) for booking in bookings if booking.get("disruptive") and _has_run(booking)]
     return [(start, end) for start, end in windows if end > start]
+
+
+def _has_run(booking: JsonObject) -> bool:
+    return bool(booking.get("heartbeat")) or booking.get("state") == "done"
 
 
 def _window(booking: JsonObject) -> tuple[datetime, datetime]:
