@@ -355,6 +355,12 @@ KNOWN_ERRORS = (
         while_disrupted=True,
     ),
     KnownError(
+        r'(relation|column) \\?"[\w.]+\\?" (of relation \\?"[\w.]+\\?" )?already exists'
+        r'|duplicate key value violates unique constraint \\?"pg_type_typname_nsp_index',
+        "[podiumd-chart-66] two web pods run the migrations of a fresh install at once",
+        while_disrupted=True,
+    ),
+    KnownError(
         r"^psql:/work/setup\.sql:\d+: ERROR:  query returned no rows|UTC \[\d+\] ERROR:  query returned no rows",
         "ensure-podiumd-admin-user before Keycloak created its realm",
         while_disrupted=True,
