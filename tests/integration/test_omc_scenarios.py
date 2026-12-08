@@ -1,7 +1,8 @@
 """OMC's scenarios beyond the zaak status: besluit genomen and taak toegewezen, and when OMC sends nothing.
 
 Each notification goes straight to OMC's Events/Listen, shaped as Open Notificaties delivers it: OMC's abonnement
-covers kanaal zaken only. OMC answers with its outcome: 202 when it sent, 206 when it stopped, with the reason.
+covers kanaal zaken only. OMC answers with its outcome: 201 when it sent (202 before OMC 2.4.2), 206 when it stopped,
+with the reason.
 A case that needs an OMC setting the environment does not have skips and names the setting.
 """
 
@@ -34,6 +35,7 @@ from podiumd_tests.omc import listen
 from podiumd_tests.omc import make_inwoner_zaak
 from podiumd_tests.omc import notify_bodies
 from podiumd_tests.omc import notify_request
+from podiumd_tests.omc import sent_status
 from podiumd_tests.omc import setting_skip
 from podiumd_tests.omc import zaak_notificatie
 from podiumd_tests.seed.catalogi import ZaaktypeTypes
@@ -288,7 +290,7 @@ def test_besluit_becomes_a_bericht_for_the_initiator(
         f"OMC's bericht about {notification['hoofdObject']}",
         lambda: [objecten.delete(str(bericht["url"])) for bericht in objecten.list("objects", stored)],
     )
-    expect_outcome(listen(http, podiumd_env, notification), HTTPStatus.ACCEPTED, SENT)
+    expect_outcome(listen(http, podiumd_env, notification), sent_status(podiumd_env), SENT)
     template = podiumd_env.variable("omc", "NOTIFY_TEMPLATEID_DECISIONMADE")
     berichten = [section(section(bericht, "record"), "data") for bericht in objecten.list("objects", stored)]
     assert [bericht.get("onderwerp") for bericht in berichten] == [f"ptest preview {template}"]
@@ -391,7 +393,7 @@ def test_taak_is_mailed_to_the_inwoner(
     zaak, bsn = make_inwoner_zaak(openzaak, openklant, registry, parts, adres)
     make_status(openzaak, zaak, str(parts.statustypen[0]["url"]))
     notification = make_taak(objecten, registry, taak_objecttype, zaak, "open", bsn)
-    expect_outcome(listen(http, podiumd_env, notification), HTTPStatus.ACCEPTED, SENT)
+    expect_outcome(listen(http, podiumd_env, notification), sent_status(podiumd_env), SENT)
     notify_request(podiumd_env, EMAIL, adres, TAAK_MAIL)
 
 

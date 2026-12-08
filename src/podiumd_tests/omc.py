@@ -44,6 +44,7 @@ from podiumd_tests.seed.openzaak import make_document
 from podiumd_tests.seed.openzaak import make_rol
 from podiumd_tests.seed.openzaak import make_zaak
 from podiumd_tests.wait import wait_until
+from podiumd_tests.workloads import is_older_than
 from podiumd_tests.zac import notificatie
 
 if TYPE_CHECKING:
@@ -85,6 +86,8 @@ OMC_READS_NEW_OPENVTB = (2, 3, 2)
 OMC_REQUEST_SCOPED_QUERIES = (2, 4, 1)
 # The first OMC that reads Logius' reason: no failed Berichtenbox klantcontact without abonnement (omc-11).
 OMC_READS_LOGIUS_REASON = (2, 4, 3)
+# The first OMC that answers 201 when it sent something and 202 when it sent nothing new (OMC #277).
+OMC_ANSWERS_CREATED_WHEN_SENT = (2, 4, 2)
 # xdist_group of the tests that make OMC process notifications: older OMCs mix up concurrent ones (omc-8).
 OMC_LISTEN = "omc-listen"
 
@@ -386,6 +389,11 @@ def listen(http: requests.Session, env: Environment, body: object, issued: float
 def listen_answers(env: Environment, resource_url: str) -> list[int | None]:
     """Return OMC's HTTP statuses to Open Notificaties' deliveries of the notification about resource_url."""
     return delivery_statuses(env, LISTEN_PATH, resource_url=resource_url)
+
+
+def sent_status(env: Environment) -> HTTPStatus:
+    """Return OMC's answer to a notification it sent something for."""
+    return HTTPStatus.ACCEPTED if is_older_than(env, "omc", OMC_ANSWERS_CREATED_WHEN_SENT) else HTTPStatus.CREATED
 
 
 def expect_outcome(response: requests.Response, status: int, reason: str) -> None:
