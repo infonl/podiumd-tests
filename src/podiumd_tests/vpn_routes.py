@@ -16,6 +16,10 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 from urllib.parse import urlsplit
 
+from podiumd_tests.json_data import entries
+from podiumd_tests.json_data import section
+from podiumd_tests.kube import Kube
+from podiumd_tests.kube import KubeError
 from podiumd_tests.kube import cluster_service
 from podiumd_tests.process import ProcessError
 from podiumd_tests.process import run_checked
@@ -89,6 +93,37 @@ def route_targets(
     return {address: targets[address] for address in ordered}, problems
 
 
+def _allowed_networks(filter_object: dict[str, object]) -> list[ipaddress.IPv4Network]:
+    """Return the public IPv4 networks of the `allow` lines of an NGF SnippetsFilter."""
+    snippets = entries(section(filter_object, "spec").get("snippets"))
+    lines = [line.split() for snippet in snippets for line in str(snippet.get("value", "")).splitlines()]
+    allowed = [row[1].rstrip(";") for row in lines if row[:1] == ["allow"]]
+    networks = [ipaddress.ip_network(network, strict=False) for network in allowed]
+    return [network for network in networks if isinstance(network, ipaddress.IPv4Network) and network.is_global]
+
+
+def _snippets_filters(profile: Profile, runner: Runner) -> list[dict[str, object]]:
+    """Return the cluster's NGF SnippetsFilters; none where the cluster cannot be read."""
+    try:
+        return Kube(profile.kube.context, profile.kube.namespace, runner).items(
+            "snippetsfilters.gateway.nginx.org", all_namespaces=True
+        )
+    except KubeError:
+        return []
+
+
+def admitted_addresses(profiles: list[Profile], runner: Runner = run_process) -> list[str]:
+    """Return one IPv4 address per public network on the profiles' admin IP allowlists; none where unreadable."""
+    networks: set[ipaddress.IPv4Network] = set()
+    for profile in profiles:
+        name = profile.settings.get("admin_allowlist_filter")
+        if profile.estate == "minikube" or not name:
+            continue
+        found = [each for each in _snippets_filters(profile, runner) if section(each, "metadata").get("name") == name]
+        networks.update(network for each in found for network in _allowed_networks(each))
+    return [str(network.network_address) for network in sorted(networks)]
+
+
 def _linux_devices(output: str) -> list[str]:
     """Return the devices of `ip -o -4 addr show`: each line is one IPv4 address of a device."""
     return [row[1] for row in map(str.split, output.splitlines()) if len(row) > 1]
@@ -142,22 +177,35 @@ def route_tool(system: str | None = None) -> RouteTool:
     return MACOS if (system or platform.system()) == "Darwin" else LINUX
 
 
-def tun_device(runner: Runner = run_process, tool: RouteTool = LINUX) -> str:
-    """Return the VPN's device: the only tun device with an IPv4 address."""
+def route_device(runner: Runner, address: str, tool: RouteTool = LINUX) -> str:
+    """Return the device the address goes through; empty when the route names none."""
+    route = run_checked(runner, [*tool.route_get, address], 10).split()
+    if tool.device_word not in route[:-1]:
+        return ""
+    return route[route.index(tool.device_word) + 1]
+
+
+def tun_device(runner: Runner = run_process, tool: RouteTool = LINUX, admitted: list[str] | None = None) -> str:
+    """Return the VPN's device: the tun device with an IPv4 address; of several, the one routing the admitted addresses.
+
+    The allowlists admit the VPN's egress, and a VPN pushes the routes to its own networks.
+    """
     command = list(tool.addresses)
     names = tool.devices(run_checked(runner, command, 10))
     devices = sorted({name for name in names if name.startswith(tool.prefix)})
+    if len(devices) > 1 and admitted:
+        routing = {route_device(runner, address, tool) for address in admitted}
+        devices = [device for device in devices if device in routing] or devices
     if len(devices) != 1:
-        found = ", ".join(devices) or "none"
-        msg = f"expected one {tool.prefix} device with an IPv4 address, found {found}: is the VPN up?"
+        fix = "pass --device" if devices else "is the VPN up?"
+        msg = f"expected one {tool.prefix} device with an IPv4 address, found {', '.join(devices) or 'none'}: {fix}"
         raise ProcessError(command, msg)
     return devices[0]
 
 
 def is_routed(runner: Runner, address: str, device: str, tool: RouteTool = LINUX) -> bool:
     """Whether the address already goes through the device."""
-    route = run_checked(runner, [*tool.route_get, address], 10).split()
-    return tool.device_word in route and route[route.index(tool.device_word) + 1] == device
+    return route_device(runner, address, tool) == device
 
 
 def route_commands(

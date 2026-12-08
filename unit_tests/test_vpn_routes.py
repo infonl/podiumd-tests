@@ -1,5 +1,7 @@
 """Unit tests for the routes through the VPN."""
 
+import json
+
 import pytest
 
 from podiumd_tests import cli
@@ -56,6 +58,44 @@ def test_tun_device_refuses_none(fake_runner):
     fake_runner.answers["addr show"] = (0, "1: lo inet 127.0.0.1/8\n")
     with pytest.raises(ProcessError, match="found none: is the VPN up"):
         vpn_routes.tun_device(fake_runner)
+
+
+TWO_TUNS = "9: tun0 inet 172.28.10.66/26\n10: tun1 inet 10.101.33.4/25\n"
+
+
+def test_tun_device_of_several_is_the_one_routing_the_admitted_addresses(fake_runner):
+    fake_runner.answers["addr show"] = (0, TWO_TUNS)
+    fake_runner.answers["route get 80.0.0.0"] = (0, "80.0.0.0 via 10.101.33.1 dev tun1 src 10.101.33.4\n")
+    assert vpn_routes.tun_device(fake_runner, admitted=["80.0.0.0"]) == "tun1"
+
+
+def test_tun_device_refuses_several_that_no_admitted_address_tells_apart(fake_runner):
+    fake_runner.answers["addr show"] = (0, TWO_TUNS)
+    fake_runner.answers["route get 80.0.0.0"] = (0, "80.0.0.0 via 192.168.0.1 dev wlp1s0 src 192.168.0.143\n")
+    with pytest.raises(ProcessError, match="found tun0, tun1: pass --device"):
+        vpn_routes.tun_device(fake_runner, admitted=["80.0.0.0"])
+
+
+ALLOWLIST = {
+    "metadata": {"name": "keycloak-admin-allowlist"},
+    "spec": {
+        "snippets": [{"value": "# office:\nallow 80.0.0.7/32;\nallow 10.244.0.0/16;\nallow ::1/128;\ndeny all;\n"}]
+    },
+}
+
+
+def test_admitted_addresses_are_the_public_ipv4_networks_of_the_allowlist(profile_factory, fake_runner):
+    fake_runner.answers["get snippetsfilters"] = (0, json.dumps({"items": [ALLOWLIST, {"metadata": {"name": "x"}}]}))
+    edge = profile_factory(settings={"admin_allowlist_filter": "keycloak-admin-allowlist"})
+    local = profile_factory(estate="minikube", settings={"admin_allowlist_filter": "keycloak-admin-allowlist"})
+    assert vpn_routes.admitted_addresses([edge, local, profile_factory()], fake_runner) == ["80.0.0.7"]
+    assert len(fake_runner.calls) == 1
+
+
+def test_admitted_addresses_skip_an_unreadable_cluster(profile_factory, fake_runner):
+    fake_runner.answers["get snippetsfilters"] = (1, "Unable to connect to the server")
+    edge = profile_factory(settings={"admin_allowlist_filter": "f"})
+    assert vpn_routes.admitted_addresses([edge], fake_runner) == []
 
 
 def test_route_commands_skip_addresses_already_through_the_device(fake_runner):

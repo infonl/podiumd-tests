@@ -157,7 +157,7 @@ def cmd_env_routes(args: argparse.Namespace) -> int:
     profiles = [config.load_profile(name, envs_dir) for name in args.env or config.list_profiles(envs_dir)]
     tool = vpn_routes.route_tool()
     try:
-        device = args.device or vpn_routes.tun_device(tool=tool)
+        device = args.device or vpn_routes.tun_device(tool=tool, admitted=vpn_routes.admitted_addresses(profiles))
     except ProcessError as exc:
         print(exc, file=sys.stderr)
         return EXIT_CONFIG
@@ -682,7 +682,10 @@ def _add_profile_commands(add_parser: _AddParser) -> None:
         "routes", help="print the route commands (Linux, macOS) for the VPN-only addresses; pipe to sudo sh"
     )
     routes.add_argument("--env", action="append", help="only this profile (repeatable; default: all)")
-    routes.add_argument("--device", help="VPN device (default: the only tun or utun device with an IPv4 address)")
+    routes.add_argument(
+        "--device",
+        help="VPN device (default: the tun or utun device with an IPv4 address that routes the admin allowlist)",
+    )
     routes.set_defaults(func=cmd_env_routes)
 
 
