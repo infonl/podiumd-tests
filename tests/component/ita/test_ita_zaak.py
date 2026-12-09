@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING
 import pytest
 
 from podiumd_tests.bootstrap.steps import ITA_GROEP
+from podiumd_tests.defects import symptom
 from podiumd_tests.ita import add_notitie
 from podiumd_tests.ita import answer_body
 from podiumd_tests.ita import assign_to_me
@@ -29,6 +30,7 @@ from podiumd_tests.seed.openklant import make_actor
 from podiumd_tests.seed.openklant import make_onderwerpobject
 from podiumd_tests.seed.openzaak import make_zaak
 from podiumd_tests.sources import regressietestscript
+from podiumd_tests.workloads import expect_defect
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -204,12 +206,25 @@ def test_logboek_lists_each_action(  # fixtures
     ]
 
 
+# ITA 3.5.0 requires a login for koppel-zaak (ITA#635).
+KOPPEL_ZAAK_NEEDS_LOGIN = (3, 5, 0)
+
+
+@pytest.fixture(name="anonymous_koppel_before_3_5_0")
+def fixture_anonymous_koppel_before_3_5_0(request: pytest.FixtureRequest, podiumd_env: Environment) -> None:
+    """Expect ITA before 3.5.0 to link a zaak without a login."""
+    expect_defect(
+        request,
+        podiumd_env,
+        "ita",
+        lambda version: version < KOPPEL_ZAAK_NEEDS_LOGIN,
+        reason="[ita-3] ITA before 3.5.0 marks koppel-zaak [AllowAnonymous]: without a login it links the zaak and "
+        "returns the zaak and the klantcontact; ITA#635, fixed in 3.5.0",
+    )
+
+
 @pytest.mark.provokes_errors("ita")
-@pytest.mark.xfail(
-    strict=True,
-    reason="[ita-3] ITA 3.3.4 marks koppel-zaak [AllowAnonymous]: without a login it links the zaak and returns the "
-    "zaak and the klantcontact; not reported upstream",
-)
+@pytest.mark.usefixtures("anonymous_koppel_before_3_5_0")
 @pytest.mark.source("podiumd-tests", "ITA's API refuses every call without a login, as its fallback policy intends.")
 @pytest.mark.scenario("""
     Given a contactverzoek and a zaak
@@ -229,5 +244,6 @@ def test_koppel_zaak_needs_a_login(  # fixtures
     """koppel-zaak without a session cookie answers 401 and links nothing."""
     zaak = make_zaak(openzaak, registry, parts.zaaktype)
     anonymous = koppel_zaak(podiumd_env.session(), urls["ita"], internetaak, str(zaak["identificatie"]))
-    assert _zaken_of(openklant, internetaak) == [], f"ITA linked the zaak without a login ({anonymous.status_code})"
-    expect_status(anonymous, HTTPStatus.UNAUTHORIZED)
+    with symptom():
+        assert _zaken_of(openklant, internetaak) == [], f"ITA linked the zaak without a login ({anonymous.status_code})"
+        expect_status(anonymous, HTTPStatus.UNAUTHORIZED)
