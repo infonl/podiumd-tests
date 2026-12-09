@@ -176,10 +176,8 @@ podiumd-known-issues `issues/<id>-*.md`. The design is yours.
    `preStop` wait until the pod is out of the endpoints (e.g. `sleep 10`) and a `terminationGracePeriodSeconds` above
    it plus the longest request; set it in the podiumd chart where a sub-chart has no `lifecycle` value. Check whether
    uWSGI finishes requests in progress on SIGTERM.
-2. podiumd-chart-44 (Medium): Open Notificaties has no abonnement on kanaal `autorisaties`, so it does not hear of
-   changed autorisaties (its view-config check fails on minikube and podiumd-infra (QA)). The estates that set the
-   abonnement by hand get it refused by Open Notificaties' own callback (403, externalspodiumd-6); find that cause
-   first, or the chart's abonnement fails the same way.
+2. podiumd-chart-44 (Medium): dropped. #728 and #797 document the abonnement on kanaal `autorisaties` and guard it
+   with `auth_type: zgw`; the chart cannot add it (#797), so each environment adds it.
 3. podiumd-chart-48 (Low): readiness probes for the nginx Deployments of the Maykin apps and ZAC, liveness and
    readiness for the office converter (Gotenberg `GET /health`) (COMP014.2).
 4. podiumd-chart-61 (Low): monitoring-logging defines the Grafana provider `frankgateway-alerts` by default without
@@ -189,6 +187,5 @@ podiumd-known-issues `issues/<id>-*.md`. The design is yours.
    optional extra redirect URI for environments that still route the old host.
 6. SD-10 (rest) above: the Elasticsearch image of Open Inwoner by digest, after the release-tooling PR.
 
-Verification by podiumd-tests: 1 with the rolling-restart test on minikube and podiumd-infra (QA); 2 with
-`test_view_config_checks_pass[opennotificaties]`; 3 with `podiumd-tests standards`; 4 with the log check; 5 with an
+Verification by podiumd-tests: 1 with the rolling-restart test on minikube and podiumd-infra (QA); 3 with `podiumd-tests standards`; 4 with the log check; 5 with an
 admin login on the old host. Tell podiumd-tests each PR.
