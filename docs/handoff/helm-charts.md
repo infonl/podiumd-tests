@@ -166,3 +166,29 @@ inside `request.headers`): with `SensitiveProperties__0=X-API-KEY` the line show
 
 Tell podiumd-tests the PR; until it is deployed, the test compares only the protocollering headers and never prints
 the others.
+
+## Chart fixes for open known issues (integration team, 2026-12-09)
+
+Each is still open on `feature/podiumd-4.11.0` (checked 2026-12-09). Details, measurements and suggested fixes are in
+podiumd-known-issues `issues/<id>-*.md`. The design is yours.
+
+1. podiumd-chart-56 (Medium): the Maykin apps answer 502 during a rolling restart. Give the app containers a
+   `preStop` wait until the pod is out of the endpoints (e.g. `sleep 10`) and a `terminationGracePeriodSeconds` above
+   it plus the longest request; set it in the podiumd chart where a sub-chart has no `lifecycle` value. Check whether
+   uWSGI finishes requests in progress on SIGTERM.
+2. podiumd-chart-44 (Medium): Open Notificaties has no abonnement on kanaal `autorisaties`, so it does not hear of
+   changed autorisaties (its view-config check fails on minikube and podiumd-infra (QA)). The estates that set the
+   abonnement by hand get it refused by Open Notificaties' own callback (403, externalspodiumd-6); find that cause
+   first, or the chart's abonnement fails the same way.
+3. podiumd-chart-48 (Low): readiness probes for the nginx Deployments of the Maykin apps and ZAC, liveness and
+   readiness for the office converter (Gotenberg `GET /health`) (COMP014.2).
+4. podiumd-chart-61 (Low): monitoring-logging defines the Grafana provider `frankgateway-alerts` by default without
+   its ConfigMap; Grafana logs "Cannot read directory" every scan. Render the provider only with the ConfigMap.
+5. podiumd-chart-5 (Medium): the admin login on the old objecttypen hostname gets 400 from Keycloak (client
+   `objecten` lacks that `redirect_uri`). Either the upgrade guide says admins log in on the objecten hostname, or an
+   optional extra redirect URI for environments that still route the old host.
+6. SD-10 (rest) above: the Elasticsearch image of Open Inwoner by digest, after the release-tooling PR.
+
+Verification by podiumd-tests: 1 with the rolling-restart test on minikube and podiumd-infra (QA); 2 with
+`test_view_config_checks_pass[opennotificaties]`; 3 with `podiumd-tests standards`; 4 with the log check; 5 with an
+admin login on the old host. Tell podiumd-tests each PR.
