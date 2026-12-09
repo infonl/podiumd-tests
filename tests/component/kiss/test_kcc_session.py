@@ -122,17 +122,31 @@ def test_kennisbank_user_may_only_search(
     "TA regression/100-kiss-frontend-basis.spec.ts",
     "Checks KISS's frontend and the BFF routes a KCC employee meets, such as /api/me, without a login.",
 )
+@pytest.mark.source(
+    "external Dimpact-Samenwerking/testscripts 113-kiss-kcc-login-flow.spec.ts",
+    "KISS's search pages open only during a contactmoment; opened directly, KISS sends the medewerker back to /.",
+)
 @pytest.mark.scenario("""
     Given the KCC medewerker is logged in to KISS
     When the medewerker opens KISS's home page
     Then the page shows the Zoeken button and the Uitloggen link
+    When the medewerker starts a new contactmoment
+    Then KISS's menu opens the pages Personen, Bedrijven, Zaken and Contactverzoeken
 """)
 @pytest.mark.usefixtures("kiss")  # logs the page in
 def test_kiss_renders_for_the_kcc_user(page: Page, urls: dict[str, str]) -> None:
-    """After the login KISS's single-page app renders its search and navigation (TA smoke 06, reg-100)."""
+    """KISS renders its search and navigation, and during a contactmoment each search page of its menu."""
     page.goto(f"{urls['kiss']}/")
     expect(page.get_by_role("banner").get_by_role("button", name="Zoeken")).to_be_visible()
     expect(page.get_by_role("link", name="Uitloggen")).to_be_visible()
+    page.get_by_role("button", name="Nieuw contactmoment").click()
+    menu = page.get_by_role("banner").get_by_role("navigation")
+    # A new contactmoment opens Personen, whose link then takes no click.
+    for name in ("Personen", "Bedrijven", "Zaken", "Contactverzoeken"):
+        if name != "Personen":
+            menu.get_by_role("link", name=name, exact=True).click()
+        expect(page).to_have_url(f"{urls['kiss']}/{name.lower()}")
+        expect(page.get_by_role("main").get_by_role("heading", name=name, level=1)).to_be_visible()
 
 
 @pytest.mark.xfail(

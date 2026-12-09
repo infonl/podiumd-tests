@@ -122,10 +122,10 @@ The origin of each test's first source marker (`sources.ORIGINS`).
 | POO | 10 |
 | PZW | 46 |
 | PvD | 70 |
-| TA | 265 |
+| TA | 264 |
 | ZAC | 10 |
 | draaiboek | 68 |
-| external | 218 |
+| external | 219 |
 | hosting | 40 |
 | podiumd-tests | 525 |
 | upstream | 272 |
