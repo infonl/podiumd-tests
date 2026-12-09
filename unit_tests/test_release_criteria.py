@@ -120,9 +120,11 @@ def test_priority_maps_the_severity_and_lowers_a_mitigated_issue(severity, secti
 
 
 def test_issue_file_sets_the_priority_and_a_workaround(known_issues):
-    text = "<!-- repo: r; status: s; mtp: Midden -->\n\n# title two\n\n## Fix or workaround\n\nby hand\n"
+    text = "<!--\nstate: needs-triage\nmtp: Midden\n-->\n\n# title two\n\n## Fix or workaround\n\nby hand\n"
     (known_issues / "issues" / "x-3-a.md").write_text(text, encoding="utf-8")
-    text = "<!-- status: s -->\n# title three\n## Workaround\n\n## No workaround from the deployment\n\nnone\n"
+    text = (
+        "<!--\nstate: needs-triage\n-->\n# title three\n## Workaround\n\n## No workaround from the deployment\n\nnone\n"
+    )
     (known_issues / "issues" / "y-1-a.md").write_text(text, encoding="utf-8")
     issues = read_index(known_issues).issues
     assert (issues["x-3"].mtp, issues["x-3"].priority) == ("Midden", "Midden")
@@ -134,7 +136,7 @@ def test_issue_file_sets_the_priority_and_a_workaround(known_issues):
 
 
 def test_issue_file_refuses_an_unknown_mtp(known_issues):
-    (known_issues / "issues" / "x-3-a.md").write_text("<!-- mtp: Hoogst -->\n", encoding="utf-8")
+    (known_issues / "issues" / "x-3-a.md").write_text("<!--\nmtp: Hoogst\n-->\n", encoding="utf-8")
     with pytest.raises(ValueError, match="mtp Hoogst is none of Blokkerend, Hoog, Midden, Laag"):
         read_index(known_issues)
 

@@ -43,8 +43,8 @@ ISSUE_LINK = re.compile(r"\((issues/[^)]+\.md)\)")
 LINK_TEXT = re.compile(r"\[([^\]]*)\]\([^)]*\)")
 # Index columns: Severity, Issue, Component, What, Fix or next step, Last check, Source.
 COLUMNS = 7
-# The field of an issue file's line-1 comment that sets the priority in place of the map.
-MTP = re.compile(r"(?:<!--|;)\s*mtp:\s*([^;\s]+)")
+# The key of an issue file's header block that sets the priority in place of the map.
+MTP = re.compile(r"^mtp:\s*(\S+)")
 # An issue file's heading of a workaround section.
 WORKAROUND = re.compile(r"^##+\s+(?:fix or )?workaround\b", re.IGNORECASE)
 MEETS = "meets"
@@ -163,7 +163,8 @@ def _issue_file(root: Path, issue_cell: str) -> tuple[str, str, bool]:
         return "", "", False
     lines = path.read_text(encoding="utf-8").splitlines() or [""]
     title = next((line.removeprefix("# ") for line in lines if line.startswith("# ")), "")
-    found = MTP.search(lines[0])
+    header = itertools.takewhile(lambda line: line.strip() != "-->", lines)
+    found = next(filter(None, map(MTP.match, header)), None)
     mtp = found.group(1) if found else ""
     if mtp and mtp not in PRIORITIES:
         msg = f"{path}: mtp {mtp} is none of {', '.join(PRIORITIES)}"
