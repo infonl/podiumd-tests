@@ -38,6 +38,7 @@ from podiumd_tests.openinwoner import follow_verification_link
 from podiumd_tests.openinwoner import forget_inwoner
 from podiumd_tests.openinwoner import portal_login
 from podiumd_tests.openinwoner import portal_login_url
+from podiumd_tests.openinwoner import portal_logout
 from podiumd_tests.openinwoner import set_config_fields
 from podiumd_tests.openinwoner import sidenav_items
 from podiumd_tests.seed.openklant import partijen_of
@@ -108,6 +109,10 @@ def test_login_through_the_keycloak_mock_starts_a_session(
 
 
 @pytest.mark.source(
+    "external Dimpact-Samenwerking/testscripts 84-portaal-ingelogd-sessie.spec.ts",
+    "Open Inwoner 2.3 and later log out through the confirm page /accounts/logout-confirm/ with Nu uitloggen.",
+)
+@pytest.mark.source(
     "TA regression/84-portaal-ingelogd-sessie.spec.ts",
     "After a DigiD login the session opens Mijn zaken, and logging out ends it.",
 )
@@ -115,16 +120,17 @@ def test_login_through_the_keycloak_mock_starts_a_session(
     Given an inwoner logged in with DigiD
     When the inwoner opens Mijn zaken
     Then Mijn zaken is shown
-    When the inwoner logs out and opens Mijn zaken again
+    When the inwoner chooses Uitloggen in the user menu and Nu uitloggen on the confirm page
+    And opens Mijn zaken again
     Then the portal asks for a login
 """)
 def test_logout_ends_the_session(page: Page, podiumd_env: Environment, need_bootstrap: Callable[..., None]) -> None:
-    """Logged in, Mijn zaken opens; after logging out it asks for a login again (TA reg-84)."""
+    """Logged in, Mijn zaken opens; after Uitloggen in the user menu it asks for a login again (TA reg-84)."""
     need_bootstrap(INWONER.name, "openinwoner-oidc-mock", "openinwoner-cms-pages")
     portal = podiumd_env.profile.urls["openinwoner"]
     portal_login(page, podiumd_env, "digid", INWONER, "/mijn-zaken/")
     expect(page).to_have_url(re.compile(r"/mijn-zaken/"))
-    page.goto(f"{portal}/digid-oidc/logout/")
+    portal_logout(page)
     page.goto(f"{portal}/mijn-zaken/")
     expect(page).to_have_url(re.compile(r"/accounts/login/\?next=/mijn-zaken/"))
 

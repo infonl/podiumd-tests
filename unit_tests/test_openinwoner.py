@@ -29,6 +29,7 @@ from podiumd_tests.openinwoner import kvk_api_root
 from podiumd_tests.openinwoner import make_account
 from podiumd_tests.openinwoner import notification_outcome
 from podiumd_tests.openinwoner import portal_login
+from podiumd_tests.openinwoner import portal_logout
 from podiumd_tests.openinwoner import portal_session
 from podiumd_tests.openinwoner import portal_zaak
 from podiumd_tests.openinwoner import reset_begeleider
@@ -66,6 +67,18 @@ def test_portal_login_logs_in_and_closes_the_cookie_banner(fake_page, env):
     landed = page.waits[0]
     assert landed(f"{PORTAL}/zaken")
     assert not landed("https://keycloak.example.test/realms/podiumd")
+
+
+def test_portal_logout_uses_the_user_menu_and_the_confirm_page(fake_page):
+    page = fake_page()
+    portal_logout(page)
+    menu = openinwoner.USER_MENU
+    assert page.actions == [
+        ("click", f"{menu} .primary-navigation--toggle"),
+        ("click", f"{menu} link:Uitloggen"),
+        ("click", "button:Nu uitloggen"),
+    ]
+    assert page.waits[0].search(f"{PORTAL}/accounts/logout-confirm/")
 
 
 def test_an_eherkenning_login_without_vestigingsnummer_keeps_the_rechtspersoon(fake_page, env):

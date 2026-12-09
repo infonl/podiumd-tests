@@ -186,6 +186,17 @@ def portal_login(  # noqa: PLR0913  # the login and an optional registration ste
         page.goto(portal + next_path)
 
 
+def portal_logout(page: Page) -> None:
+    """Log out with Uitloggen in the user menu and Nu uitloggen on the confirm page."""
+    menu = page.locator(USER_MENU)
+    menu.locator(".primary-navigation--toggle").click()
+    menu.get_by_role("link", name="Uitloggen").click()
+    page.wait_for_url(re.compile(r"/accounts/logout-confirm/"))
+    # The confirm page also logs out by itself after 4 seconds.
+    with page.expect_navigation():
+        page.get_by_role("button", name="Nu uitloggen").click()
+
+
 def _complete_registration(page: Page, user: KeycloakUser) -> None:
     """Complete the registration a first login asks for: an e-mail address, and without BRP a name."""
     page.locator('input[name="email"]').fill(user_email(user.username))
