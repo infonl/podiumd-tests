@@ -456,7 +456,7 @@ def test_taak_events_reach_open_notificaties_subscribers(  # the chain's clients
     And an open externe taak whose handelingstermijn ends today
     When Open VTB's beat looks for expired taken
     Then the taak is niet uitgevoerd and the subscriber gets the event that the taak has expired
-    And the zaaksysteem can still process the taak
+    And the zaaksysteem can still process the taak, and the subscriber gets the event that it was processed
 """)
 def test_expired_taak_is_niet_uitgevoerd(  # the chain's clients
     podiumd_env: Environment,
@@ -481,6 +481,8 @@ def test_expired_taak_is_niet_uitgevoerd(  # the chain's clients
         description=f"taak {uuid} niet_uitgevoerd",
     )
     openvtb_taken.patch(taak, {"status": "verwerkt"})
+    # Also keeps cleanup from deleting the abonnement while Open Notificaties schedules this event (open-notificaties-2).
+    wait_for_event(callback, f"{TAAK_EVENTS}externetaak-verwerkt", uuid)
 
 
 @pytest.mark.parametrize(

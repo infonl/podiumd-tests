@@ -496,9 +496,12 @@ KNOWN_ERRORS = (
     ),
     KnownError(
         r"datamodel_(notificati_abonnement_id|scheduledn_sub_id)_\w+_fk|Internal Server Error: /api/v1/abonnement/"
-        r'|"code": 500, "request": "(DELETE /api/v1/abonnement/|POST /api/v1/notificaties")'
-        r'|Internal Server Error: /api/v1/notificaties"|scheduled_notification_does_not_exist'
-        r"|send_to_sub\[\S+\] raised unexpected: DatabaseError|Save with update_fields did not affect any rows",
+        r'|"code": 500, "request": "(DELETE /api/v1/abonnement/|POST /api/v1/(notificaties|cloudevents)")'
+        r'|Internal Server Error: /api/v1/(notificaties|cloudevents)"|scheduled_notification_does_not_exist'
+        r"|send_to_sub\[\S+\] raised unexpected: DatabaseError|Save with update_fields did not affect any rows"
+        # The cloudevent is stored before the 500, so Open Notificaties refuses each retry as a duplicate (400).
+        r'|"source": "openvtb", .*"event": "cloudevent_delivery_failed", .*(500 Server|400 Client) Error: '
+        r"[\w ]+ for url: \S+/api/v1/cloudevents",
         "[open-notificaties-2] an abonnement deleted while Open Notificaties delivers to it",
     ),
     KnownError(
