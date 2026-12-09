@@ -160,18 +160,19 @@ inside `request.headers`): with `SensitiveProperties__0=X-API-KEY` the line show
 Tell podiumd-tests the PR; until it is deployed, the test compares only the protocollering headers and never prints
 the others.
 
-## The cluster name in every Django app's allowed hosts, from the chart (podiumd-chart-49; integration team, 2026-12-09)
+## The cluster name in every Django app's allowed hosts (podiumd-chart-49; integration team, 2026-12-09)
 
 An estate that sets its own `<app>.settings.allowedHosts` replaces podiumd's default `.svc.cluster.local`; the Maykin
 template then adds only `<fullname>` and `<fullname>.<namespace>` (openzaak 1.16.0 `configmap.yaml:16`), so the app answers
 400 to `<service>.<namespace>.svc.cluster.local`. Today #790 warns in NOTES and the 4.10.3-to-4.11.0 upgrade guide has a
 step for SSC. Kees: make podiumd itself guarantee it, so no estate needs the step.
 
-1. The podiumd chart makes sure every Django app (Open Zaak, Open Notificaties, Objecten, Open Archiefbeheer, Open Klant,
-   Open Formulieren, Open Inwoner, Referentielijsten, Open Beheer, Open VTB) accepts its Service's cluster name and its
-   `-nginx` Service's, whatever the estate sets in `allowedHosts`. The design is yours.
-2. Drop the upgrade-guide step and the #790 warning if the chart covers it.
-3. PR title with `(podiumd-chart-49)`.
+Approach changed by Kees (2026-12-09): no chart-side change, since an estate's own `extraEnvVars` would replace it.
+
+1. Release docs and a rerunnable migration script, `charts/podiumd/scripts/migrate-allowed-hosts-cluster-names-4.11.0.py`,
+   that adds the missing cluster names to each app's `settings.allowedHosts`; SSC runs it for its gemeenten, the
+   integration team for ExternalsPodiumD. The #790 NOTES warning stays as the check.
+2. PR title with `(podiumd-chart-49)`; send podiumd-tests the number.
 
 Verification by podiumd-tests: `tests/component/platform/test_cluster_dns.py::test_components_answer_on_their_cluster_names`
-on minikube with an `allowedHosts` without `.svc.cluster.local`.
+on minikube with minikube's `allowedHosts` run through the script.
