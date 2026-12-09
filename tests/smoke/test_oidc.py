@@ -74,24 +74,25 @@ def test_keycloak_discovery(http: requests.Session, urls: dict[str, str]) -> Non
 @pytest.mark.source(
     "TA regression/100-kiss-frontend-basis.spec.ts", "KISS's login challenge redirects to Keycloak's login endpoint."
 )
+@pytest.mark.source(
+    "external Dimpact-Samenwerking/testscripts 92-fb-cross-component-sso.spec.ts",
+    'A login started on keycloak-admin fails with 400 "Restart login cookie not found".',
+)
 @pytest.mark.requires("keycloak")
 @pytest.mark.parametrize("component", [requiring(c, c) for c in LOGIN_PATHS])
 @pytest.mark.scenario("""
     Given an anonymous user
     When the user starts the login of each deployed application
-    Then the user ends on Keycloak's login form
+    Then the user ends on Keycloak's login form on its public host, not on keycloak-admin
 """)
 def test_login_ends_on_the_keycloak_form(
     http: requests.Session, urls: dict[str, str], podiumd_env: Environment, component: str
 ) -> None:
-    """Starting the app's login ends on Keycloak's login form: Keycloak accepts its client, redirect URI and scopes."""
-    start, hosts = (
-        public_url(podiumd_env, urls, podiumd_env.admin_of(component)) + LOGIN_PATHS[component],
-        keycloak_hosts(urls),
-    )
-    if component in DJANGO_APPS and not has_keycloak_login(http, start, hosts):
+    """The app's login ends on the login form of Keycloak's public host, which accepts its client and scopes."""
+    start = public_url(podiumd_env, urls, podiumd_env.admin_of(component)) + LOGIN_PATHS[component]
+    if component in DJANGO_APPS and not has_keycloak_login(http, start, keycloak_hosts(urls)):
         pytest.skip(f"{component}'s admin does not log in through Keycloak")
-    keycloak_login_realm(http.get(start, headers=NAVIGATE), hosts)
+    keycloak_login_realm(http.get(start, headers=NAVIGATE), urls["keycloak"])
 
 
 @pytest.mark.source(
@@ -119,7 +120,7 @@ def test_admin_login_on_the_objecttypen_host_ends_on_the_keycloak_form(
         pytest.skip("objecttypen has its own admin")
     start = urls["objecttypen"] + LOGIN_PATHS["objecttypen"]
     with symptom():
-        keycloak_login_realm(http.get(start, headers=NAVIGATE), keycloak_hosts(urls))
+        keycloak_login_realm(http.get(start, headers=NAVIGATE), urls["keycloak"])
 
 
 @pytest.mark.source(
@@ -197,4 +198,4 @@ def test_portaal_login_page_offers_digid_and_eherkenning(http: requests.Session,
 """)
 def test_portaal_login_redirects_to_keycloak(http: requests.Session, urls: dict[str, str], method: str) -> None:
     """Starting a DigiD or eHerkenning login ends on the Keycloak login form (82 test 4, 05b and 99 first leg)."""
-    keycloak_login_realm(http.get(f"{urls['openinwoner']}/{method}-oidc/authenticate/?next=/"), keycloak_hosts(urls))
+    keycloak_login_realm(http.get(f"{urls['openinwoner']}/{method}-oidc/authenticate/?next=/"), urls["keycloak"])

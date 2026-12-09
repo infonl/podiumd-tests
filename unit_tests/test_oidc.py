@@ -13,34 +13,30 @@ HOSTS = {"keycloak.example.test", "keycloak-admin.example.test"}
 AUTH_URL = f"{KEYCLOAK}/realms/podiumd/protocol/openid-connect/auth?client_id=zac"
 FORM = b'<form id="kc-form-login"><input id="username" name="username"></form>'
 OTHER_HOST_FORM = (
-    b'<form id="kc-form-login" action="https://keycloak.example.test/realms/podiumd/login-actions/authenticate">'
+    b'<form id="kc-form-login" action="https://keycloak-admin.example.test/realms/podiumd/login-actions/authenticate">'
     b'<input id="username" name="username"></form>'
 )
 
 
 def test_login_form_gives_the_realm(response_factory):
-    assert keycloak_login_realm(response_factory(body=FORM, url=AUTH_URL), HOSTS) == "podiumd"
-
-
-def test_login_form_on_the_admin_host_counts(response_factory):
-    url = AUTH_URL.replace("keycloak.", "keycloak-admin.")
-    assert keycloak_login_realm(response_factory(body=FORM, url=url), HOSTS) == "podiumd"
+    assert keycloak_login_realm(response_factory(body=FORM, url=AUTH_URL), KEYCLOAK) == "podiumd"
 
 
 @pytest.mark.parametrize(
     ("status", "url", "body", "message"),
     [
         (502, AUTH_URL, FORM, "HTTP 502, expected 200"),
-        (200, "https://zac.example.test/?error=invalid_scope", FORM, "not on Keycloak"),
+        (200, "https://zac.example.test/?error=invalid_scope", FORM, "not on Keycloak's public host"),
         (200, f"{KEYCLOAK}/admin/master/console/", FORM, "not an OIDC auth endpoint"),
         (200, AUTH_URL, b"<p>We are sorry...</p>", "no login form"),
-        (200, AUTH_URL.replace("keycloak.", "keycloak-admin."), OTHER_HOST_FORM, "posts to keycloak.example.test"),
+        (200, AUTH_URL.replace("keycloak.", "keycloak-admin."), FORM, "not on Keycloak's public host"),
+        (200, AUTH_URL, OTHER_HOST_FORM, "posts to keycloak-admin.example.test"),
     ],
 )
 def test_anything_else_is_an_error(response_factory, status, url, body, message):
     # LoginPageError, or UnexpectedStatusError for the status: both are AssertionErrors.
     with pytest.raises(AssertionError, match=message):
-        keycloak_login_realm(response_factory(status=status, body=body, url=url), HOSTS)
+        keycloak_login_realm(response_factory(status=status, body=body, url=url), KEYCLOAK)
 
 
 def test_keycloak_hosts():
