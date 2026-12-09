@@ -482,28 +482,6 @@ def test_question_answered_in_ita_shows_as_answered(  # fixtures and a parameter
         _expect_answered(page, podiumd_env, vraag, antwoorden, "Beantwoord|Afgehandeld" if older else "Afgehandeld")
 
 
-def _ask_on_zaak(
-    page: Page,
-    podiumd_env: Environment,
-    openklant: ApiClient,
-    openzaak: ApiClient,
-    registry: ResourceRegistry,
-    parts: ZaaktypeParts,
-    vraag: str,
-) -> JsonObject:
-    """Log the inwoner in, ask the question on a new zaak's status page; its klantcontact in Open Klant."""
-    zaak = oi.portal_zaak(openzaak, registry, parts)
-    openklant_seed.clean_up_object_klantcontacten(openklant, registry, str(zaak["uuid"]))
-    oi.open_zaak_status(page, podiumd_env, zaak)
-    oi.ask_about_zaak(page, vraag)
-    found = wait_until(
-        lambda: openklant_seed.object_klantcontacten(openklant, str(zaak["uuid"])),
-        timeout=30,
-        description=f"klantcontact about zaak {zaak['uuid']}",
-    )
-    return openklant.get(found[0])
-
-
 @pytest.mark.tc("OI-031", "OI-035", "ZAC-067")
 @pytest.mark.requires("zac", "openzaak")
 @pytest.mark.parametrize("where", ["mijn-vragen", "zaak"])
@@ -537,7 +515,8 @@ def test_question_from_the_portal_shows_in_zac(  # fixtures and a parameter
     need_bootstrap(INWONER.name, *PORTAL_WIRING, *oi.MIJN_ZAKEN_WIRING, "openinwoner-zaaktype-config")
     vraag = registry.tagged(f"zac-vraag-{where}")
     if where == "zaak":
-        question = _ask_on_zaak(page, podiumd_env, openklant, openzaak, registry, parts, vraag)
+        zaak = oi.portal_zaak(openzaak, registry, parts)
+        question = openklant.get(oi.ask_on_zaak(page, podiumd_env, openklant, registry, zaak, vraag)[0])
     else:
         clean_up_question(podiumd_env, openklant, registry, vraag)
         ask_in_mijn_vragen(page, podiumd_env, vraag)

@@ -21,6 +21,7 @@ from podiumd_tests.openinwoner import LOGINS
 from podiumd_tests.openinwoner import MIJN_ZAKEN
 from podiumd_tests.openinwoner import ask_about_zaak
 from podiumd_tests.openinwoner import ask_anonymously
+from podiumd_tests.openinwoner import ask_on_zaak
 from podiumd_tests.openinwoner import begeleider_login
 from podiumd_tests.openinwoner import configure_zaaktype
 from podiumd_tests.openinwoner import count_accounts
@@ -149,7 +150,12 @@ def test_upload_document_waits_for_the_post_to_the_document_form(fake_page):
 def test_ask_about_zaak_waits_for_the_form_and_sends_the_question(monkeypatch, fake_page):
     checked = []
     monkeypatch.setattr(
-        openinwoner, "expect", lambda locator: SimpleNamespace(not_to_have_class=lambda _c: checked.append(locator.key))
+        openinwoner,
+        "expect",
+        lambda locator: SimpleNamespace(
+            not_to_have_class=lambda _c: checked.append(locator.key),
+            to_be_visible=lambda **_kw: checked.append(locator.key),
+        ),
     )
     page = fake_page()
     ask_about_zaak(page, "Waar blijft mijn zaak?")
@@ -160,7 +166,21 @@ def test_ask_about_zaak_waits_for_the_form_and_sends_the_question(monkeypatch, f
         ("fill", question, "Waar blijft mijn zaak?"),
         ("click", "#submit_contact"),
     ]
-    assert checked == ["#submit_contact"]
+    assert checked == ["#submit_contact", ".notification--success"]
+
+
+def test_ask_on_zaak_cleans_up_and_returns_the_klantcontacten_about_the_zaak(monkeypatch, fake_page, env):
+    calls = []
+    monkeypatch.setattr(openinwoner, "clean_up_object_klantcontacten", lambda *args: calls.append(("clean", args[2])))
+    monkeypatch.setattr(openinwoner, "open_zaak_status", lambda *args: calls.append(("open", args[3])))
+    monkeypatch.setattr(openinwoner, "ask_about_zaak", lambda _page, vraag: calls.append(("ask", vraag)))
+    monkeypatch.setattr(openinwoner, "object_klantcontacten", lambda _client, uuid: [f"kc-{uuid}"])
+    zaak = {"uuid": "u1"}
+    openklant = ApiClient(requests.Session(), "https://openklant.example.test", {})
+    registry = ResourceRegistry("ptest-x", keep=True)
+    found = ask_on_zaak(fake_page(), env, openklant, registry, zaak, "Waar blijft mijn zaak?", "bedrijf")
+    assert calls == [("clean", "u1"), ("open", "bedrijf"), ("ask", "Waar blijft mijn zaak?")]
+    assert found == ["kc-u1"]
 
 
 def test_snippet_helpers_pass_their_parameters(env):

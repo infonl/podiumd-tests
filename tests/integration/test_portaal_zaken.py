@@ -736,6 +736,10 @@ def documents_of(openzaak: ApiClient, zaak: JsonObject) -> list[str]:
     "A question asked from the zaak detail page lands in Open Klant as a contactmoment linked to the zaak.",
 )
 @pytest.mark.source(
+    "external Dimpact-Samenwerking/testscripts 164-portaal-vraag-stellen-vanuit-zaak.spec.ts",
+    'Open Inwoner names the zaak in the onderwerp of the question: "Vraag voor zaak: <identificatie>".',
+)
+@pytest.mark.source(
     oi.PORTAAL,
     "Een burger kan bij de zaak terechtkomen door op het ingeschoten contactverzoek te klikken",
 )
@@ -754,6 +758,7 @@ def documents_of(openzaak: ApiClient, zaak: JsonObject) -> list[str]:
     Given a zaak in Open Zaak of an inwoner or company
     When the inwoner or company asks a question on the zaak in Mijn zaken
     Then Open Klant has one klantcontact about the zaak
+    And its onderwerp names the zaaknummer
     And it holds the question and the zaaknummer
     When the inwoner or company opens the question in Mijn vragen and follows its link to the zaak
     Then the zaak opens
@@ -771,27 +776,21 @@ def test_question_about_a_zaak_reaches_open_klant(  # fixtures and a parameter
     need_bootstrap: Callable[..., None],
     who: str,
 ) -> None:
-    """A question asked on the zaak's status page is a klantcontact about the zaak, listed on and linked to it.
+    """A question asked on the zaak's status page is a klantcontact named after the zaak, listed on and linked to it.
 
     TA int-164.
     """
     identity = oi.LOGINS[who][0]
     need_bootstrap(identity.name, *oi.MIJN_ZAKEN_WIRING, "openinwoner-zaaktype-config", "openinwoner-openklant")
     zaak = oi.portal_zaak(openzaak, registry, parts, identity)
-    klanten.clean_up_object_klantcontacten(openklant, registry, str(zaak["uuid"]))
     vraag = registry.tagged("zaakvraag")
-    oi.open_zaak_status(page, podiumd_env, zaak, who)
-    oi.ask_about_zaak(page, vraag)
-    found = wait_until(
-        lambda: klanten.object_klantcontacten(openklant, str(zaak["uuid"])),
-        timeout=30,
-        description=f"klantcontact about zaak {zaak['uuid']}",
-    )
-    # Open Inwoner appends "Case number: <identificatie>" to the question.
-    inhoud = [str(openklant.get(k).get("inhoud")) for k in found]
-    assert len(inhoud) == 1
-    assert inhoud[0].startswith(vraag)
-    assert str(zaak["identificatie"]) in inhoud[0]
+    found = oi.ask_on_zaak(page, podiumd_env, openklant, registry, zaak, vraag, who)
+    assert len(found) == 1, f"{len(found)} klantcontacten about zaak {zaak['uuid']}"
+    asked = openklant.get(found[0])
+    # Open Inwoner names the zaak in the onderwerp and appends "Case number: <identificatie>" to the question.
+    assert asked.get("onderwerp") == f"Vraag voor zaak: {zaak['identificatie']}"
+    assert str(asked.get("inhoud")).startswith(vraag)
+    assert str(zaak["identificatie"]) in str(asked.get("inhoud"))
     questions = _follow_question_to_its_zaak(page, podiumd_env, vraag, zaak)
     expect(questions.filter(has_text=vraag)).to_have_count(1, timeout=oi.LIST_TIMEOUT_MS)
     antwoord = _reply_about_question_and_zaak(podiumd_env, openklant, registry, found[0], zaak)

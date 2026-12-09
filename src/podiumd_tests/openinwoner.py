@@ -35,12 +35,15 @@ from podiumd_tests.django_snippets import set_solo_fields
 from podiumd_tests.json_data import entries
 from podiumd_tests.oidc import LOGIN_PATHS
 from podiumd_tests.responses import expect_status
+from podiumd_tests.seed.openklant import clean_up_object_klantcontacten
 from podiumd_tests.seed.openklant import delete_digitale_adressen
+from podiumd_tests.seed.openklant import object_klantcontacten
 from podiumd_tests.seed.openklant import partijen_of
 from podiumd_tests.seed.openzaak import make_rol
 from podiumd_tests.seed.openzaak import make_status
 from podiumd_tests.seed.openzaak import make_zaak
 from podiumd_tests.sources import regressietestscript
+from podiumd_tests.wait import wait_until
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -358,6 +361,28 @@ def ask_about_zaak(page: Page, vraag: str) -> None:
     submit = page.locator("#submit_contact")
     expect(submit).not_to_have_class(re.compile(r"button--disabled"))
     submit.click()
+    # Open Inwoner then reloads the status page with the result; a goto during that reload is interrupted.
+    expect(page.locator(".notification--success").first).to_be_visible(timeout=LIST_TIMEOUT_MS)
+
+
+def ask_on_zaak(  # noqa: PLR0913, PLR0917  # the page, the zaak, the question and its cleanup
+    page: Page,
+    env: Environment,
+    openklant: ApiClient,
+    registry: ResourceRegistry,
+    zaak: JsonObject,
+    vraag: str,
+    who: str = "inwoner",
+) -> list[str]:
+    """Log the kind of user of LOGINS in, ask the question on the zaak; return the klantcontacten about the zaak."""
+    clean_up_object_klantcontacten(openklant, registry, str(zaak["uuid"]))
+    open_zaak_status(page, env, zaak, who)
+    ask_about_zaak(page, vraag)
+    return wait_until(
+        lambda: object_klantcontacten(openklant, str(zaak["uuid"])),
+        timeout=30,
+        description=f"klantcontact about zaak {zaak['uuid']}",
+    )
 
 
 def choose_document(page: Page, name: str, content: bytes) -> Locator:
