@@ -487,6 +487,10 @@ KNOWN_ERRORS = (
         "Loki logs a query its client gave up on",
     ),
     KnownError(
+        r"ERROR: Failed to decode request: http: invalid Read on closed Body",
+        "etcd's gRPC gateway when APISIX closes a watch that was idle for 50 s, as it does by design",
+    ),
+    KnownError(
         r"Trying to delete zaak with archiefactiedatum in the future",
         "the vernietiging test destroys a zaak that is not yet due",
     ),
