@@ -486,6 +486,7 @@ KNOWN_ERRORS = (
         r'err(or)?="(rpc error: code = Canceled|context canceled)|error notifying scheduler about finished query',
         "Loki logs a query its client gave up on",
     ),
+    # No known issue (integration team, 2026-12-09): Frank!Gateway drops etcd soon; remove this entry with it.
     KnownError(
         r"ERROR: Failed to decode request: http: invalid Read on closed Body",
         "etcd's gRPC gateway when APISIX closes a watch that was idle for 50 s, as it does by design",
