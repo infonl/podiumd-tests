@@ -12,12 +12,12 @@ component and integration, without and with the destructive tests; the test suit
 | Tier | Tests | Scenarios | Expected failures |
 | --- | --- | --- | --- |
 | smoke | 250 | 48 | 12 |
-| component | 1155 | 648 | 102 |
+| component | 1155 | 648 | 101 |
 | integration | 320 | 174 | 59 |
 | perf | 80 | 9 | 0 |
-| **full tier** | **1600** | **801** | **130** |
+| **full tier** | **1600** | **801** | **129** |
 | **chaos tier** | **125** | **69** | **43** |
-| **test suite** | **1805** | **879** | **173** |
+| **test suite** | **1805** | **879** | **172** |
 
 Unit tests (`unit_tests/`, functions): 1289. Perf endpoints (`perf/runs.py`): 32.
 
@@ -207,7 +207,6 @@ Ids of Dimpact-Samenwerking/PodiumD-Known-Issues.
 | podiumd-chart-59 | 2 |
 | zaakbrug-5 | 2 |
 | zac-3 | 1 |
-| zac-7 | 1 |
 | zac-10 | 1 |
 | zac-11 | 1 |
 | zac-13 | 2 |

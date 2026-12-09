@@ -12,6 +12,8 @@ from podiumd_tests.bootstrap.names import PREFIX
 from podiumd_tests.bootstrap.steps import ADMIN
 from podiumd_tests.browser import keycloak_login
 from podiumd_tests.browser import redirect_login
+from podiumd_tests.defects import symptom
+from podiumd_tests.workloads import expect_defect
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -20,12 +22,26 @@ if TYPE_CHECKING:
 
     from podiumd_tests.environment import Environment
 
-# Not strict: the race hits about 1 in 31 runs.
-ZAC_7 = pytest.mark.xfail(
-    strict=False,
-    reason="[zac-7] ZAC 5.9.1 with Keycloak 26.8.1: after logout Keycloak can hand out a code of the session it is"
-    " removing (CODE_TO_TOKEN_ERROR invalid_code), and ZAC answers 403 (Geen toestemming); not yet reported upstream",
-)
+# ZAC 5.11.0 no longer reloads the page while the user logs out (#7674); 31 of 31 runs passed on 5.13.0 (2026-12-09).
+LOGOUT_WITHOUT_RELOAD = (5, 11, 0)
+
+
+@pytest.fixture(name="logout_race_before_5_11")
+def fixture_logout_race_before_5_11(request: pytest.FixtureRequest, podiumd_env: Environment) -> None:
+    """Expect ZAC before 5.11.0 to end a second login on Geen toestemming now and then.
+
+    Not strict: the race hits about 1 in 31 runs.
+    """
+    expect_defect(
+        request,
+        podiumd_env,
+        "zac",
+        lambda version: version < LOGOUT_WITHOUT_RELOAD,
+        strict=False,
+        reason="[zac-7] ZAC before 5.11.0 with Keycloak 26.8.1: after logout Keycloak can hand out a code of the session"
+        " it is removing (CODE_TO_TOKEN_ERROR invalid_code), and ZAC answers 403 (Geen toestemming); ZAC #7674, fixed"
+        " in 5.11.0",
+    )
 
 
 def log_in_and_out(page: Page, env: Environment, zac_url: str) -> None:
@@ -68,7 +84,7 @@ def test_login_shows_the_dashboard(
     "ZAC features/1-login.feature", "Bob logs out through the user profile menu and sees the sign-in page."
 )
 @pytest.mark.source("ZAC features/1-login.feature", "Bob logs back in after logging out and sees the dashboard.")
-@ZAC_7
+@pytest.mark.usefixtures("logout_race_before_5_11")
 @pytest.mark.scenario("""
     Given the test admin is logged in to ZAC
     When the admin chooses Uitloggen in the account menu
@@ -82,8 +98,9 @@ def test_login_after_logout_shows_the_dashboard(
     """Uitloggen ends on Keycloak's login form; a second login reaches the dashboard (zac-7)."""
     need_bootstrap(ADMIN.name)
     log_in_and_out(page, podiumd_env, urls["zac"])
-    redirect_login(page, podiumd_env, urls["zac"], ADMIN.username, podiumd_env.credentials.get(ADMIN.store_key))
-    expect(page.get_by_role("button", name="Dashboard", exact=True)).to_be_visible()
+    with symptom():
+        redirect_login(page, podiumd_env, urls["zac"], ADMIN.username, podiumd_env.credentials.get(ADMIN.store_key))
+        expect(page.get_by_role("button", name="Dashboard", exact=True)).to_be_visible()
 
 
 @pytest.mark.source(
