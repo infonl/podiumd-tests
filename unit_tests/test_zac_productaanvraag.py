@@ -169,6 +169,17 @@ def test_added_rollen_waits_for_a_rol(monkeypatch, added):
     assert result == (added or None)
 
 
+@pytest.mark.parametrize(("linked", "wanted"), [(f"{API}/objects/o1", True), (f"{API}/objects/o2", False)])
+def test_paired_zaak_waits_for_the_zaakobject_of_the_productaanvraag(monkeypatch, fake_http, linked, wanted):
+    seen = []
+    monkeypatch.setattr(zac_productaanvraag, "wait_until", lambda probe, **_kw: seen.append(probe()))
+    sent = fake_http({"GET /zaken/api/v1/zaakobjecten": (200, {"results": [{"object": linked}], "next": None})})
+    zaak = {"url": f"{API}/z1", "identificatie": "Z1"}
+    zac_productaanvraag.paired_zaak(ApiClient(requests.Session(), API, {}), zaak, {"url": f"{API}/objects/o1"})
+    assert seen == [wanted]
+    assert f"zaak={API}/z1" in unquote(sent[0].url)
+
+
 def test_map_component_allows_only_its_interaction():
     component = map_component("polygon")
     assert (component["type"], component["key"]) == ("map", "locatie")

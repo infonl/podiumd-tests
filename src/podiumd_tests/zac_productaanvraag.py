@@ -68,6 +68,19 @@ def added_rollen(openzaak: ApiClient, zaak: JsonObject) -> set[tuple[str, str, s
     )
 
 
+def paired_zaak(openzaak: ApiClient, zaak: JsonObject, productaanvraag: JsonObject) -> None:
+    """Wait until ZAC has linked the productaanvraag object to the zaak as a zaakobject.
+
+    ZAC writes to the zaak after Open Zaak lists it; a zaak deleted before then makes Open Zaak answer ZAC 500.
+    """
+
+    def is_linked() -> bool:
+        found = openzaak.list(f"{ZAKEN}/zaakobjecten", {"zaak": str(zaak["url"])})
+        return any(item.get("object") == productaanvraag["url"] for item in found)
+
+    wait_until(is_linked, timeout=PRODUCTAANVRAAG_TIMEOUT, description=f"zaakobject of zaak {zaak['identificatie']}")
+
+
 def productaanvraag_zaken(openzaak: ApiClient, kenmerk: str) -> list[JsonObject]:
     """Return the zaken started since yesterday with the productaanvraag's kenmerk in the toelichting."""
     # ZAC quotes it ("met kenmerk '<kenmerk>'"), so a kenmerk that is a prefix of another one does not match it.

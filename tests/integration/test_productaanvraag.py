@@ -89,6 +89,7 @@ pytestmark = [
     Given ZAC handles productaanvragen of a zaaktype
     When a productaanvraag is added to Objecten
     Then ZAC starts a zaak in Open Zaak that names the productaanvraag's kenmerk
+    And ZAC links the productaanvraag to that zaak
 """)
 def test_productaanvraag_becomes_a_zaak(
     objecten: ApiClient,
@@ -97,10 +98,11 @@ def test_productaanvraag_becomes_a_zaak(
     productaanvraagtype: str,
     productaanvraag_objecttype: str,
 ) -> None:
-    """ZAC starts a zaak for a new productaanvraag object and names its kenmerk in the toelichting."""
+    """ZAC starts a zaak for a new productaanvraag object, names its kenmerk in the toelichting and links the object."""
     kenmerk = registry.tagged("productaanvraag")
-    make_productaanvraag(objecten, registry, productaanvraag_objecttype, productaanvraagtype, kenmerk)
-    aanvraag.productaanvraag_zaak(openzaak_productaanvraag, registry, kenmerk)
+    created = make_productaanvraag(objecten, registry, productaanvraag_objecttype, productaanvraagtype, kenmerk)
+    zaak = aanvraag.productaanvraag_zaak(openzaak_productaanvraag, registry, kenmerk)
+    aanvraag.paired_zaak(openzaak_productaanvraag, zaak, created)
 
 
 # Latitude first, as Open Formulieren's map component writes it; GeoJSON has longitude first.
