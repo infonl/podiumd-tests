@@ -51,10 +51,12 @@ def test_list_remove_and_forget_run_the_snippet(snippets):
     registry = ResourceRegistry("run1")
     catalogi.forget_catalogus_type(env(), registry, TAGGED)  # pyright: ignore[reportArgumentType]
     registry.cleanup()
-    assert [(d, p["action"], p.get("name")) for d, _, p in snippets] == [
-        ("openzaak-deploy", "list", None),
-        ("openzaak-deploy", "delete", TAGGED),
-        ("openzaak-deploy", "delete", TAGGED),
+    catalogi.CATALOGUS_TYPES.remove(env(), TAGGED, resultaattype="Afgehandeld")  # pyright: ignore[reportArgumentType]
+    assert [(d, p["action"], p.get("name"), p.get("resultaattype")) for d, _, p in snippets] == [
+        ("openzaak-deploy", "list", None, None),
+        ("openzaak-deploy", "delete", TAGGED, None),
+        ("openzaak-deploy", "delete", TAGGED, None),
+        ("openzaak-deploy", "delete", TAGGED, "Afgehandeld"),
     ]
     assert {str(p["catalogi"]) for _, _, p in snippets} == {str([catalogi.CATALOGUS])}
 

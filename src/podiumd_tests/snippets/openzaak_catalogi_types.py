@@ -3,7 +3,8 @@
 The Catalogi API refuses to delete a published type; tests that publish types delete them here.
 Params catalogi: catalogus fields (domein, rsin) per catalogus whose types count. Actions: list (params prefix: names
 starting with it), delete (params name). A zaaktype is named by its identificatie, an informatieobjecttype and a
-besluittype by their omschrijving; the zaken of a deleted zaaktype go with it.
+besluittype by their omschrijving; the zaken of a deleted zaaktype go with it. Delete with param resultaattype (an
+omschrijving) deletes only that resultaattype of the zaaktype.
 """
 
 
@@ -35,6 +36,11 @@ def run(params):
 
     # A zaak protects its zaaktype; the zaken of a throwaway zaaktype are test data too.
     zaaktypen = ZaakType.objects.filter(catalogus, identificatie=params["name"])
+    if "resultaattype" in params:
+        from openzaak.components.catalogi.models import ResultaatType
+
+        ResultaatType.objects.filter(zaaktype__in=zaaktypen, omschrijving=params["resultaattype"]).delete()
+        return {"deleted": params["resultaattype"]}
     Zaak.objects.filter(_zaaktype__in=zaaktypen).delete()
     for model, field in kinds:
         model.objects.filter(catalogus, **{field: params["name"]}).delete()
