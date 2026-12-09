@@ -207,7 +207,7 @@ def render(cases: list[Case], unit_tests: int, perf_endpoints: int) -> str:
     lines += markdown_table(("Tier", "Area", "Tests", "Scenarios"), _area_rows(cases, tiers))
     lines += ["## Per source", "", "The origin of each test's first source marker (`sources.ORIGINS`).", ""]
     lines += markdown_table(("Origin", "Tests"), sorted(origins.items()))
-    lines += ["## Expected failures per known issue", "", "Ids of infonl/podiumd-known-issues.", ""]
+    lines += ["## Expected failures per known issue", "", "Ids of Dimpact-Samenwerking/PodiumD-Known-Issues.", ""]
     lines += markdown_table(("Known issue", "Tests"), [(issue, known_issues[issue]) for issue in by_issue])
     lines += [f"Tests without a scenario: {without_scenario}.", ""]
     lines += ["## Coverage elsewhere", ""]

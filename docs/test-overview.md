@@ -132,7 +132,7 @@ The origin of each test's first source marker (`sources.ORIGINS`).
 
 ## Expected failures per known issue
 
-Ids of infonl/podiumd-known-issues.
+Ids of Dimpact-Samenwerking/PodiumD-Known-Issues.
 
 | Known issue | Tests |
 | --- | --- |
