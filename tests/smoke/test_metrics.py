@@ -601,8 +601,11 @@ KNOWN_ERRORS = (
         "[zac-26] zaakafhandelparameters saved after another save",
     ),
     KnownError(
-        r'"message":"ARJUNA016102: The transaction is not active!.*"method":"handleZaaktype"',
-        "[zac-45] the reaper aborts a new zaaktype version's notification handler stuck on the configuration cache",
+        r'"message":"ARJUNA016(102: The transaction is not active!|053: Could not commit transaction\.)'
+        r'.*"method":"handleZaaktype"'
+        r'|duplicate key value violates unique constraint "zaaktype_configuration_uuid_zaaktype_key"',
+        "[zac-45] parallel notifications of a new zaaktype version: the reaper aborts one stuck on the configuration"
+        " cache, or one inserts its configuration second",
     ),
     KnownError(
         r"Failed to handle signalering event: \w+ ZAAK_DOCUMENT_TOEGEVOEGD .*RoltypeNotFoundException: Roltype with aard"
