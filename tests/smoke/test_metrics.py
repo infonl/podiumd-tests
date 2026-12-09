@@ -371,6 +371,12 @@ KNOWN_ERRORS = (
         while_disrupted=True,
     ),
     KnownError(
+        r"\]\[ERROR\]\[plugins\.(taskManager|security\.session\.index)\] .*"
+        r"(search_phase_execution_exception|no_shard_available_action_exception)",
+        "Kibana before Elasticsearch has assigned its shards",
+        while_disrupted=True,
+    ),
+    KnownError(
         r"org\.jgroups\.protocols\.TCP\] .*: failed sending graceful close to ",
         "Keycloak's cluster link to a pod that stops",
         while_disrupted=True,
@@ -380,7 +386,7 @@ KNOWN_ERRORS = (
         r" Celery redis result store backend|beat: Connection error: Error -?\d+ connecting to redis-ha-master"
         r"|Couldn't ack '[^']+', reason:ConnectionError\(|Message Error: Couldn't apply scheduled task \S+: (Error -?\d+"
         r" connecting to redis-ha-master|You can't write against a read only replica)|Unrecoverable error: ReadOnlyError)"
-        r"|\"OperationalError\('Error -?\d+ connecting to redis-ha-master:6379",
+        r"|\"OperationalError\('Error -?\d+ connecting to redis-ha-master(\.[\w.-]+)?:6379",
         "a Celery app while redis-ha restarts or fails over",
         while_disrupted=True,
     ),
@@ -500,7 +506,8 @@ KNOWN_ERRORS = (
         "[open-notificaties-3] two autorisaties notifications of one new applicatie at once",
     ),
     KnownError(
-        r'"event": "log_saving_failed", .*Connection refused.*"elasticapm_service_name": "referentielijsten ',
+        # Only an app without a broker falls back to localhost; with redis-ha the line names redis-ha-master.
+        r'"event": "log_saving_failed", .*OperationalError\(\\?\'\[Errno 111\] Connection refused',
         "[podiumd-chart-64] Referentielijsten without a Celery broker",
     ),
     KnownError(
