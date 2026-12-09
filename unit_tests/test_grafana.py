@@ -1,6 +1,7 @@
 """Unit tests for the Grafana client."""
 
 import itertools
+import re
 
 from datetime import UTC
 from datetime import datetime
@@ -13,6 +14,8 @@ import pytest
 import requests
 
 from podiumd_tests.credentials import env_var_name
+from podiumd_tests.grafana import ERROR_LINE
+from podiumd_tests.grafana import ERROR_WORDS
 from podiumd_tests.grafana import RED_METRICS
 from podiumd_tests.grafana import Grafana
 from podiumd_tests.grafana import GrafanaError
@@ -231,6 +234,28 @@ def test_red_gaps_name_each_missing_series(fake_http):
     sent = fake_http({"/api/datasources": (200, DATASOURCES), PROMETHEUS_QUERY: (200, {"data": {"result": []}})})
     expected = ["frankgateway: no rate", "frankgateway: no errors", "frankgateway: no duration"]
     assert red_gaps(grafana_with(sent), ["frankgateway"]) == expected
+
+
+def test_error_words_pass_every_line_error_line_matches():
+    lines = [
+        '"level": "error"',
+        '"level":"critical"',
+        '"level": "fatal"',
+        "level=ERROR",
+        "level=crit",
+        "[error]",
+        "[Crit]",
+        "[alert]",
+        "[emerg]",
+        "fail: x",
+        "crit: x",
+        "SEVERE x",
+        "x FATAL y",
+        "CRITICAL",
+        "an ERROR",
+    ]
+    assert all(re.search(ERROR_LINE, line) for line in lines)
+    assert all(re.search(ERROR_WORDS, line) for line in lines)
 
 
 def test_error_lines_query_leaves_out_known_errors():
