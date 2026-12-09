@@ -87,6 +87,8 @@ settings:
   zgw_autorisaties_client: true
   # No environment links Open Formulieren's BAG address lookup; bootstrap links it to service bag-api (2026-11-14).
   of_bag: true
+  # podiumd-minikube's BAG mock answers only this search: ZAC's own e2e test data, listing Dam 1 first.
+  bag_zoektekst: fake search text
   # podiumd-minikube sets OMC's taak objecttype to the one bootstrap creates (2026-11-13).
   omc_taak_objecttype: true
   # Bootstrap creates OMC's bericht objecttype, which podiumd-minikube sets as OMC's message objecttype (2026-11-13).

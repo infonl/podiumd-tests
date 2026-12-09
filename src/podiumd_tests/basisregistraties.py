@@ -34,6 +34,8 @@ BAG_ADRESSEN = "/lvbag/individuelebevragingen/v2/adressen"
 BAG_DAM = "0363200003761447"
 # Postcode and huisnummer of BAG_DAM, as Open Formulieren's address lookup takes them.
 BAG_DAM_ADRES = {"postcode": "1012JS", "house_number": "1"}
+# A search text that ZAC's BAG search answers with BAG_DAM, unless profile setting bag_zoektekst names another.
+BAG_DAM_ZOEKTEKST = "Dam 1 Amsterdam"
 KVK_ZOEKEN = "/api/v2/zoeken"
 KVK_BASISPROFIELEN = "/api/v1/basisprofielen"
 KVK_VESTIGINGSPROFIELEN = "/api/v1/vestigingsprofielen"

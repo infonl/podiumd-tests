@@ -490,18 +490,6 @@ def test_zaak_historie_lists_zacs_answer_and_one_attribuut_of_it(fake_http):
     assert zac.attribuut_historie(requests.Session(), ZAC, {"uuid": "z1"}, "toelichting") == [("a", "b", "r")]
 
 
-def test_bag_object_and_the_zaak_bag_objecten_are_read_from_zac(fake_http):
-    fake_http(
-        {
-            "GET /rest/bag/ADRES/a1": (200, {"identificatie": "a1", "bagObjectType": "ADRES"}),
-            "GET /rest/bag/zaak/z1": (200, [{"zaakobject": {"identificatie": "a1"}}]),
-        }
-    )
-    http = requests.Session()
-    assert zac.bag_object(http, ZAC, "ADRES", "a1") == {"identificatie": "a1", "bagObjectType": "ADRES"}
-    assert zac.zaak_bag_objecten(http, ZAC, {"uuid": "z1"}) == [{"zaakobject": {"identificatie": "a1"}}]
-
-
 def test_koppel_zoekresultaat_matches_the_uuid_not_the_identificatie(fake_http):
     deleted = {"id": "old", "identificatie": "ZAAK-2", "nietKoppelbaarReden": "AFGEHANDELD"}
     current = {"id": "z2", "identificatie": "ZAAK-2", "nietKoppelbaarReden": None}
@@ -1042,23 +1030,6 @@ def test_document_listed_searches_by_titel_and_matches_the_uuid(fake_http):
     assert not zac_search.is_document_listed(requests.Session(), ZAC, {**document, "uuid": "d2"})
     body = json.loads(sent[0].body)
     assert (body["type"], body["zoeken"]) == ("DOCUMENT", {"DOCUMENT_TITEL": "brief"})
-
-
-def test_bag_object_is_linked_and_unlinked_with_a_reden_and_the_locatie_set(fake_http):
-    sent = fake_http(
-        {
-            "POST /rest/bag": (204, None),
-            "DELETE /rest/bag": (204, None),
-            "PATCH /rest/zaken/z1/zaaklocatie": (200, {}),
-        }
-    )
-    http, zaak = requests.Session(), {"uuid": "z1"}
-    zac.koppel_bag_object(http, ZAC, zaak, {"identificatie": "a1"})
-    assert json.loads(sent[-1].body) == {"zaakUuid": "z1", "zaakobject": {"identificatie": "a1"}}
-    zac.ontkoppel_bag_object(http, ZAC, zaak, {"uuid": "o1"}, "weg")
-    assert json.loads(sent[-1].body) == {"uuid": "o1", "zaakUuid": "z1", "redenWijzigen": "weg"}
-    zac.zaaklocatie(http, ZAC, zaak, None, "weg")
-    assert json.loads(sent[-1].body) == {"geometrie": None, "reden": "weg"}
 
 
 def test_zoned_brondatum_is_the_day_at_midnight_utc():

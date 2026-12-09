@@ -232,12 +232,14 @@ def make_zac_zaaktype(  # noqa: PLR0913  # the zaaktype's parts
     informatieobjecttypen: Sequence[str] = (),
     types: ZaaktypeTypes = ZAC_TYPES,
     bpmn_process: str | None = None,
+    zaakafhandelparameters: Mapping[str, object] | None = None,
     **fields: object,
 ) -> JsonObject:
     """Publish a throwaway zaaktype, grant it and configure it in the admin's first group; its zaakafhandelparameters.
 
     It runs ZAC's CMMN model, or the BPMN process with key bpmn_process (ZAC 5.12: ZAC binds a configuration to one
-    engine for good). Cleanup deletes it and then clears ZAC's ZTC cache.
+    engine for good). zaakafhandelparameters: fields saved with them. Cleanup deletes it and then clears ZAC's ZTC
+    cache.
     """
     zaaktype = publish_zac_zaaktype(
         env, openzaak, registry, template, informatieobjecttypen=informatieobjecttypen, types=types, **fields
@@ -245,7 +247,9 @@ def make_zac_zaaktype(  # noqa: PLR0913  # the zaaktype's parts
     grant_zaaktype(env, registry, str(zaaktype["omschrijving"]))
     admin, zac_url = zac_as_admin(env), env.profile.urls["zac"]
     uuid, groep = uuid_of(zaaktype["url"]), user_groups(admin, zac_url)[0]
+    chosen = dict(zaakafhandelparameters or {})
     if bpmn_process is None:
-        return configure_zaaktype(admin, zac_url, uuid, groep)
+        return configure_zaaktype(admin, zac_url, uuid, groep, **chosen)
     process = {"processDefinition": {"processEngine": "BPMN", "key": bpmn_process}, "defaultGroepId": groep}
-    return save_zaakafhandelparameters(admin, zac_url, {**read_zaakafhandelparameters(admin, zac_url, uuid), **process})
+    current = read_zaakafhandelparameters(admin, zac_url, uuid)
+    return save_zaakafhandelparameters(admin, zac_url, {**current, **process, **chosen})

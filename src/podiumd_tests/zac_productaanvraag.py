@@ -28,7 +28,6 @@ from podiumd_tests.zac import end_process_at_cleanup
 from podiumd_tests.zac import list_page
 from podiumd_tests.zac import read_zaak
 from podiumd_tests.zac import recent_zaken
-from podiumd_tests.zac import save_zaakafhandelparameters
 from podiumd_tests.zac_taken import open_task
 
 if TYPE_CHECKING:
@@ -168,13 +167,11 @@ def productaanvraag_zaaktype(  # noqa: PLR0913  # the zaaktype's parts
 
     The BRP koppeling is on: without it ZAC adds no initiator from the productaanvraag. kvk: the KvK koppeling.
     """
-    parameters = make_zac_zaaktype(env, openzaak, registry, template, types=types)
-    # A login after make_zac_zaaktype: ZAC reads the rights on the zaaktype at login.
-    zac = zac_as_admin(env)
     koppelingen = {"brpKoppelen": True, "kvkKoppelen": kvk}
-    changed = {"productaanvraagtype": aanvraagtype, "betrokkeneKoppelingen": koppelingen}
-    save_zaakafhandelparameters(zac, env.profile.urls["zac"], {**parameters, **changed})
-    return zac
+    chosen = {"productaanvraagtype": aanvraagtype, "betrokkeneKoppelingen": koppelingen}
+    make_zac_zaaktype(env, openzaak, registry, template, types=types, zaakafhandelparameters=chosen)
+    # A login after make_zac_zaaktype: ZAC reads the rights on the zaaktype at login.
+    return zac_as_admin(env)
 
 
 def submit_digid_aanvraag(  # noqa: PLR0913  # the form's parts

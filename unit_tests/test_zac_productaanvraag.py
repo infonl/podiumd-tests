@@ -88,9 +88,12 @@ def test_forget_productaanvraag_deletes_the_objects_of_the_kenmerk(fake_http):
 
 def test_productaanvraag_zaaktype_sets_the_aanvraagtype_and_the_koppelingen(monkeypatch, env_factory, profile_factory):
     saved = []
-    monkeypatch.setattr(zac_productaanvraag, "make_zac_zaaktype", lambda *_args, **_kwargs: {"id": 1})
+    monkeypatch.setattr(
+        zac_productaanvraag,
+        "make_zac_zaaktype",
+        lambda *_args, **kwargs: saved.append(kwargs["zaakafhandelparameters"]),
+    )
     monkeypatch.setattr(zac_productaanvraag, "zac_as_admin", lambda _env: "zac")
-    monkeypatch.setattr(zac_productaanvraag, "save_zaakafhandelparameters", lambda *args: saved.append(args))
     env = env_factory(profile_factory(urls={"zac": "https://zac.example.test"}))
     types = ZaaktypeTypes()
     client = ApiClient(requests.Session(), API, {})
@@ -98,11 +101,12 @@ def test_productaanvraag_zaaktype_sets_the_aanvraagtype_and_the_koppelingen(monk
         env, client, ResourceRegistry("ptest-x"), {}, aanvraagtype="ptest-a", types=types
     )
     assert zac == "zac"
-    assert saved[0][2] == {
-        "id": 1,
-        "productaanvraagtype": "ptest-a",
-        "betrokkeneKoppelingen": {"brpKoppelen": True, "kvkKoppelen": True},
-    }
+    assert saved == [
+        {
+            "productaanvraagtype": "ptest-a",
+            "betrokkeneKoppelingen": {"brpKoppelen": True, "kvkKoppelen": True},
+        }
+    ]
 
 
 def stub_form(monkeypatch):

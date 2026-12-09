@@ -15,20 +15,20 @@ from podiumd_tests.json_data import section
 from podiumd_tests.responses import describe
 from podiumd_tests.responses import expect_status
 from podiumd_tests.sources import regressietestscript
-from podiumd_tests.zac import DAM
 from podiumd_tests.zac import MANUAL
 from podiumd_tests.zac import attempt_zaak
 from podiumd_tests.zac import attribuut_historie
-from podiumd_tests.zac import bag_object
 from podiumd_tests.zac import clean_up_zaak
-from podiumd_tests.zac import koppel_bag_object
-from podiumd_tests.zac import ontkoppel_bag_object
 from podiumd_tests.zac import read_zaak
 from podiumd_tests.zac import start_zaak
 from podiumd_tests.zac import wijzig_zaak
-from podiumd_tests.zac import zaak_bag_objecten
 from podiumd_tests.zac import zaak_body
-from podiumd_tests.zac import zaaklocatie
+from podiumd_tests.zac_bag import DAM
+from podiumd_tests.zac_bag import bag_object
+from podiumd_tests.zac_bag import koppel_bag_object
+from podiumd_tests.zac_bag import ontkoppel_bag_object
+from podiumd_tests.zac_bag import zaak_bag_objecten
+from podiumd_tests.zac_bag import zaaklocatie
 
 if TYPE_CHECKING:
     from collections.abc import Callable

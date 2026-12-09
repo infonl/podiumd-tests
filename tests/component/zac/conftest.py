@@ -26,6 +26,7 @@ from podiumd_tests.seed.zac_zaaktype import zac_catalogus
 from podiumd_tests.zac import HEROPEND
 from podiumd_tests.zac import afronden_intake
 from podiumd_tests.zac import clean_up_zaak
+from podiumd_tests.zac import clear_ztc_cache
 from podiumd_tests.zac import create_zaak
 from podiumd_tests.zac import read_zaak
 from podiumd_tests.zac import save_zaakafhandelparameters
@@ -172,6 +173,40 @@ def fixture_zac_archief_zaaktype(
     resultaat = next(item for item in resultaattypen if item.get("naam") == AFBREEK_RESULTAAT)
     beeindigen = [{"zaakbeeindigReden": reden, "resultaattype": resultaat}]
     return save_zaakafhandelparameters(zac, zac_url, {**parameters, "zaakbeeindigParameters": beeindigen})
+
+
+# The statustypen and roltypen of a zaaktype that ZAC's inrichtingscheck finds valide, with informatieobjecttype e-mail.
+VALIDE_TYPES = dataclasses.replace(TAKEN_TYPES, statustypen=ARCHIEF_TYPES.statustypen)
+
+
+@pytest.fixture(name="zac_scherm_zaaktype")
+def fixture_zac_scherm_zaaktype(
+    podiumd_env: Environment,
+    openzaak: ApiClient,
+    test_zaaktype: JsonObject,
+    eigen_catalogus: JsonObject,
+    registry: ResourceRegistry,
+    need_bootstrap: Callable[..., None],
+) -> JsonObject:
+    """ZAC's zaakafhandelparameters of a throwaway zaaktype that ZAC's zaak aanmaken screen offers, with BRP koppeling.
+
+    The screen offers only valide zaaktypen of ZAC's own catalogus, and an initiator only with a BRP or KvK koppeling.
+    """
+    need_bootstrap("zac-bpmn-process")
+    catalogus = str(eigen_catalogus["url"])
+    parameters = make_zac_zaaktype(
+        podiumd_env,
+        openzaak,
+        registry,
+        test_zaaktype,
+        catalogus=catalogus,
+        informatieobjecttypen=(email_informatieobjecttype(openzaak, catalogus),),
+        types=VALIDE_TYPES,
+        zaakafhandelparameters={"betrokkeneKoppelingen": {"brpKoppelen": True, "kvkKoppelen": False}},
+    )
+    # ZAC lists the zaaktypen of its catalogus from its ZTC cache.
+    clear_ztc_cache(zac_as_admin(podiumd_env), podiumd_env.profile.urls["zac"])
+    return parameters
 
 
 def _zaak_starter(

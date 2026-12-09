@@ -22,6 +22,8 @@ from podiumd_tests import mailpit as mails
 from podiumd_tests import openformulieren as forms
 from podiumd_tests import openinwoner as portal
 from podiumd_tests import zac as zac_app
+from podiumd_tests import zac_bag
+from podiumd_tests import zac_productaanvraag as aanvragen
 from podiumd_tests.basisregistraties import BAG_DAM
 from podiumd_tests.basisregistraties import EREBOS
 from podiumd_tests.bootstrap.names import TEST_FORM
@@ -46,8 +48,6 @@ from podiumd_tests.workloads import ROOT_TIMEOUT
 from podiumd_tests.workloads import component_down
 from podiumd_tests.workloads import scaled
 from podiumd_tests.zac_betrokkenen import make_person_initiator
-from podiumd_tests.zac_productaanvraag import productaanvraag_zaak
-from podiumd_tests.zac_productaanvraag import submit_form_aanvraag
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -180,7 +180,7 @@ def test_frankgateway_outage_does_not_cascade(  # fixtures
         zaak = zac_zaak()
         assert zac_app.read_zaak(zac, urls["zac"], str(zaak["uuid"]))["identificatie"] == zaak["identificatie"]
         with pytest.raises(UnexpectedStatusError):
-            zac_app.bag_object(zac, urls["zac"], "ADRES", BAG_DAM)
+            zac_bag.bag_object(zac, urls["zac"], "ADRES", BAG_DAM)
         klacht_becomes_a_zaak(podiumd_env, openzaak, registry)
 
 
@@ -280,11 +280,11 @@ def aanvraag_route(request: pytest.FixtureRequest, env: Environment, registry: R
     data = {"omschrijving": registry.tagged("aanvraag-storing")}
 
     def send() -> JsonObject:
-        return submit_form_aanvraag(
+        return aanvragen.submit_form_aanvraag(
             env, http, objecten, registry, registration, [forms.OMSCHRIJVING], data, registers=False
         )
 
-    return send, lambda status: productaanvraag_zaak(openzaak, registry, str(status["publicReference"]))
+    return send, lambda status: aanvragen.productaanvraag_zaak(openzaak, registry, str(status["publicReference"]))
 
 
 ROUTES = {"openzaak": klacht_route, "objecten": aanvraag_route}
@@ -496,7 +496,7 @@ def test_zac_mail_is_sent_after_a_mail_outage(
     zac = podiumd_env.deployment_for("zac")
     with component_down(podiumd_env, http, "mailpit"):
         make_productaanvraag(objecten, registry, productaanvraag_objecttype, productaanvraagtype, kenmerk)
-        zaak = productaanvraag_zaak(openzaak_productaanvraag, registry, kenmerk)
+        zaak = aanvragen.productaanvraag_zaak(openzaak_productaanvraag, registry, kenmerk)
         # ZAC sends the mail after it started the zaak; keep the mail server down until it tried.
         tried = f"Failed to send mail with subject 'Ontvangstbevestiging van zaak {zaak['identificatie']}"
         wait_until(
