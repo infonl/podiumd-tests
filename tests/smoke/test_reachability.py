@@ -44,6 +44,7 @@ MAX_SECONDS = 5.0
     "PI test_reachability.py",
     "External reachability over real HTTPS with real DNS and certificates, adapted from podiumd-minikube.",
 )
+@pytest.mark.reachability
 @pytest.mark.parametrize("component", [requiring(c, c) for c in sorted(HOSTED)])
 @pytest.mark.scenario("""
     When the root of each deployed component is opened through its ingress

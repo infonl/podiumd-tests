@@ -1,7 +1,8 @@
 """Read-only preflight checks: can a run against this environment work?
 
 Each check gives ok, warn, fail or skip (a check it depends on failed).
-Any fail means exit code 2.
+Any fail means exit code 2. A run goes on past a failed URL check of a component other than Keycloak:
+the tests that require the component skip.
 """
 
 from __future__ import annotations
@@ -64,6 +65,9 @@ Status = Literal["ok", "warn", "fail", "skip"]
 DNS_TIMEOUT = 12.0
 HTTP_TIMEOUT = (5, 10)  # connect, read
 DOWN_HINT = "environment down or DNS removed? (scheduled shutdown)"
+URL_CHECK = "url "
+# Nearly every test logs in through Keycloak.
+NEEDED_BY_EVERY_RUN = "keycloak"
 SYMBOLS: dict[Status, str] = {"ok": "✔", "warn": "!", "fail": "✘", "skip": "-"}
 BROWSER_INSTALL = (sys.executable, "-m", "playwright", "install", "chromium")
 INSTALL_LOCATION = re.compile(r"Install location:\s+(\S+)")
@@ -202,8 +206,12 @@ def resolve_all(hosts: Iterable[str], resolve: Resolver = _getaddrinfo, timeout:
     return {host: done.get(host, f"DNS lookup gave no answer within {timeout:g}s") for host in unique}
 
 
+def _url_name(component: str) -> str:
+    return f"{URL_CHECK}{component}"
+
+
 def _url_check(session: requests.Session, component: str, url: str, target: str) -> Check:
-    name = f"url {component}"
+    name = _url_name(component)
     try:
         response = get_root(session, target, HTTP_TIMEOUT)
     except requests.exceptions.SSLError as exc:
@@ -240,9 +248,9 @@ def _url_checks(env: Environment, session: requests.Session, console: dict[str, 
     for component, url in urls:
         error = dns_errors.get(url_host(console[component]), "")
         if component in absent:
-            checks[component] = Check(f"url {component}", "skip", absent[component])
+            checks[component] = Check(_url_name(component), "skip", absent[component])
         elif error:
-            checks[component] = Check(f"url {component}", "fail", f"{url}: {error}", DOWN_HINT)
+            checks[component] = Check(_url_name(component), "fail", f"{url}: {error}", DOWN_HINT)
         else:
             reachable.append((component, url))
     if reachable:
@@ -407,6 +415,17 @@ def run_checks(
 def has_failure(checks: list[Check]) -> bool:
     """Return True when any check failed."""
     return any(check.status == "fail" for check in checks)
+
+
+def unreachable_components(checks: list[Check]) -> dict[str, str]:
+    """Return the reason per component whose URL check failed; none when another failure stops a run anyway."""
+    failed = [check for check in checks if check.status == "fail"]
+    found = {
+        check.name.removeprefix(URL_CHECK): f"not reachable: {check.detail}"
+        for check in failed
+        if check.name.startswith(URL_CHECK)
+    }
+    return {} if len(found) < len(failed) or NEEDED_BY_EVERY_RUN in found else found
 
 
 def checklist(checks: list[Check]) -> str:

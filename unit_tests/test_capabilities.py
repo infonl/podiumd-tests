@@ -27,3 +27,8 @@ def test_in_cluster_url_needs_the_cluster(profile_factory):
         "requires: frankgateway (in-cluster URL, and the kube API is not reachable)"
     )
     assert "frankgateway" in detect(profile_factory(urls=IN_CLUSTER), ["frankgateway-outway"]).present
+
+
+def test_without_gives_the_removed_capabilities_their_reason(profile_factory):
+    caps = detect(profile_factory(), None).without({"openzaak": "not reachable: TLS error"})
+    assert caps.skip_reason("openzaak") == "requires: openzaak (not reachable: TLS error)"
