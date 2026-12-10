@@ -557,9 +557,9 @@ def _run_tier(args: argparse.Namespace) -> int:
     env = _environment(profile)
     with group("doctor"):
         checks = _doctor_checks(env, args, infra=not tiers.TIERS[args.tier].read_only)
-    unreachable = doctor.unreachable_components(checks)
-    if doctor.has_failure(checks) and not unreachable:
+    if doctor.is_run_blocked(checks):
         return EXIT_CONFIG
+    unreachable = doctor.unreachable_components(checks)
     info, _, _ = _pytest_run(env, args, args.tier, unreachable)
     code = _exit_code(info.exit_code)
     # A tier without the reachability test (perf, chaos) has no failed test for an unreachable component.
@@ -635,7 +635,7 @@ def cmd_check_env(args: argparse.Namespace) -> int:
     env = _environment(_load(args))
     with group("doctor"):
         checks = doctor.run_checks(env, infra=True)
-    info, details, directory = _pytest_run(env, args, tiers.CHECK_ENV)
+    info, details, directory = _pytest_run(env, args, tiers.CHECK_ENV, doctor.unreachable_components(checks))
     code = _exit_code(info.exit_code)
     if code == EXIT_CONFIG:
         return code
