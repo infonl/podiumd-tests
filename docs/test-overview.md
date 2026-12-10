@@ -11,13 +11,13 @@ component and integration, without and with the destructive tests; the test suit
 
 | Tier | Tests | Scenarios | Expected failures |
 | --- | --- | --- | --- |
-| smoke | 250 | 48 | 12 |
+| smoke | 251 | 48 | 12 |
 | component | 1157 | 648 | 101 |
-| integration | 320 | 174 | 59 |
+| integration | 322 | 174 | 59 |
 | perf | 80 | 9 | 0 |
-| **full tier** | **1602** | **801** | **129** |
+| **full tier** | **1605** | **801** | **129** |
 | **chaos tier** | **125** | **69** | **43** |
-| **test suite** | **1807** | **879** | **172** |
+| **test suite** | **1810** | **879** | **172** |
 
 Unit tests (`unit_tests/`, functions): 1289. Perf endpoints (`perf/runs.py`): 32.
 
@@ -32,7 +32,7 @@ Unit tests (`unit_tests/`, functions): 1289. Perf endpoints (`perf/runs.py`): 32
 | smoke | frankgateway | 5 | 2 |
 | smoke | mail_routes | 2 | 2 |
 | smoke | metrics | 7 | 7 |
-| smoke | oidc | 20 | 5 |
+| smoke | oidc | 21 | 5 |
 | smoke | reachability | 34 | 2 |
 | smoke | upstream_trust | 2 | 1 |
 | smoke | web_security | 129 | 6 |
@@ -98,7 +98,7 @@ Unit tests (`unit_tests/`, functions): 1289. Perf endpoints (`perf/runs.py`): 32
 | integration | productaanvraag_bevestiging | 6 | 5 |
 | integration | productaanvraag_fouten | 6 | 5 |
 | integration | productaanvraag_inbox | 4 | 4 |
-| integration | sso | 17 | 3 |
+| integration | sso | 19 | 3 |
 | perf | api_perf | 65 | 3 |
 | perf | gateway_perf | 10 | 1 |
 | perf | hot_zaak_perf | 3 | 3 |
@@ -122,10 +122,10 @@ The origin of each test's first source marker (`sources.ORIGINS`).
 | POO | 10 |
 | PZW | 47 |
 | PvD | 70 |
-| TA | 249 |
+| TA | 250 |
 | ZAC | 14 |
-| draaiboek | 68 |
-| external | 234 |
+| draaiboek | 69 |
+| external | 235 |
 | hosting | 40 |
 | podiumd-tests | 522 |
 | upstream | 271 |

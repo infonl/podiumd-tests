@@ -10,7 +10,7 @@ Scenarios: test functions; Tests: the runs pytest collects.
 | Flow | Marker | Scenarios | Tests |
 | --- | --- | --- | --- |
 | Inwoner or company logs in with DigiD or eHerkenning | `inwoner-login` | 9 | 15 |
-| Medewerker single sign-on through Keycloak | `medewerker-sso` | 3 | 17 |
+| Medewerker single sign-on through Keycloak | `medewerker-sso` | 3 | 19 |
 | A form submission becomes a zaak in Open Zaak | `formulier-zaak` | 8 | 10 |
 | A form with a payment | `formulier-betaling` | 7 | 22 |
 | Open Formulieren mails a submission and asks a co-signer | `formulier-mail` | 3 | 4 |
