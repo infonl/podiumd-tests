@@ -389,3 +389,19 @@ None contradicts what a test asserts as a pass; each is an outdated page or a fe
 - Taken: opmerkingen relate to the klantcontact; ITA 3.3.4's logboek relates to the internetaak.
 - Productaanvraag flow: an "Open Zaak-consumer" picks the zaaktype; ZAC does.
 - Foutafhandeling: ZAC logs the object UUID, not the formulierkenmerk, with a failed productaanvraag.
+
+## Open Inwoner Mijn taken: sources that disagree with the decision
+
+The integration team decided on 2026-12-10 that a done externe taak stays in Mijn taken and that the inwoner does
+not see its verloopdatum. Open Inwoner 2.5.1 does both, and
+`integration/test_portaal_taken.py::test_mijn_taken_shows_the_inwoners_externe_taak` asserts both. Two sources
+describe something else:
+
+| Source | Statement | Disagrees on |
+| --- | --- | --- |
+| PvD Werkgroep: refinement externe Taak, <https://platformvoordienstverlening.notion.site/1a178b5f40108010b86bfa36059eaf67> (read 2026-12-10), "Taak uitvoeren via portaal" | "De ontvanger logt in op het portaal (dat de Taken-API bevraagt), ziet de openstaande taak en voert de taak uit" | Only open taken are shown |
+| VNG-Realisatie/mijn-services-documentatie `0df800e5`, `docs/mijn-services/aansluitprofielen/openvtb-taken-api/v0.1/arazzo.yaml` (workflow `openvtbTakenApi.zoekContextTaken`) | Maps `einddatumHandelingsTermijn` to the Mijn Taken field `taak.deadline`, and `uitgevoerd` and `verwerkt` to status `afgerond` | The portal shows a deadline; agrees that done taken are listed, as afgerond |
+
+The PvD data model lists both `verloopdatum` and `deadline_verlengbaar` on the externe taak without saying which the
+portal shows. The VNG profile is a draft (`x-mijnservices-status: ontwerp`) for Open VTB taken, which no PodiumD
+portal reads yet. The PvD text describes the flow, not a requirement on the list.
