@@ -136,6 +136,10 @@ def test_started_task_is_in_mijn_taken(
 @THROWAWAY
 @TAKEN_ZAAKTYPE
 @pytest.mark.source(zac_app.MANUAL, "Intake afronden: offered only once every Aanvullende informatie taak is afgerond.")
+@pytest.mark.source(
+    "ZAC src/e2e/bdd/@zaak/@cmmn/intake.feature",
+    "A zaak waits for aanvullende informatie, opgeschort, then continues and finishes its intake.",
+)
 @pytest.mark.scenario("""
     Given a zaak in ZAC, gerelateerd to another zaak
     When the behandelaar starts the taak Aanvullende informatie with opschorten until its fatale datum

@@ -34,9 +34,11 @@ from podiumd_tests.zac import can_open_zaak
 from podiumd_tests.zac import heropenen
 from podiumd_tests.zac import koppel
 from podiumd_tests.zac import ontkoppel
+from podiumd_tests.zac import opschorten
 from podiumd_tests.zac import read_zaak
 from podiumd_tests.zac import rights_of
 from podiumd_tests.zac import verdelen
+from podiumd_tests.zac import verlengen
 from podiumd_tests.zac import vrijgeven
 from podiumd_tests.zac import wijzig_zaak
 from podiumd_tests.zac import zac_session
@@ -67,12 +69,17 @@ pytestmark = [pytest.mark.component, pytest.mark.requires("zac", "openzaak", "ke
 CLOSED_ZAAK = {
     "lezen": "raadpleger",
     "behandelen": "behandelaar",
+    "afbreken": "behandelaar",
     "wijzigen": "recordmanager",
     "toekennen": "recordmanager",
     "heropenen": "recordmanager",
     "toevoegenInitiatorPersoon": "recordmanager",
+    "toevoegenInitiatorBedrijf": "recordmanager",
+    "verwijderenInitiator": "recordmanager",
+    "toevoegenBetrokkenePersoon": "recordmanager",
     "toevoegenBetrokkeneBedrijf": "recordmanager",
     "verwijderenBetrokkene": "recordmanager",
+    "koppelen": "recordmanager",
     "toevoegenBagObject": "recordmanager",
     "wijzigenLocatie": "recordmanager",
     "bekijkenZaakdata": "beheerder",
@@ -147,11 +154,13 @@ def test_raadpleger_gets_no_zaakdata(
 
 @pytest.mark.requires("pabc")
 @pytest.mark.source(POLICIES, "On a closed zaak only a recordmanager or beheerder may change it, never its dates.")
+@pytest.mark.source(POLICIES, "afbreken has no open check; koppelen and the initiator rights do for a behandelaar.")
 @pytest.mark.scenario("""
     Given an afgehandelde zaak of the BPMN test zaaktype
     When each test user with one ZAC base role reads the zaak's rechten
-    Then a behandelaar and coordinator may no longer change the zaak, its betrokkenen or documents
-    And a recordmanager and beheerder may change it and heropenen it, but not its dates
+    Then a behandelaar and coordinator may no longer change the zaak, its initiator, betrokkenen or relaties
+    And they may still afbreken it
+    And a recordmanager and beheerder may change it, link it and heropenen it, but not its dates
     And no role may send mail from it or add a document to it
 """)
 def test_closed_zaak_rights_follow_the_role(
@@ -168,6 +177,7 @@ def test_closed_zaak_rights_follow_the_role(
 @pytest.mark.requires("pabc")
 @pytest.mark.source(POLICIES, "A closed zaak is changed and heropend only by a recordmanager or beheerder.")
 @pytest.mark.source(POLICIES, "A recordmanager may heropenen a closed zaak; ZAC gives it the status Heropend.")
+@pytest.mark.source(POLICIES, "A heropende zaak is not opgeschort or verlengd (opschorten, verlengen).")
 @pytest.mark.scenario("""
     Given an afgehandelde zaak of the BPMN test zaaktype
     When a behandelaar or a coordinator changes it or heropent it, ZAC refuses it
@@ -175,11 +185,15 @@ def test_closed_zaak_rights_follow_the_role(
     When the recordmanager heropent the zaak with a reden
     Then ZAC shows it open with status Heropend
     And Open Zaak has it without einddatum and with status Heropend
+    And ZAC refuses the recordmanager's opschorten and verlengen of the heropende zaak
 """)
 def test_closed_zaak_is_changed_only_by_a_recordmanager(
     zac_as: Callable[[str], requests.Session], urls: dict[str, str], openzaak: ApiClient, closed_bpmn_zaak: JsonObject
 ) -> None:
-    """Behandelaar and coordinator get 403 for an edit and heropenen; the recordmanager edits and heropent, no date."""
+    """Behandelaar and coordinator get 403 for an edit and heropenen; the recordmanager edits and heropent, no date.
+
+    Once heropend, opschorten and verlengen answer 403 to the recordmanager too.
+    """
     zaak, zac_url = closed_bpmn_zaak, urls["zac"]
     omschrijving = f"{zaak['omschrijving']}-gewijzigd"
     for role in ("behandelaar", "coordinator"):
@@ -198,6 +212,13 @@ def test_closed_zaak_is_changed_only_by_a_recordmanager(
     in_open_zaak = openzaak.get(f"{urls['openzaak']}/{ZAKEN}/zaken/{zaak['uuid']}")
     statustype = openzaak.get(str(openzaak.get(str(in_open_zaak["status"]))["statustype"]))
     assert (in_open_zaak["einddatum"], statustype["omschrijving"]) == (None, HEROPEND)
+    answers = {
+        "opschorten": opschorten(recordmanager, zac_url, reopened, 1),
+        "verlengen": verlengen(recordmanager, zac_url, reopened, 1),
+    }
+    assert {call: answer.status_code for call, answer in answers.items()} == dict.fromkeys(
+        answers, HTTPStatus.FORBIDDEN
+    ), {call: describe(answer) for call, answer in answers.items()}
 
 
 @pytest.mark.requires("pabc")

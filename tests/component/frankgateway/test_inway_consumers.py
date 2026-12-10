@@ -16,6 +16,8 @@ from urllib.parse import urlsplit
 
 import pytest
 
+from podiumd_tests.defects import DefectSymptomError
+from podiumd_tests.defects import symptom
 from podiumd_tests.grafana import connected_grafana
 from podiumd_tests.grafana import logged_lines
 from podiumd_tests.inway import ALLOWED
@@ -126,6 +128,13 @@ def test_inway_url_uses_an_fsc_port(urls: dict[str, str]) -> None:
 
 @pytest.mark.usefixtures("identities")
 @pytest.mark.requires("grafana")
+# Not strict: an estate that sets frankgateway.accessLog.jsonFormat true has the consumer field.
+@pytest.mark.xfail(
+    strict=False,
+    raises=DefectSymptomError,
+    reason="[podiumd-chart-67] podiumd 4.11.0: Frank!Gateway's default access log names no consumer"
+    " (frankgateway.accessLog.jsonFormat false); fix requested from helm-charts",
+)
 @pytest.mark.source(
     "external commonground/standards/fsc test-suite/inway.md Inway-TransactionLog-1",
     "The inway records each request in its transaction log, with the consumer that made it.",
@@ -141,7 +150,7 @@ def test_inway_url_uses_an_fsc_port(urls: dict[str, str]) -> None:
     Given consumers partner-a and partner-b in OpenBao, and an inway route that allows partner-a only
     When partner-b and then partner-a call the route
     Then Loki has the inway's log of the refusal of partner-b, naming partner-b
-    And a JSON access log of the admitted call names partner-a
+    And the inway's access log of the admitted call names partner-a
 """)
 def test_inway_logs_each_consumer_decision(
     http: requests.Session,
@@ -150,7 +159,7 @@ def test_inway_logs_each_consumer_decision(
     credentials: SecretResolver,
     tmp_path: Path,
 ) -> None:
-    """The inway's lines in Loki of a 403 name the refused consumer; its JSON access log names the admitted one."""
+    """The inway's lines in Loki of a 403 name the refused consumer; its access log the admitted one."""
     grafana = connected_grafana(http, urls["grafana"], credentials)
     if grafana is None or not grafana.uid("loki"):
         pytest.skip("no Loki datasource in Grafana, or Grafana needs a login the profile does not provide")
@@ -173,10 +182,10 @@ def test_inway_logs_each_consumer_decision(
 
     refused = lines(NOT_ALLOWED)
     assert any(NOT_ALLOWED in line for line in refused), refused
-    # Only the chart's JSON access log (frankgateway accessLog.jsonFormat, off by default) has a consumer field.
-    logged = [json.loads(line) for line in lines(ALLOWED) if line.startswith("{")]
-    if logged:
-        assert [entry.get("consumer") for entry in logged] == [ALLOWED], logged
+    admitted = lines(ALLOWED)
+    with symptom():
+        logged = [json.loads(line) for line in admitted if line.startswith("{")]
+        assert [entry.get("consumer") for entry in logged] == [ALLOWED], admitted
 
 
 @pytest.mark.destructive
