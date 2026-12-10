@@ -84,7 +84,8 @@ podiumd-tests run --env minikube --tier perf -- --perf-ramp 2,4,8             # 
 
 Runs the tests marked `@pytest.mark.check_env(group, fix)` and doctor's checks in about five minutes, without
 bootstrap or lock, so also on smoke-only estates. Findings go to `findings.md` per owner: platform, certificates and
-outbound links, wiring, configuration data, test prerequisites.
+outbound links, wiring, configuration data, test prerequisites. A component doctor cannot reach is one finding
+(`url <component>`); the checks that require it skip.
 
 ```bash
 podiumd-tests check-env --env test-dimp   # prints the findings; results/<YYYY-MM>/<run>/findings.md
