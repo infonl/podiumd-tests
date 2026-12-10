@@ -29,3 +29,6 @@ urls:
 secrets:
   pabc_api_key:
     pod_env: {deployment: pabc, var: API_KEY__0}
+  # Signs the OMC token; read from OMC's own Secret.
+  omc_jwt_secret:
+    k8s_secret: {name: omc, key: OMC_AUTH_JWT_SECRET}
