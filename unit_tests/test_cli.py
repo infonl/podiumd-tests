@@ -357,6 +357,15 @@ def test_run_stops_on_a_failed_preflight(envs, offline, tmp_path, monkeypatch):
     assert offline.infra == [False]  # a smoke run needs no bootstrapped infra
 
 
+def test_run_goes_on_without_the_components_doctor_could_not_reach(envs, offline, tmp_path, monkeypatch):
+    offline.checks = [Check("url openbao", "fail", "https://openbao.example.test: TLS error")]
+    selections = []
+    monkeypatch.setattr(pytest, "main", lambda args: selections.append(args) or pytest.ExitCode.OK)
+    monkeypatch.setattr(cli, "publish_summary", lambda _summary: None)
+    assert cli.main([*envs(), "run", "--env", "e", "--results-dir", str(tmp_path / "r")]) == cli.EXIT_TESTS_FAILED
+    assert selections[0][0] == "--podiumd-unreachable=openbao=not reachable: https://openbao.example.test: TLS error"
+
+
 JUNIT = (
     '<testsuites><testsuite name="pytest" tests="1" failures="1">'
     '<testcase classname="tests.smoke.test_a" name="test_a"><failure message="token s3cr3t">s3cr3t</failure>'

@@ -409,14 +409,18 @@ def pytest_selection(
     return [*selection, *args.pytest_args]
 
 
-def _is_preflight_ok(env: Environment, args: argparse.Namespace, *, infra: bool = False) -> bool:
+def _doctor_checks(env: Environment, args: argparse.Namespace, *, infra: bool = False) -> list[doctor.Check]:
+    """Return doctor's checks, none with --skip-doctor; prints the failed ones."""
     if args.skip_doctor:
-        return True
+        return []
     checks = doctor.run_checks(env, infra=infra)
     if doctor.has_failure(checks):
         print(doctor.checklist([check for check in checks if check.status == "fail"]), file=sys.stderr)
-        return False
-    return True
+    return checks
+
+
+def _is_preflight_ok(env: Environment, args: argparse.Namespace, *, infra: bool = False) -> bool:
+    return not doctor.has_failure(_doctor_checks(env, args, infra=infra))
 
 
 def _bootstrap_env(args: argparse.Namespace) -> Environment | int:
@@ -552,11 +556,14 @@ def _run_tier(args: argparse.Namespace) -> int:
         return EXIT_NOT_ALLOWED
     env = _environment(profile)
     with group("doctor"):
-        preflight = _is_preflight_ok(env, args, infra=not tiers.TIERS[args.tier].read_only)
-    if not preflight:
+        checks = _doctor_checks(env, args, infra=not tiers.TIERS[args.tier].read_only)
+    unreachable = doctor.unreachable_components(checks)
+    if doctor.has_failure(checks) and not unreachable:
         return EXIT_CONFIG
-    info, _, _ = _pytest_run(env, args, args.tier)
-    return _exit_code(info.exit_code)
+    info, _, _ = _pytest_run(env, args, args.tier, unreachable)
+    code = _exit_code(info.exit_code)
+    # A tier without the reachability test (perf, chaos) has no failed test for an unreachable component.
+    return EXIT_TESTS_FAILED if unreachable and code == EXIT_OK else code
 
 
 def _exit_code(pytest_code: int) -> int:
@@ -567,9 +574,12 @@ def _exit_code(pytest_code: int) -> int:
 
 
 def _pytest_run(
-    env: Environment, args: argparse.Namespace, tier_name: str
+    env: Environment, args: argparse.Namespace, tier_name: str, unreachable: dict[str, str] | None = None
 ) -> tuple[results.RunInfo, results.Details, str]:
-    """Run pytest on the selection and write its results; return them and the run's directory in the sink."""
+    """Run pytest on the selection and write its results; return them and the run's directory in the sink.
+
+    unreachable: the reason per component whose tests skip.
+    """
     profile = env.profile
     tier = tiers.SELECTIONS[tier_name]
     info = results.RunInfo(
@@ -591,7 +601,8 @@ def _pytest_run(
     directory = results.run_dir(datetime.fromisoformat(info.started), profile.name, tier_name, info.run_id)
     junit = Path(sink.location(f"{directory}/junit.xml"))
     junit.parent.mkdir(parents=True, exist_ok=True)
-    info.selection = pytest_selection(profile, tier_name, info.run_id, junit, args)
+    skips = [f"--podiumd-unreachable={component}={reason}" for component, reason in (unreachable or {}).items()]
+    info.selection = [*skips, *pytest_selection(profile, tier_name, info.run_id, junit, args)]
     # Policy drops are recorded by the tests that expect them (tests/component/platform/test_network_policy.py).
     before = _cluster_state(env)
     lower_priority()
