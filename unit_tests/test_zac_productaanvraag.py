@@ -70,6 +70,7 @@ def test_registration_stores_the_pdf_and_uploads_only_with_a_documenttype(profil
     content = json.loads(rendered.replace("{% uploaded_attachment_urls %}", "[]"))
     domein, rsin, omschrijving = documenttype or ("", "", "")
     assert options["catalogue"] == {"domain": domein, "rsin": rsin}
+    assert options.get("organisatie_rsin") == (rsin or None)
     assert (options["iot_submission_report"], options["iot_attachment"]) == (omschrijving, omschrijving)
     assert ("pdf" in content, "bijlagen" in content) == (bool(documenttype), bool(documenttype))
 

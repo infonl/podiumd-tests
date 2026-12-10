@@ -255,32 +255,42 @@ def test_hoofd_and_deelzaak_show_on_both_zaken(
     wait_for_indicatie(zac, urls["zac"], deel, DEELZAAK)
 
 
-@pytest.mark.source("ZAC src/e2e/bdd/@zaak/@cmmn/zaken-koppelen.feature", "A deelzaak must close before its hoofdzaak.")
+@pytest.mark.source(
+    "ZAC src/e2e/bdd/@zaak/@cmmn/zaken-koppelen.feature",
+    "A deelzaak must close before its hoofdzaak; once it is afgehandeld, the hoofdzaak closes (journey J6).",
+)
 @EIGEN_ZAAKTYPE
 @THROWAWAY
+@pytest.mark.parametrize("vrijgeven", ["ontkoppeld", "afgehandeld"])
 @pytest.mark.parametrize("beeindigen", [afhandelen, afbreken], ids=["afhandelen", "afbreken"])
 @pytest.mark.scenario("""
     Given a hoofdzaak in behandeling with an open deelzaak
     When the behandelaar afhandelt or afbreekt the hoofdzaak
     Then it is refused and the hoofdzaak stays open
-    When the deelzaak is ontkoppeld with a reden
+    When the deelzaak is ontkoppeld with a reden, or afgehandeld
     Then the hoofdzaak can be afgehandeld or afgebroken
 """)
-def test_hoofdzaak_is_afgehandeld_once_its_open_deelzaak_is_ontkoppeld(
+def test_hoofdzaak_closes_once_its_open_deelzaak_is_ontkoppeld_or_afgehandeld(
     zac: requests.Session,
     urls: dict[str, str],
     zac_eigen_zaak: Callable[[], JsonObject],
     beeindigen: Callable[[requests.Session, str, JsonObject], requests.Response],
+    vrijgeven: str,
 ) -> None:
-    """Afhandelen or afbreken of a hoofdzaak with an open deelzaak is refused; after ontkoppelen it is accepted."""
+    """Afhandelen or afbreken of a hoofdzaak with an open deelzaak is refused; after ontkoppelen or afhandelen of the
+    deelzaak it is accepted."""
     hoofd, deel = zac_eigen_zaak(), zac_eigen_zaak()
     expect_status(_linked(zac, urls["zac"], hoofd, deel, "hoofdzaak"), HTTPStatus.OK, HTTPStatus.NO_CONTENT)
     afronden_intake(zac, urls["zac"], hoofd)
     expect_status(beeindigen(zac, urls["zac"], hoofd), HTTPStatus.BAD_REQUEST)
     assert not _is_closed(zac, urls["zac"], hoofd)
 
-    unlinked = _linked(zac, urls["zac"], hoofd, deel, "hoofdzaak", "podiumd-tests")
-    expect_status(unlinked, HTTPStatus.OK, HTTPStatus.NO_CONTENT)
+    if vrijgeven == "ontkoppeld":
+        released = _linked(zac, urls["zac"], hoofd, deel, "hoofdzaak", "podiumd-tests")
+    else:
+        afronden_intake(zac, urls["zac"], deel)
+        released = afhandelen(zac, urls["zac"], deel)
+    expect_status(released, HTTPStatus.OK, HTTPStatus.NO_CONTENT)
     expect_status(beeindigen(zac, urls["zac"], hoofd), HTTPStatus.OK, HTTPStatus.NO_CONTENT)
     assert _is_closed(zac, urls["zac"], hoofd)
 

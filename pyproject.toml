@@ -77,6 +77,7 @@ markers = [
     "destructive: changes shared state; opt-in only (tier chaos)",
     "slow: takes more than a minute",
     "requires(*capabilities): skip unless the environment has these capabilities",
+    "reachability: checks that a component answers; runs also for a component doctor could not reach",
     "tc(*ids): draaiboek test case ids",
     "source(origin, reason): where the test comes from and why it exists, as that source says (sources.ORIGINS)",
     "scenario(text): the test as a Gherkin scenario, lines starting with Given, When, Then, And or But",

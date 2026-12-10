@@ -22,6 +22,8 @@ from podiumd_tests.components import deployed_components
 from podiumd_tests.kube import cluster_service
 
 if TYPE_CHECKING:
+    from collections.abc import Mapping
+
     import pytest
 
     from podiumd_tests.config import Profile
@@ -58,6 +60,10 @@ class Capabilities:
             return None
         explained = ", ".join(f"{name} ({self.reasons.get(name, 'not detected')})" for name in absent)
         return f"requires: {explained}"
+
+    def without(self, reasons: Mapping[str, str]) -> Capabilities:
+        """Return these capabilities minus the ones in reasons, each absent for its reason there."""
+        return Capabilities(self.present - reasons.keys(), {**self.reasons, **reasons})
 
 
 def detect(

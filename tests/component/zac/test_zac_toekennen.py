@@ -12,6 +12,7 @@ from typing import TYPE_CHECKING
 import pytest
 
 from podiumd_tests import zac as zac_app
+from podiumd_tests import zac_websocket
 from podiumd_tests.bootstrap.bpmn import INTAKE
 from podiumd_tests.bootstrap.steps import ADMIN
 from podiumd_tests.defects import symptom
@@ -29,8 +30,6 @@ from podiumd_tests.zac import afhandelen
 from podiumd_tests.zac import afronden_intake
 from podiumd_tests.zac import assignment
 from podiumd_tests.zac import behandelaar_groups
-from podiumd_tests.zac import behandelaar_vrijgeven
-from podiumd_tests.zac import listed_assignment
 from podiumd_tests.zac import read_zaak
 from podiumd_tests.zac import taak_toekennen_mij
 from podiumd_tests.zac import toekennen
@@ -55,6 +54,8 @@ if TYPE_CHECKING:
     from collections.abc import Callable
 
     import requests
+
+    from playwright.sync_api import Page
 
     from podiumd_tests.clients.api import ApiClient
     from podiumd_tests.environment import Environment
@@ -109,7 +110,7 @@ def test_zaak_bewerken_without_a_behandelaar_releases_it(  # fixtures
     expect_status(toekennen(zac, urls["zac"], zaak, zac_group, ADMIN.username), HTTPStatus.OK)
     expect_status(zac_app.wijzig_zaak(zac, urls["zac"], zaak, groep=None, behandelaar=None), HTTPStatus.OK)
     assert assignment(read_zaak(zac, urls["zac"], str(zaak["uuid"]))) == (zac_group, ADMIN.username)
-    expect_status(behandelaar_vrijgeven(zac, urls["zac"], zaak, zac_group), HTTPStatus.OK)
+    expect_status(zac_app.behandelaar_vrijgeven(zac, urls["zac"], zaak, zac_group), HTTPStatus.OK)
     with symptom():
         assert assignment(read_zaak(zac, urls["zac"], str(zaak["uuid"]))) == (zac_group, None)
 
@@ -138,8 +139,11 @@ def test_zaak_is_assigned_to_a_group_and_behandelaar(
     assert assignment(assigned) == (zac_group, ADMIN.username)
 
 
+@pytest.mark.ui
+@pytest.mark.requires("opennotificaties")
 @pytest.mark.source(
-    "ZAC src/e2e/bdd/@zaak/@cmmn/werkvoorraad-verdelen.feature", "A coordinator assigns and releases zaken."
+    "ZAC src/e2e/bdd/@zaak/@cmmn/werkvoorraad-verdelen.feature",
+    "A coordinator assigns and releases zaken; the lists update without a page reload (journey J8).",
 )
 @pytest.mark.source(
     "ZAC features/6-zaken-verdelen-vrijgeven.feature",
@@ -147,14 +151,17 @@ def test_zaak_is_assigned_to_a_group_and_behandelaar(
 )
 @pytest.mark.source(zac_app.MANUAL, "Werk verdelen and vrijgeven: the reden is the toelichting in the zaak's historie.")
 @pytest.mark.scenario("""
-    Given two zaken in ZAC
+    Given two zaken in ZAC, and the behandelaar's browser listening to what ZAC pushes
     When the behandelaar assigns both from the werkvoorraad to a group and a behandelaar, with a reden
     Then both zaken have that group and behandelaar
+    And ZAC pushes the end of the assignment and the change of each zaak to the browser
     When the behandelaar releases both zaken with another reden
     Then both zaken keep the group but have no behandelaar
+    And ZAC pushes the end of the release to the browser
     And the historie of each zaak shows both redenen at the behandelaar
 """)
-def test_zaken_from_the_list_are_assigned_and_released(
+def test_zaken_from_the_list_are_assigned_and_released(  # fixtures
+    page: Page,
     zac: requests.Session,
     urls: dict[str, str],
     zac_zaak: Callable[..., JsonObject],
@@ -163,21 +170,28 @@ def test_zaken_from_the_list_are_assigned_and_released(
 ) -> None:
     """Verdelen gives the selected zaken the group and behandelaar; vrijgeven takes the behandelaar away again.
 
-    Each reden is the toelichting of the zaak's historie line of the behandelaar.
+    Each reden is the toelichting of the zaak's historie line of the behandelaar; the browser gets ZAC's pushes
+    through the ingress, as ZAC's lists do.
     """
     zac_url = urls["zac"]
     zaken = [zac_zaak(), zac_zaak()]
     uuids = [str(zaak["uuid"]) for zaak in zaken]
+    # Each reden also names the background job, whose end ZAC pushes.
     redenen = (registry.tagged("verdeeld"), registry.tagged("vrijgegeven"))
+    zac_websocket.listen(page, zac, zac_url, [*redenen, *uuids])
 
     def are_all(wanted: tuple[object, object]) -> bool:
         return all(assignment(read_zaak(zac, zac_url, u)) == wanted for u in uuids)
 
-    verdeeld = verdelen(zac, zac_url, uuids, zac_group, ADMIN.username, reden=redenen[0])
-    expect_status(verdeeld, HTTPStatus.NO_CONTENT)
+    job = {"reden": redenen[0], "screenEventResourceId": redenen[0]}
+    expect_status(verdelen(zac, zac_url, uuids, zac_group, ADMIN.username, **job), HTTPStatus.NO_CONTENT)
     wait_until(lambda: are_all((zac_group, ADMIN.username)), timeout=LIST_TIMEOUT, description="zaken verdeeld")
-    expect_status(vrijgeven(zac, zac_url, uuids, reden=redenen[1]), HTTPStatus.NO_CONTENT)
+    zac_websocket.wait_pushed(page, "ZAKEN_VERDELEN", [redenen[0]], timeout=LIST_TIMEOUT)
+    zac_websocket.wait_pushed(page, "ZAAK_ROLLEN", uuids, timeout=zac_app.NOTIFICATION_TIMEOUT)
+    job = {"reden": redenen[1], "screenEventResourceId": redenen[1]}
+    expect_status(vrijgeven(zac, zac_url, uuids, **job), HTTPStatus.NO_CONTENT)
     wait_until(lambda: are_all((zac_group, None)), timeout=LIST_TIMEOUT, description="zaken vrijgegeven")
+    zac_websocket.wait_pushed(page, "ZAKEN_VRIJGEVEN", [redenen[1]], timeout=LIST_TIMEOUT)
     for zaak in zaken:
         toelichtingen = {line[2] for line in zac_app.attribuut_historie(zac, zac_url, zaak, "Behandelaar")}
         assert set(redenen) <= toelichtingen, toelichtingen
@@ -229,7 +243,7 @@ def _verdeeld_and_vrijgegeven(  # the werklijst, its items and the two bulk acti
         """None: any assignment. On a mismatch, wait_until reports the listed assignments' counts."""
         found = search_all(zac, zac_url, WERKLIJST_ROWS, **query)
         # ZAC's index keeps zaken of this zaaktype that other tests deleted with a 500 (open-zaak-1).
-        listed = {str(item["id"]): listed_assignment(item) for item in found if str(item["id"]) in ids}
+        listed = {str(item["id"]): zac_app.listed_assignment(item) for item in found if str(item["id"]) in ids}
         assert sorted(listed) == ids, f"listed {len(listed)} of {soort}"
         assert wanted is None or set(listed.values()) == {wanted}, f"listed {Counter(listed.values())}"
         return True

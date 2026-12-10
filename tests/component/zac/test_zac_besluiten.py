@@ -44,6 +44,8 @@ from podiumd_tests.zac import read_zaak
 from podiumd_tests.zac import recorded_besluit
 from podiumd_tests.zac import vastleggen_besluit
 from podiumd_tests.zac_documents import uploaded_document
+from podiumd_tests.zac_search import wait_among_closed_zaken
+from podiumd_tests.zac_search import zaak_zoekresultaat
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -119,6 +121,12 @@ def _besluiten(zac: requests.Session, zac_url: str, zaak: JsonObject) -> list[Js
     return entries(
         expect_status(zac.get(f"{zac_url}/rest/zaken/besluit/zaakUuid/{zaak['uuid']}"), HTTPStatus.OK).json()
     )
+
+
+def _documenten(zac: requests.Session, zac_url: str, zaak: JsonObject, created: JsonObject) -> list[object]:
+    """The uuids of the documents the besluit lists, as ZAC lists the zaak's besluiten."""
+    listed = next(item for item in _besluiten(zac, zac_url, zaak) if item["uuid"] == created["uuid"])
+    return [item.get("uuid") for item in entries(listed.get("informatieobjecten"))]
 
 
 def _afhandelen(zac: requests.Session, zac_url: str, zaak: JsonObject) -> None:
@@ -274,9 +282,18 @@ def test_besluit_intrekken_needs_a_reden(
     assert (stored["vervaldatum"], stored["vervalreden"]) == (today, "ingetrokken_overheid")
 
 
+@pytest.mark.source(
+    "ZAC src/e2e/bdd/@zaak/@cmmn/zaak-afronden.feature",
+    "A behandelaar records a besluit with its document and closes the zaak; it is among the afgehandelde zaken"
+    " (journey J7).",
+)
 @pytest.mark.scenario("""
-    Given a besluit on a zaak in behandeling
-    When the behandelaar afhandelt the zaak and a recordmanager heropent it
+    Given a zaak in behandeling with a document
+    When the behandelaar records a besluit with that document
+    Then the besluit lists the document
+    When the behandelaar afhandelt the zaak
+    Then the list Afgehandelde zaken shows the zaak with its resultaat
+    When a recordmanager heropent the zaak
     Then the zaak is Heropend and still lists the besluit
     And the behandelaar can record another besluit
 """)
@@ -285,12 +302,21 @@ def test_zaak_with_a_besluit_is_afgehandeld_and_heropend(
     urls: dict[str, str],
     in_behandeling: Callable[[], JsonObject],
     besluit: Callable[..., JsonObject],
+    registry: ResourceRegistry,
 ) -> None:
-    """A zaak with a besluit can be afgehandeld and heropend; in Heropend a besluit can be recorded."""
+    """A zaak with a besluit and its document is afgehandeld into the closed zaken, and heropend; in Heropend a besluit
+    can be recorded."""
     zaak = in_behandeling()
-    eerste = besluit(zaak)
+    document = uploaded_document(zac, urls["zac"], zaak, registry)
+    eerste = besluit(zaak, informatieobjecten=[document["uuid"]])
+    assert _documenten(zac, urls["zac"], zaak, eerste) == [document["uuid"]]
     _afhandelen(zac, urls["zac"], zaak)
-    assert read_zaak(zac, urls["zac"], str(zaak["uuid"]))["isOpen"] is False
+    closed = read_zaak(zac, urls["zac"], str(zaak["uuid"]))
+    assert closed["isOpen"] is False
+    wait_among_closed_zaken(zac, urls["zac"], zaak)
+    shown = zaak_zoekresultaat(zac, urls["zac"], zaak, alleenAfgeslotenZaken=True) or {}
+    resultaattype = section(section(closed, "resultaat"), "resultaattype")
+    assert shown.get("resultaattypeOmschrijving") == resultaattype.get("naam"), shown
     expect_status(heropenen(zac, urls["zac"], zaak), HTTPStatus.OK, HTTPStatus.NO_CONTENT)
     assert section(read_zaak(zac, urls["zac"], str(zaak["uuid"])), "status").get("naam") == HEROPEND
 
@@ -328,6 +354,10 @@ def _zaak_with_a_besluittype_without_documenttypen(
     reason="[zac-62] ZAC 5.13.0 creates the besluit before Open Zaak refuses its document, and keeps it; not yet "
     "reported upstream",
 )
+@pytest.mark.source(
+    "ZAC src/e2e/bdd/@zaak/@cmmn/zaak-afronden.feature",
+    "A behandelaar records a besluit and links the document of the zaak.",
+)
 @pytest.mark.source(MANUAL, "Besluit: only documenttypen the besluittype allows are offered.")
 @pytest.mark.requires("pabc", "cluster")
 @pytest.mark.scenario("""
@@ -353,8 +383,7 @@ def test_besluit_links_a_document_of_the_zaak(  # two zaken, one of a throwaway 
     zaak = in_behandeling()
     document = uploaded_document(zac, urls["zac"], zaak, registry)
     created = besluit(zaak, informatieobjecten=[document["uuid"]])
-    listed = next(item for item in _besluiten(zac, urls["zac"], zaak) if item["uuid"] == created["uuid"])
-    assert [item.get("uuid") for item in entries(listed.get("informatieobjecten"))] == [document["uuid"]]
+    assert _documenten(zac, urls["zac"], zaak, created) == [document["uuid"]]
 
     admin, zaak = _zaak_with_a_besluittype_without_documenttypen(podiumd_env, openzaak, registry, test_zaaktype)
     document = uploaded_document(admin, urls["zac"], zaak, registry)

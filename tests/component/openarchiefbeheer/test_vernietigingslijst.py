@@ -43,6 +43,7 @@ from podiumd_tests.oab import user_pk
 from podiumd_tests.responses import REFUSED
 from podiumd_tests.responses import expect_status
 from podiumd_tests.seed.openzaak import after_period
+from podiumd_tests.seed.openzaak import audittrail
 from podiumd_tests.seed.openzaak import delete_zaak
 from podiumd_tests.sources import regressietestscript
 from podiumd_tests.wait import WaitTimeoutError
@@ -339,6 +340,10 @@ def test_record_manager_response_sends_the_list_back_to_review(
     regressietestscript("ABC"),
     "De recordmanager kan akkoord gaan met alle wijzigingsvoorstellen van de beoordelaar en deze verwerken",
 )
+@pytest.mark.source(
+    "POO Archief Beheer Component (ABC) architectuur onderlegger (Confluence 378471294)",
+    "ABC changes only exceptions to the selectielijst rule, and each change is logged.",
+)
 @pytest.mark.scenario("""
     Given a vernietigingslijst of three closed zaken
     And the reviewer rejected it, proposing to keep two of them
@@ -348,6 +353,7 @@ def test_record_manager_response_sends_the_list_back_to_review(
     And only the third zaak and a declined zaak are on the list
     And each agreed zaak in Open Zaak has the new archiefactiedatum, selectielijstklasse and resultaat
     And a zaak given only another selectielijstklasse gets the archiefactiedatum of its new resultaat, not the old one
+    And Open Zaak's audittrail of each agreed zaak records the change and the replaced resultaat
 """)
 def test_record_manager_takes_the_proposals_over(  # fixtures and parameters
     oab: Callable[[str], requests.Session],
@@ -381,6 +387,7 @@ def test_record_manager_takes_the_proposals_over(  # fixtures and parameters
     # OAB has no action type for the selectielijstklasse alone: its UI sends it without an archiefactiedatum.
     action = "selectielijstklasse_and_bewaartermijn" if change == "selectielijstklasse" else change
     take_over = {**TAKE_OVER, "actionZaakType": action, "actionZaak": zaak_change}
+    logged_before = {str(zaak["url"]): len(audittrail(podiumd_env, str(zaak["url"]))) for zaak in taken}
     respond(
         oab,
         api,
@@ -403,6 +410,10 @@ def test_record_manager_takes_the_proposals_over(  # fixtures and parameters
             assert section(new_type, "brondatumArchiefprocedure").get("afleidingswijze") == "afgehandeld"
             derived = after_period(str(changed["einddatum"]), str(new_type["archiefactietermijn"]))
             assert changed.get("archiefactiedatum") == derived
+        # Another resultaattype replaces the zaak's resultaat.
+        replaced = [("resultaat", "destroy"), ("resultaat", "create")] if "resultaattype" in zaak_change else []
+        logged = audittrail(podiumd_env, str(zaak["url"]))[logged_before[str(zaak["url"])] :]
+        assert [entry[:2] for entry in logged] == [*replaced, ("zaak", "partial_update")]
 
 
 @pytest.mark.tc("ABC-012")

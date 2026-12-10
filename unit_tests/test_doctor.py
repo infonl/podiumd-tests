@@ -416,3 +416,17 @@ def test_zac_users_skips_without_zac_or_bootstrapped_users(profile_factory, fake
     fake_runner.answers["get deployments"] = (0, json.dumps({"items": [workload("Deployment", "zac", 1, 1)]}))
     check = doctor.zac_users(env_factory(profile_factory(urls={"zac": "https://zac.example.test"})))
     assert (check.status, check.detail) == ("skip", "none bootstrapped; run `podiumd-tests bootstrap --env test-env`")
+
+
+@pytest.mark.parametrize(
+    ("failed", "expected"),
+    [
+        (["url openbao"], {"openbao": "not reachable: why"}),
+        (["url openbao", "url keycloak"], {}),
+        (["url openbao", "secret zac_admin"], {}),
+        ([], {}),
+    ],
+)
+def test_a_run_goes_on_past_failed_url_checks_of_components_other_than_keycloak(failed, expected):
+    checks = [doctor.Check("url openzaak", "ok"), *(doctor.Check(name, "fail", "why") for name in failed)]
+    assert doctor.unreachable_components(checks) == expected

@@ -19,6 +19,8 @@ from playwright.sync_api import expect
 from podiumd_tests.basisregistraties import BAG_DAM
 from podiumd_tests.basisregistraties import BAG_DAM_ZOEKTEKST
 from podiumd_tests.basisregistraties import EREBOS
+from podiumd_tests.basisregistraties import KVK_TEST_HOOFDVESTIGING
+from podiumd_tests.basisregistraties import KVK_TEST_NUMMER
 from podiumd_tests.bootstrap.steps import ADMIN
 from podiumd_tests.browser import redirect_login
 from podiumd_tests.json_data import section
@@ -30,6 +32,8 @@ from podiumd_tests.zac import read_zaak
 from podiumd_tests.zac_bag import zaak_bag_objecten
 
 if TYPE_CHECKING:
+    from collections.abc import Iterable
+
     import requests
 
     from playwright.sync_api import Page
@@ -48,13 +52,34 @@ pytestmark = [
 ]
 
 
-def _choose_initiator(page: Page, bsn: str) -> None:
-    """Find the person by BSN in the initiator panel and select them."""
+def _choose_persoon(page: Page) -> None:
+    """Find EREBOS by BSN in the initiator panel and select them."""
     page.get_by_role("button", name="Initiator koppelen").click()
-    page.get_by_role("textbox", name="BSN").fill(bsn)
+    page.get_by_role("textbox", name="BSN").fill(EREBOS)
     page.locator("zac-persoon-zoek").get_by_role("button", name="Zoeken").click()
-    page.get_by_role("row").filter(has_text=bsn).get_by_role("button", name="Selecteren").click()
+    page.get_by_role("row").filter(has_text=EREBOS).get_by_role("button", name="Selecteren").click()
     expect(page.get_by_role("button", name="Initiator ontkoppelen")).to_be_visible()
+
+
+def _choose_bedrijf(page: Page) -> None:
+    """Find KVK_TEST_NUMMER by KvK-nummer in the initiator panel and select its hoofdvestiging."""
+    page.get_by_role("button", name="Initiator koppelen").click()
+    page.get_by_role("tab", name="Bedrijf").click()
+    zoek = page.locator("zac-bedrijf-zoek")
+    zoek.get_by_role("textbox", name="KvK-nummer").fill(KVK_TEST_NUMMER)
+    zoek.get_by_role("button", name="Zoeken").click()
+    zoek.get_by_role("row").filter(has_text=KVK_TEST_HOOFDVESTIGING).get_by_role("button", name="Selecteren").click()
+    expect(page.get_by_role("button", name="Initiator ontkoppelen")).to_be_visible()
+
+
+# Per initiator: how the screen selects it, and the initiatorIdentificatie ZAC stores for it.
+INITIATORS = {
+    "persoon": (_choose_persoon, {"type": "BSN", "bsn": EREBOS}),
+    "bedrijf": (
+        _choose_bedrijf,
+        {"type": "VN", "kvkNummer": KVK_TEST_NUMMER, "vestigingsnummer": KVK_TEST_HOOFDVESTIGING},
+    ),
+}
 
 
 def _choose_bag_object(page: Page, zoektekst: str, identificatie: str) -> None:
@@ -79,25 +104,28 @@ def _choose_option(page: Page, combobox: str, option: str) -> None:
     page.get_by_role("option", name=option, exact=True).click()
 
 
-def _aanmaken(page: Page, zac_url: str, omschrijving: str) -> JsonObject:
-    """Check that Aanmaken needs an omschrijving, fill it in and choose Aanmaken; ZAC's answer."""
+def _aanmaken(page: Page, zac_url: str, omschrijving: str) -> tuple[JsonObject, JsonObject]:
+    """Check that Aanmaken needs an omschrijving, fill it in and choose Aanmaken; the zaak the screen sent, and
+    ZAC's answer."""
     aanmaken = page.get_by_role("button", name="Aanmaken")
     expect(aanmaken).to_be_disabled()
     page.get_by_role("textbox", name="Omschrijving").fill(omschrijving)
     with page.expect_response(lambda r: r.url == f"{zac_url}/rest/zaken/zaak" and r.request.method == "POST") as sent:
         aanmaken.click()
     assert sent.value.status == HTTPStatus.OK, sent.value.text()
-    return cast("JsonObject", sent.value.json())
+    request = cast("JsonObject", sent.value.request.post_data_json)
+    return section(request, "zaak"), cast("JsonObject", sent.value.json())
 
 
-def _stored(zac: requests.Session, zac_url: str, zaak: JsonObject) -> JsonObject:
-    """The zaak's omschrijving, toelichting, communicatiekanaal, initiator and BAG objects, as ZAC reads them."""
+def _stored(zac: requests.Session, zac_url: str, zaak: JsonObject, initiator_keys: Iterable[str]) -> JsonObject:
+    """The zaak's omschrijving, toelichting, communicatiekanaal, groep, initiator and BAG objects, as ZAC reads them."""
     stored = read_zaak(zac, zac_url, str(zaak["uuid"]))
     initiator = section(stored, "initiatorIdentificatie")
     linked = zaak_bag_objecten(zac, zac_url, zaak)
     return {
         **{field: stored.get(field) for field in ("omschrijving", "toelichting", "communicatiekanaal")},
-        "initiator": (initiator.get("type"), initiator.get("bsn")),
+        "groep": section(stored, "groep").get("id"),
+        "initiator": {key: initiator.get(key) for key in initiator_keys},
         "bagObjecten": [section(item, "zaakobject").get("identificatie") for item in linked],
     }
 
@@ -108,42 +136,54 @@ def _stored(zac: requests.Session, zac_url: str, zaak: JsonObject) -> JsonObject
     "Zaak aanmaken via het scherm: a BAG object chosen in the screen was not sent, which tests posting straight to"
     " Open Zaak missed; the zaak opens with status Intake and the data matches.",
 )
+@pytest.mark.source(
+    "ZAC src/e2e/bdd/@zaak/@cmmn/zaak-aanmaken.feature",
+    "A behandelaar creates a zaak with a persoon or a bedrijf as initiator; it lands with the groep of the"
+    " zaakafhandelparameters (journey J2).",
+)
 @pytest.mark.source(regressietestscript("ZAC"), "Er moet een omschrijving ingevuld worden")
 @pytest.mark.source(regressietestscript("ZAC"), "De zaak wordt, na afronding (van het aanmaken van de zaak) geopend.")
+@pytest.mark.parametrize("initiator", sorted(INITIATORS))
 @pytest.mark.scenario("""
-    Given a zaaktype with the BRP koppeling, and a behandelaar logged in to ZAC in a browser
-    When the behandelaar fills in the zaak aanmaken screen: the zaaktype, a person from the BRP as initiator, an adres from the BAG, communicatiekanaal E-mail and a toelichting
+    Given a zaaktype with the BRP and KvK koppeling and a default groep, and a behandelaar logged in to ZAC in a browser
+    When the behandelaar fills in the zaak aanmaken screen: the zaaktype, a person from the BRP or a company from the KvK as initiator, an adres from the BAG, communicatiekanaal E-mail and a toelichting
     Then Aanmaken stays disabled until the behandelaar fills in an omschrijving
     When the behandelaar fills in the omschrijving and chooses Aanmaken
-    Then ZAC opens the new zaak with status Intake
-    And Open Zaak holds the zaak with the omschrijving, toelichting, communicatiekanaal, the person as initiator and the adres as BAG object
+    Then the screen sends the zaaktype's default groep, which the behandelaar left as it was
+    And ZAC opens the new zaak with status Intake
+    And Open Zaak holds the zaak with the omschrijving, toelichting, communicatiekanaal, default groep, the initiator and the adres as BAG object
 """)
-def test_zaak_aanmaken_screen_sends_what_the_behandelaar_chose(
+def test_zaak_aanmaken_screen_sends_what_the_behandelaar_chose(  # fixtures
     page: Page,
     podiumd_env: Environment,
     urls: dict[str, str],
     zac_scherm_zaaktype: JsonObject,
     registry: ResourceRegistry,
+    initiator: str,
 ) -> None:
-    """The zaak the screen creates has the chosen fields, initiator and BAG object; Aanmaken needs an omschrijving."""
+    """The zaak the screen creates has the chosen fields, initiator and BAG object and the default groep; Aanmaken
+    needs an omschrijving."""
     zac_url, zaaktype = urls["zac"], section(zac_scherm_zaaktype, "zaaktype")
+    groep, (choose_initiator, identificatie) = str(zac_scherm_zaaktype["defaultGroepId"]), INITIATORS[initiator]
     omschrijving, toelichting = registry.tagged("zac-scherm"), registry.tagged("toelichting")
     _open_aanmaken(page, podiumd_env, zac_url, str(zaaktype["omschrijving"]))
-    _choose_initiator(page, EREBOS)
+    choose_initiator(page)
     _choose_bag_object(page, podiumd_env.profile.settings.get("bag_zoektekst", BAG_DAM_ZOEKTEKST), BAG_DAM)
     _choose_option(page, "Communicatiekanaal", "E-mail")
     page.get_by_role("textbox", name="Toelichting").fill(toelichting)
-    answer = _aanmaken(page, zac_url, omschrijving)
+    sent, answer = _aanmaken(page, zac_url, omschrijving)
+    assert section(sent, "groep").get("id") == groep, sent.get("groep")
     # A login after the zaaktype was made: ZAC reads the rights on a zaaktype from PABC at login.
     zac = zac_as_admin(podiumd_env)
     zaak = created_zaak(zac, zac_url, answer)
     forget_zaak_at_cleanup(podiumd_env, registry, zaak)
     expect(page).to_have_url(re.compile(f"/zaken/{zaak['identificatie']}$"))
     expect(page.get_by_role("tabpanel", name="Gegevens")).to_contain_text(re.compile(r"Status\s*Intake"))
-    assert _stored(zac, zac_url, zaak) == {
+    assert _stored(zac, zac_url, zaak, identificatie) == {
         "omschrijving": omschrijving,
         "toelichting": toelichting,
         "communicatiekanaal": "E-mail",
-        "initiator": ("BSN", EREBOS),
+        "groep": groep,
+        "initiator": identificatie,
         "bagObjecten": [BAG_DAM],
     }

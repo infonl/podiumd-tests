@@ -81,6 +81,30 @@ def test_requires_skips_before_module_fixtures_run(pytester):
     result.stdout.no_fnmatch_line("*module fixture ran*")
 
 
+REACHABILITY_TEST = """
+
+@pytest.mark.reachability
+@pytest.mark.requires("openzaak")
+def test_answers():
+    pass
+"""
+
+
+def test_unreachable_component_skips_its_tests_except_the_reachability_test(pytester):
+    pytester.makeconftest(INNER_CONFTEST)
+    pytester.makepyfile(INNER_TESTS + REACHABILITY_TEST)
+    result = pytester.runpytest_inprocess(
+        "-rs",
+        "--podiumd-unreachable=openzaak=not reachable: TLS error",
+        "-p",
+        "no:playwright",
+        "-W",
+        "ignore::pytest.PytestUnknownMarkWarning",
+    )
+    result.assert_outcomes(passed=1, skipped=3)
+    result.stdout.fnmatch_lines(["*requires: openzaak (not reachable: TLS error)*"])
+
+
 def test_requiring_builds_a_param_that_requires_its_component():
     param = requiring("kiss", "kiss", "/healthz", test_id="kiss/healthz")
     assert param.values == ("kiss", "/healthz")

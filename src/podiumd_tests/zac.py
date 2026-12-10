@@ -472,6 +472,11 @@ def attribuut_historie(http: requests.Session, zac_url: str, zaak: JsonObject, l
     ]
 
 
+def historie_toelichtingen(http: requests.Session, zac_url: str, zaak: JsonObject) -> set[tuple[object, object]]:
+    """Return the zaak's historie lines as (attribuut, toelichting), such as a date with the reden that moved it."""
+    return {(line.get("attribuutLabel"), line.get("toelichting")) for line in zaak_historie(http, zac_url, zaak)}
+
+
 def user_events_offered(http: requests.Session, zac_url: str, zaak_uuid: str) -> list[JsonObject]:
     """Return the plan items of the CMMN user events ZAC offers on the zaak now.
 
@@ -656,10 +661,13 @@ def verdelen(
 
 
 def vrijgeven(
-    http: requests.Session, zac_url: str, uuids: list[str], *, reden: str = "podiumd-tests"
+    http: requests.Session, zac_url: str, uuids: list[str], *, reden: str = "podiumd-tests", **fields: object
 ) -> requests.Response:
-    """Release the zaken from the werkvoorraad with the reden; ZAC's answer, before its background job."""
-    return http.put(f"{zac_url}/rest/zaken/lijst/vrijgeven", json={"uuids": uuids, "reden": reden})
+    """Release the zaken from the werkvoorraad with the reden; ZAC's answer, before its background job.
+
+    fields: more of ZAC's request, such as the screenEventResourceId its job pushes when done.
+    """
+    return http.put(f"{zac_url}/rest/zaken/lijst/vrijgeven", json={"uuids": uuids, "reden": reden, **fields})
 
 
 def toekennen_mij(http: requests.Session, zac_url: str, zaak: JsonObject, groep: str) -> requests.Response:
@@ -680,6 +688,9 @@ def taak_toekennen_mij(http: requests.Session, zac_url: str, taak: JsonObject) -
 
 # ZAC's access rules (OPA policies), the source of the expected rights per role.
 POLICIES = "upstream infonl/dimpact-zaakafhandelcomponent src/main/resources/policies"
+ZAAK_RECHTEN = f"{POLICIES}/zaak-rechten.rego"
+# ZAC's rights matrix per role and zaak state.
+ACCESS_CONTROL = "upstream infonl/dimpact-zaakafhandelcomponent docs/solution-architecture/accessControlPolicies.md"
 
 
 def rights_of(role: str, least_roles: Mapping[str, str | None]) -> dict[str, bool]:

@@ -486,7 +486,7 @@ def test_attempt_zaak_without_omschrijving_finds_the_zaken_by_toelichting(fake_h
         zac.attempt_zaak(requests.Session(), ZAC, openzaak, registry, {"zaak": {"omschrijving": ""}})
 
 
-def test_zaak_historie_lists_zacs_answer_and_one_attribuut_of_it(fake_http):
+def test_zaak_historie_lists_zacs_answer_one_attribuut_and_the_toelichtingen(fake_http):
     lines = [
         {"actie": "AANGEMAAKT", "attribuutLabel": "zaak"},
         {"attribuutLabel": "toelichting", "oudeWaarde": "a", "nieuweWaarde": "b", "toelichting": "r"},
@@ -494,6 +494,7 @@ def test_zaak_historie_lists_zacs_answer_and_one_attribuut_of_it(fake_http):
     fake_http({"GET /rest/zaken/zaak/z1/historie": (200, lines)})
     assert zac.zaak_historie(requests.Session(), ZAC, {"uuid": "z1"}) == lines
     assert zac.attribuut_historie(requests.Session(), ZAC, {"uuid": "z1"}, "toelichting") == [("a", "b", "r")]
+    assert zac.historie_toelichtingen(requests.Session(), ZAC, {"uuid": "z1"}) == {("zaak", None), ("toelichting", "r")}
 
 
 def test_koppel_zoekresultaat_matches_the_uuid_not_the_identificatie(fake_http):

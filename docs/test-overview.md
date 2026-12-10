@@ -12,14 +12,14 @@ component and integration, without and with the destructive tests; the test suit
 | Tier | Tests | Scenarios | Expected failures |
 | --- | --- | --- | --- |
 | smoke | 273 | 50 | 12 |
-| component | 1215 | 675 | 106 |
+| component | 1221 | 676 | 109 |
 | integration | 324 | 175 | 59 |
 | perf | 80 | 9 | 0 |
-| **full tier** | **1685** | **829** | **134** |
+| **full tier** | **1691** | **830** | **137** |
 | **chaos tier** | **127** | **71** | **43** |
-| **test suite** | **1892** | **909** | **177** |
+| **test suite** | **1898** | **910** | **180** |
 
-Unit tests (`unit_tests/`, functions): 1301. Perf endpoints (`perf/runs.py`): 32.
+Unit tests (`unit_tests/`, functions): 1310. Perf endpoints (`perf/runs.py`): 32.
 
 ## Per area
 
@@ -56,8 +56,8 @@ Unit tests (`unit_tests/`, functions): 1301. Perf endpoints (`perf/runs.py`): 32
 | component | platform | 117 | 25 |
 | component | referentielijsten | 4 | 4 |
 | component | zaakbrug | 16 | 12 |
-| component | zac | 404 | 283 |
-| component | zgw_office_addin | 17 | 9 |
+| component | zac | 408 | 284 |
+| component | zgw_office_addin | 19 | 9 |
 | integration | continuiteit | 24 | 14 |
 | integration | continuiteit_belasting | 8 | 7 |
 | integration | continuiteit_herstart | 34 | 2 |
@@ -112,23 +112,23 @@ The origin of each test's first source marker (`sources.ORIGINS`).
 | Origin | Tests |
 | --- | --- |
 | DS | 11 |
-| Dimpact | 149 |
+| Dimpact | 146 |
 | EX | 16 |
 | Jira | 6 |
 | MK | 45 |
 | PC | 3 |
 | PCP | 1 |
 | PI | 53 |
-| POO | 9 |
-| PZW | 63 |
+| POO | 19 |
+| PZW | 69 |
 | PvD | 70 |
 | TA | 249 |
-| ZAC | 13 |
-| draaiboek | 69 |
+| ZAC | 20 |
+| draaiboek | 68 |
 | external | 241 |
 | hosting | 40 |
-| podiumd-tests | 502 |
-| upstream | 352 |
+| podiumd-tests | 500 |
+| upstream | 341 |
 
 ## Expected failures per known issue
 
@@ -209,6 +209,7 @@ Ids of Dimpact-Samenwerking/PodiumD-Known-Issues.
 | podiumd-chart-49 | 1 |
 | podiumd-chart-57 | 2 |
 | podiumd-chart-59 | 2 |
+| podiumd-chart-67 | 1 |
 | zaakbrug-5 | 2 |
 | zac-3 | 1 |
 | zac-10 | 1 |
@@ -252,6 +253,7 @@ Ids of Dimpact-Samenwerking/PodiumD-Known-Issues.
 | zgw-office-addin-3 | 2 |
 | zgw-office-addin-4 | 1 |
 | zgw-office-addin-5 | 1 |
+| zgw-office-addin-6 | 2 |
 
 Tests without a scenario: 0.
 
