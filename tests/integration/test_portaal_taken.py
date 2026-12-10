@@ -109,11 +109,16 @@ def expect_taak(card: Locator, status: str, *, completed: bool) -> None:
 @pytest.mark.source(
     EXTERNE_TAAK, "Het portaal toont de open externe taken van de inwoner met een link naar het formulier."
 )
+@pytest.mark.source(
+    "podiumd-tests",
+    "Integration team, 2026-12-10: a done taak stays in Mijn taken; the inwoner does not see the verloopdatum.",
+)
 @pytest.mark.scenario("""
     Given an open externe formulier taak in Objecten for the inwoner
     And a portal page with the Mijn taken block for its objecttype
     When the inwoner logs in with DigiD and opens the page
     Then the block shows the taak's titel and status, linked to the formulier with the taak as initial data
+    And the block does not show the taak's verloopdatum
     When the taak is done
     Then the block still shows it, with its new status and marked completed
 """)
@@ -129,6 +134,9 @@ def test_mijn_taken_shows_the_inwoners_externe_taak(
     expect_taak(card, "open", completed=False)
     formulier = section(section(data, "portaalformulier"), "formulier")["value"]
     expect(card).to_have_attribute("href", f"{formulier}?initial_data_reference={taak['uuid']}")
+    verloopdatum = datetime.fromisoformat(str(data["verloopdatum"]))
+    for shown in (oi.dutch_date(verloopdatum), f"{verloopdatum:%d-%m-%Y}"):
+        expect(card).not_to_contain_text(shown)
 
     done = {
         "typeVersion": record["typeVersion"],

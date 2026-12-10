@@ -110,7 +110,7 @@ PORTAAL = regressietestscript("Portaal")
 ADMIN_GROUP = "openinwoner-admin"
 # Open Inwoner's default action_required_deadline_days.
 ACTION_DEADLINE_DAYS = 15
-# Django's Dutch month names, as Open Inwoner's mails write a date: "16 december 2026".
+# Django's Dutch month names.
 MONTHS = (
     "januari",
     "februari",
@@ -547,7 +547,11 @@ def _apply_zaaktype_config(env: Environment, registry: ResourceRegistry, params:
 
 def action_deadline(now: datetime | None = None) -> str:
     """Return the deadline an Actie nodig mail sent now names; Open Inwoner's workers take the UTC date."""
-    day = (now or datetime.now(tz=UTC)).date() + timedelta(days=ACTION_DEADLINE_DAYS)
+    return dutch_date((now or datetime.now(tz=UTC)) + timedelta(days=ACTION_DEADLINE_DAYS))
+
+
+def dutch_date(day: datetime) -> str:
+    """Return the day as Open Inwoner writes it: "16 december 2026"."""
     return f"{day.day} {MONTHS[day.month - 1]} {day.year}"
 
 
