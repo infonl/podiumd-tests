@@ -24,13 +24,13 @@ from podiumd_tests.seed.zac_zaaktype import make_role_group
 from podiumd_tests.zac import assignment
 from podiumd_tests.zac import group_members
 from podiumd_tests.zac import hervatten
+from podiumd_tests.zac import historie_toelichtingen
 from podiumd_tests.zac import moved_dates
 from podiumd_tests.zac import opschorten
 from podiumd_tests.zac import read_zaak
 from podiumd_tests.zac import toekennen
 from podiumd_tests.zac import verlengen
 from podiumd_tests.zac import wijzig_zaak
-from podiumd_tests.zac import zaak_historie
 from podiumd_tests.zac_beheer import communicatiekanalen
 from podiumd_tests.zac_taken import complete_task
 from podiumd_tests.zac_taken import open_task
@@ -80,9 +80,7 @@ def test_bpmn_zaak_is_opgeschort_hervat_and_verlengd(
     zac_url, uuid = urls["zac"], str(bpmn_zaak["uuid"])
     opgeschort = expect_status(opschorten(zac, zac_url, bpmn_zaak, DAYS, "podiumd-tests op"), HTTPStatus.OK).json()
     assert (opgeschort["isOpgeschort"], moved_dates(opgeschort, 0)) == (True, moved_dates(bpmn_zaak, DAYS))
-    historie = {
-        (line.get("attribuutLabel"), line.get("toelichting")) for line in zaak_historie(zac, zac_url, bpmn_zaak)
-    }
+    historie = historie_toelichtingen(zac, zac_url, bpmn_zaak)
     assert ("uiterlijkeEinddatumAfdoening", "Opschorting: podiumd-tests op") in historie, historie
 
     expect_status(hervatten(zac, zac_url, bpmn_zaak), HTTPStatus.OK)

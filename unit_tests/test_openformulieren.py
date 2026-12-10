@@ -237,6 +237,8 @@ def test_upload_file_value_and_logic_helpers(fake_http):
     response = openformulieren.upload_file(http, base, {"url": f"{base}/api/v2/submissions/s1"}, {}, "a.txt", b"abc")
     assert response.json() == upload
     assert b"submissions/s1" in sent[0].body
+    openformulieren.upload_file(http, base, {"url": f"{base}/api/v2/submissions/s1"}, {}, "a.jpg", b"", "image/jpeg")
+    assert b"Content-Type: image/jpeg" in sent[1].body
     value = openformulieren.file_value(base, upload)
     assert (value["url"], value["originalName"], value["data"]) == (
         upload["url"],

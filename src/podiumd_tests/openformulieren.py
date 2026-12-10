@@ -572,11 +572,21 @@ BIJLAGE: dict[str, object] = {
 }
 
 
+# The smallest file libmagic, and so Open Formulieren's upload check, reads as image/jpeg: a JFIF header and its end.
+JPEG = bytes.fromhex("ffd8ffe000104a46494600010100000100010000ffd9")
+
+
 def upload_file(  # noqa: PLR0913, PLR0917  # one upload
-    http: requests.Session, base_url: str, submission: JsonObject, headers: dict[str, str], name: str, content: bytes
+    http: requests.Session,
+    base_url: str,
+    submission: JsonObject,
+    headers: dict[str, str],
+    name: str,
+    content: bytes,
+    content_type: str = "text/plain",
 ) -> requests.Response:
     """Upload a file for a submission, as the form's file field does; the temporary upload's response."""
-    files = {"file": (name, content, "text/plain")}
+    files = {"file": (name, content, content_type)}
     data = {"submission": str(submission["url"])}
     return http.post(f"{base_url}/api/v2/formio/fileupload", files=files, data=data, headers=headers)
 
