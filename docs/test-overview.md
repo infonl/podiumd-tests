@@ -11,13 +11,13 @@ component and integration, without and with the destructive tests; the test suit
 
 | Tier | Tests | Scenarios | Expected failures |
 | --- | --- | --- | --- |
-| smoke | 256 | 49 | 11 |
-| component | 1205 | 665 | 102 |
+| smoke | 272 | 49 | 11 |
+| component | 1211 | 671 | 102 |
 | integration | 324 | 175 | 59 |
 | perf | 80 | 9 | 0 |
-| **full tier** | **1658** | **818** | **129** |
+| **full tier** | **1680** | **824** | **129** |
 | **chaos tier** | **127** | **71** | **43** |
-| **test suite** | **1865** | **898** | **172** |
+| **test suite** | **1887** | **904** | **172** |
 
 Unit tests (`unit_tests/`, functions): 1300. Perf endpoints (`perf/runs.py`): 32.
 
@@ -25,7 +25,7 @@ Unit tests (`unit_tests/`, functions): 1300. Perf endpoints (`perf/runs.py`): 32
 
 | Tier | Area | Tests | Scenarios |
 | --- | --- | --- | --- |
-| smoke | api_health | 32 | 6 |
+| smoke | api_health | 48 | 6 |
 | smoke | berichtenbox_setup | 2 | 2 |
 | smoke | cilium | 2 | 2 |
 | smoke | cluster | 11 | 11 |
@@ -45,7 +45,7 @@ Unit tests (`unit_tests/`, functions): 1300. Perf endpoints (`perf/runs.py`): 32
 | component | objecten | 28 | 14 |
 | component | omc | 3 | 2 |
 | component | openarchiefbeheer | 44 | 34 |
-| component | openbeheer | 4 | 4 |
+| component | openbeheer | 10 | 10 |
 | component | openformulieren | 12 | 9 |
 | component | openinwoner | 52 | 39 |
 | component | openklant | 15 | 11 |
@@ -114,7 +114,7 @@ The origin of each test's first source marker (`sources.ORIGINS`).
 | DS | 11 |
 | Dimpact | 149 |
 | EX | 16 |
-| Jira | 5 |
+| Jira | 6 |
 | MK | 45 |
 | PC | 3 |
 | PCP | 1 |
@@ -127,8 +127,8 @@ The origin of each test's first source marker (`sources.ORIGINS`).
 | draaiboek | 69 |
 | external | 241 |
 | hosting | 40 |
-| podiumd-tests | 517 |
-| upstream | 311 |
+| podiumd-tests | 501 |
+| upstream | 348 |
 
 ## Expected failures per known issue
 
