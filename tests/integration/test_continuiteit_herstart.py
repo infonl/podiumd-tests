@@ -60,8 +60,8 @@ RESTARTED = (*MAYKIN, "kiss", "ita", "pabc", "omc", "zaakbrug", "zac")
 NO_PRESTOP = pytest.mark.xfail(
     strict=False,
     raises=DefectSymptomError,
-    reason="[podiumd-chart-56] the Maykin sub-charts of podiumd 4.10.2 have no preStop: a stopping pod resets a request"
-    " the gateway still sends it, which answers 502; not yet reported upstream",
+    reason="[maykin-charts-1] the Maykin charts (podiumd 4.11.0) have no preStop wait: a stopping pod gets new requests"
+    " until its endpoint is removed, and the gateway answers 502; not yet reported upstream",
 )
 # A stopping pod of a Maykin component can answer 502.
 STOPPED_PODS = [requiring(c, c, marks=[NO_PRESTOP] if c in MAYKIN else []) for c in RESTARTED]

@@ -144,6 +144,7 @@ Ids of Dimpact-Samenwerking/PodiumD-Known-Issues.
 | kiss-4 | 1 |
 | kiss-5 | 1 |
 | kiss-7 | 2 |
+| maykin-charts-1 | 22 |
 | maykin-common-1 | 1 |
 | notifications-api-common-1 | 4 |
 | omc-1 | 1 |
@@ -202,7 +203,6 @@ Ids of Dimpact-Samenwerking/PodiumD-Known-Issues.
 | podiumd-chart-44 | 1 |
 | podiumd-chart-48 | 1 |
 | podiumd-chart-49 | 1 |
-| podiumd-chart-56 | 22 |
 | podiumd-chart-57 | 2 |
 | podiumd-chart-59 | 2 |
 | zaakbrug-5 | 2 |
