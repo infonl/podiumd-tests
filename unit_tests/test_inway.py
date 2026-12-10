@@ -1,6 +1,9 @@
 """Unit tests for the inway's test identities and cases."""
 
+from types import SimpleNamespace
+
 import pytest
+import requests
 
 from podiumd_tests import inway
 from podiumd_tests.process import run_checked
@@ -84,3 +87,34 @@ def test_make_identity_without_a_client_ca_is_self_signed(tmp_path):
     certificate, _ = inway.split(inway.make_identity(run_process, None, tmp_path, "partner-a"))
     names = run_checked(run_process, ["openssl", "x509", "-noout", "-issuer", "-subject"], 30, stdin=certificate)
     assert names.count("CN=partner-a") == 2
+
+
+def test_missing_identities_are_those_without_a_secret():
+    resolver = SimpleNamespace(is_configured=lambda name: name != inway.secret_name("partner-c"))
+    assert inway.missing_identities(resolver) == ["partner-c"]  # pyright: ignore[reportArgumentType]
+
+
+def test_answers_are_each_on_a_new_connection(fake_http):
+    sent = fake_http({"/echo/hello": (200, {"greeting": inway.GREETING})})
+    found = inway.answers(requests.Session(), "https://inway.example.invalid/echo/hello", ("c.pem", "c.key"))
+    assert len(found) == inway.PROBES
+    assert {status for status, _ in found} == {200}
+    assert {request.headers["Connection"] for request in sent} == {"close"}
+
+
+def test_a_refused_handshake_answers_tls_refused(monkeypatch):
+    session = requests.Session()
+
+    def refuse(*_args, **_kwargs):
+        msg = "handshake failure"
+        raise requests.exceptions.SSLError(msg)
+
+    monkeypatch.setattr(session, "get", refuse)
+    assert inway.answer(session, "https://inway.example.invalid/", None, {}) == (inway.TLS_REFUSED, "handshake failure")
+
+
+def test_consumers_command_is_the_profiles_setting(profile_factory):
+    command = inway.consumers_command(profile_factory(settings={inway.CONSUMERS_COMMAND: "owner/bin/consumers"}))
+    assert command is not None
+    assert command.endswith("owner/bin/consumers")
+    assert inway.consumers_command(profile_factory(settings={})) is None

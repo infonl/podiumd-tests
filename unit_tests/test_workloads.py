@@ -574,6 +574,13 @@ def test_workload_ref_names_the_kind(env_factory):
     assert workloads.workload_ref(env, "redis") is None
 
 
+def test_component_workload_is_its_first_present_workload(env_factory):
+    env = env_factory()
+    env.__dict__["workloads"] = lambda: [{"kind": "StatefulSet", "metadata": {"name": "podiumd-openbao"}}]
+    assert workloads.component_workload(env, "openbao") == "statefulset/podiumd-openbao"
+    assert workloads.component_workload(env, "clamav") is None
+
+
 @pytest.mark.parametrize(("ready", "expected"), [(1, []), (0, ["Deployment/zac 0/1"])])
 def test_wait_for_workloads_returns_those_still_unready(ready, expected):
     zac = {

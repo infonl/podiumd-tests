@@ -16,11 +16,13 @@ import pytest
 from playwright.sync_api import expect
 
 from podiumd_tests import grafana as monitoring
+from podiumd_tests import inway
 from podiumd_tests import ita as ita_calls
 from podiumd_tests import kcc
 from podiumd_tests import mailpit as mails
 from podiumd_tests import openformulieren as forms
 from podiumd_tests import openinwoner as portal
+from podiumd_tests import workloads
 from podiumd_tests import zac as zac_app
 from podiumd_tests import zac_bag
 from podiumd_tests import zac_productaanvraag as aanvragen
@@ -44,13 +46,11 @@ from podiumd_tests.seed.objecten import objecttype_url
 from podiumd_tests.seed.openzaak import make_zaak
 from podiumd_tests.sources import CONTINUITEIT
 from podiumd_tests.wait import wait_until
-from podiumd_tests.workloads import ROOT_TIMEOUT
-from podiumd_tests.workloads import component_down
-from podiumd_tests.workloads import scaled
 from podiumd_tests.zac_betrokkenen import make_person_initiator
 
 if TYPE_CHECKING:
     from collections.abc import Callable
+    from pathlib import Path
 
     import requests
 
@@ -83,6 +83,8 @@ RETRY_TIMEOUT = 8 * 60
 SCRAPE_TIMEOUT = 120
 # Open Formulieren retries a failed registration every 5 minutes.
 REGISTRATION_RETRY_TIMEOUT = 12 * 60
+# The inway reads the consumer list again once OpenBao answers.
+INWAY_TIMEOUT = 60
 STOPPED = ("openzaak", "openformulieren", "openklant", "opennotificaties", "openinwoner", "ita", "kiss", "zac", "omc")
 
 
@@ -119,12 +121,14 @@ def test_stopped_component_harms_no_other(  # fixtures
 ) -> None:
     """While the component is stopped its root fails, every other root answers and Prometheus shows 0 replicas."""
     others = [
-        c for c in sorted(urls) if c != component and c in COMPONENTS and is_root_answering(http, urls[c], ROOT_TIMEOUT)
+        c
+        for c in sorted(urls)
+        if c != component and c in COMPONENTS and is_root_answering(http, urls[c], workloads.ROOT_TIMEOUT)
     ]
     grafana = monitoring.connected_grafana(http, urls["grafana"], credentials) if "grafana" in caps.present else None
     namespace, deployment = podiumd_env.profile.kube.namespace, podiumd_env.deployment_for(component)
-    with component_down(podiumd_env, http, component):
-        assert [c for c in others if not is_root_answering(http, urls[c], ROOT_TIMEOUT)] == []
+    with workloads.component_down(podiumd_env, http, component):
+        assert [c for c in others if not is_root_answering(http, urls[c], workloads.ROOT_TIMEOUT)] == []
         if grafana is not None and monitoring.available_replicas(grafana, namespace, deployment) is not None:
             wait_until(
                 lambda: monitoring.available_replicas(grafana, namespace, deployment) == 0,
@@ -173,15 +177,64 @@ def test_frankgateway_outage_does_not_cascade(  # fixtures
     apps = [
         c
         for c in sorted(urls)
-        if c in COMPONENTS and c != "frankgateway" and is_root_answering(http, urls[c], ROOT_TIMEOUT)
+        if c in COMPONENTS and c != "frankgateway" and is_root_answering(http, urls[c], workloads.ROOT_TIMEOUT)
     ]
-    with scaled(podiumd_env.kube, f"deployment/{podiumd_env.deployment_for('frankgateway')}", 0):
-        assert [c for c in apps if not is_root_answering(http, urls[c], ROOT_TIMEOUT)] == []
+    with workloads.scaled(podiumd_env.kube, f"deployment/{podiumd_env.deployment_for('frankgateway')}", 0):
+        assert [c for c in apps if not is_root_answering(http, urls[c], workloads.ROOT_TIMEOUT)] == []
         zaak = zac_zaak()
         assert zac_app.read_zaak(zac, urls["zac"], str(zaak["uuid"]))["identificatie"] == zaak["identificatie"]
         with pytest.raises(UnexpectedStatusError):
             zac_bag.bag_object(zac, urls["zac"], "ADRES", BAG_DAM)
         klacht_becomes_a_zaak(podiumd_env, openzaak, registry)
+
+
+@pytest.mark.requires("inway")
+@pytest.mark.source(
+    "upstream Dimpact-Samenwerking/helm-charts charts/podiumd/docs/apps/frankgateway/frankgateway-aag-test-round-ontw-dim1.md",
+    "B16: with OpenBao unreachable the inway serves the last-good consumer list up to stale_ttl.",
+)
+@pytest.mark.scenario("""
+    Given an inway route that allows partner-a only, and partner-a admitted
+    When OpenBao is stopped
+    Then the inway still admits partner-a
+    And refuses partner-b as not allowed and the unregistered partner-c as unknown, without a server error
+    When OpenBao is started again
+    Then the inway admits partner-a
+""")
+def test_inway_keeps_its_consumers_while_openbao_is_down(
+    http: requests.Session,
+    urls: dict[str, str],
+    podiumd_env: Environment,
+    credentials: SecretResolver,
+    tmp_path: Path,
+) -> None:
+    """The inway decides from its cached or last-good consumer list while OpenBao has no pod: 200, 403, 401."""
+    if inway.consumers_command(podiumd_env.profile) is None:
+        pytest.skip(f"profile {podiumd_env.profile.name} has no {inway.CONSUMERS_COMMAND}: OpenBao is the owner's")
+    missing = inway.missing_identities(credentials)
+    if missing:
+        pytest.skip(f"inway test identities missing: {', '.join(missing)}")
+    openbao = workloads.component_workload(podiumd_env, "openbao")
+    if openbao is None:
+        pytest.skip(f"no OpenBao workload on {podiumd_env.profile.name}")
+    url = urls["inway"] + inway.ECHO_PATH
+    expected = {inway.ALLOWED: HTTPStatus.OK, "partner-b": HTTPStatus.FORBIDDEN, "partner-c": HTTPStatus.UNAUTHORIZED}
+    certificates = {
+        name: inway.identity_files(credentials.get(inway.secret_name(name)), name, tmp_path) for name in expected
+    }
+
+    def statuses(name: str) -> set[int]:
+        return {status for status, _ in inway.answers(http, url, certificates[name])}
+
+    # Fills the consumer cache of the workers the probes reach.
+    assert statuses(inway.ALLOWED) == {HTTPStatus.OK}
+    with workloads.scaled(podiumd_env.kube, openbao, 0):
+        assert {name: statuses(name) for name in expected} == {name: {status} for name, status in expected.items()}
+    wait_until(
+        lambda: statuses(inway.ALLOWED) == {HTTPStatus.OK},
+        timeout=INWAY_TIMEOUT,
+        description="the inway admits partner-a after OpenBao is back",
+    )
 
 
 def form_starts(podiumd_env: Environment, http: requests.Session, registry: ResourceRegistry) -> None:
@@ -233,7 +286,7 @@ def test_without_open_zaak_the_apps_say_so(  # fixtures
     zaak, zac_url = zac_zaak(), podiumd_env.profile.urls["zac"]
     kiss, kiss_url = kiss_session(KCC), podiumd_env.profile.urls["kiss"]
     portal.portal_login(page, podiumd_env, "digid", INWONER, "/")
-    with component_down(podiumd_env, http, "openzaak"):
+    with workloads.component_down(podiumd_env, http, "openzaak"):
         form_starts(podiumd_env, http, registry)
         response = page.goto(f"{podiumd_env.profile.urls['openinwoner']}/mijn-zaken/")
         assert response is not None, "Mijn zaken fails"
@@ -244,13 +297,13 @@ def test_without_open_zaak_the_apps_say_so(  # fixtures
         )
         lookup = kcc.kiss_get(kiss, kiss_url, f"{kcc.KISS_ZAKEN}/zaken", identificatie=str(zaak["identificatie"]))
         assert not lookup.ok, describe(lookup)
-        assert is_root_answering(http, kiss_url, ROOT_TIMEOUT), "KISS itself fails"
+        assert is_root_answering(http, kiss_url, workloads.ROOT_TIMEOUT), "KISS itself fails"
         body = zac_app.zaak_body(zac_parameters, omschrijving=registry.tagged("geen-oz"))
         refused = zac.post(f"{zac_url}/rest/zaken/zaak", json=body)
         assert refused.status_code >= HTTPStatus.BAD_REQUEST
         changed = zac_app.wijzig_zaak(zac, zac_url, zaak, toelichting=registry.tagged("geen-oz"))
         assert changed.status_code >= HTTPStatus.BAD_REQUEST, describe(changed)
-        assert is_root_answering(zac, zac_url, ROOT_TIMEOUT), "ZAC itself fails"
+        assert is_root_answering(zac, zac_url, workloads.ROOT_TIMEOUT), "ZAC itself fails"
 
 
 type Route = tuple[Callable[[], JsonObject], Callable[[JsonObject], JsonObject]]
@@ -336,7 +389,7 @@ def test_form_sent_during_an_outage_becomes_a_zaak_later(
 ) -> None:
     """A form whose registration target is down becomes a zaak through Open Formulieren's retry once it is back."""
     send, zaak_of = ROUTES[component](request, podiumd_env, registry)
-    with component_down(podiumd_env, http, component):
+    with workloads.component_down(podiumd_env, http, component):
         status = send()
     forms.wait_for_registration(
         podiumd_env, str(status["submission"]), timeout=REGISTRATION_RETRY_TIMEOUT, retried=True
@@ -371,7 +424,7 @@ def test_forms_become_zaken_without_open_klant_or_open_notificaties(
 ) -> None:
     """An anonymous form submitted while Open Klant or Open Notificaties is down is registered as a zaak."""
     need_bootstrap(*forms.KLACHT_STEPS)
-    with component_down(podiumd_env, http, component):
+    with workloads.component_down(podiumd_env, http, component):
         klacht_becomes_a_zaak(podiumd_env, openzaak, registry)
 
 
@@ -414,10 +467,12 @@ def test_without_objecten_forms_portal_kiss_and_zac_work(  # fixtures
 ) -> None:
     """Without Objecten: Mijn zaken and KISS answer, a form becomes a zaak and ZAC starts a zaak."""
     need_bootstrap(INWONER.name, *portal.MIJN_ZAKEN_WIRING, *forms.KLACHT_STEPS)
-    with component_down(podiumd_env, http, "objecten"):
+    with workloads.component_down(podiumd_env, http, "objecten"):
         portal.portal_login(page, podiumd_env, "digid", INWONER, portal.MIJN_ZAKEN)
         klacht_becomes_a_zaak(podiumd_env, openzaak, registry)
-        assert not is_server_error(http.get(f"{urls['kiss']}/", timeout=ROOT_TIMEOUT)), "KISS fails without Objecten"
+        assert not is_server_error(http.get(f"{urls['kiss']}/", timeout=workloads.ROOT_TIMEOUT)), (
+            "KISS fails without Objecten"
+        )
         assert zac_zaak()["identificatie"]
 
 
@@ -451,7 +506,7 @@ def test_form_mail_is_sent_after_a_mail_outage(
     registry.add(
         f"queued mails to {address}", lambda: mails.mail_queue(podiumd_env, "openformulieren", "delete", address)
     )
-    with component_down(podiumd_env, http, "mailpit"):
+    with workloads.component_down(podiumd_env, http, "mailpit"):
         forms.submit(
             podiumd_env, http, registry, slug, {"omschrijving": slug}, timeout=REGISTRATION_TIMEOUT, registers=False
         )
@@ -494,7 +549,7 @@ def test_zac_mail_is_sent_after_a_mail_outage(
     adres = f"{kenmerk}@example.invalid"
     klanten.make_submission_contact(openklant, registry, kenmerk, adres)
     zac = podiumd_env.deployment_for("zac")
-    with component_down(podiumd_env, http, "mailpit"):
+    with workloads.component_down(podiumd_env, http, "mailpit"):
         make_productaanvraag(objecten, registry, productaanvraag_objecttype, productaanvraagtype, kenmerk)
         zaak = aanvragen.productaanvraag_zaak(openzaak_productaanvraag, registry, kenmerk)
         # ZAC sends the mail after it started the zaak; keep the mail server down until it tried.
@@ -535,12 +590,12 @@ def test_without_open_klant_a_zaak_with_a_person_cannot_be_opened(
     zac_url = podiumd_env.profile.urls["zac"]
 
     make_person_initiator(zac, zac_url, zaak, EREBOS)
-    with component_down(podiumd_env, http, "openklant"):
+    with workloads.component_down(podiumd_env, http, "openklant"):
         opened = zac.get(f"{zac_url}/rest/zaken/zaak/{zaak['uuid']}", timeout=DOWN_COMPONENT_TIMEOUT)
         assert opened.status_code in {HTTPStatus.INTERNAL_SERVER_ERROR, HTTPStatus.GATEWAY_TIMEOUT}, describe(opened)
         if opened.status_code == HTTPStatus.INTERNAL_SERVER_ERROR:
             assert opened.json().get("message") == "msg.error.server.generic"
-        assert is_root_answering(zac, zac_url, ROOT_TIMEOUT), "ZAC itself fails without Open Klant"
+        assert is_root_answering(zac, zac_url, workloads.ROOT_TIMEOUT), "ZAC itself fails without Open Klant"
     assert zac_app.read_zaak(zac, zac_url, str(zaak["uuid"]))["identificatie"] == zaak["identificatie"]
 
 
@@ -563,7 +618,7 @@ def test_without_open_klant_the_inwoner_logs_in_to_the_portal(
     """Without Open Klant the inwoner logs in to Open Inwoner and its pages answer without a server error."""
     need_bootstrap(INWONER.name, *portal.MIJN_ZAKEN_WIRING)
     oi_url = podiumd_env.profile.urls["openinwoner"]
-    with component_down(podiumd_env, http, "openklant"):
+    with workloads.component_down(podiumd_env, http, "openklant"):
         portal.portal_login(page, podiumd_env, "digid", INWONER, "/")
         failing = {}
         for path in ("/", portal.MIJN_ZAKEN, "/mijn-profiel/"):
@@ -608,7 +663,7 @@ def test_kiss_refuses_a_contactmoment_while_open_klant_is_down(  # fixtures
     zaak = make_zaak(openzaak, registry, parts.zaaktype)
     unsaved = klanten.klantcontact_body(registry, onderwerp=registry.tagged("open-klant-down"))
     klanten.clean_up_klantcontacten(openklant, registry, str(unsaved["onderwerp"]))
-    with component_down(podiumd_env, http, "openklant"):
+    with workloads.component_down(podiumd_env, http, "openklant"):
         asked = time.monotonic()
         response = kcc.post_kiss_klantcontact(kiss, kiss_url, unsaved)
         record_property("answer_seconds", round(time.monotonic() - asked, 1))
@@ -652,7 +707,7 @@ def test_portal_mail_waits_in_the_queue_during_a_mail_outage(
     registry.add(f"queued mails about {vraag}", lambda: mails.mail_queue(podiumd_env, "openinwoner", "delete", vraag))
     about_vraag = mails.quoted(vraag)
     mails.forget_mails(podiumd_env, registry, about_vraag)
-    with component_down(podiumd_env, http, "mailpit"):
+    with workloads.component_down(podiumd_env, http, "mailpit"):
         portal.ask_anonymously(page, podiumd_env, QUESTION_SUBJECT, vraag, f"{vraag}@example.invalid")
         expect(
             page.get_by_text("Vraag verstuurd", exact=False).or_(page.locator(".notification")).first
@@ -715,7 +770,7 @@ def test_ita_mail_is_sent_after_a_mail_outage(
     clean_up_logboek(objecten, registry, objecttype_url(podiumd_env, "Activiteitenlog"), str(taak["uuid"]))
     mails.forget_mails(podiumd_env, registry, f"to:{mails.quoted(adres)}")
     ita_calls.assign_to_me(ita, ita_url, taak)
-    with component_down(podiumd_env, http, "mailpit"):
+    with workloads.component_down(podiumd_env, http, "mailpit"):
         forward = ita.post(f"{ita_url}/api/internetaken/{taak['uuid']}/forward", json={"groep": groep})
         expect_status(forward, HTTPStatus.OK, HTTPStatus.NO_CONTENT)
     # CronJob ita-nieuw-cv-notify mails the same address and body as "Nieuw contactverzoek - <nummer>".

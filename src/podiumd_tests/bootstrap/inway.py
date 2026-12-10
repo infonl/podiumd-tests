@@ -17,22 +17,21 @@ from typing import cast
 import yaml
 
 from podiumd_tests.config import REPO_ROOT
+from podiumd_tests.inway import CONSUMERS_COMMAND
 from podiumd_tests.inway import IDENTITIES
-from podiumd_tests.inway import fingerprint
+from podiumd_tests.inway import consumers_command
 from podiumd_tests.inway import make_identity
+from podiumd_tests.inway import register
 from podiumd_tests.inway import secret_name
-from podiumd_tests.inway import split
-from podiumd_tests.process import run_checked
+from podiumd_tests.inway import unregister
 
 if TYPE_CHECKING:
     from podiumd_tests.bootstrap.runner import Context
 
 FG_ECHO = REPO_ROOT / "infra" / "fg-echo" / "manifests.yaml"
 CLIENT_CA = "inway_client_ca"
-CONSUMERS_COMMAND = "inway_consumers_command"
 CONSUMERS = ("partner-a", "partner-b")
 ROLLOUT_TIMEOUT = 120
-CONSUMERS_TIMEOUT = 180
 
 
 def fg_echo_manifests() -> list[dict[str, object]]:
@@ -67,8 +66,7 @@ class InwayConsumers:
         ctx.env.kube.deploy(fg_echo_manifests(), "fg-echo", ROLLOUT_TIMEOUT)
         with tempfile.TemporaryDirectory() as directory:
             made = {name: make_identity(ctx.env.kube.runner, client_ca, Path(directory), name) for name in IDENTITIES}
-        pairs = [f"{name}={fingerprint(split(made[name])[0])}" for name in CONSUMERS]
-        run_checked(ctx.env.kube.runner, [command, *pairs], CONSUMERS_TIMEOUT)
+        register(ctx.env.kube.runner, command, {name: made[name] for name in CONSUMERS})
         return {secret_name(name): pem for name, pem in made.items()}
 
     def remove(self, ctx: Context, /) -> tuple[str, ...]:
@@ -76,7 +74,7 @@ class InwayConsumers:
         paths = self._paths(ctx)
         if paths is None:
             return ()
-        run_checked(ctx.env.kube.runner, [paths[1], "--remove", *CONSUMERS], CONSUMERS_TIMEOUT)
+        unregister(ctx.env.kube.runner, paths[1], CONSUMERS)
         ctx.env.kube.delete_all(fg_echo_manifests())
         return tuple(secret_name(name) for name in IDENTITIES)
 
@@ -85,8 +83,8 @@ class InwayConsumers:
         client_ca = ctx.env.profile.setting_path(CLIENT_CA)
         if client_ca is None:
             return None
-        command = ctx.env.profile.setting_path(CONSUMERS_COMMAND)
+        command = consumers_command(ctx.env.profile)
         if command is None:
             msg = f"{self.name}: profile {ctx.env.profile.name} sets {CLIENT_CA} but not {CONSUMERS_COMMAND}"
             raise ValueError(msg)
-        return client_ca, str(command)
+        return client_ca, command

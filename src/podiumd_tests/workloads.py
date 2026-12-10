@@ -27,6 +27,7 @@ from typing import cast
 import pytest
 import yaml
 
+from podiumd_tests.components import COMPONENTS
 from podiumd_tests.defects import DefectSymptomError
 from podiumd_tests.django_snippets import run_snippet
 from podiumd_tests.json_data import JsonObject
@@ -297,6 +298,12 @@ def workload_ref(env: Environment, name: str) -> str | None:
     """Return "kind/name" of the Deployment or StatefulSet called `name` ("statefulset/clamav"), None if absent."""
     found = [item for item in env.workloads() if metadata_name(item) == name]
     return f"{str(found[0].get('kind')).lower()}/{name}" if found else None
+
+
+def component_workload(env: Environment, component: str) -> str | None:
+    """Return "kind/name" of the component's first Deployment or StatefulSet by its names; None if absent."""
+    found = (workload_ref(env, name) for name in COMPONENTS[component].deployment_prefixes)
+    return next((ref for ref in found if ref), None)
 
 
 def scaled_leftovers(env: Environment) -> list[tuple[str, str, int]]:

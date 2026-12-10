@@ -11,15 +11,15 @@ component and integration, without and with the destructive tests; the test suit
 
 | Tier | Tests | Scenarios | Expected failures |
 | --- | --- | --- | --- |
-| smoke | 251 | 48 | 11 |
-| component | 1184 | 654 | 101 |
-| integration | 323 | 174 | 59 |
+| smoke | 256 | 49 | 11 |
+| component | 1188 | 656 | 101 |
+| integration | 324 | 175 | 59 |
 | perf | 80 | 9 | 0 |
-| **full tier** | **1633** | **807** | **128** |
-| **chaos tier** | **125** | **69** | **43** |
-| **test suite** | **1838** | **885** | **171** |
+| **full tier** | **1641** | **809** | **128** |
+| **chaos tier** | **127** | **71** | **43** |
+| **test suite** | **1848** | **889** | **171** |
 
-Unit tests (`unit_tests/`, functions): 1294. Perf endpoints (`perf/runs.py`): 32.
+Unit tests (`unit_tests/`, functions): 1300. Perf endpoints (`perf/runs.py`): 32.
 
 ## Per area
 
@@ -29,7 +29,7 @@ Unit tests (`unit_tests/`, functions): 1294. Perf endpoints (`perf/runs.py`): 32
 | smoke | berichtenbox_setup | 2 | 2 |
 | smoke | cilium | 2 | 2 |
 | smoke | cluster | 11 | 11 |
-| smoke | frankgateway | 5 | 2 |
+| smoke | frankgateway | 10 | 3 |
 | smoke | mail_routes | 2 | 2 |
 | smoke | metrics | 7 | 7 |
 | smoke | oidc | 21 | 5 |
@@ -38,7 +38,7 @@ Unit tests (`unit_tests/`, functions): 1294. Perf endpoints (`perf/runs.py`): 32
 | smoke | web_security | 129 | 6 |
 | smoke | zgw_auth | 4 | 2 |
 | component | basisregistraties | 74 | 24 |
-| component | frankgateway | 8 | 2 |
+| component | frankgateway | 10 | 4 |
 | component | ita | 46 | 31 |
 | component | keycloak | 28 | 17 |
 | component | kiss | 68 | 24 |
@@ -53,12 +53,12 @@ Unit tests (`unit_tests/`, functions): 1294. Perf endpoints (`perf/runs.py`): 32
 | component | openvtb | 47 | 15 |
 | component | openzaak | 194 | 86 |
 | component | pabc | 10 | 10 |
-| component | platform | 115 | 25 |
+| component | platform | 117 | 25 |
 | component | referentielijsten | 2 | 2 |
 | component | zaakbrug | 16 | 12 |
 | component | zac | 404 | 283 |
 | component | zgw_office_addin | 11 | 7 |
-| integration | continuiteit | 23 | 13 |
+| integration | continuiteit | 24 | 14 |
 | integration | continuiteit_belasting | 8 | 7 |
 | integration | continuiteit_herstart | 34 | 2 |
 | integration | continuiteit_opslag | 12 | 12 |
@@ -122,13 +122,13 @@ The origin of each test's first source marker (`sources.ORIGINS`).
 | POO | 10 |
 | PZW | 68 |
 | PvD | 70 |
-| TA | 250 |
+| TA | 249 |
 | ZAC | 13 |
 | draaiboek | 69 |
 | external | 241 |
 | hosting | 40 |
-| podiumd-tests | 513 |
-| upstream | 282 |
+| podiumd-tests | 519 |
+| upstream | 287 |
 
 ## Expected failures per known issue
 

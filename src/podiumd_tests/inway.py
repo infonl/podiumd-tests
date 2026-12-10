@@ -16,9 +16,16 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+import requests
+
 from podiumd_tests.process import run_checked
 
 if TYPE_CHECKING:
+    from collections.abc import Iterable
+    from collections.abc import Mapping
+
+    from podiumd_tests.config import Profile
+    from podiumd_tests.credentials import SecretResolver
     from podiumd_tests.process import Runner
 
 # The inway route to the fg-echo test upstream; fg-echo answers this greeting.
@@ -29,6 +36,15 @@ ALLOWED = "partner-a"
 IDENTITIES = ("partner-a", "partner-b", "partner-c")
 PRIVATE_KEY = "-----BEGIN PRIVATE KEY-----"
 OPENSSL_TIMEOUT = 30
+# The environment owner's command that registers consumers in OpenBao: `<command> name=fingerprint ...` and
+# `<command> --remove name ...`; a profile setting, relative to the directory that holds podiumd-tests.
+CONSUMERS_COMMAND = "inway_consumers_command"
+CONSUMERS_TIMEOUT = 180
+# Requests per check: each nginx worker of each inway pod caches the consumer list on its own.
+PROBES = 8
+# Paths of a client certificate and its key, as requests' cert takes them.
+type Certificate = tuple[str, str]
+type Headers = Mapping[str, str]
 # The status of a TLS handshake the edge refuses.
 TLS_REFUSED = 0
 
@@ -134,6 +150,46 @@ def forged_headers(allowed_pem: str) -> dict[str, str]:
     """
     certificate, _ = split(allowed_pem)
     return {"X-Client-Cert-Verification": "SUCCESS", "X-Client-Cert-Fingerprint": fingerprint(certificate)}
+
+
+def missing_identities(credentials: SecretResolver) -> list[str]:
+    """Return the test identities the profile or bootstrap does not provide."""
+    return [name for name in IDENTITIES if not credentials.is_configured(secret_name(name))]
+
+
+def answer(http: requests.Session, url: str, certificate: Certificate | None, headers: Headers) -> tuple[int, str]:
+    """Return the status and body of a GET with this client certificate; TLS_REFUSED for a refused handshake."""
+    try:
+        response = http.get(url, headers=dict(headers), cert=certificate, allow_redirects=False)
+    except requests.exceptions.SSLError as exc:
+        return TLS_REFUSED, str(exc)
+    return response.status_code, response.text
+
+
+def answers(http: requests.Session, url: str, certificate: Certificate) -> list[tuple[int, str]]:
+    """Return the answers to PROBES requests, each on a new connection."""
+    fresh = {"Connection": "close"}
+    return [answer(http, url, certificate, fresh) for _ in range(PROBES)]
+
+
+def consumers_command(profile: Profile) -> str | None:
+    """Return the owner's consumer command the profile sets; None when the owner registers the consumers."""
+    command = profile.setting_path(CONSUMERS_COMMAND)
+    return str(command) if command else None
+
+
+def register(runner: Runner, command: str, identities: Mapping[str, str]) -> None:
+    """Register each identity (name: certificate PEM + key PEM) in OpenBao as a consumer, with the owner's command."""
+    pairs: list[str] = []
+    for name, pem in identities.items():
+        certificate, _ = split(pem)
+        pairs.append(f"{name}={fingerprint(certificate)}")
+    run_checked(runner, [command, *pairs], CONSUMERS_TIMEOUT)
+
+
+def unregister(runner: Runner, command: str, names: Iterable[str]) -> None:
+    """Remove the consumers from OpenBao with the owner's command."""
+    run_checked(runner, [command, "--remove", *names], CONSUMERS_TIMEOUT)
 
 
 def is_expected(case: Case, status: int, body: str) -> bool:
