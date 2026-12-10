@@ -637,8 +637,9 @@ KNOWN_ERRORS = (
         "the BPMN mail test sends a mail without a valid vertrouwelijkheidaanduiding",
     ),
     KnownError(
-        r'"message":"Unexpected failure while reindexing".*"exceptionType":"jakarta\.ws\.rs\.NotFoundException"',
-        "ZAC reindexes a zaak a test deleted",
+        r'"message":"Unexpected failure while reindexing".*"exceptionType":"(jakarta\.ws\.rs\.NotFoundException'
+        r'|nl\.info\.client\.zgw\.shared\.exception\.ZgwValidationErrorException",.*zaak \[invalid_choice\])',
+        "ZAC reindexes a zaak a test deleted (Open Zaak answers 404, or 400 to its zaakinformatieobjecten)",
     ),
     KnownError(
         r"Failed to handle signalering event: \w+ ZAAK_OP_NAAM .*zaak \[invalid_choice\]",
