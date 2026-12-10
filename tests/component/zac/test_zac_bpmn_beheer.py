@@ -4,6 +4,7 @@ the choice of procesmodel for a zaaktype."""
 from __future__ import annotations
 
 import json
+import re
 import uuid
 
 from http import HTTPStatus
@@ -132,6 +133,47 @@ def test_procesdefinitie_beheer_from_upload_to_delete(
     deleted_form = zac.delete(f"{zac_url}{DEFINITIONS}/{key}/forms/{UNUSED_FORM}")
     expect_status(deleted_form, HTTPStatus.NO_CONTENT)
     expect_status(zac.delete(f"{zac_url}{DEFINITIONS}/{key}"), HTTPStatus.NO_CONTENT)
+    assert _definition(zac, zac_url, key) is None
+
+
+# ZAC 5.13 (PZ-13470) refuses a procesdefinitie without a process name or id, or with two processes.
+CHECKS_PROCESS = (5, 13)
+
+
+@pytest.mark.source(
+    "PZW Sprint 84 PZ-13470",
+    "Uploading a procesdefinitie without name, without id, or with more than one process fails with a message.",
+)
+@pytest.mark.parametrize("fault", ["no-name", "no-id", "two-processes"])
+@pytest.mark.scenario("""
+    Given a BPMN procesdefinitie without a process name, without a process id, or with two processes
+    When the beheerder uploads it
+    Then ZAC refuses it with a message
+    And ZAC does not list it
+""")
+def test_procesdefinitie_without_name_or_id_or_with_two_processes_is_refused(
+    zac: requests.Session,
+    urls: dict[str, str],
+    podiumd_env: Environment,
+    throwaway_process: tuple[str, dict[str, str]],
+    fault: str,
+) -> None:
+    """ZAC answers 400 to a .bpmn whose process lacks name or id, or that holds two processes; nothing is deployed."""
+    skip_older_than(podiumd_env, "zac", CHECKS_PROCESS, "no check of the process's name, id and count")
+    zac_url = urls["zac"]
+    key, files = throwaway_process
+    name, model = next((name, content) for name, content in files.items() if name.endswith(".bpmn"))
+    broken = {
+        "no-name": model.replace(' name="podiumd-tests BPMN process"', ""),
+        "no-id": re.sub(r'<process id="[^"]+" ', "<process ", model, count=1),
+        "two-processes": model.replace(
+            "</definitions>", f'<process id="{key}Second" isExecutable="false"/></definitions>'
+        ),
+    }[fault]
+    assert broken != model
+    response = zac.post(zac_url + DEFINITIONS, json={"filename": name, "content": broken})
+    assert response.status_code == HTTPStatus.BAD_REQUEST, describe(response)
+    assert response.text, "ZAC gave no message"
     assert _definition(zac, zac_url, key) is None
 
 
