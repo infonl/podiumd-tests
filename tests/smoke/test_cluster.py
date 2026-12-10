@@ -15,6 +15,7 @@ from podiumd_tests.hygiene import baseline_violations
 from podiumd_tests.hygiene import hosting_scope
 from podiumd_tests.hygiene import is_hosted_component
 from podiumd_tests.hygiene import literal_secrets
+from podiumd_tests.hygiene import missing_other_requests
 from podiumd_tests.hygiene import missing_probes
 from podiumd_tests.hygiene import missing_requests
 from podiumd_tests.hygiene import unpinned_images
@@ -30,6 +31,8 @@ from podiumd_tests.workloads import unhealthy_pods
 from podiumd_tests.workloads import unready_workloads
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+
     from podiumd_tests.environment import Environment
 
 pytestmark = [pytest.mark.smoke, pytest.mark.cluster, pytest.mark.requires("cluster")]
@@ -159,6 +162,33 @@ def test_containers_request_cpu_and_memory(podiumd_env: Environment) -> None:
     """Every container requests CPU and memory, so the scheduler places it by size."""
     found = [m for w in podiumd_env.workloads() for m in missing_requests(w)]
     assert not found, sorted(set(found))
+
+
+@pytest.mark.source(
+    "podiumd-tests",
+    "Lists init containers and containers of DaemonSets, CronJobs and Jobs without a CPU or memory request.",
+)
+# Not strict: an environment whose values set these requests passes. The run's summary lists what was found.
+@pytest.mark.xfail(
+    strict=False,
+    raises=DefectSymptomError,
+    reason="[open-inwoner-12] sub-charts of podiumd 4.11.0 have no values key for the requests of init containers and"
+    " Jobs (also pabc-3, kiss-8; podiumd-chart-68 below monitoring-logging 1.0.19, helm-charts #829);"
+    " not yet reported upstream",
+)
+@pytest.mark.scenario("""
+    When the init containers and the containers of the environment's DaemonSets, CronJobs and Jobs are read
+    Then each requests CPU and memory
+""")
+def test_init_and_job_containers_request_cpu_and_memory(
+    podiumd_env: Environment, record_property: Callable[[str, object], None]
+) -> None:
+    """Every init container and every container of a DaemonSet, CronJob or Job requests CPU and memory."""
+    found = missing_other_requests(podiumd_env)
+    if found:
+        record_property("report", f"Without a CPU or memory request: {', '.join(found)}.")
+    with symptom():
+        assert not found, found
 
 
 @pytest.mark.source(
