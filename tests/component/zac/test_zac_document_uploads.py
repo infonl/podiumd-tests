@@ -20,6 +20,8 @@ from typing import TYPE_CHECKING
 
 import pytest
 
+from podiumd_tests.defects import DefectSymptomError
+from podiumd_tests.defects import symptom
 from podiumd_tests.json_data import section
 from podiumd_tests.json_data import strings
 from podiumd_tests.responses import REFUSED
@@ -344,3 +346,69 @@ def test_only_a_recordmanager_adds_a_document_to_a_closed_zaak(
     assert listed == {document["uuid"]: "definitief"}
     shown = zac_as("behandelaar").get(document_url(zac_url, document), params={"zaak": str(zaak["uuid"])})
     assert section(expect_status(shown, HTTPStatus.OK).json(), "rechten").get("wijzigen") is False
+
+
+@pytest.mark.requires("pabc")
+@pytest.mark.source(
+    MANUAL,
+    "Ook bij het toevoegen van een document aan een beëindigde zaak wordt de status automatisch op Definitief gezet.",
+)
+@pytest.mark.source(
+    "Jira PZ-1327", "Recordmanager moet na het afhandelen van een zaak nog definitieve documenten toevoegen."
+)
+@pytest.mark.xfail(
+    strict=True,
+    raises=DefectSymptomError,
+    reason="[zac-67] ZAC 5.13.0 keeps the status a recordmanager gives a document added to a beëindigde zaak"
+    " instead of setting it to Definitief (the step went with ZAC PR #4397); not yet reported upstream",
+)
+@pytest.mark.scenario("""
+    Given an afgehandelde zaak of the BPMN test zaaktype
+    When a recordmanager adds a document in bewerking to it
+    Then ZAC lists the document with the zaak as definitief
+""")
+def test_document_added_to_a_closed_zaak_is_definitief(
+    zac: requests.Session,
+    zac_as: Callable[[str], requests.Session],
+    urls: dict[str, str],
+    registry: ResourceRegistry,
+    bpmn_zaak: JsonObject,
+) -> None:
+    """A document the recordmanager adds as in_bewerking to a closed zaak is listed as definitief."""
+    zaak, zac_url = bpmn_zaak, urls["zac"]
+    expect_status(afsluiten(zac, zac_url, zaak), HTTPStatus.OK)
+    document = uploaded_document(zac_as("recordmanager"), zac_url, zaak, registry, status="in_bewerking")
+    listed = {item.get("uuid"): item.get("status") for item in zaak_documents(zac, zac_url, zaak)}
+    with symptom():
+        assert listed == {document["uuid"]: "definitief"}
+
+
+@pytest.mark.requires("pabc")
+@pytest.mark.source(ACCESS_CONTROL, "toevoegen_document: a recordmanager may add a document to any zaak.")
+@pytest.mark.source(
+    "Jira PZ-1327", "Recordmanager moet na het afhandelen van een zaak nog definitieve documenten toevoegen."
+)
+@pytest.mark.xfail(
+    strict=True,
+    raises=DefectSymptomError,
+    reason="[zac-68] ZAC 5.13.0 offers no Document toevoegen on a closed zaak: its screen needs rechten.creerenDocument,"
+    " which a closed zaak never has, and the zaak's rechten have no toevoegenDocument; not yet reported upstream",
+)
+@pytest.mark.scenario("""
+    Given an afgehandelde zaak of the BPMN test zaaktype
+    When a recordmanager opens it in ZAC
+    Then the zaak's rechten let the screen offer to add a document
+""")
+def test_recordmanager_is_offered_to_add_a_document_to_a_closed_zaak(
+    zac: requests.Session,
+    zac_as: Callable[[str], requests.Session],
+    urls: dict[str, str],
+    bpmn_zaak: JsonObject,
+) -> None:
+    """The closed zaak's rechten for the recordmanager hold creerenDocument or toevoegenDocument as true."""
+    zaak, zac_url = bpmn_zaak, urls["zac"]
+    expect_status(afsluiten(zac, zac_url, zaak), HTTPStatus.OK)
+    shown = zac_as("recordmanager").get(f"{zac_url}/rest/zaken/zaak/{zaak['uuid']}")
+    rechten = section(expect_status(shown, HTTPStatus.OK).json(), "rechten")
+    with symptom():
+        assert True in {rechten.get("creerenDocument"), rechten.get("toevoegenDocument")}, rechten
