@@ -124,7 +124,7 @@ Steps, the scenario of `tests/integration/test_formulier_zaak.py::test_submissio
 | Test | Checks | Tier | Known issue |
 | --- | --- | --- | --- |
 | [test_formulier_pauzeren.py::test_resume_link_continues_and_completes_the_submission](../tests/integration/test_formulier_pauzeren.py) | In a new session, the mailed link opens the paused submission with its saved data; finishing it registers a zaak. | full |  |
-| [test_formulier_referentielijsten.py::test_select_options_come_from_referentielijsten](../tests/integration/test_formulier_referentielijsten.py) | The keuzelijst offers the tabel's items, refuses another value and registers the chosen item's code. | full |  |
+| [test_formulier_referentielijsten.py::test_select_options_come_from_referentielijsten](../tests/integration/test_formulier_referentielijsten.py) | The keuzelijst offers the tabel's valid items, refuses another value and registers the chosen item's code. | full |  |
 | [test_formulier_wijzigen.py::test_changed_form_registers_the_new_field](../tests/integration/test_formulier_wijzigen.py) | After the editor adds a field mapped to a zaak eigenschap, a new submission's zaak has that value. | full |  |
 | [test_formulier_zaak.py::test_file_field_takes_files_up_to_its_maximum](../tests/integration/test_formulier_zaak.py) | A file within fileMaxSize becomes a document of the zaak; above it Open Formulieren answers 413. | full |  |
 | [test_formulier_zaak.py::test_repeating_group_rows_are_added_edited_and_submitted](../tests/integration/test_formulier_zaak.py) | Open Formulieren saves, changes and checks the rows of a repeating group, and registers the submission. | full |  |

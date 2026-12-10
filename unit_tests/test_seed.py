@@ -152,6 +152,7 @@ def test_make_tabel_creates_it_and_cleanup_deletes_it(monkeypatch):
     registry = ResourceRegistry("run1")
     env = SimpleNamespace(kube=object(), deployment_for=lambda component: f"{component}-deploy")
     referentielijsten.make_tabel(env, registry, "t", [{"code": "a", "naam": "A"}])  # pyright: ignore[reportArgumentType]
+    referentielijsten.make_tabel(env, registry, "u", [], einddatum="2026-01-01")  # pyright: ignore[reportArgumentType]
     registry.cleanup()
     assert ran == [
         (
@@ -159,6 +160,12 @@ def test_make_tabel_creates_it_and_cleanup_deletes_it(monkeypatch):
             "referentielijsten_tabel",
             {"action": "create", "code": "t", "naam": "t", "items": [{"code": "a", "naam": "A"}]},
         ),
+        (
+            "referentielijsten-deploy",
+            "referentielijsten_tabel",
+            {"action": "create", "code": "u", "naam": "u", "items": [], "einddatum": "2026-01-01"},
+        ),
+        ("referentielijsten-deploy", "referentielijsten_tabel", {"action": "delete", "code": "u"}),
         ("referentielijsten-deploy", "referentielijsten_tabel", {"action": "delete", "code": "t"}),
     ]
 
