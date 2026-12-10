@@ -200,6 +200,7 @@ def test_afhandelen_closes_the_zaak_with_its_resultaat(
         _wait_among_closed_zaken(zac, urls["zac"], zaak)
 
 
+@pytest.mark.source("ZAC src/e2e/bdd/@zaak/@cmmn/zaak-afronden.feature", "A recordmanager reopens a closed zaak.")
 @pytest.mark.tc("ZAC-060", "ZAC-061")
 @pytest.mark.source(MANUAL, "Zaak heropenen: no new taken, no opschorten or verlengen; documents can still be added.")
 @pytest.mark.scenario("""

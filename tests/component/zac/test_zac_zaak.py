@@ -257,6 +257,9 @@ def test_zaak_without_startdatum_is_refused_or_starts_today(
             assert zaak.get("startdatum") == date.today().isoformat()  # noqa: DTZ011  # ZAC's dates are local dates
 
 
+@pytest.mark.source(
+    "ZAC src/e2e/bdd/@zaak/@cmmn/zaak-aanmaken.feature", "A behandelaar creates a zaak with an initiator."
+)
 @pytest.mark.tc("ZAC-007")
 @pytest.mark.requires("opennotificaties")
 @pytest.mark.source(

@@ -163,6 +163,10 @@ PROCESMODEL_FIXED_BY_FIRST_ZAAK = (5, 13, 0)
     INRICHTING_MANUAL,
     "Procesmodel: another CMMN model or BPMN process until the first zaak of the zaaktype version, fixed after it.",
 )
+@pytest.mark.source(
+    "PZW Sprint 84 PZ-13372",
+    "ZAC 5.13: switch between CMMN and BPMN until the first zaak of the zaaktype version; then the procesmodel stays.",
+)
 @pytest.mark.requires("cluster")
 @pytest.mark.scenario("""
     Given a zaaktype configured in ZAC with its CMMN model and no zaak yet

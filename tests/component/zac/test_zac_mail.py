@@ -187,6 +187,10 @@ def test_email_without_keeping_it_adds_no_document(
     assert _titles(zac, urls["zac"], zaak) == before
 
 
+@pytest.mark.source(
+    "ZAC src/e2e/bdd/@zaak/@cmmn/documenten-en-ontvangstbevestiging.feature",
+    "A behandelaar adds a document and confirms receipt.",
+)
 @pytest.mark.tc("ZAC-034")
 @pytest.mark.scenario("""
     Given a new zaak in ZAC with a document, which shows that no ontvangstbevestiging was sent

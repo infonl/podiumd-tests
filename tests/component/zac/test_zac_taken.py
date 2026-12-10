@@ -447,6 +447,9 @@ def test_advies_intern_offers_the_advies_referentietabel(  # fixtures
         assert sorted(strings(section(taak, "tabellen").get("ADVIES"))) == sorted(wanted)
 
 
+@pytest.mark.source(
+    "ZAC src/e2e/bdd/@zaak/@cmmn/taak-afhandelen.feature", "A behandelaar starts and completes a Goedkeuren task."
+)
 @pytest.mark.tc("ZAC-046")
 @ZAC_TEAM
 @THROWAWAY

@@ -139,6 +139,9 @@ def test_zaak_is_assigned_to_a_group_and_behandelaar(
 
 
 @pytest.mark.source(
+    "ZAC src/e2e/bdd/@zaak/@cmmn/werkvoorraad-verdelen.feature", "A coordinator assigns and releases zaken."
+)
+@pytest.mark.source(
     "ZAC features/6-zaken-verdelen-vrijgeven.feature",
     "Bob assigns selected zaken from the werkvoorraad to a group and user, and releases them.",
 )
@@ -273,6 +276,7 @@ def test_two_pages_of_zaken_are_assigned_and_released(
     )
 
 
+@pytest.mark.source("ZAC src/e2e/bdd/@zaak/@cmmn/werkvoorraad-verdelen.feature", "A coordinator assigns taken.")
 @pytest.mark.slow
 @pytest.mark.requires("pabc", "cluster")  # fixture behandeling's throwaway zaaktype
 @pytest.mark.xdist_group("zac-taken-zaaktype")
@@ -378,6 +382,9 @@ def test_verdelen_assigns_a_zaak_with_a_closed_taak(
     assert read_taak(zac, zac_url, str(taak["id"])).get("status") == zac_app.AFGEROND
 
 
+@pytest.mark.source(
+    "ZAC src/e2e/bdd/@zaak/@cmmn/werkvoorraad-verdelen.feature", "A behandelaar picks up a zaak of the groep."
+)
 @pytest.mark.tc("ZAC-064")
 @ZAC_TEAM
 @pytest.mark.scenario("""

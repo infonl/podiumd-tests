@@ -251,6 +251,7 @@ def test_hoofd_and_deelzaak_show_on_both_zaken(
     wait_for_indicatie(zac, urls["zac"], deel, DEELZAAK)
 
 
+@pytest.mark.source("ZAC src/e2e/bdd/@zaak/@cmmn/zaken-koppelen.feature", "A deelzaak must close before its hoofdzaak.")
 @EIGEN_ZAAKTYPE
 @THROWAWAY
 @pytest.mark.parametrize("beeindigen", [afhandelen, afbreken], ids=["afhandelen", "afbreken"])

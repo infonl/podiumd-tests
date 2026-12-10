@@ -84,6 +84,7 @@ def test_login_shows_the_dashboard(
     "ZAC features/1-login.feature", "Bob logs out through the user profile menu and sees the sign-in page."
 )
 @pytest.mark.source("ZAC features/1-login.feature", "Bob logs back in after logging out and sees the dashboard.")
+@pytest.mark.source("ZAC src/e2e/bdd/@login/inloggen-en-uitloggen.feature", "A user signs in and signs out.")
 @pytest.mark.usefixtures("logout_race_before_5_11")
 @pytest.mark.scenario("""
     Given the test admin is logged in to ZAC
@@ -107,16 +108,18 @@ def test_login_after_logout_shows_the_dashboard(
     "ZAC bdd/@login/@login.feature",
     "A failed login shows 'Invalid username or password.' and gives no access to the dashboard.",
 )
+@pytest.mark.source("ZAC src/e2e/bdd/@login/inloggen-en-uitloggen.feature", "A wrong password is refused.")
+@pytest.mark.parametrize("username", [f"{PREFIX}-unknown", ADMIN.username], ids=["unknown-user", "wrong-password"])
 @pytest.mark.scenario("""
-    Given a user that Keycloak does not know
+    Given a user that Keycloak does not know, or a known user with a wrong password
     When the user tries to log in to ZAC
     Then Keycloak's login form shows "Invalid username or password."
     And the ZAC dashboard stays out of reach
 """)
-def test_unknown_user_stays_on_the_login_form(page: Page, urls: dict[str, str]) -> None:
-    """Keycloak refuses a user it does not know with an error on its login form; ZAC stays out of reach."""
+def test_refused_login_stays_on_the_login_form(page: Page, urls: dict[str, str], username: str) -> None:
+    """Keycloak refuses an unknown user or a wrong password with an error on its login form; ZAC stays out of reach."""
     page.goto(f"{urls['zac']}/")
-    keycloak_login(page, f"{PREFIX}-unknown", "wrong")
+    keycloak_login(page, username, "wrong")
     # Keycloak's themes mark the refused field invalid; the message text depends on the locale.
     expect(page.locator("#username")).to_have_attribute("aria-invalid", "true")
     expect(page.locator("#kc-form-login")).to_be_visible()
