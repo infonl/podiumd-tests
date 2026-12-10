@@ -482,7 +482,8 @@ def productaanvraag_registration(
     The objecttype's version is the one make_object uses (TYPE_VERSIONS), else 1.
 
     login: the login method (LOGIN_BETROKKENEN) whose user is the initiator in betrokkenen, where ZAC 5.12 reads it.
-    documenttype: (catalogus domein, rsin, informatieobjecttype omschrijving) of the form's PDF and uploads.
+    documenttype: (catalogus domein, rsin, informatieobjecttype omschrijving) of the form's PDF and uploads; the rsin
+        is also their bronorganisatie.
     fields: further fields of the productaanvraag, each the template of its JSON value (json_of_variables).
     """
     betrokkenen = ""
@@ -512,6 +513,8 @@ def productaanvraag_registration(
             "iot_submission_report": omschrijving,
             "iot_submission_csv": "",
             "iot_attachment": omschrijving,
+            # Without it Open Formulieren takes the Objects API group's RSIN.
+            **({"organisatie_rsin": rsin} if rsin else {}),
         },
     }
 

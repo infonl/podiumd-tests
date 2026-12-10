@@ -230,14 +230,14 @@ statements below are the behaviour they lead to.
 | 3 | The productaanvraag type, unique per form, selects the zaaktype | `zac/test_zac_zaakafhandelparameters.py::test_productaanvraagtype_is_unique_and_can_be_cleared`, `int/test_productaanvraag.py::test_new_form_becomes_a_zac_zaak` |
 | 3 | The inzendings-PDF and the bijlagen get their configured informatieobjecttypen | `int/test_productaanvraag.py::test_form_pdf_and_bijlage_become_documents_of_the_zaak` |
 | 3 | An optional CSV of the submission gets its own informatieobjecttype | gap (the registration sets `upload_submission_csv` false) |
-| 3 | The documents get the gemeente's RSIN as bronorganisatie | partial (bronorganisatie not asserted; the test registration sets no `organisatie_rsin`) |
+| 3 | The documents get the gemeente's RSIN as bronorganisatie | `int/test_productaanvraag.py::test_form_pdf_and_bijlage_become_documents_of_the_zaak` (the form sets `organisatie_rsin`; without it Open Formulieren takes the Objects API group's RSIN) |
 | 3 | The JSON template's `productaanvraag_type` equals the backend's value | not applicable (inrichting; bootstrap's template) |
 | 4 | ZAC's zaakafhandelparameters map the productaanvraagtype to the zaaktype | `int/test_productaanvraag.py::test_productaanvraag_becomes_a_zaak` |
 | 4 | The BSN koppeling enriches persons from the BRP | `int/test_productaanvraag.py::test_betrokkenen_of_a_productaanvraag_become_rollen` |
 | 4 | The KvK koppeling recognises a vestigingsnummer; without it the zaak still starts | `int/test_productaanvraag.py::test_company_betrokkene_at_vestiging_level_becomes_a_rol`, `int/test_productaanvraag_fouten.py::test_kvk_betrokkene_without_kvk_koppeling_still_starts_the_zaak` |
 | 5.1 | The submission has a public_reference and its registration succeeds | `int/test_productaanvraag.py::test_new_form_becomes_a_zac_zaak` (`complete_submission` requires both) |
 | 5.2 | The object is found by `bron.kenmerk` = public_reference | `int/test_productaanvraag.py::test_form_pdf_and_bijlage_become_documents_of_the_zaak` (`registered_productaanvraag`) |
-| 5.2 | The object has `type` = productaanvraag type, `bron.naam`, and the form's data in `aanvraaggegevens` | partial (the data reaches ZAC's zaakdata in `test_new_form_becomes_a_zac_zaak`; `type` and `bron.naam` of the object are not read) |
+| 5.2 | The object has `type` = productaanvraag type, `bron.naam`, and the form's data in `aanvraaggegevens` | `int/test_productaanvraag.py::test_form_pdf_and_bijlage_become_documents_of_the_zaak` |
 | 5.2 | Betrokkenen: a DigiD person by inpBsn, an eHerkenning company by vestigingsnummer | `int/test_formulier_login.py::test_digid_submission_has_the_inwoner_as_initiator`, `::test_eherkenning_submission_has_the_vestiging_as_initiator` |
 | 5.3 | The PDF and each bijlage are informatieobjecten in Open Zaak | `int/test_productaanvraag.py::test_form_pdf_and_bijlage_become_documents_of_the_zaak` |
 | 5.4 | The zaak has the mapped zaaktype and names the public_reference | `int/test_productaanvraag.py::test_new_form_becomes_a_zac_zaak` |
@@ -296,7 +296,7 @@ Inwoner.
 | A vernietigingslijst removes information at its source | `openarchiefbeheer/test_vernietiging.py::test_destruction_deletes_the_zaak_and_leaves_a_report` |
 | ABC keeps no case data and changes no inrichting of registers | not applicable (principle) |
 | Everything follows the selectielijst; a zaak follows its zaaktype's | `openarchiefbeheer/test_vernietigingslijst.py::test_record_manager_takes_the_proposals_over` |
-| ABC changes only exceptions to the selectielijst rule, and logs each change | partial (the change in Open Zaak: `test_record_manager_takes_the_proposals_over`, `test_keeping_forever_empties_the_archiefactiedatum`; the log of it is not asserted, only a reviewer change: `test_record_manager_assigns_another_reviewer`) |
+| ABC changes only exceptions to the selectielijst rule, and logs each change | `openarchiefbeheer/test_vernietigingslijst.py::test_record_manager_takes_the_proposals_over` (Open Zaak's audittrail of the zaak; OAB 2.2.0's token names no user, so the entries have no gebruiker) |
 | ABC orders the destruction in the registers | `openarchiefbeheer/test_vernietiging.py::test_destruction_deletes_a_zac_zaak_and_its_document`, `::test_destruction_deletes_the_besluit_and_its_document` |
 | ABC destroys nothing in basisregistraties | not applicable |
 | Destruction only once the archiefactiedatum has passed | `openarchiefbeheer/test_vernietiging.py::test_zaak_not_yet_due_is_not_destroyed` |
@@ -371,14 +371,7 @@ zaak's productaanvraag in Objecten and its onderwerpobject in Open Klant (`exter
    case per missing field. The backend passes the body to Open Zaak unchecked; a 500 would be a new known issue.
 2. Every add-in document gets taal `dut`: add `taal` to the asserted fields of
    `zgw_office_addin/test_office_addin.py::test_user_stores_a_document_on_a_zaak`.
-3. The productaanvraag object of a form has `type` = productaanvraagtype and `bron.naam`, and its documents have the
-   form's RSIN as bronorganisatie: extend `int/test_productaanvraag.py::test_form_pdf_and_bijlage_become_documents_of_the_zaak`
-   (it already holds the object's data and the documents); the RSIN needs `organisatie_rsin` in
-   `productaanvraag_registration`.
-4. Open Archiefbeheer logs the change it makes to a zaak when the record manager takes a proposal over: extend
-   `openarchiefbeheer/test_vernietigingslijst.py::test_record_manager_takes_the_proposals_over` with the audit log
-   check of `test_record_manager_assigns_another_reviewer`, or Open Zaak's audittrail of the zaak.
-5. Low: the add-in backend's Open Zaak client has only the autorisaties it needs; a CSV of the submission
+3. Low: the add-in backend's Open Zaak client has only the autorisaties it needs; a CSV of the submission
    (only if a gemeente uses it); ZAC's log line for a failing productaanvraag (needs a productaanvraag that fails,
    none known).
 
