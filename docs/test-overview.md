@@ -12,14 +12,14 @@ component and integration, without and with the destructive tests; the test suit
 | Tier | Tests | Scenarios | Expected failures |
 | --- | --- | --- | --- |
 | smoke | 251 | 48 | 12 |
-| component | 1170 | 653 | 101 |
-| integration | 322 | 174 | 59 |
+| component | 1184 | 654 | 101 |
+| integration | 323 | 174 | 59 |
 | perf | 80 | 9 | 0 |
-| **full tier** | **1618** | **806** | **129** |
+| **full tier** | **1633** | **807** | **129** |
 | **chaos tier** | **125** | **69** | **43** |
-| **test suite** | **1823** | **884** | **172** |
+| **test suite** | **1838** | **885** | **172** |
 
-Unit tests (`unit_tests/`, functions): 1290. Perf endpoints (`perf/runs.py`): 32.
+Unit tests (`unit_tests/`, functions): 1293. Perf endpoints (`perf/runs.py`): 32.
 
 ## Per area
 
@@ -56,7 +56,7 @@ Unit tests (`unit_tests/`, functions): 1290. Perf endpoints (`perf/runs.py`): 32
 | component | platform | 115 | 25 |
 | component | referentielijsten | 2 | 2 |
 | component | zaakbrug | 16 | 12 |
-| component | zac | 390 | 282 |
+| component | zac | 404 | 283 |
 | component | zgw_office_addin | 11 | 7 |
 | integration | continuiteit | 23 | 13 |
 | integration | continuiteit_belasting | 8 | 7 |
@@ -95,7 +95,7 @@ Unit tests (`unit_tests/`, functions): 1290. Perf endpoints (`perf/runs.py`): 32
 | integration | portaal_zaken | 36 | 16 |
 | integration | portaal_zichtbaarheid | 6 | 2 |
 | integration | productaanvraag | 11 | 10 |
-| integration | productaanvraag_bevestiging | 6 | 5 |
+| integration | productaanvraag_bevestiging | 7 | 5 |
 | integration | productaanvraag_fouten | 6 | 5 |
 | integration | productaanvraag_inbox | 4 | 4 |
 | integration | sso | 19 | 3 |
@@ -120,15 +120,15 @@ The origin of each test's first source marker (`sources.ORIGINS`).
 | PCP | 1 |
 | PI | 53 |
 | POO | 10 |
-| PZW | 56 |
+| PZW | 66 |
 | PvD | 70 |
 | TA | 250 |
 | ZAC | 14 |
 | draaiboek | 69 |
 | external | 241 |
 | hosting | 40 |
-| podiumd-tests | 520 |
-| upstream | 271 |
+| podiumd-tests | 514 |
+| upstream | 282 |
 
 ## Expected failures per known issue
 

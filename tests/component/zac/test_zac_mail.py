@@ -12,6 +12,7 @@ from typing import cast
 
 import pytest
 
+from podiumd_tests import zac_beheer
 from podiumd_tests.basisregistraties import KVK_RECHTSVORMEN
 from podiumd_tests.basisregistraties import KVK_TEST_NUMMER
 from podiumd_tests.defects import DefectSymptomError
@@ -32,20 +33,18 @@ from podiumd_tests.responses import is_server_error
 from podiumd_tests.seed.openzaak import CATALOGI
 from podiumd_tests.wait import is_never
 from podiumd_tests.workloads import expect_defect
+from podiumd_tests.workloads import is_older_than
 from podiumd_tests.zac import BEVESTIGING_NIET_VERSTUURD
 from podiumd_tests.zac import INRICHTING_MANUAL
 from podiumd_tests.zac import afhandelen
 from podiumd_tests.zac import afronden_intake
 from podiumd_tests.zac import change_zaakafhandelparameters
+from podiumd_tests.zac import put_zaakafhandelparameters
 from podiumd_tests.zac import read_zaak
 from podiumd_tests.zac import send_mail
 from podiumd_tests.zac import user_event
 from podiumd_tests.zac import zaak_historie
 from podiumd_tests.zac import zaak_mailtemplate
-from podiumd_tests.zac_beheer import MAILTEMPLATES
-from podiumd_tests.zac_beheer import create_mailtemplate
-from podiumd_tests.zac_beheer import link_mailtemplate
-from podiumd_tests.zac_beheer import mailtemplate
 from podiumd_tests.zac_betrokkenen import wijzig_initiator
 from podiumd_tests.zac_documents import stored_mail
 from podiumd_tests.zac_documents import uploaded_document
@@ -74,6 +73,10 @@ MAIL_TIMEOUT = 60
 REPLY_TO = "antwoord@example.invalid"
 # ZAC names an initiator that has only a KVK-nummer in mail templates from this release on (zac-47).
 NAMES_KVK_ONLY_INITIATOR = (5, 11, 0)
+# ZAC 5.14 (PZ-13560) refuses a mailtemplate koppeling without mailtemplate with 400 instead of 500.
+GEEN_MAILTEMPLATE = (5, 14)
+# The mails of the Mailgegevens that offer geen mailtemplate: Zaak ontvankelijk, Ontvangstbevestiging, Algemene e-mail.
+GEEN_MAILTEMPLATE_MAILS = ("ZAAK_ONTVANKELIJK", "TAAK_ONTVANGSTBEVESTIGING", "ZAAK_ALGEMEEN")
 # The options of the zaakafhandelparameters' afrondenMail.
 AFHANDELMAIL_BESCHIKBAAR = ("BESCHIKBAAR_UIT", "BESCHIKBAAR_AAN")
 NIET_BESCHIKBAAR = "NIET_BESCHIKBAAR"
@@ -489,6 +492,11 @@ def test_mail_names_an_initiator_with_only_a_kvk_nummer(  # fixtures
 @pytest.mark.source(
     INRICHTING_MANUAL, "Mailtemplates: a template of one's own that a zaaktype links can no longer be deleted."
 )
+@pytest.mark.source(
+    "PZW Sprint 85 PZ-13560",
+    "ZAC 5.14: Mailgegevens with geen mailtemplate for Zaak ontvankelijk, Ontvangstbevestiging and Algemene e-mail "
+    "save, and ZAC then uses the default mailtemplate.",
+)
 @pytest.mark.requires("pabc", "cluster")
 @pytest.mark.xdist_group("zac-eigen-zaaktype")
 @pytest.mark.scenario("""
@@ -499,10 +507,13 @@ def test_mail_names_an_initiator_with_only_a_kvk_nummer(  # fixtures
     Then the mail arrives with its onderwerp and text
     When the beheerder deletes the linked mailtemplate
     Then ZAC refuses it and keeps the mailtemplate
+    When the beheerder saves geen mailtemplate for each mail
+    Then ZAC saves it, refuses a koppeling without mailtemplate, and offers each mail's default mailtemplate
 """)
-def test_zaakafhandelparameters_choose_the_mailtemplate(
+def test_zaakafhandelparameters_choose_the_mailtemplate(  # fixtures
     zac: requests.Session,
     urls: dict[str, str],
+    podiumd_env: Environment,
     zac_eigen_zaaktype: JsonObject,
     zac_eigen_zaak: Callable[[], JsonObject],
     zac_zaak: Callable[..., JsonObject],
@@ -510,11 +521,12 @@ def test_zaakafhandelparameters_choose_the_mailtemplate(
     mailpit: ApiClient,
     registry: ResourceRegistry,
 ) -> None:
-    """GET mailtemplates/ZAAK_ALGEMEEN gives the zaakafhandelparameters' mailtemplateKoppeling, else the default; a
-    linked mailtemplate is not deleted."""
+    """GET mailtemplates/<mail> gives the zaakafhandelparameters' mailtemplateKoppeling, else the default; a linked
+    mailtemplate is not deleted."""
     zac_url = urls["zac"]
-    template = create_mailtemplate(zac, zac_url, registry)
-    link_mailtemplate(zac, zac_url, str(section(zac_eigen_zaaktype, "zaaktype")["uuid"]), template, registry)
+    template = zac_beheer.create_mailtemplate(zac, zac_url, registry)
+    uuid = str(section(zac_eigen_zaaktype, "zaaktype")["uuid"])
+    zac_beheer.link_mailtemplate(zac, zac_url, uuid, template, registry)
     zaak = zac_eigen_zaak()
     offered = zaak_mailtemplate(zac, zac_url, zaak, "ZAAK_ALGEMEEN")
     assert (offered or {}).get("id") == template["id"]
@@ -527,7 +539,15 @@ def test_zaakafhandelparameters_choose_the_mailtemplate(
     assert message.get("Subject") == f"podiumd-tests {zaak['identificatie']}"
     assert str(template["body"]) in str(message.get("HTML"))
 
-    response = zac.delete(f"{zac_url}{MAILTEMPLATES}/{template['id']}")
-    assert mailtemplate(zac, zac_url, template).status_code == HTTPStatus.OK, describe(response)
+    response = zac.delete(f"{zac_url}{zac_beheer.MAILTEMPLATES}/{template['id']}")
+    assert zac_beheer.mailtemplate(zac, zac_url, template).status_code == HTTPStatus.OK, describe(response)
     with symptom():
         assert not is_server_error(response), describe(response)
+
+    if is_older_than(podiumd_env, "zac", GEEN_MAILTEMPLATE):
+        return
+    geen = change_zaakafhandelparameters(zac, zac_url, uuid, registry, **{zac_beheer.KOPPELINGEN: []})
+    zonder = put_zaakafhandelparameters(zac, zac_url, {**geen, zac_beheer.KOPPELINGEN: [{}]})
+    assert zonder.status_code == HTTPStatus.BAD_REQUEST, describe(zonder)
+    for mail in GEEN_MAILTEMPLATE_MAILS:
+        assert (zaak_mailtemplate(zac, zac_url, zaak, mail) or {}).get("defaultMailtemplate") is True, mail

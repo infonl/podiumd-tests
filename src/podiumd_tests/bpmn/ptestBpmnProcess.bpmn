@@ -1,7 +1,8 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!-- podiumd-tests' BPMN process for ZAC: intake (assign, status In behandeling, a mail when the intake names
-     MAIL_To), select and sign documents, summary, close the zaak. An intake with ptestToewijzing true takes the
-     tasks Hardcoded (fixed group and behandelaar) and Inherited (those of Hardcoded) instead of the documents.
+     MAIL_To), select and sign documents, summary, close the zaak (with the summary's ZK_Brondatum as brondatum
+     when it has one). An intake with ptestToewijzing true takes the tasks Hardcoded (fixed group and behandelaar)
+     and Inherited (those of Hardcoded) instead of the documents.
      An intake with ptestKeuze true takes the task Keuze instead: its field ptestActie runs one action and returns to
      Keuze (opschorten, hervatten, verlengen, a status, the ontvangstbevestiging, a taak with a fatale datum beside
      Keuze, a taak for Keuze's behandelaar); any other actie goes to the summary.
@@ -97,6 +98,15 @@
         <flowable:field name="resultaattypeOmschrijving"><flowable:expression><![CDATA[${ZK_Result}]]></flowable:expression></flowable:field>
       </extensionElements>
     </serviceTask>
+    <!-- UpdateZaakJavaDelegate has field brondatum from ZAC 5.14; an older ZAC fails the task that sets it. -->
+    <exclusiveGateway id="brondatumChoice" name="Brondatum?" default="toClose"/>
+    <serviceTask id="closeBrondatum" name="Close the zaak with a brondatum" flowable:class="net.atos.zac.flowable.delegate.UpdateZaakJavaDelegate">
+      <extensionElements>
+        <flowable:field name="statustypeOmschrijving"><flowable:expression><![CDATA[${ZK_Status}]]></flowable:expression></flowable:field>
+        <flowable:field name="resultaattypeOmschrijving"><flowable:expression><![CDATA[${ZK_Result}]]></flowable:expression></flowable:field>
+        <flowable:field name="brondatum"><flowable:expression><![CDATA[${execution.getVariable('ZK_Brondatum')}]]></flowable:expression></flowable:field>
+      </extensionElements>
+    </serviceTask>
     <endEvent id="end"/>
     <sequenceFlow id="f1" sourceRef="start" targetRef="intake"/>
     <sequenceFlow id="f2" sourceRef="intake" targetRef="assign"/>
@@ -156,7 +166,12 @@
     <sequenceFlow id="f4" sourceRef="selectDocuments" targetRef="signDocuments"/>
     <sequenceFlow id="f5" sourceRef="signDocuments" targetRef="sign"/>
     <sequenceFlow id="f6" sourceRef="sign" targetRef="summary"/>
-    <sequenceFlow id="f7" sourceRef="summary" targetRef="close"/>
+    <sequenceFlow id="f7" sourceRef="summary" targetRef="brondatumChoice"/>
+    <sequenceFlow id="toClose" sourceRef="brondatumChoice" targetRef="close"/>
+    <sequenceFlow id="toCloseBrondatum" sourceRef="brondatumChoice" targetRef="closeBrondatum">
+      <conditionExpression xsi:type="tFormalExpression"><![CDATA[${var:isNotEmpty(ZK_Brondatum)}]]></conditionExpression>
+    </sequenceFlow>
     <sequenceFlow id="f8" sourceRef="close" targetRef="end"/>
+    <sequenceFlow id="f9" sourceRef="closeBrondatum" targetRef="end"/>
   </process>
 </definitions>

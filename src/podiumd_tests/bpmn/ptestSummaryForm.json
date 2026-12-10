@@ -24,6 +24,13 @@
       "input": true
     },
     {
+      "type": "datetime",
+      "key": "ZK_Brondatum",
+      "label": "Brondatum",
+      "enableTime": false,
+      "input": true
+    },
+    {
       "type": "button",
       "key": "submit",
       "label": "Submit",

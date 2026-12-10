@@ -17,7 +17,7 @@ Scenarios: test functions; Tests: the runs pytest collects.
 | Open Formulieren prefills a form from the BRP, KvK or Objecten | `formulier-prefill` | 3 | 6 |
 | Open Formulieren's klantprofiel reads and writes Open Klant | `klantprofiel` | 1 | 1 |
 | A productaanvraag becomes a zaak in ZAC | `productaanvraag` | 19 | 21 |
-| ZAC mails an ontvangstbevestiging for a productaanvraag | `ontvangstbevestiging` | 5 | 6 |
+| ZAC mails an ontvangstbevestiging for a productaanvraag | `ontvangstbevestiging` | 5 | 7 |
 | A zaak shows in Open Inwoner's Mijn zaken | `mijn-zaken` | 18 | 42 |
 | A question asked in Open Inwoner reaches the KCC | `portaal-vragen` | 7 | 10 |
 | A zaak's status or document informs the inwoner through the portal and OMC | `portaal-notificaties` | 3 | 6 |
@@ -338,6 +338,7 @@ flowchart LR
 Steps, the scenario of `tests/integration/test_productaanvraag_bevestiging.py::test_zac_mails_the_initiator_an_ontvangstbevestiging`:
 
 - Given a form's submitter, anonymous or a vestiging of a bedrijf, left an e-mail address in Open Klant
+- And the zaaktype runs ZAC's CMMN model, or a BPMN process without a task for the ontvangstbevestiging
 - When the form's productaanvraag makes ZAC start a zaak
 - Then the zaak shows that address as zaakspecifiek contactgegeven, and the vestiging as its initiator
 - And the submitter receives a mail with the zaaknummer from the zaaktype's afzenders, naming the initiator

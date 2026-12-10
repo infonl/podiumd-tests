@@ -180,6 +180,15 @@ def wait_in_werkvoorraad(http: requests.Session, zac_url: str, zaak: JsonObject)
     )
 
 
+def wait_among_closed_zaken(http: requests.Session, zac_url: str, zaak: JsonObject, *, listed: bool = True) -> None:
+    """Wait until ZAC's search for closed zaken (the list Afgehandelde zaken) lists the zaak, or no longer does."""
+    wait_until(
+        lambda: is_zaak_listed(http, zac_url, zaak, alleenAfgeslotenZaken=True) == listed or None,
+        timeout=INDEX_TIMEOUT,
+        description=f"zaak {zaak['identificatie']} {'among' if listed else 'gone from'} the closed zaken",
+    )
+
+
 def wait_unlisted(http: requests.Session, zac_url: str, zaak: JsonObject) -> None:
     """Wait until ZAC's search for zaken, as the session's user, no longer lists the zaak."""
     wait_until(

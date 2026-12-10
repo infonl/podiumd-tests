@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING
 import pytest
 
 from podiumd_tests.bootstrap.bpmn import KEUZE_ROUTE
+from podiumd_tests.bootstrap.bpmn import PROCESS_KEY
 from podiumd_tests.bootstrap.bpmn import complete_intake
 from podiumd_tests.bootstrap.steps import ADMIN
 from podiumd_tests.json_data import section
@@ -155,6 +156,29 @@ def fixture_zac_archief_zaaktype(
     Its one zaakbeeindigreden gives resultaat AFBREEK_RESULTAAT. Tests using it share xdist group zac-archief-zaaktype.
     """
     need_bootstrap("zac-bpmn-process")
+    return _archief_zaaktype(podiumd_env, openzaak, test_zaaktype, zaaktype_registry)
+
+
+@pytest.fixture(scope="session", name="zac_bpmn_archief_zaaktype")
+def fixture_zac_bpmn_archief_zaaktype(
+    podiumd_env: Environment,
+    openzaak: ApiClient,
+    test_zaaktype: JsonObject,
+    zaaktype_registry: ResourceRegistry,
+    need_bootstrap: Callable[..., None],
+) -> JsonObject:
+    """The zaakafhandelparameters of a second archief zaaktype, run by podiumd-tests' BPMN process."""
+    need_bootstrap("zac-bpmn-process")
+    return _archief_zaaktype(podiumd_env, openzaak, test_zaaktype, zaaktype_registry, bpmn_process=PROCESS_KEY)
+
+
+def _archief_zaaktype(
+    podiumd_env: Environment,
+    openzaak: ApiClient,
+    test_zaaktype: JsonObject,
+    zaaktype_registry: ResourceRegistry,
+    bpmn_process: str | None = None,
+) -> JsonObject:
     besluittype = make_concept_besluittype(
         podiumd_env,
         openzaak,
@@ -165,7 +189,9 @@ def fixture_zac_archief_zaaktype(
         reactietermijn=BESLUIT_TERMIJN,
     )
     types = dataclasses.replace(ARCHIEF_TYPES, besluittypen=(str(besluittype["url"]),))
-    parameters = make_zac_zaaktype(podiumd_env, openzaak, zaaktype_registry, test_zaaktype, types=types)
+    parameters = make_zac_zaaktype(
+        podiumd_env, openzaak, zaaktype_registry, test_zaaktype, types=types, bpmn_process=bpmn_process
+    )
     zac, zac_url = zac_as_admin(podiumd_env), podiumd_env.profile.urls["zac"]
     uuid = str(section(parameters, "zaaktype")["uuid"])
     reden = get_entries(zac, f"{zac_url}/rest/zaakafhandelparameters/zaakbeeindigredenen")[0]
@@ -292,6 +318,18 @@ def fixture_zac_archief_zaak(
     The zaaktype comes first: ZAC reads a user's zaaktypen at login.
     """
     return _zaak_starter(zac, urls, zac_archief_zaaktype, openzaak, registry)
+
+
+@pytest.fixture(name="zac_bpmn_archief_zaak")
+def fixture_zac_bpmn_archief_zaak(
+    zac_bpmn_archief_zaaktype: JsonObject,
+    zac: requests.Session,
+    urls: dict[str, str],
+    openzaak: ApiClient,
+    registry: ResourceRegistry,
+) -> Callable[[], JsonObject]:
+    """Start a zaak of the BPMN archief zaaktype in ZAC; cleanup ends its process and deletes it from Open Zaak."""
+    return _zaak_starter(zac, urls, zac_bpmn_archief_zaaktype, openzaak, registry)
 
 
 @pytest.fixture(name="keuze_zaak")

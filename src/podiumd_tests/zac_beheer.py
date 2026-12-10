@@ -111,23 +111,29 @@ def guard_referentietabel(http: requests.Session, zac_url: str, registry: Resour
 KOPPELINGEN = "mailtemplateKoppelingen"
 
 
-def create_mailtemplate(http: requests.Session, zac_url: str, registry: ResourceRegistry) -> JsonObject:
-    """Create a mailtemplate for mail from a zaak with a run-tagged name, not ZAC's default; cleanup deletes it.
+def new_mailtemplate(registry: ResourceRegistry) -> JsonObject:
+    """Return a mailtemplate for mail from a zaak with a run-tagged name, not ZAC's default.
 
     ZAC mails with the first default mailtemplate of a mail: a default one could replace the estate's.
     """
-    naam = registry.tagged(f"zac-{secrets.token_hex(3)}")
-    body = {
-        "mailTemplateNaam": naam,
+    return {
+        "mailTemplateNaam": registry.tagged(f"zac-{secrets.token_hex(3)}"),
         "onderwerp": "podiumd-tests {ZAAK_NUMMER}",
         "body": "<p>podiumd-tests</p>",
         "mail": "ZAAK_ALGEMEEN",
         "defaultMailtemplate": False,
     }
-    response = http.post(zac_url + MAILTEMPLATES, json=body)
+
+
+def create_mailtemplate(http: requests.Session, zac_url: str, registry: ResourceRegistry) -> JsonObject:
+    """Create a new_mailtemplate; cleanup deletes it."""
+    template = new_mailtemplate(registry)
+    response = http.post(zac_url + MAILTEMPLATES, json=template)
     created = cast("JsonObject", expect_status(response, HTTPStatus.CREATED).json())
     # ZAC answers 204 also when a test deleted it.
-    registry.add(f"ZAC mailtemplate {naam}", lambda: delete_mailtemplate(http, zac_url, created))
+    registry.add(
+        f"ZAC mailtemplate {template['mailTemplateNaam']}", lambda: delete_mailtemplate(http, zac_url, created)
+    )
     return created
 
 
@@ -149,10 +155,11 @@ def mailtemplate(http: requests.Session, zac_url: str, template: JsonObject) -> 
     return http.get(f"{zac_url}{MAILTEMPLATES}/{template['id']}")
 
 
-def update_mailtemplate(http: requests.Session, zac_url: str, template: JsonObject, **fields: object) -> None:
-    """Save the mailtemplate with these fields changed."""
-    response = http.put(f"{zac_url}{MAILTEMPLATES}/{template['id']}", json={**template, **fields})
-    expect_status(response, HTTPStatus.OK)
+def update_mailtemplate(
+    http: requests.Session, zac_url: str, template: JsonObject, **fields: object
+) -> requests.Response:
+    """Save the mailtemplate with these fields changed; ZAC's answer."""
+    return http.put(f"{zac_url}{MAILTEMPLATES}/{template['id']}", json={**template, **fields})
 
 
 def delete_mailtemplate(http: requests.Session, zac_url: str, template: JsonObject) -> None:

@@ -26,7 +26,6 @@ from podiumd_tests.seed.openzaak import today
 from podiumd_tests.sources import regressietestscript
 from podiumd_tests.wait import wait_until
 from podiumd_tests.zac import HEROPEND
-from podiumd_tests.zac import INDEX_TIMEOUT
 from podiumd_tests.zac import LIST_TIMEOUT
 from podiumd_tests.zac import MANUAL
 from podiumd_tests.zac import NIET_ONTVANKELIJK_REDEN
@@ -49,7 +48,7 @@ from podiumd_tests.zac import zoned_brondatum
 from podiumd_tests.zac_documents import lock_document
 from podiumd_tests.zac_documents import unlock_document
 from podiumd_tests.zac_documents import uploaded_document
-from podiumd_tests.zac_search import is_zaak_listed
+from podiumd_tests.zac_search import wait_among_closed_zaken
 from podiumd_tests.zac_taken import human_tasks_offered
 
 if TYPE_CHECKING:
@@ -96,15 +95,6 @@ def _assert_archief(openzaak: ApiClient, closed: JsonObject, in_open_zaak: JsonO
         expect_utc_date_defect()
         expected = after_period(str(bron[afleiding]), str(archief["archiefactietermijn"]))
         assert in_open_zaak["archiefactiedatum"] == expected
-
-
-def _wait_among_closed_zaken(zac: requests.Session, zac_url: str, zaak: JsonObject, *, listed: bool = True) -> None:
-    """Wait until ZAC's search for closed zaken (the list Afgehandelde zaken) lists the zaak, or no longer does."""
-    wait_until(
-        lambda: is_zaak_listed(zac, zac_url, zaak, alleenAfgeslotenZaken=True) == listed or None,
-        timeout=INDEX_TIMEOUT,
-        description=f"zaak {zaak['identificatie']} {'among' if listed else 'gone from'} the closed zaken",
-    )
 
 
 def _niet_ontvankelijk(zac: requests.Session, zac_url: str, zaak: JsonObject) -> object:
@@ -197,7 +187,7 @@ def test_afhandelen_closes_the_zaak_with_its_resultaat(
         assert section(section(closed, "resultaat"), "resultaattype").get("id") == resultaattype["id"]
         in_open_zaak = openzaak_productaanvraag.get(f"{urls['openzaak']}/{ZAKEN}/zaken/{zaak['uuid']}")
         _assert_archief(openzaak, closed, in_open_zaak, brondatum)
-        _wait_among_closed_zaken(zac, urls["zac"], zaak)
+        wait_among_closed_zaken(zac, urls["zac"], zaak)
 
 
 @pytest.mark.source("ZAC src/e2e/bdd/@zaak/@cmmn/zaak-afronden.feature", "A recordmanager reopens a closed zaak.")
@@ -225,11 +215,11 @@ def test_heropend_zaak_loses_its_resultaat_and_can_be_closed_again(
     closed = _afhandelen(zac, zac_url, zaak)
     if not section(closed, "rechten").get("heropenen"):
         pytest.skip("the test admin may not reopen zaken of this zaaktype in the estate's PABC dataset")
-    _wait_among_closed_zaken(zac, zac_url, zaak)
+    wait_among_closed_zaken(zac, zac_url, zaak)
     reopened = expect_status(heropenen(zac, zac_url, zaak), HTTPStatus.OK).json()
     assert (section(reopened, "status").get("naam"), reopened["isOpen"]) == (HEROPEND, True)
     assert (reopened.get("resultaat"), reopened.get("archiefActiedatum")) == (None, None)
-    _wait_among_closed_zaken(zac, zac_url, zaak, listed=False)
+    wait_among_closed_zaken(zac, zac_url, zaak, listed=False)
     assert human_tasks_offered(zac, zac_url, reopened) == []
     expect_status(opschorten(zac, zac_url, reopened, DAYS), *REFUSED)
     expect_status(verlengen(zac, zac_url, reopened, DAYS), *REFUSED)
@@ -288,7 +278,7 @@ def test_afgebroken_zaak_is_afgerond_with_its_archiefactiedatum(
     assert section(section(closed, "resultaat"), "resultaattype")["id"] == _niet_ontvankelijk(zac, urls["zac"], closed)
     in_open_zaak = openzaak_productaanvraag.get(f"{urls['openzaak']}/{ZAKEN}/zaken/{zaak['uuid']}")
     _assert_archief(openzaak, closed, in_open_zaak, None)
-    _wait_among_closed_zaken(zac, urls["zac"], zaak)
+    wait_among_closed_zaken(zac, urls["zac"], zaak)
 
 
 @pytest.mark.xfail(

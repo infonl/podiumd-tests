@@ -483,8 +483,7 @@ def test_goedkeuren_signs_the_selected_document(
     assert "ONDERTEKEND" in strings(_document(zac, zac_url, behandeling, document).get("indicaties"))
 
     tweede = started_taak(zac, zac_url, behandeling, GOEDKEUREN, (zac_group, ADMIN.username), taakdata=vraag)
-    body = {**tweede, "taakdata": {**section(tweede, "taakdata"), **akkoord}}
-    expect_status(zac.patch(f"{zac_url}/rest/taken/complete", json=body), HTTPStatus.BAD_REQUEST)
+    expect_status(zac_taken.submit_task(zac, zac_url, tweede, akkoord), HTTPStatus.BAD_REQUEST)
 
 
 @pytest.mark.tc("ZAC-039", "ZAC-046")
