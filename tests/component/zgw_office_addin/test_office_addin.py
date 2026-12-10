@@ -243,6 +243,10 @@ def test_user_looks_up_a_zaak(
 @pytest.mark.source(
     f"{UPSTREAM} e2e/tests/document-upload.spec.ts", "A document over 1 MiB is stored on the zaak with a token."
 )
+@pytest.mark.source(
+    "POO C. Office Add-in (Confluence 234520646)",
+    "A stored document gets a taal; Nederlands is the default (0.12.0 offers no choice).",
+)
 @pytest.mark.requires("openzaak", "zac", "cluster")
 @pytest.mark.parametrize(
     ("titel", "formaat", "size"),
@@ -278,7 +282,7 @@ def test_user_looks_up_a_zaak(
     When a user stores a document from Word, Excel or Outlook on the zaak through the ZGW Office add-in
     Then Open Zaak links the document with its full content to the zaak
     And keeps the titel, informatieobjecttype, vertrouwelijkheid, status, creatiedatum and auteur the user gave
-    And the file's format and gebruiksrechten
+    And the file's format and gebruiksrechten, and Dutch as its taal
     And records the user and the add-in as the source of the document and of its link to the zaak
     And ZAC shows the document with its titel and auteur among the zaak's documents, and opens its content
 """)
@@ -316,8 +320,9 @@ def test_user_stores_a_document_on_a_zaak(
     document = openzaak.get(str(stored_url))
     kept = ("titel", "informatieobjecttype", "vertrouwelijkheidaanduiding", "status", "auteur")
     assert {field: document.get(field) for field in kept} == {field: body[field] for field in kept}
-    derived = {field: document.get(field) for field in ("bestandsnaam", "creatiedatum")}
-    assert derived == {"bestandsnaam": name, "creatiedatum": CREATIEDATUM.isoformat()}
+    derived = {field: document.get(field) for field in ("bestandsnaam", "creatiedatum", "taal")}
+    # The add-in has no taal field and stores every document as Dutch.
+    assert derived == {"bestandsnaam": name, "creatiedatum": CREATIEDATUM.isoformat(), "taal": "dut"}
     assert document.get("indicatieGebruiksrecht") is True
     assert expect_status(download(openzaak, document), HTTPStatus.OK).content == content
     by_user = (USERNAME, USER_NAME, UPLOAD_TOELICHTING)
@@ -341,12 +346,45 @@ def test_user_stores_a_document_on_a_zaak(
     f"{UPSTREAM} office-backend/src/service/ZaakService.test.ts",
     "addDocumentToZaak throws FileNotSupported for an unknown extension, a file without extension and an empty body.",
 )
+@pytest.mark.source(
+    "PZW Voorstel ontwikkelen Office Add-in (Confluence 178814977)",
+    "A document is stored with its informatieobjecttype and auteur, which the user must give.",
+)
 @pytest.mark.requires("openzaak")
-@pytest.mark.parametrize("titel", ["{}.xyz", "{}", ""], ids=["unsupported-type", "no-extension", "empty-body"])
+@pytest.mark.parametrize(
+    ("titel", "missing"),
+    [
+        pytest.param("{}.xyz", "", id="unsupported-type"),
+        pytest.param("{}", "", id="no-extension"),
+        pytest.param("", "", id="empty-body"),
+        pytest.param(
+            "{}.pdf",
+            "informatieobjecttype",
+            id="no-informatieobjecttype",
+            marks=pytest.mark.xfail(
+                strict=True,
+                raises=DefectSymptomError,
+                reason="[zgw-office-addin-6] zgw-office-addin 0.12.0 answers 500 to a document without a required"
+                " field (Open Zaak's 400 passed on as an error); not yet reported upstream",
+            ),
+        ),
+        pytest.param(
+            "{}.pdf",
+            "auteur",
+            id="no-auteur",
+            marks=pytest.mark.xfail(
+                strict=True,
+                raises=DefectSymptomError,
+                reason="[zgw-office-addin-6] zgw-office-addin 0.12.0 answers 500 to a document without a required"
+                " field (Open Zaak's 400 passed on as an error); not yet reported upstream",
+            ),
+        ),
+    ],
+)
 @pytest.mark.scenario("""
     Given a zaak in Open Zaak
     When a user stores a document on the zaak through the ZGW Office add-in
-    And the add-in does not support the file type, or the file has no name or extension
+    And the file type is unsupported, the file has no name or extension, or the document lacks informatieobjecttype or auteur
     Then the add-in refuses the document
     And Open Zaak keeps no document of it, on the zaak or without a zaak
 """)
@@ -358,17 +396,24 @@ def test_user_cannot_store_a_refused_document(
     parts: ZaaktypeParts,
     registry: ResourceRegistry,
     titel: str,
+    missing: str,
 ) -> None:
-    """The upload answers 400 FileNotSupported, and neither the zaak nor Open Zaak's documenten have the document."""
+    """The upload answers 400, and neither the zaak nor Open Zaak's documenten have the document."""
     zaak = make_zaak(openzaak, registry, str(test_zaaktype["url"]))
     clean_up_new_documents(openzaak, registry, zaak)
     identificatie = str(zaak["identificatie"])
     name = titel.format(registry.tagged("geweigerd"))
     body = upload_body(identificatie, name, name.encode(), parts.informatieobjecttype, USER_NAME) if name else {}
+    body.pop(missing, None)
     upload = http.post(
         documents_url(urls["zgw-office-addin"], identificatie), json=body, headers=user_headers(USERNAME, USER_NAME)
     )
-    assert NOT_SUPPORTED in expect_status(upload, HTTPStatus.BAD_REQUEST).text
+    if missing:
+        with symptom():
+            assert upload.status_code == HTTPStatus.BAD_REQUEST, describe(upload)
+        assert missing in upload.text, upload.text
+    else:
+        assert NOT_SUPPORTED in expect_status(upload, HTTPStatus.BAD_REQUEST).text
     assert openzaak.list(f"{ZAKEN}/zaakinformatieobjecten", {"zaak": str(zaak["url"])}) == []
     stray = [
         str(document["url"])
