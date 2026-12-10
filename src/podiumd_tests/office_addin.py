@@ -23,6 +23,12 @@ UNREPLACED_URL = "localhost:3000"
 # Where the frontend passes requests on to the backend.
 BACKEND = "/proxy"
 CREATIEDATUM = date(2026, 1, 10)
+# The backend's X-Audit-Toelichting on a document upload; Open Zaak writes it into its audittrail.
+UPLOAD_TOELICHTING = "Document toevoegen vanuit ZGW Office Add-in"
+# The statustoelichting the backend shows for a zaak without status.
+NO_STATUS = "-"
+# The backend's answer to a file name whose extension it has no formaat for.
+NOT_SUPPORTED = "Bestand wordt niet ondersteund"
 # The page Office opens for the add-in; its scripts hold the form.
 TASKPANE = "/taskpane.html"
 _SCRIPT = re.compile(r'<script[^>]* src="([^"]+)"')
@@ -36,6 +42,11 @@ def user_headers(username: str, name: str) -> dict[str, str]:
     The backend reads the user from the token without checking its signature, so a test token stands in for Entra's.
     """
     return {"Authorization": f"Bearer {unsigned_jwt({'preferred_username': username, 'name': name})}"}
+
+
+def documents_url(addin_url: str, zaak: str) -> str:
+    """Return the backend URL the add-in posts a document to for the zaak with this identificatie."""
+    return f"{addin_url}{BACKEND}/zaken/{zaak}/documenten"
 
 
 def upload_body(  # noqa: PLR0913, PLR0917  # the fields of the add-in's form

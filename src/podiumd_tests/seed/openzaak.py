@@ -143,7 +143,7 @@ def delete_zaak(
 
 
 def audittrail(env: Environment, url: str) -> list[tuple[str, ...]]:
-    """Return (resource, actie, gebruikersId, gebruikersWeergave) per audittrail entry of a zaak, document or besluit.
+    """Return (resource, actie, gebruikersId, gebruikersWeergave, toelichting) per audittrail entry of a hoofdobject.
 
     Oldest first; the gebruiker is the user_id and user_representation in the token of the client that made the change.
     """

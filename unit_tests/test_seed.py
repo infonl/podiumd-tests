@@ -343,8 +343,8 @@ def test_download_accepts_any_content_type(fake_http):
 
 def test_audittrail_reads_the_entries_of_the_hoofdobject(env_factory, fake_runner):
     fake_runner.answers["get deployments"] = (0, json.dumps({"items": [{"metadata": {"name": "openzaak"}}]}))
-    fake_runner.answers["exec -i deploy/openzaak"] = (0, 'PTEST_VALUE=[["zaak", "create", "ptest-id", "ptest"]]\n')
-    assert openzaak.audittrail(env_factory(), ZAAK) == [("zaak", "create", "ptest-id", "ptest")]
+    fake_runner.answers["exec -i deploy/openzaak"] = (0, 'PTEST_VALUE=[["zaak", "create", "ptest-id", "ptest", "t"]]\n')
+    assert openzaak.audittrail(env_factory(), ZAAK) == [("zaak", "create", "ptest-id", "ptest", "t")]
     assert json.dumps({"url": ZAAK}).strip("{}") in fake_runner.stdins[-1]
 
 
