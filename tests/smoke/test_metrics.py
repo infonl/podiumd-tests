@@ -508,7 +508,10 @@ KNOWN_ERRORS = (
         r"|/app/src/nrc/api/tasks\.py.*Save with update_fields did not affect any rows"
         # The cloudevent is stored before the 500, so Open Notificaties refuses each retry as a duplicate (400).
         r'|"source": "openvtb", .*"event": "cloudevent_delivery_failed", .*(500 Server|400 Client) Error: '
-        r"[\w ]+ for url: \S+/api/v1/cloudevents",
+        r"[\w ]+ for url: \S+/api/v1/cloudevents"
+        # The task's last try ends so; a worker restart can deliver that try again a day later.
+        r"|send_cloudevent\[\S+\] raised unexpected: CloudEventException\(\)"
+        r'|in send_cloudevent\\n +raise CloudEventException from exc\\n.*"event": "task_failed"',
         "[open-notificaties-2] an abonnement deleted while Open Notificaties delivers to it",
     ),
     KnownError(
