@@ -12,12 +12,12 @@ component and integration, without and with the destructive tests; the test suit
 | Tier | Tests | Scenarios | Expected failures |
 | --- | --- | --- | --- |
 | smoke | 256 | 49 | 11 |
-| component | 1195 | 659 | 102 |
+| component | 1205 | 665 | 102 |
 | integration | 324 | 175 | 59 |
 | perf | 80 | 9 | 0 |
-| **full tier** | **1648** | **812** | **129** |
+| **full tier** | **1658** | **818** | **129** |
 | **chaos tier** | **127** | **71** | **43** |
-| **test suite** | **1855** | **892** | **172** |
+| **test suite** | **1865** | **898** | **172** |
 
 Unit tests (`unit_tests/`, functions): 1300. Perf endpoints (`perf/runs.py`): 32.
 
@@ -42,7 +42,7 @@ Unit tests (`unit_tests/`, functions): 1300. Perf endpoints (`perf/runs.py`): 32
 | component | ita | 46 | 31 |
 | component | keycloak | 28 | 17 |
 | component | kiss | 68 | 24 |
-| component | objecten | 18 | 8 |
+| component | objecten | 28 | 14 |
 | component | omc | 3 | 2 |
 | component | openarchiefbeheer | 44 | 34 |
 | component | openbeheer | 4 | 4 |
@@ -114,12 +114,12 @@ The origin of each test's first source marker (`sources.ORIGINS`).
 | DS | 11 |
 | Dimpact | 149 |
 | EX | 16 |
-| Jira | 4 |
+| Jira | 5 |
 | MK | 45 |
 | PC | 3 |
 | PCP | 1 |
 | PI | 53 |
-| POO | 10 |
+| POO | 9 |
 | PZW | 63 |
 | PvD | 70 |
 | TA | 249 |
@@ -128,7 +128,7 @@ The origin of each test's first source marker (`sources.ORIGINS`).
 | external | 241 |
 | hosting | 40 |
 | podiumd-tests | 517 |
-| upstream | 301 |
+| upstream | 311 |
 
 ## Expected failures per known issue
 
