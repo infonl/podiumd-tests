@@ -581,6 +581,7 @@ def _pytest_run(
         exit_code=0,
         selection=[],
         suite_commit=results.suite_commit(config.REPO_ROOT),
+        runner=results.runner_details(next(iter(profile.urls.values()), "")),
         chart_version=workloads.chart_version(env),
         build=workloads.deployed_build(env),
         capabilities=sorted(env.capabilities.present),
