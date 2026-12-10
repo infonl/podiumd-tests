@@ -55,8 +55,8 @@ MAYKIN = (
 )
 # The components whose main Deployment serves a public root.
 RESTARTED = (*MAYKIN, "kiss", "ita", "pabc", "omc", "zaakbrug", "zac")
-# Intermittent: 14 of 70 rolling restarts on kees00 and minikube, 2026-11-26 and 2026-11-30; 2 of 33 pod deletes,
-# 2026-11-30 to 2026-12-03.
+# Intermittent: 14 of 70 rolling restarts on kees00 and minikube, 2026-11-26 and 2026-11-30, and 5 of 33 with helm-charts
+# #824 (minikube, 2026-12-10); 2 of 33 pod deletes, 2026-11-30 to 2026-12-03.
 NO_PRESTOP = pytest.mark.xfail(
     strict=False,
     raises=DefectSymptomError,
