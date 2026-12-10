@@ -42,6 +42,7 @@ from podiumd_tests.oab import ui_login
 from podiumd_tests.oab import user_pk
 from podiumd_tests.responses import REFUSED
 from podiumd_tests.responses import expect_status
+from podiumd_tests.seed.openzaak import after_period
 from podiumd_tests.seed.openzaak import delete_zaak
 from podiumd_tests.sources import regressietestscript
 from podiumd_tests.wait import WaitTimeoutError
@@ -306,6 +307,7 @@ def test_record_manager_response_sends_the_list_back_to_review(
     [
         pytest.param("bewaartermijn", "one", marks=pytest.mark.tc("ABC-014")),
         pytest.param("selectielijstklasse_and_bewaartermijn", "one", marks=pytest.mark.tc("ABC-014")),
+        pytest.param("selectielijstklasse", "one", id="selectielijstklasse-one"),
         pytest.param("bewaartermijn", "all", marks=pytest.mark.tc("ABC-013")),
     ],
 )
@@ -326,6 +328,10 @@ def test_record_manager_response_sends_the_list_back_to_review(
     "With another selectielijstklasse the record manager chooses a resultaattype; the zaak gets a resultaat of it.",
 )
 @pytest.mark.source(
+    f"{UPSTREAM_E2E}/issues/test_1118_zaak_muteren.py",
+    "Changing only the selectielijstklasse must not implicitly submit an archiefactiedatum.",
+)
+@pytest.mark.source(
     regressietestscript("ABC"),
     "De recordmanager kan akkoord gaan met enkele wijzigingsvoorstellen van de beoordelaar en deze verwerken",
 )
@@ -337,10 +343,11 @@ def test_record_manager_response_sends_the_list_back_to_review(
     Given a vernietigingslijst of three closed zaken
     And the reviewer rejected it, proposing to keep two of them
     When the record manager agrees to one proposal and declines the other, or agrees to both
-    And gives each agreed zaak a later archiefactiedatum, or also another selectielijstklasse and its resultaattype
+    And gives each agreed zaak a later archiefactiedatum, another selectielijstklasse and its resultaattype, or both
     Then the list is ready for review again
     And only the third zaak and a declined zaak are on the list
     And each agreed zaak in Open Zaak has the new archiefactiedatum, selectielijstklasse and resultaat
+    And a zaak given only another selectielijstklasse gets the archiefactiedatum of its new resultaat, not the old one
 """)
 def test_record_manager_takes_the_proposals_over(  # fixtures and parameters
     oab: Callable[[str], requests.Session],
@@ -358,8 +365,10 @@ def test_record_manager_takes_the_proposals_over(  # fixtures and parameters
     The archief zaaktype has resultaattypen besides the one that closed the zaak, all of one selectielijstklasse; its
     zaken start with another.
     """
-    zaak_change = dict(section(TAKE_OVER, "actionZaak"))
-    if change == "selectielijstklasse_and_bewaartermijn":
+    zaak_change = {} if change == "selectielijstklasse" else dict(section(TAKE_OVER, "actionZaak"))
+    if change == "bewaartermijn":
+        proposed, stays = [closed_zaak(), closed_zaak()], closed_zaak()
+    else:
         archief: ZaaktypeParts = request.getfixturevalue("archief_parts")
         stays = closed_zaak(of=archief)
         resultaattype = archief.resultaattypen[-1]
@@ -367,11 +376,11 @@ def test_record_manager_takes_the_proposals_over(  # fixtures and parameters
         before = other_selectielijstklasse(oab("recordmanager"), api, str(stays["url"]), klasse)
         proposed = [closed_zaak(of=archief, selectielijstklasse=before) for _ in range(2)]
         zaak_change |= {"selectielijstklasse": klasse, "resultaattype": resultaattype}
-    else:
-        proposed, stays = [closed_zaak(), closed_zaak()], closed_zaak()
     lijst = new_list(oab, api, [*proposed, stays], registry)
     taken = proposed if agreed == "all" else proposed[:1]
-    take_over = {**TAKE_OVER, "actionZaakType": change, "actionZaak": zaak_change}
+    # OAB has no action type for the selectielijstklasse alone: its UI sends it without an archiefactiedatum.
+    action = "selectielijstklasse_and_bewaartermijn" if change == "selectielijstklasse" else change
+    take_over = {**TAKE_OVER, "actionZaakType": action, "actionZaak": zaak_change}
     respond(
         oab,
         api,
@@ -389,6 +398,11 @@ def test_record_manager_takes_the_proposals_over(  # fixtures and parameters
         if "resultaattype" in zaak_change:
             found["resultaattype"] = openzaak.get(str(changed["resultaat"]))["resultaattype"]
         assert found == zaak_change
+        if "archiefactiedatum" not in zaak_change:  # Open Zaak derives it from the new resultaat
+            new_type = openzaak.get(str(zaak_change["resultaattype"]))
+            assert section(new_type, "brondatumArchiefprocedure").get("afleidingswijze") == "afgehandeld"
+            derived = after_period(str(changed["einddatum"]), str(new_type["archiefactietermijn"]))
+            assert changed.get("archiefactiedatum") == derived
 
 
 @pytest.mark.tc("ABC-012")
