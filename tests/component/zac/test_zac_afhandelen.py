@@ -98,12 +98,12 @@ def _assert_archief(openzaak: ApiClient, closed: JsonObject, in_open_zaak: JsonO
         assert in_open_zaak["archiefactiedatum"] == expected
 
 
-def _wait_among_closed_zaken(zac: requests.Session, zac_url: str, zaak: JsonObject) -> None:
-    """Wait until ZAC's search for closed zaken (the list Afgehandelde zaken) lists the zaak."""
+def _wait_among_closed_zaken(zac: requests.Session, zac_url: str, zaak: JsonObject, *, listed: bool = True) -> None:
+    """Wait until ZAC's search for closed zaken (the list Afgehandelde zaken) lists the zaak, or no longer does."""
     wait_until(
-        lambda: is_zaak_listed(zac, zac_url, zaak, alleenAfgeslotenZaken=True),
+        lambda: is_zaak_listed(zac, zac_url, zaak, alleenAfgeslotenZaken=True) == listed or None,
         timeout=INDEX_TIMEOUT,
-        description=f"zaak {zaak['identificatie']} among the closed zaken",
+        description=f"zaak {zaak['identificatie']} {'among' if listed else 'gone from'} the closed zaken",
     )
 
 
@@ -207,6 +207,7 @@ def test_afhandelen_closes_the_zaak_with_its_resultaat(
     Given an afgehandelde zaak in ZAC
     When a user with the right to reopen heropent it with a reden
     Then the zaak is Heropend and open, without resultaat and archiefactiedatum
+    And it is gone from the list Afgehandelde zaken
     And ZAC offers no taken, and refuses to suspend or extend it
     But a document can still be added
     And it cannot be afgebroken
@@ -215,8 +216,8 @@ def test_afhandelen_closes_the_zaak_with_its_resultaat(
 def test_heropend_zaak_loses_its_resultaat_and_can_be_closed_again(
     zac: requests.Session, urls: dict[str, str], zac_zaak: Callable[..., JsonObject], registry: ResourceRegistry
 ) -> None:
-    """heropenen: status Heropend, resultaat and archiefActiedatum cleared; no taken, opschorten or verlengen; a
-    document is added; afbreken refused; afsluiten closes again.
+    """heropenen: status Heropend, resultaat and archiefActiedatum cleared, gone from Afgehandelde zaken; no taken,
+    opschorten or verlengen; a document is added; afbreken refused; afsluiten closes again.
     """
     zac_url = urls["zac"]
     zaak = zac_zaak()
@@ -224,9 +225,11 @@ def test_heropend_zaak_loses_its_resultaat_and_can_be_closed_again(
     closed = _afhandelen(zac, zac_url, zaak)
     if not section(closed, "rechten").get("heropenen"):
         pytest.skip("the test admin may not reopen zaken of this zaaktype in the estate's PABC dataset")
+    _wait_among_closed_zaken(zac, zac_url, zaak)
     reopened = expect_status(heropenen(zac, zac_url, zaak), HTTPStatus.OK).json()
     assert (section(reopened, "status").get("naam"), reopened["isOpen"]) == (HEROPEND, True)
     assert (reopened.get("resultaat"), reopened.get("archiefActiedatum")) == (None, None)
+    _wait_among_closed_zaken(zac, zac_url, zaak, listed=False)
     assert human_tasks_offered(zac, zac_url, reopened) == []
     expect_status(opschorten(zac, zac_url, reopened, DAYS), *REFUSED)
     expect_status(verlengen(zac, zac_url, reopened, DAYS), *REFUSED)
