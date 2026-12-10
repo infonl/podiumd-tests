@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import uuid
 
+from datetime import datetime
 from http import HTTPStatus
 from typing import TYPE_CHECKING
 from typing import cast
@@ -45,6 +46,9 @@ POLLER_GROUP = "ita-poller"
 # ITA accepts page and pageSize from 1 to 100 on its paged lists.
 MAX_PAGES = 100
 PAGE_SIZE = 100
+
+# Query parameters of an ITA overview; a list repeats its parameter.
+type OverviewParams = Mapping[str, str | list[str]]
 
 
 @pytest.fixture(name="ita")
@@ -141,7 +145,7 @@ def my_internetaken(ita: requests.Session, ita_url: str, *, afgerond: bool = Fal
     return get_entries(ita, f"{ita_url}/api/internetaken/aan-mij-toegewezen?afgerond={str(afgerond).lower()}")
 
 
-def overview(ita: requests.Session, url: str, params: Mapping[str, str] | None = None) -> list[JsonObject]:
+def overview(ita: requests.Session, url: str, params: OverviewParams | None = None) -> list[JsonObject]:
     """Return all pages of an ITA overview: Alle contactverzoeken or Afdelings- and Groephistorie.
 
     LookupError when the list goes on past the last page ITA allows.
@@ -163,6 +167,12 @@ def afdeling_or_groep_historie(
     """Return the contactverzoeken of an afdeling or groep (by its actor's naam): Afdelings- and Groephistorie."""
     params = {"naamActor": naam, "afgerond": str(afgerond).lower()}
     return overview(ita, f"{ita_url}/api/internetaken/afdelingen-groepen", params)
+
+
+def afgehandeld(taak: JsonObject) -> tuple[str, datetime | None]:
+    """Return the uuid and afgehandeldOp of a contactverzoek, from Open Klant or from an ITA list item."""
+    moment = taak.get("afgehandeldOp")
+    return str(taak.get("uuid")), datetime.fromisoformat(str(moment)) if moment else None
 
 
 def my_afdelingen_and_groepen(ita: requests.Session, ita_url: str) -> list[str]:

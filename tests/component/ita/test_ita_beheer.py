@@ -19,14 +19,17 @@ from podiumd_tests.bootstrap.steps import KCC
 from podiumd_tests.ita import logboek
 from podiumd_tests.ita import make_eenheid
 from podiumd_tests.ita import overview
+from podiumd_tests.ita import uuids
 from podiumd_tests.kcc import ita_afhandeltermijn_hours
 from podiumd_tests.kcc import weekday_hours_before
 from podiumd_tests.responses import REFUSED
 from podiumd_tests.responses import expect_status
 from podiumd_tests.responses import get_entries
 from podiumd_tests.seed.openklant import close_internetaak
+from podiumd_tests.seed.openklant import make_actor
 from podiumd_tests.seed.openklant import make_internetaak
 from podiumd_tests.seed.openklant import make_klantcontact
+from podiumd_tests.workloads import is_older_than
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -36,12 +39,15 @@ if TYPE_CHECKING:
     from podiumd_tests.bootstrap.keycloak import KeycloakUser
     from podiumd_tests.clients.api import ApiClient
     from podiumd_tests.environment import Environment
+    from podiumd_tests.ita import OverviewParams
     from podiumd_tests.json_data import JsonObject
     from podiumd_tests.seed.registry import ResourceRegistry
 
 pytestmark = [pytest.mark.component, pytest.mark.ui, pytest.mark.requires("ita", "openklant", "objecten", "keycloak")]
 
 E2E = "upstream interne-taak-afhandeling/ITA InterneTaakAfhandeling.EndToEndTest"
+# ITA 3.5.0 filters Alle contactverzoeken and the afdelingswerkvoorraad on medewerker, afdeling and afgerond (ITA#632).
+FILTERS_WERKLIJSTEN = (3, 5, 0)
 
 
 @pytest.fixture(name="closed_taak")
@@ -79,11 +85,17 @@ def test_only_the_beheerder_lists_all_contactverzoeken(
     f"{E2E}/Werklijst/WerklijstUrgentieScenarios.cs",
     "The urgency label also shows on Alle contactverzoeken.",
 )
+@pytest.mark.source(
+    f"{E2E}/Werklijst/WerklijstFilterScenarios.cs",
+    "Alle contactverzoeken and the afdelingswerkvoorraad filter on medewerker, afdeling and afgehandeld; filters combine.",
+)
 @pytest.mark.scenario("""
     Given an open contactverzoek whose afhandeltermijn ended a day ago, and a closed one, in Open Klant
     When the functioneel beheerder opens Alle contactverzoeken in ITA
-    Then ITA lists the open contactverzoek, marked overdue for 24 hours
-    And not the closed one
+    Then ITA lists the open contactverzoek, marked overdue for 24 hours, and not the closed one
+    And filtered on a medewerker, an afdeling or both, it lists only their open contactverzoeken
+    And with status afgehandeld only their closed ones
+    And the afdelingswerkvoorraad filtered on the medewerker lists only the medewerker's
 """)
 def test_alle_contactverzoeken_lists_only_open_ones(  # fixtures
     ita_as: Callable[[KeycloakUser], requests.Session],
@@ -93,13 +105,44 @@ def test_alle_contactverzoeken_lists_only_open_ones(  # fixtures
     registry: ResourceRegistry,
     closed_taak: JsonObject,
 ) -> None:
-    """ITA's list of all internetaken has the te_verwerken ones with their urgentie, not the verwerkt ones."""
+    """ITA's list of all internetaken has the te_verwerken ones with their urgentie; its filters narrow it."""
     overdue = weekday_hours_before(datetime.now(tz=UTC), ita_afhandeltermijn_hours(podiumd_env) + 23.5)
     klantcontact = make_klantcontact(openklant, registry, plaatsgevondenOp=overdue.isoformat())
     open_taak = make_internetaak(openklant, registry, klantcontact, [])
-    listed = {str(t.get("uuid")): t for t in overview(ita_as(ITA_BEHEERDER), f"{urls['ita']}/api/internetaken")}
+    beheerder = ita_as(ITA_BEHEERDER)
+    alle = f"{urls['ita']}/api/internetaken"
+    listed = {str(t.get("uuid")): t for t in overview(beheerder, alle)}
     assert (open_taak["uuid"] in listed, closed_taak["uuid"] in listed) == (True, False)
     assert listed[str(open_taak["uuid"])].get("urgentie") == {"status": "error", "label": "24u verlopen"}
+    if is_older_than(podiumd_env, "ita", FILTERS_WERKLIJSTEN):
+        return
+    afdeling = registry.tagged("filter-afdeling")
+    eenheid = make_actor(openklant, registry, "organisatorische_eenheid", afdeling, "afd")
+    medewerker = make_actor(openklant, registry)
+    met_medewerker, alleen_afdeling, afgerond = (
+        make_internetaak(openklant, registry, make_klantcontact(openklant, registry), actoren)
+        for actoren in ([eenheid, medewerker], [eenheid], [eenheid, medewerker])
+    )
+    close_internetaak(openklant, afgerond)
+    # The medewerker picker groups a medewerker's actoren by naam.
+    naam, actoren = str(medewerker["naam"]), [str(medewerker["uuid"])]
+    picker = beheerder.get(f"{urls['ita']}/api/medewerker-actoren", params={"search": naam})
+    assert expect_status(picker, HTTPStatus.OK).json() == [{"naam": naam, "actorUuids": actoren}]
+    filters: dict[str, tuple[str, OverviewParams]] = {
+        "medewerker": (alle, {"medewerkerActoren": actoren}),
+        "afdeling": (alle, {"afdelingOfGroep": afdeling}),
+        "afdeling and medewerker": (alle, {"afdelingOfGroep": afdeling, "medewerkerActoren": actoren}),
+        "afgehandeld": (alle, {"afdelingOfGroep": afdeling, "medewerkerActoren": actoren, "afgerond": "true"}),
+        "werkvoorraad": (f"{alle}/afdelingen-groepen", {"naamActor": afdeling, "medewerkerActoren": actoren}),
+    }
+    shown = {name: sorted(uuids(overview(beheerder, url, params))) for name, (url, params) in filters.items()}
+    assert shown == {
+        "medewerker": uuids([met_medewerker]),
+        "afdeling": sorted(uuids([met_medewerker, alleen_afdeling])),
+        "afdeling and medewerker": uuids([met_medewerker]),
+        "afgehandeld": uuids([afgerond]),
+        "werkvoorraad": uuids([met_medewerker]),
+    }
 
 
 @pytest.mark.provokes_errors("ita")

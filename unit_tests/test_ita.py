@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 
+from datetime import datetime
 from typing import TYPE_CHECKING
 from urllib.parse import parse_qs
 from urllib.parse import urlsplit
@@ -179,3 +180,9 @@ def test_koppel_zaak_and_logboek_call_itas_routes(fake_http):
         "internetaakId": "t-1",
     }
     assert ita.logboek(requests.Session(), ITA, TAAK) == [{"type": "toegewezen"}]
+
+
+def test_afgehandeld_reads_the_moment_of_open_klant_and_ita_alike():
+    moment = "2026-12-10T11:00:00+01:00"
+    assert ita.afgehandeld({"uuid": "u", "afgehandeldOp": moment}) == ("u", datetime.fromisoformat(moment))
+    assert ita.afgehandeld({"uuid": "u", "afgehandeldOp": None}) == ("u", None)
