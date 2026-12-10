@@ -1,0 +1,53 @@
+---
+# Smoke tier against one ExternalsPodiumD environment from a GitHub-hosted runner, started by hand.
+# The runner has no access to the cluster: its tests skip, and the run shows what the environment's
+# public URLs answer to an address outside the VPN. Results are the job's artifact, and summary.md
+# its step summary.
+name: smoke-public
+
+"on":
+  workflow_dispatch:
+    inputs:
+      env:
+        description: Environment
+        type: choice
+        required: true
+        default: ontw-dim1
+        options:
+          - ontw-dim1
+          - ontw-dim2
+          - ontw-dim3
+          - ontw-dimp
+          - ontw-icat
+          - ontw-info
+          - ontw-mayk
+          - test-dimp
+
+permissions:
+  contents: read
+
+jobs:
+  smoke:
+    runs-on: ubuntu-24.04
+    env:
+      PODIUMD_TESTS_ENV: ${{ inputs.env }}
+      PODIUMD_TESTS_TIER: smoke
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.13"
+          cache: pip
+      - name: Install the suite and Chromium
+        run: |
+          pip install -e .
+          python -m playwright install --with-deps chromium
+      - name: Run the smoke tier
+        run: podiumd-tests run --results-dir results
+      - name: Keep the results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: podiumd-tests-${{ inputs.env }}-smoke
+          path: results/
+          if-no-files-found: ignore
