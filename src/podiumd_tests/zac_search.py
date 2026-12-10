@@ -99,7 +99,12 @@ def zaaktype_filter(zaaktype_omschrijving: str) -> JsonObject:
     return {"ZAAKTYPE": {"values": [zaaktype_omschrijving]}}
 
 
-def _zoekresultaat(
+def zaak_query(zaak: JsonObject, zoeken: Mapping[str, str] | None = None) -> dict[str, object]:
+    """ZAC's search for the zaak by its identificatie, with more search fields."""
+    return {"type": "ZAAK", "zoeken": {**(zoeken or {}), "ZAAK_IDENTIFICATIE": zaak["identificatie"]}}
+
+
+def zoekresultaat(
     http: requests.Session, zac_url: str, wanted: str, query: JsonObject, **flags: bool
 ) -> JsonObject | None:
     """Return the search result with id `wanted` of ZAC's search with this query, or None."""
@@ -114,8 +119,8 @@ def zaak_zoekresultaat(
 
     Matched by uuid: ZAC's index can hold deleted zaken whose identificatie Open Zaak gave out again (open-zaak-1).
     """
-    query = {"type": "ZAAK", "zoeken": {**(zoeken or {}), "ZAAK_IDENTIFICATIE": zaak["identificatie"]}}
-    return _zoekresultaat(http, zac_url, str(zaak["uuid"]), query, **flags)
+    query = zaak_query(zaak, zoeken)
+    return zoekresultaat(http, zac_url, str(zaak["uuid"]), query, **flags)
 
 
 def is_zaak_listed(http: requests.Session, zac_url: str, zaak: JsonObject, **flags: bool) -> bool:
@@ -128,13 +133,15 @@ def zaak_taken_query(zaak_identificatie: str) -> JsonObject:
     return {"type": "TAAK", "zoeken": {"TAAK_ZAAK_ID": zaak_identificatie}}
 
 
-def taak_zoekresultaat(http: requests.Session, zac_url: str, taak: JsonObject, **flags: bool) -> JsonObject | None:
-    """Return the taak as ZAC's search for taken lists it, or None; flags are its alleen* filters.
+def taak_zoekresultaat(
+    http: requests.Session, zac_url: str, taak: JsonObject, datums: JsonObject | None = None, /, **flags: bool
+) -> JsonObject | None:
+    """Return the taak as ZAC's search for taken lists it, or None; datums are date filters, flags alleen* filters.
 
     Matched by id: ZAC's index can hold taken of deleted zaken whose identificatie Open Zaak gave out again.
     """
-    query = zaak_taken_query(str(taak["zaakIdentificatie"]))
-    return _zoekresultaat(http, zac_url, str(taak["id"]), query, **flags)
+    query = {**zaak_taken_query(str(taak["zaakIdentificatie"])), **({"datums": datums} if datums else {})}
+    return zoekresultaat(http, zac_url, str(taak["id"]), query, **flags)
 
 
 def is_taak_listed(http: requests.Session, zac_url: str, taak: JsonObject, **flags: bool) -> bool:
@@ -142,10 +149,21 @@ def is_taak_listed(http: requests.Session, zac_url: str, taak: JsonObject, **fla
     return taak_zoekresultaat(http, zac_url, taak, **flags) is not None
 
 
-def document_zoekresultaat(http: requests.Session, zac_url: str, document: JsonObject) -> JsonObject | None:
-    """Return the document as ZAC's search for documents lists it, found by its titel, or None."""
-    query = {"type": "DOCUMENT", "zoeken": {"DOCUMENT_TITEL": document["titel"]}}
-    return _zoekresultaat(http, zac_url, str(document["uuid"]), query)
+def document_zoekresultaat(
+    http: requests.Session, zac_url: str, document: JsonObject, datums: JsonObject | None = None
+) -> JsonObject | None:
+    """Return the document as ZAC's search for documents lists it, found by its titel, or None; datums: date filters."""
+    query = {
+        "type": "DOCUMENT",
+        "zoeken": {"DOCUMENT_TITEL": document["titel"]},
+        **({"datums": datums} if datums else {}),
+    }
+    return zoekresultaat(http, zac_url, str(document["uuid"]), query)
+
+
+def day_range(day: str) -> JsonObject:
+    """ZAC's date filter from and through one day (ZAC 5.13 names its ends from and through)."""
+    return {"from": day, "through": day}
 
 
 def is_document_listed(http: requests.Session, zac_url: str, document: JsonObject) -> bool:
