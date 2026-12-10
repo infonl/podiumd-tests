@@ -137,6 +137,10 @@ def test_gerelateerde_zaken_show_each_other_until_ontkoppeld(
     )
 
 
+@pytest.mark.source(
+    "PZW Sprint 81 regressietest",
+    "A zaak linked to the previous zaak cannot be linked to it as relatie again (greyed-out koppel icon with a reason).",
+)
 @pytest.mark.scenario("""
     Given two open zaken in ZAC
     When the behandelaar searches for zaken to link to the first zaak
