@@ -159,3 +159,15 @@ inside `request.headers`): with `SensitiveProperties__0=X-API-KEY` the line show
 
 Tell podiumd-tests the PR; until it is deployed, the test compares only the protocollering headers and never prints
 the others.
+
+## Frank!Gateway JSON access log on by default (integration team, 2026-12-10)
+
+`frankgateway.accessLog.jsonFormat` defaults to `false`, so the gateway writes APISIX's combined access log, which
+names no consumer: an admitted inway call cannot be traced to the partner that made it (FSC Inway-TransactionLog-1,
+AAG test round B19). The integration team wants the JSON format, with its `consumer` field, on by default.
+
+1. A PR that defaults `frankgateway.accessLog.jsonFormat` to `true` (values.yaml, its comment, and the upgrade notes
+   if the log format change matters to an estate's log pipeline).
+
+Known issue podiumd-chart-67; podiumd-tests `test_inway_logs_each_consumer_decision` checks it (non-strict xfail
+until the default is released).
