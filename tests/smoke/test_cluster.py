@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 
+from podiumd_tests.components import deployed_components
 from podiumd_tests.defects import DefectSymptomError
 from podiumd_tests.defects import symptom
 from podiumd_tests.hygiene import baseline_violations
@@ -242,19 +243,23 @@ def test_serving_containers_have_liveness_and_readiness_probes(podiumd_env: Envi
 
 
 @pytest.mark.source("hosting COMP012-secrets", "Secret/sensitive information MUST be written to the K8s secrets store.")
-@pytest.mark.xfail(
-    strict=True,
-    raises=DefectSymptomError,
-    reason="[zgw-office-addin-2] the zgw-office-addin chart (podiumd 4.11.0) puts JWT_SECRET and MSAL_SECRET in the"
-    " backend Deployment by value, readable by anyone who may get Deployments; not reported upstream",
-)
 @pytest.mark.scenario("""
     When the environment variables of the PodiumD workloads are read
     Then none sets a password, secret, token or key by value
 """)
-def test_credentials_come_from_secrets(podiumd_env: Environment) -> None:
+def test_credentials_come_from_secrets(request: pytest.FixtureRequest, podiumd_env: Environment) -> None:
     """No env var of a PodiumD component that holds a credential has a literal value instead of a secretKeyRef."""
     workloads, _ = hosting_scope(podiumd_env, [podiumd_env.profile.kube.namespace])
+    if "zgw-office-addin" in deployed_components([metadata_name(workload) for workload in workloads]):
+        request.applymarker(
+            pytest.mark.xfail(
+                strict=True,
+                raises=DefectSymptomError,
+                reason="[zgw-office-addin-2] the zgw-office-addin chart (podiumd 4.11.0) puts JWT_SECRET and"
+                " MSAL_SECRET in the backend Deployment by value, readable by anyone who may get Deployments; not"
+                " reported upstream",
+            )
+        )
     found = [s for w in workloads if is_hosted_component(w) for s in literal_secrets(w)]
     assert [s for s in found if not s.startswith("zgw-office-addin-backend/")] == []
     with symptom():
