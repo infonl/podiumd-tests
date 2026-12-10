@@ -12,12 +12,12 @@ component and integration, without and with the destructive tests; the test suit
 | Tier | Tests | Scenarios | Expected failures |
 | --- | --- | --- | --- |
 | smoke | 272 | 49 | 11 |
-| component | 1211 | 671 | 102 |
+| component | 1215 | 675 | 106 |
 | integration | 324 | 175 | 59 |
 | perf | 80 | 9 | 0 |
-| **full tier** | **1680** | **824** | **129** |
+| **full tier** | **1684** | **828** | **133** |
 | **chaos tier** | **127** | **71** | **43** |
-| **test suite** | **1887** | **904** | **172** |
+| **test suite** | **1891** | **908** | **176** |
 
 Unit tests (`unit_tests/`, functions): 1300. Perf endpoints (`perf/runs.py`): 32.
 
@@ -45,7 +45,7 @@ Unit tests (`unit_tests/`, functions): 1300. Perf endpoints (`perf/runs.py`): 32
 | component | objecten | 28 | 14 |
 | component | omc | 3 | 2 |
 | component | openarchiefbeheer | 44 | 34 |
-| component | openbeheer | 10 | 10 |
+| component | openbeheer | 13 | 13 |
 | component | openformulieren | 12 | 9 |
 | component | openinwoner | 52 | 39 |
 | component | openklant | 15 | 11 |
@@ -57,7 +57,7 @@ Unit tests (`unit_tests/`, functions): 1300. Perf endpoints (`perf/runs.py`): 32
 | component | referentielijsten | 4 | 4 |
 | component | zaakbrug | 16 | 12 |
 | component | zac | 404 | 283 |
-| component | zgw_office_addin | 16 | 8 |
+| component | zgw_office_addin | 17 | 9 |
 | integration | continuiteit | 24 | 14 |
 | integration | continuiteit_belasting | 8 | 7 |
 | integration | continuiteit_herstart | 34 | 2 |
@@ -128,7 +128,7 @@ The origin of each test's first source marker (`sources.ORIGINS`).
 | external | 241 |
 | hosting | 40 |
 | podiumd-tests | 501 |
-| upstream | 348 |
+| upstream | 352 |
 
 ## Expected failures per known issue
 
@@ -160,6 +160,9 @@ Ids of Dimpact-Samenwerking/PodiumD-Known-Issues.
 | open-archiefbeheer-13 | 1 |
 | open-beheer-1 | 1 |
 | open-beheer-2 | 1 |
+| open-beheer-3 | 1 |
+| open-beheer-4 | 1 |
+| open-beheer-5 | 1 |
 | open-formulieren-2 | 1 |
 | open-formulieren-3 | 1 |
 | open-formulieren-4 | 2 |
@@ -247,6 +250,7 @@ Ids of Dimpact-Samenwerking/PodiumD-Known-Issues.
 | zgw-office-addin-1 | 2 |
 | zgw-office-addin-3 | 2 |
 | zgw-office-addin-4 | 1 |
+| zgw-office-addin-5 | 1 |
 
 Tests without a scenario: 0.
 

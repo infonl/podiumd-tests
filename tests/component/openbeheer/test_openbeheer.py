@@ -13,6 +13,8 @@ from podiumd_tests.bootstrap.bpmn import uuid_of
 from podiumd_tests.bootstrap.names import ITA_OBJECTTYPES
 from podiumd_tests.bootstrap.names import TEST_ZAAKTYPE
 from podiumd_tests.bootstrap.steps import ADMIN
+from podiumd_tests.defects import DefectSymptomError
+from podiumd_tests.defects import symptom
 from podiumd_tests.json_data import entries
 from podiumd_tests.json_data import section
 from podiumd_tests.json_data import strings
@@ -156,6 +158,18 @@ def detail(openbeheer: requests.Session, url: str) -> JsonObject:
 def replacement(openbeheer: requests.Session, url: str) -> dict[str, object]:
     """Return the fields of url's object that a PUT takes: all but url, uuid and the _ ones."""
     return {k: v for k, v in detail(openbeheer, url).items() if not k.startswith("_") and k not in {"url", "uuid"}}
+
+
+def add_zaakobjecttype(openzaak: ApiClient, zaaktype: str, objecttype: str) -> JsonObject:
+    """Give the concept zaaktype a zaakobjecttype on the objecttype; the zaakobjecttype."""
+    body = {
+        "zaaktype": zaaktype,
+        "objecttype": objecttype,
+        "anderObjecttype": False,
+        "relatieOmschrijving": "Betreft",
+        "beginGeldigheid": today(),
+    }
+    return openzaak.post(f"{CATALOGI}/zaakobjecttypen", body)
 
 
 @pytest.mark.requires("openzaak")
@@ -315,7 +329,7 @@ def test_beheerder_creates_a_concept_zaaktype_from_the_template_and_changes_it(
         path = f"{catalogi_service}/zaaktypen/{created['uuid']}/{kind}/"
         added = unwrapped(expect_status(openbeheer.post(path, json=new), HTTPStatus.CREATED))
         if kind == "eigenschappen":
-            # Open Beheer 0.9.1 answers a new eigenschap without its url.
+            # Open Beheer 0.9.1 answers a new eigenschap without its url (open-beheer-5).
             listed = openzaak.list(f"{CATALOGI}/eigenschappen", {"zaaktype": url, "status": "alles"})
             added = next(e for e in listed if e["naam"] == new["naam"])
         item = f"{path}{uuid_of(added['url'])}/"
@@ -342,13 +356,12 @@ def test_beheerder_creates_a_concept_zaaktype_from_the_template_and_changes_it(
     Then Open Beheer refuses it and the zaaktype stays a concept
     When the informatieobjecttype is published and the beheerder publishes the zaaktype again
     Then Open Zaak has the zaaktype published
-    And Open Beheer shows its zaakobjecttype with the objecttype Afdeling
+    And Open Beheer shows its zaakobjecttype
     And publishing an unknown zaaktype is answered with not found
 """)
 def test_beheerder_publishes_a_concept_zaaktype(
     podiumd_env: Environment,
     openbeheer: requests.Session,
-    urls: dict[str, str],
     catalogi_service: str,
     openzaak: ApiClient,
     registry: ResourceRegistry,
@@ -360,16 +373,7 @@ def test_beheerder_publishes_a_concept_zaaktype(
     iot = make_concept_iot(podiumd_env, openzaak, registry, str(zaaktype["catalogus"]))
     ziot = {"zaaktype": url, "informatieobjecttype": iot["url"], "volgnummer": 1, "richting": "inkomend"}
     openzaak.post(f"{CATALOGI}/zaaktype-informatieobjecttypen", ziot)
-    # Open Beheer expands an objecttype by the URL its Objecttypen service lists.
-    afdeling = f"{urls['objecttypen']}/api/v2/objecttypes/{uuid_of(objecttype_url(podiumd_env, ITA_OBJECTTYPES[0]))}"
-    zaakobjecttype = {
-        "zaaktype": url,
-        "objecttype": afdeling,
-        "anderObjecttype": False,
-        "relatieOmschrijving": "Betreft",
-        "beginGeldigheid": today(),
-    }
-    openzaak.post(f"{CATALOGI}/zaakobjecttypen", zaakobjecttype)
+    added = add_zaakobjecttype(openzaak, url, objecttype_url(podiumd_env, ITA_OBJECTTYPES[0]))
     item = f"{catalogi_service}/zaaktypen/{uuid_of(url)}/"
     refused = expect_status(openbeheer.post(f"{item}publish/"), HTTPStatus.BAD_REQUEST)
     assert invalid_codes(refused) == ["concept-relation"]
@@ -377,8 +381,9 @@ def test_beheerder_publishes_a_concept_zaaktype(
     publish(openzaak, iot)
     expect_status(openbeheer.post(f"{item}publish/"), HTTPStatus.NO_CONTENT)
     assert openzaak.get(url)["concept"] is False
+    # Whether the objecttype is expanded depends on the host of its URL (open-beheer-4).
     shown = entries(section(detail(openbeheer, item), "_expand").get("zaakobjecttypen"))
-    assert [section(section(z, "_expand"), "objecttype").get("name") for z in shown] == [ITA_OBJECTTYPES[0]]
+    assert [z.get("url") for z in shown] == [added["url"]]
     unknown = f"{catalogi_service}/zaaktypen/{UNKNOWN_UUID}/publish/"
     expect_status(openbeheer.post(unknown), HTTPStatus.NOT_FOUND)
 
@@ -434,3 +439,109 @@ def test_beheerder_manages_a_concept_informatieobjecttype(
     assert openzaak.get(url)["informatieobjectcategorie"] == "vervangen"
     expect_status(openbeheer.delete(item), HTTPStatus.NO_CONTENT)
     openzaak.request("GET", url, HTTPStatus.NOT_FOUND)
+
+
+@pytest.mark.requires("openzaak", "objecten", "cluster")
+@pytest.mark.source(
+    f"{UPSTREAM}/zgw/zaaktype/tests/test_zaaktype_detail.py",
+    "test_retrieve_zaaktype: the detail of a zaaktype expands its related types; a beheerder edits a concept.",
+)
+@pytest.mark.xfail(
+    strict=True,
+    raises=DefectSymptomError,
+    reason="[open-beheer-3] Open Beheer 0.9.1 lists no zaakobjecttypen on a concept zaaktype (no status=alles);"
+    " not yet reported upstream",
+)
+@pytest.mark.scenario("""
+    Given a concept zaaktype with a zaakobjecttype in Open Zaak
+    When the beheerder opens the zaaktype in Open Beheer
+    Then Open Beheer shows its zaakobjecttype
+""")
+def test_concept_zaaktype_shows_its_zaakobjecttypen(
+    podiumd_env: Environment,
+    openbeheer: requests.Session,
+    catalogi_service: str,
+    openzaak: ApiClient,
+    registry: ResourceRegistry,
+    selectielijst_zaaktype: JsonObject,
+) -> None:
+    """The detail of a concept zaaktype lists its zaakobjecttype."""
+    zaaktype = make_publishable_zaaktype(podiumd_env, openzaak, registry, selectielijst_zaaktype)
+    added = add_zaakobjecttype(openzaak, str(zaaktype["url"]), objecttype_url(podiumd_env, ITA_OBJECTTYPES[0]))
+    item = f"{catalogi_service}/zaaktypen/{uuid_of(zaaktype['url'])}/"
+    shown = entries(section(detail(openbeheer, item), "_expand").get("zaakobjecttypen"))
+    with symptom():
+        assert [z.get("url") for z in shown] == [added["url"]]
+
+
+@pytest.mark.requires("openzaak", "objecten", "objecttypen", "cluster")
+@pytest.mark.source(
+    "upstream maykinmedia/open-object CHANGELOG.rst",
+    "4.0.0 (#564): objecttypes are served on the Objecten host; URLs on the old Objecttypen host still work.",
+)
+@pytest.mark.xfail(
+    strict=True,
+    raises=DefectSymptomError,
+    reason="[open-beheer-4] Open Beheer 0.9.1 expands an objecttype only on the host of its Objecttypen service;"
+    " not yet reported upstream",
+)
+@pytest.mark.scenario("""
+    Given a published zaaktype with two zaakobjecttypen on the objecttype Afdeling
+    And one names it on the Objecten address and one on the old Objecttypen address
+    When the beheerder opens the zaaktype in Open Beheer
+    Then Open Beheer shows the objecttype Afdeling for both
+""")
+def test_zaakobjecttype_shows_its_objecttype_on_either_address(  # fixtures
+    podiumd_env: Environment,
+    openbeheer: requests.Session,
+    urls: dict[str, str],
+    catalogi_service: str,
+    openzaak: ApiClient,
+    registry: ResourceRegistry,
+    selectielijst_zaaktype: JsonObject,
+) -> None:
+    """Both zaakobjecttypen of the zaaktype show the objecttype's name."""
+    zaaktype = make_publishable_zaaktype(podiumd_env, openzaak, registry, selectielijst_zaaktype)
+    afdeling = objecttype_url(podiumd_env, ITA_OBJECTTYPES[0])
+    for objecttype in (afdeling, f"{urls['objecttypen']}/api/v2/objecttypes/{uuid_of(afdeling)}"):
+        add_zaakobjecttype(openzaak, str(zaaktype["url"]), objecttype)
+    publish(openzaak, zaaktype)
+    item = f"{catalogi_service}/zaaktypen/{uuid_of(zaaktype['url'])}/"
+    shown = entries(section(detail(openbeheer, item), "_expand").get("zaakobjecttypen"))
+    with symptom():
+        assert [section(section(z, "_expand"), "objecttype").get("name") for z in shown] == [
+            ITA_OBJECTTYPES[0],
+            ITA_OBJECTTYPES[0],
+        ]
+
+
+@pytest.mark.requires("openzaak", "cluster")
+@pytest.mark.source(
+    f"{UPSTREAM}/zgw/eigenschappen/tests/test_views.py",
+    "test_create: a new eigenschap is created on the zaaktype; the other related types answer with their url.",
+)
+@pytest.mark.xfail(
+    strict=True,
+    raises=DefectSymptomError,
+    reason="[open-beheer-5] Open Beheer 0.9.1 answers a new eigenschap without its url; not yet reported upstream",
+)
+@pytest.mark.scenario("""
+    Given a concept zaaktype in Open Zaak
+    When the beheerder adds an eigenschap to it in Open Beheer
+    Then Open Beheer answers with the new eigenschap's address
+""")
+def test_new_eigenschap_answers_its_url(
+    podiumd_env: Environment,
+    openbeheer: requests.Session,
+    catalogi_service: str,
+    openzaak: ApiClient,
+    registry: ResourceRegistry,
+    selectielijst_zaaktype: JsonObject,
+) -> None:
+    """POST of an eigenschap answers 201 with its url, as the other related types do."""
+    zaaktype = make_publishable_zaaktype(podiumd_env, openzaak, registry, selectielijst_zaaktype)
+    path = f"{catalogi_service}/zaaktypen/{uuid_of(zaaktype['url'])}/eigenschappen/"
+    body = {"naam": "kenmerk", "definitie": "Kenmerk", "formaat": "tekst"}
+    added = unwrapped(expect_status(openbeheer.post(path, json=body), HTTPStatus.CREATED))
+    with symptom():
+        assert added.get("url"), added

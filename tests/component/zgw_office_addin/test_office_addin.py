@@ -37,6 +37,7 @@ from podiumd_tests.seed.openzaak import VERTROUWELIJKHEIDAANDUIDINGEN
 from podiumd_tests.seed.openzaak import ZAKEN
 from podiumd_tests.seed.openzaak import audittrail
 from podiumd_tests.seed.openzaak import clean_up_new_documents
+from podiumd_tests.seed.openzaak import close_zaak
 from podiumd_tests.seed.openzaak import download
 from podiumd_tests.seed.openzaak import make_status
 from podiumd_tests.seed.openzaak import make_zaak
@@ -377,6 +378,50 @@ def test_user_cannot_store_a_refused_document(
     for url in stray:
         registry.add(f"document {url}", partial(openzaak.delete, url))
     assert stray == [], f"Open Zaak keeps the refused document without a zaak: {stray}"
+
+
+@pytest.mark.source(
+    "external VNG-Realisatie/gemma-zaken Zaken API 1.8 specification, zrc-007",
+    "A closed zaak's data, including its zaakinformatieobjecten, changes only with scope zaken.geforceerd-bijwerken.",
+)
+@pytest.mark.source(
+    "upstream infonl/dimpact-zaakafhandelcomponent src/main/resources/policies/zaak-rechten.rego",
+    "A behandelaar may add a document only to an open zaak.",
+)
+@pytest.mark.requires("openzaak")
+@pytest.mark.xfail(
+    strict=True,
+    raises=DefectSymptomError,
+    reason="[zgw-office-addin-5] zgw-office-addin 0.12.0 stores and links a document on an afgesloten zaak;"
+    " not yet reported upstream",
+)
+@pytest.mark.scenario("""
+    Given an afgesloten zaak in Open Zaak
+    When a user stores a document on the zaak through the ZGW Office add-in
+    Then the add-in refuses the document
+    And the zaak gets no document
+""")
+def test_user_cannot_store_a_document_on_an_afgesloten_zaak(
+    http: requests.Session,
+    urls: dict[str, str],
+    openzaak: ApiClient,
+    test_zaaktype: JsonObject,
+    closable: ZaaktypeParts,
+    registry: ResourceRegistry,
+) -> None:
+    """The upload to a zaak with an einddatum answers 4xx, and the zaak has no zaakinformatieobject."""
+    zaak = make_zaak(openzaak, registry, str(test_zaaktype["url"]))
+    clean_up_new_documents(openzaak, registry, zaak)
+    assert close_zaak(openzaak, zaak, closable).get("einddatum")
+    identificatie = str(zaak["identificatie"])
+    name = f"{registry.tagged('afgesloten')}.pdf"
+    body = upload_body(identificatie, name, name.encode(), closable.informatieobjecttype, USER_NAME)
+    upload = http.post(
+        documents_url(urls["zgw-office-addin"], identificatie), json=body, headers=user_headers(USERNAME, USER_NAME)
+    )
+    with symptom():
+        assert HTTPStatus.BAD_REQUEST <= upload.status_code < HTTPStatus.INTERNAL_SERVER_ERROR, describe(upload)
+        assert openzaak.list(f"{ZAKEN}/zaakinformatieobjecten", {"zaak": str(zaak["url"])}) == []
 
 
 @pytest.mark.tc("OFA-002")
