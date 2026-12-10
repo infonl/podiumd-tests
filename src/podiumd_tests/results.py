@@ -5,10 +5,15 @@ All writing goes through a ResultsSink, so another storage needs no caller chang
 
 from __future__ import annotations
 
+import ipaddress
 import json
+import os
+import platform
 import re
 import secrets
+import socket
 
+from contextlib import suppress
 from dataclasses import asdict
 from dataclasses import dataclass
 from dataclasses import field
@@ -21,14 +26,26 @@ from typing import Protocol
 # Parses only the junit.xml written by our own pytest run.
 from xml.etree import ElementTree as ET  # nosec B405
 
+import requests
+
+from podiumd_tests import ci
 from podiumd_tests.process import ProcessError
 from podiumd_tests.process import run_checked
 from podiumd_tests.process import run_process
+from podiumd_tests.responses import url_host
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+    from collections.abc import Mapping
     from pathlib import Path
 
     from podiumd_tests.credentials import Redactor
+
+type IpLookup = Callable[[], str]
+# Answers a GET with the caller's public IP address as plain text.
+PUBLIC_IP_URL = "https://api.ipify.org"
+PUBLIC_IP_TIMEOUT = 5
+RUNNER_NAMES = {"github": "RUNNER_NAME", "azure": "AGENT_NAME"}
 
 
 class ResultsSink(Protocol):
@@ -148,6 +165,8 @@ class RunInfo:  # pylint: disable=too-many-instance-attributes  # mirrors run.js
     exit_code: int
     selection: list[str]
     suite_commit: str
+    # runner_details, e.g. {"name": "azure test-agent1", "os": "Linux", "public_ip": "203.0.113.7"}.
+    runner: dict[str, str] = field(default_factory=dict[str, str])
     chart_version: str | None = None
     # What the deployer recorded, e.g. {"monitoring-logging": "checkout ..."}.
     build: dict[str, str] = field(default_factory=dict[str, str])
@@ -165,6 +184,32 @@ def suite_commit(repo: Path) -> str:
         )
     except ProcessError:
         return "unknown"
+
+
+def runner_details(
+    url: str, environ: Mapping[str, str] | None = None, public_ip: IpLookup | None = None
+) -> dict[str, str]:
+    """Describe where the run executes: name, os, python, and its source addresses local_ip and public_ip.
+
+    local_ip is the address on the route to the URL's host; public_ip is what PUBLIC_IP_URL sees. The
+    environment sees the public one, or the VPN's own address when the local one is the VPN's. An address that
+    cannot be found is left out.
+    """
+    environ = os.environ if environ is None else environ
+    kind = ci.runner(environ) or "local"
+    name = environ.get(RUNNER_NAMES.get(kind, ""), "") or socket.gethostname()
+    found = {"name": f"{kind} {name}", "os": platform.system(), "python": platform.python_version()}
+    with suppress(OSError), socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as route:
+        route.connect((url_host(url), 443))  # UDP: picks the route, sends nothing
+        found["local_ip"] = str(route.getsockname()[0])
+    with suppress(requests.RequestException, ValueError):
+        answer = (public_ip or _public_ip)()
+        found["public_ip"] = str(ipaddress.ip_address(answer.strip()))
+    return found
+
+
+def _public_ip() -> str:
+    return requests.get(PUBLIC_IP_URL, timeout=PUBLIC_IP_TIMEOUT).text
 
 
 def _first_line(text: str | None) -> str:
@@ -297,6 +342,7 @@ def summary_markdown(info: RunInfo, details: Details) -> str:
     build = "; ".join(f"{name} {version}" for name, version in build_pairs)
     pairs = sorted(info.versions.items())
     versions = ", ".join(f"{name} {version}" for name, version in pairs) or "unknown"
+    runner = ", ".join(map(" ".join, info.runner.items())) or "unknown"
     lines = [
         f"# {info.env} {info.tier} {info.run_id}",
         "",
@@ -307,6 +353,7 @@ def summary_markdown(info: RunInfo, details: Details) -> str:
         *([f"- Deployed build: {build}"] if info.build else []),
         f"- Component versions: {versions}",
         f"- Suite commit: {info.suite_commit}",
+        f"- Runner: {runner}",
         "- What the outcomes mean: [results/README.md](../../README.md)",
         "",
         f"| {' | '.join(_COUNT_COLUMNS.values())} |",
