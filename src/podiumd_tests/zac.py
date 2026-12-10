@@ -680,6 +680,9 @@ def taak_toekennen_mij(http: requests.Session, zac_url: str, taak: JsonObject) -
 
 # ZAC's access rules (OPA policies), the source of the expected rights per role.
 POLICIES = "upstream infonl/dimpact-zaakafhandelcomponent src/main/resources/policies"
+ZAAK_RECHTEN = f"{POLICIES}/zaak-rechten.rego"
+# ZAC's rights matrix per role and zaak state.
+ACCESS_CONTROL = "upstream infonl/dimpact-zaakafhandelcomponent docs/solution-architecture/accessControlPolicies.md"
 
 
 def rights_of(role: str, least_roles: Mapping[str, str | None]) -> dict[str, bool]:

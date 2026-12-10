@@ -2,6 +2,7 @@
 zip download.
 
 The zaak is of the zaaktype ZAC handles productaanvragen for; the test admin is ZAC beheerder of every domain.
+The test of a closed zaak uses the BPMN test zaaktype, on which bootstrap's test users have one ZAC role each.
 """
 
 from __future__ import annotations
@@ -22,9 +23,13 @@ import pytest
 from podiumd_tests.json_data import section
 from podiumd_tests.json_data import strings
 from podiumd_tests.responses import REFUSED
+from podiumd_tests.responses import describe
 from podiumd_tests.responses import expect_status
 from podiumd_tests.seed.openzaak import CATALOGI
+from podiumd_tests.zac import ACCESS_CONTROL
 from podiumd_tests.zac import MANUAL
+from podiumd_tests.zac import ZAAK_RECHTEN
+from podiumd_tests.zac import afsluiten
 from podiumd_tests.zac_documents import FILES
 from podiumd_tests.zac_documents import convert_to_pdf
 from podiumd_tests.zac_documents import document_historie
@@ -306,3 +311,36 @@ def test_selected_documents_download_as_one_zip(
     with zipfile.ZipFile(io.BytesIO(expect_status(response, HTTPStatus.OK).content)) as archive:
         assert set(archive.namelist()) == {*paths.values(), "samenvatting.txt"}
         assert {archive.read(path) for path in paths.values()} == {FILES["txt"][1]}
+
+
+@pytest.mark.requires("pabc")
+@pytest.mark.source(
+    ACCESS_CONTROL, "toevoegen_document: a behandelaar or coordinator on an open zaak, a recordmanager always."
+)
+@pytest.mark.source(ZAAK_RECHTEN, "toevoegen_document has no open check for a recordmanager or beheerder.")
+@pytest.mark.scenario("""
+    Given an afgehandelde zaak of the BPMN test zaaktype
+    When a behandelaar or a coordinator adds a definitief document to it
+    Then ZAC refuses it
+    When a recordmanager adds a definitief document to it
+    Then ZAC lists the document with the zaak, definitief
+    And the behandelaar may not change the document
+""")
+def test_only_a_recordmanager_adds_a_document_to_a_closed_zaak(
+    zac: requests.Session,
+    zac_as: Callable[[str], requests.Session],
+    urls: dict[str, str],
+    registry: ResourceRegistry,
+    bpmn_zaak: JsonObject,
+) -> None:
+    """The upload answers 403 to the behandelaar and coordinator; the recordmanager's document is on the zaak."""
+    zaak, zac_url = bpmn_zaak, urls["zac"]
+    expect_status(afsluiten(zac, zac_url, zaak), HTTPStatus.OK)
+    for role in ("behandelaar", "coordinator"):
+        refused = upload(zac_as(role), zac_url, zaak, registry, extension="txt", file=FILES["txt"])
+        assert refused.status_code == HTTPStatus.FORBIDDEN, f"{role}: {describe(refused)}"
+    document = uploaded_document(zac_as("recordmanager"), zac_url, zaak, registry)
+    listed = {item.get("uuid"): item.get("status") for item in zaak_documents(zac, zac_url, zaak)}
+    assert listed == {document["uuid"]: "definitief"}
+    shown = zac_as("behandelaar").get(document_url(zac_url, document), params={"zaak": str(zaak["uuid"])})
+    assert section(expect_status(shown, HTTPStatus.OK).json(), "rechten").get("wijzigen") is False

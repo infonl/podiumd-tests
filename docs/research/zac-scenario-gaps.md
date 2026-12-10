@@ -159,7 +159,7 @@ The batches that close these gaps: [`zac-port-plan.md`](zac-port-plan.md).
 | medium | Admin pages (/admin/*) and /rest/admin endpoints are refused for every role except functioneel beheerder/beheerder | covered |  | `test_beheer_is_refused_to_every_role_but_beheerder`, `test_zac_refuses_a_call_below_its_least_role` | zac-rest | OPA/PABC, Keycloak | 5.9.1 |
 | medium | Zaakspecifiek autorisatie: who may set it (behandelaar of the zaak / zaakspecifiek role / beheerder), refused without behandelaar or for a zaaktype not configured for it, cannot be unset, behandelaar cannot be removed or changed to a non-authorised user | partial | A holder of the application role zaakspecifiek_geautoriseerd setting it: PodiumD's PABC dataset has no such role (podiumd-chart-43, non-strict xfail on test_pabc_has_every_application_role_zac_checks) | `test_marking_is_refused_without_its_conditions`, `test_handed_over_zaak_stays_open_to_the_former_behandelaar` | zac-rest | OPA/PABC, Keycloak |  |
 | medium | Zaakspecifiek geautoriseerde zaak (ZAAK_GEAUTORISEERD): authorised behandelaar and beheerder can open zaak, taken and documenten; other behandelaars and recordmanager cannot open, find or see them | covered |  | `test_marked_zaak_is_reached_only_by_its_behandelaar`, `test_taak_of_a_marked_zaak_is_read_only_by_its_behandelaar` | zac-rest | OPA/PABC, Keycloak, Solr, Open Zaak |  |
-| medium | Afgehandelde zaak: behandelaar and coordinator cannot edit details, dates, locatie, BAG object, initiator/betrokkene, mail or ontvangstbevestiging; recordmanager/beheerder can edit details (not dates), locatie, BAG, initiator, betrokkene, add documents, heropenen and assign to self | covered |  | `test_closed_zaak_rights_follow_the_role`, `test_closed_zaak_is_changed_only_by_a_recordmanager`, `test_recordmanager_heropent_a_closed_zaak` | zac-rest | BAG |  |
+| medium | Afgehandelde zaak: behandelaar and coordinator cannot edit details, dates, locatie, BAG object, initiator/betrokkene, mail or ontvangstbevestiging; recordmanager/beheerder can edit details (not dates), locatie, BAG, initiator, betrokkene, add documents, heropenen and assign to self | covered |  | `test_closed_zaak_rights_follow_the_role`, `test_closed_zaak_is_changed_only_by_a_recordmanager`, `test_recordmanager_heropent_a_closed_zaak`, `test_only_a_recordmanager_adds_a_document_to_a_closed_zaak` | zac-rest | BAG |  |
 | medium | Document rights by role and lock state: behandelaar edits only unlocked/own-locked non-definitief documents; recordmanager/beheerder may ontgrendelen, delete, new version of locked/definitief/closed-zaak documents; no new version of a signed document | covered |  | `test_document_rights_follow_the_role_and_the_state` | zac-rest |  |  |
 | medium | Group dropdown for a zaak/taak offers only groups with behandelaar rights on the zaaktype in PABC | covered |  | `test_zac_offers_the_groups_pabc_authorises_as_behandelaar` | zac-rest | OPA/PABC, Keycloak |  |
 | medium | Relating zaken (hoofd/deelzaak, gerelateerd) requires read rights on the target zaak; zaken without rights not listed and not ontkoppelbaar | covered |  | `test_relating_zaken_needs_read_rights_on_the_other_zaak` | zac-rest |  |  |
@@ -244,3 +244,39 @@ The batches that close these gaps: [`zac-port-plan.md`](zac-port-plan.md).
 | medium | Regression of BPMN and CMMN parts | covered |  | `test_bpmn_zaak_starts_with_its_intake_form`, `test_summary_closes_the_zaak_with_its_resultaat`, `test_aanvullende_informatie_mails_and_returns_the_zaak_to_intake`, `test_open_advies_intern_holds_off_afhandelen`, `test_goedkeuren_signs_the_selected_document`, `test_advies_extern_mails_the_adviseur`, `test_document_verzenden_records_the_verzenddatum` | zac-rest |  |  |
 | low | ZAC version is the same in beheer, the user profile and the GitHub release | covered | The GitHub release is not fetched | `test_build_information_is_the_deployed_version` | zac-rest |  |  |
 | low | Open Zaak unavailable: ZAC shows a clear closable error and functions not using Open Zaak stay usable | covered | UI only (not planned): the closable error dialog | `test_without_open_zaak_the_apps_say_so` | zac-rest |  |  |
+
+## Rights matrix of ZAC 5.13.0
+
+ZAC's access control policies (`docs/solution-architecture/accessControlPolicies.md` and
+`src/main/resources/policies/*.rego` at v5.13.0; origin/main adds only `screen-event-ontvangers.rego`), compared
+with the tests (2026-12-10). The coordinator has the behandelaar's rights in every policy; the beheerder has the
+recordmanager's plus `bekijken_zaakdata`, `beheren` and `zaken_taken_exporteren`. The raadpleger only reads.
+open: the zaak is open (also heropend); closed: afgehandeld.
+
+| Right | behandelaar, coordinator | recordmanager, beheerder | Tests |
+|---|---|---|---|
+| zaak lezen | always | always | `test_rights_follow_the_role`, `test_closed_zaak_rights_follow_the_role` |
+| zaak wijzigen, toekennen, initiator and betrokkene toevoegen/verwijderen, BAG object, locatie, koppelen | open | open and closed | `test_rights_follow_the_role`, `test_closed_zaak_rights_follow_the_role`, `test_closed_zaak_is_changed_only_by_a_recordmanager` |
+| behandelen, afbreken, hervatten | always | always | `test_rights_follow_the_role`, `test_closed_zaak_rights_follow_the_role`; hervatten: gap (not in ZAC's rechten) |
+| heropenen | never | closed | `test_closed_zaak_is_changed_only_by_a_recordmanager` |
+| wijzigen doorlooptijd, creeren document, versturen e-mail and ontvangstbevestiging | open | open | `test_rights_follow_the_role`, `test_closed_zaak_rights_follow_the_role` |
+| toevoegen document | open | open and closed | `test_only_a_recordmanager_adds_a_document_to_a_closed_zaak`; open: the upload tests |
+| opschorten | open, not heropend, not opgeschort | same | heropend: `test_closed_zaak_is_changed_only_by_a_recordmanager`; opgeschort: `test_aanvullende_informatie_with_opschorten_suspends_once_until_hervatten` |
+| verlengen | open, not heropend, opgeschort or verlengd | same | heropend: `test_closed_zaak_is_changed_only_by_a_recordmanager`; already verlengd or opgeschort: gap |
+| vastleggen besluit | open, not intake, zaaktype with besluittypen | same | `test_besluit_rights_follow_the_role` (open only) |
+| starten taak | open (CMMN plan items) | same | `test_raadpleger_cannot_start_a_taak` |
+| bekijken zaakdata | never | beheerder | `test_raadpleger_gets_no_zaakdata` (zac-25) |
+| brondatum zetten | never | recordmanager, closed, brondatum empty | `test_recordmanager_sets_the_brondatum_of_a_closed_zaak` |
+| taak rechten | all; documents on an open taak | same | `test_taak_rights_follow_the_role` |
+| document rechten (lock, definitief, zaak closed) | open, not definitief, own lock | always (verwijderen: unlocked) | `test_document_rights_follow_the_role_and_the_state` |
+| werklijst, notitie, overige rechten | see the matrix | see the matrix | `test_rights_follow_the_role`, `test_zac_refuses_a_call_below_its_least_role` |
+| zaakspecifiek geautoriseerd | own zaak | own zaak | `test_zac_zaakspecifiek.py` |
+
+Differences with the documentation, not tests:
+
+- The ZAC manual says a document added to a beëindigde zaak gets status Definitief. ZAC 5.13.0 keeps the status the
+  upload sends (in_bewerking stays in_bewerking); the UI step that set Definitief was removed in ZAC PR #4397.
+- ZAC 5.13.0 offers Document toevoegen in a zaak only with `creeren_document`, which needs an open zaak, so a
+  recordmanager cannot add a document to a closed zaak in the UI; ZAC's REST API allows it.
+- The roles table calls a coordinator a werkverdeler who reads zaken and taken; the policies give it every
+  behandelaar right.
