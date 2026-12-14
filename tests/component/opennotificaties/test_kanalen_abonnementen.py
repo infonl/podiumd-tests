@@ -52,7 +52,7 @@ KNOWN_DEFECTS = {
         strict=False,
         raises=DefectSymptomError,
         reason="[podiumd-chart-69] podiumd 4.11.0 configures no notifications service in Open Inwoner, so it has no"
-        " abonnement on kanaal zaken; no fix yet",
+        " abonnement on kanaal zaken; no fix yet, IN-3843",
     ),
 }
 # Open Zaak publishes and Open Notificaties delivers through their Celery workers.

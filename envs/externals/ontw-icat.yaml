@@ -27,6 +27,11 @@ urls:
   omc: https://ontw-omc.dimpact.icatt.nl
   grafana: https://ontw-podiumd-logs.dimpact.icatt.nl
 secrets:
+  # keycloak-operator's master admin (Secret seen on ontw-icat 2026-12-10).
+  keycloak_admin_username:
+    k8s_secret: {name: keycloak-podiumd-admin, key: username}
+  keycloak_admin_password:
+    k8s_secret: {name: keycloak-podiumd-admin, key: password}
   pabc_api_key:
     pod_env: {deployment: pabc, var: API_KEY__0}
   # Signs the OMC token; read from OMC's own Secret.
