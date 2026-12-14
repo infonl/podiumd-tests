@@ -334,6 +334,7 @@ def test_dashboard_hides_the_zaak_after_a_lost_role(
     assert [item.get("omschrijving") for item in shown] in expected, shown
 
 
+@pytest.mark.provokes_errors("zac")
 @pytest.mark.xfail(
     raises=DefectSymptomError,
     reason="[zac-70] ZAC 5.13.0 answers 500 (Could not commit transaction) to adding a dashboard card the user"

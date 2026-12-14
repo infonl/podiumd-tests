@@ -681,6 +681,11 @@ KNOWN_ERRORS = (
         while_provoked="pabc",
     ),
     KnownError(
+        r'violates unique constraint "un_dashboard_card"|"message":"ARJUNA016053: Could not commit transaction\.',
+        "[zac-70] a second add of a dashboard card: PostgreSQL refuses the row and ZAC answers 500",
+        while_provoked="zac",
+    ),
+    KnownError(
         r'"event": "validate_jsonschema failed: JSON not valid"',
         "Open VTB logs a verzoek refused by its verzoektype's schema at level error, with a traceback",
         while_provoked="openvtb",
