@@ -149,7 +149,8 @@ podiumd-tests lock break --env <qa-env> # remove a hold a crashed podiumd-tests 
 renews credentials). A test whose step is missing skips and names it.
 
 - Test objects: API clients and tokens, a test catalogus and zaaktype, test forms, test users, the mock server in
-  `infra/`. All named `ptest-bootstrap-*`; credentials in the Secret `podiumd-tests-credentials`.
+  `infra/`. All named `ptest-bootstrap-*`; credentials in the Secret `podiumd-tests-credentials`. Profile setting
+  `mock_server: "false"` leaves the mock server out; the tests that need it skip.
 - Wiring, only with `bootstrap.wiring: true` (minikube, podiumd-infra): DigiD, eHerkenning and eIDAS through a mock,
   Open Inwoner's CMS pages and settings, Open Notificaties and KISS kanalen. Each step stores the old state;
   `unbootstrap` restores it.
