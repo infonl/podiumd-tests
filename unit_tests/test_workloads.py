@@ -627,3 +627,18 @@ def test_wait_for_workloads_returns_those_still_unready(ready, expected):
     }
     env = SimpleNamespace(workloads=lambda: [zac])
     assert workloads.wait_for_workloads(env, timeout=0) == expected  # pyright: ignore[reportArgumentType]
+
+
+@pytest.mark.parametrize(
+    ("variables", "on"),
+    [
+        ({"OTEL_SDK_DISABLED": {"False"}}, True),
+        ({"OTEL_SDK_DISABLED": {"true"}}, False),
+        ({"OTEL_SDK_DISABLED": {"false", "true"}}, False),
+        ({"_JAVA_OPTIONS": {"-Xlog:gc -Dotel.sdk.disabled=false -Dotel.service.name=zac"}}, True),
+        ({"JAVA_TOOL_OPTIONS": {"-Dotel.sdk.disabled=true"}}, False),
+        ({}, False),
+    ],
+)
+def test_otel_is_on_by_the_variable_or_the_jvm_option(variables, on):
+    assert workloads.is_otel_on(variables) is on

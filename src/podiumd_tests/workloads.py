@@ -481,6 +481,19 @@ def component_variables(env: Environment, component: str) -> dict[str, set[str]]
     return variables
 
 
+# A Java app switches its OpenTelemetry SDK on with this system property, which the JVM reads from these variables.
+OTEL_JVM_ON = "-Dotel.sdk.disabled=false"
+JAVA_OPTION_VARIABLES = ("_JAVA_OPTIONS", "JAVA_TOOL_OPTIONS", "JAVA_OPTS")
+
+
+def is_otel_on(variables: Mapping[str, set[str]]) -> bool:
+    """Whether the variables switch OpenTelemetry on: OTEL_SDK_DISABLED false, or the JVM option OTEL_JVM_ON."""
+    if {value.lower() for value in variables.get("OTEL_SDK_DISABLED", set())} == {"false"}:
+        return True
+    options = [value for name in JAVA_OPTION_VARIABLES for value in variables.get(name, set())]
+    return any(OTEL_JVM_ON in value.split() for value in options)
+
+
 def database_pod(env: Environment) -> Item | None:
     """Return the one pod behind the in-cluster Service named by Open Zaak's DB_HOST; None for an outside database."""
     hosts = component_variables(env, "openzaak").get("DB_HOST", set())

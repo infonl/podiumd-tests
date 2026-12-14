@@ -40,6 +40,7 @@ from podiumd_tests.lock import disruptive_windows
 from podiumd_tests.sources import regressietestscript
 from podiumd_tests.workloads import component_variables
 from podiumd_tests.workloads import is_chart_older_than
+from podiumd_tests.workloads import is_otel_on
 
 if TYPE_CHECKING:
     import requests
@@ -79,19 +80,12 @@ METRICS_GAPS_BEFORE_4_10 = {
     "zac": "[podiumd-chart-20] podiumd before 4.10.0: ZAC exports no OTEL metrics without"
     " -Dotel.metrics.exporter=otlp in its javaOptions (helm-charts #625)",
 }
-# An app sends OpenTelemetry only where its chart sets this to false: ZAC's chart leaves it out when off.
-OTEL_SDK_DISABLED = "OTEL_SDK_DISABLED"
 INTEGRATIETEAM = regressietestscript("tests", "Integratieteam")
 
 
 def _otel_off(env: Environment, components: list[str]) -> list[str]:
-    """The components of OTEL services whose deployment does not set OTEL_SDK_DISABLED to false."""
-    switches = {
-        c: {v.lower() for v in component_variables(env, c).get(OTEL_SDK_DISABLED, set())}
-        for c in components
-        if COMPONENTS[c].otel_services
-    }
-    return sorted(c for c, values in switches.items() if values != {"false"})
+    """The components of OTEL services whose deployment does not switch OpenTelemetry on (is_otel_on)."""
+    return sorted(c for c in components if COMPONENTS[c].otel_services and not is_otel_on(component_variables(env, c)))
 
 
 @pytest.fixture(scope="module", name="grafana")
@@ -221,7 +215,7 @@ def test_every_component_reports_metrics(grafana: Grafana, podiumd_env: Environm
         pytest.xfail("; ".join(sorted({gaps[c] for c in missing})))
     assert not missing, f"components without metrics in Prometheus: {missing}"
     if otel_off:
-        pytest.skip(f"OpenTelemetry is off ({OTEL_SDK_DISABLED} not false) for {', '.join(otel_off)}: not checked")
+        pytest.skip(f"OpenTelemetry is off (not switched on in its deployment) for {', '.join(otel_off)}: not checked")
 
 
 # Long enough for a quiet pod to log once, short enough to show that shipping stopped.
@@ -292,7 +286,7 @@ def test_every_component_reports_rate_errors_and_duration(grafana: Grafana, podi
     gaps = red_gaps(grafana, checked)
     assert not gaps, f"RED series missing in Prometheus: {gaps}"
     if otel_off:
-        pytest.skip(f"OpenTelemetry is off ({OTEL_SDK_DISABLED} not false) for {', '.join(otel_off)}: not checked")
+        pytest.skip(f"OpenTelemetry is off (not switched on in its deployment) for {', '.join(otel_off)}: not checked")
 
 
 # Error lines that are no finding. The tests cause most of them: refused requests, data a test deleted before a
