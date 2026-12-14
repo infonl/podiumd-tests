@@ -1,8 +1,8 @@
 ---
 # SSC Twente ExternalsPodiumD environment ontw-dimp (applications/gemeenten/dimp/ontw/).
-# Every tier, chaos included (user, 2026-10-13).
+# Chaos included (user, 2026-10-13). No perf until the full tier passes here (user, 2026-12-14).
 estate: externals
-allowed_tiers: [smoke, core, full, perf, chaos]
+allowed_tiers: [smoke, core, full, chaos]
 kube:
   context: aks-blue-ontw-dimp
   aks: {subscription: fb4e3a31-2cdf-4dc3-bf92-83243c632bfa, resource_group: rg-ontw-dimp, name: aks-blue-ontw-dimp}
