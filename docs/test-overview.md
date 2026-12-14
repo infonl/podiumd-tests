@@ -12,12 +12,12 @@ component and integration, without and with the destructive tests; the test suit
 | Tier | Tests | Scenarios | Expected failures |
 | --- | --- | --- | --- |
 | smoke | 273 | 50 | 12 |
-| component | 1221 | 676 | 109 |
+| component | 1223 | 678 | 115 |
 | integration | 324 | 175 | 59 |
 | perf | 80 | 9 | 0 |
-| **full tier** | **1691** | **830** | **137** |
+| **full tier** | **1693** | **832** | **143** |
 | **chaos tier** | **127** | **71** | **43** |
-| **test suite** | **1898** | **910** | **180** |
+| **test suite** | **1900** | **912** | **186** |
 
 Unit tests (`unit_tests/`, functions): 1310. Perf endpoints (`perf/runs.py`): 32.
 
@@ -56,7 +56,7 @@ Unit tests (`unit_tests/`, functions): 1310. Perf endpoints (`perf/runs.py`): 32
 | component | platform | 117 | 25 |
 | component | referentielijsten | 4 | 4 |
 | component | zaakbrug | 16 | 12 |
-| component | zac | 408 | 284 |
+| component | zac | 410 | 286 |
 | component | zgw_office_addin | 19 | 9 |
 | integration | continuiteit | 24 | 14 |
 | integration | continuiteit_belasting | 8 | 7 |
@@ -114,20 +114,20 @@ The origin of each test's first source marker (`sources.ORIGINS`).
 | DS | 11 |
 | Dimpact | 146 |
 | EX | 16 |
-| Jira | 6 |
+| Jira | 8 |
 | MK | 45 |
 | PC | 3 |
 | PCP | 1 |
 | PI | 53 |
 | POO | 19 |
 | PZW | 69 |
-| PvD | 70 |
+| PvD | 69 |
 | TA | 249 |
 | ZAC | 20 |
 | draaiboek | 68 |
 | external | 241 |
 | hosting | 40 |
-| podiumd-tests | 500 |
+| podiumd-tests | 501 |
 | upstream | 341 |
 
 ## Expected failures per known issue
@@ -158,6 +158,7 @@ Ids of Dimpact-Samenwerking/PodiumD-Known-Issues.
 | open-archiefbeheer-9 | 1 |
 | open-archiefbeheer-12 | 1 |
 | open-archiefbeheer-13 | 1 |
+| open-archiefbeheer-18 | 4 |
 | open-beheer-1 | 1 |
 | open-beheer-2 | 1 |
 | open-beheer-3 | 1 |
@@ -249,6 +250,8 @@ Ids of Dimpact-Samenwerking/PodiumD-Known-Issues.
 | zac-62 | 1 |
 | zac-63 | 1 |
 | zac-64 | 1 |
+| zac-67 | 1 |
+| zac-68 | 1 |
 | zgw-office-addin-1 | 2 |
 | zgw-office-addin-3 | 2 |
 | zgw-office-addin-4 | 1 |
