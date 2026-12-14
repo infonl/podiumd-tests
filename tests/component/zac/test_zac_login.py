@@ -11,9 +11,9 @@ from playwright.sync_api import expect
 from podiumd_tests.bootstrap.names import PREFIX
 from podiumd_tests.bootstrap.steps import ADMIN
 from podiumd_tests.browser import keycloak_login
-from podiumd_tests.browser import redirect_login
 from podiumd_tests.defects import symptom
 from podiumd_tests.workloads import expect_defect
+from podiumd_tests.zac_screens import admin_login
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -44,9 +44,9 @@ def fixture_logout_race_before_5_11(request: pytest.FixtureRequest, podiumd_env:
     )
 
 
-def log_in_and_out(page: Page, env: Environment, zac_url: str) -> None:
+def log_in_and_out(page: Page, env: Environment) -> None:
     """The test admin logs in to ZAC and out through the account menu, ending on Keycloak's login form."""
-    redirect_login(page, env, zac_url, ADMIN.username, env.credentials.get(ADMIN.store_key))
+    admin_login(page, env)
     page.get_by_role("button", name="Gebruikers profiel").click()
     page.get_by_role("menuitem", name="Uitloggen").click()
     expect(page.locator("#kc-form-login")).to_be_visible()
@@ -67,12 +67,10 @@ pytestmark = [pytest.mark.component, pytest.mark.ui, pytest.mark.core, pytest.ma
     When the admin logs in through Keycloak
     Then ZAC shows its dashboard
 """)
-def test_login_shows_the_dashboard(
-    page: Page, podiumd_env: Environment, urls: dict[str, str], need_bootstrap: Callable[..., None]
-) -> None:
+def test_login_shows_the_dashboard(page: Page, podiumd_env: Environment, need_bootstrap: Callable[..., None]) -> None:
     """The test admin logs in through Keycloak and ZAC renders its dashboard (a blank SPA also answers 200)."""
     need_bootstrap(ADMIN.name)
-    redirect_login(page, podiumd_env, urls["zac"], ADMIN.username, podiumd_env.credentials.get(ADMIN.store_key))
+    admin_login(page, podiumd_env)
     # The navigation only renders once the SPA has loaded the user's rights.
     expect(page.get_by_role("button", name="Dashboard", exact=True)).to_be_visible()
     expect(page.get_by_role("button", name="Menu voor zaken", exact=True)).to_be_visible()
@@ -94,13 +92,13 @@ def test_login_shows_the_dashboard(
     Then ZAC shows its dashboard
 """)
 def test_login_after_logout_shows_the_dashboard(
-    page: Page, podiumd_env: Environment, urls: dict[str, str], need_bootstrap: Callable[..., None]
+    page: Page, podiumd_env: Environment, need_bootstrap: Callable[..., None]
 ) -> None:
     """Uitloggen ends on Keycloak's login form; a second login reaches the dashboard (zac-7)."""
     need_bootstrap(ADMIN.name)
-    log_in_and_out(page, podiumd_env, urls["zac"])
+    log_in_and_out(page, podiumd_env)
     with symptom():
-        redirect_login(page, podiumd_env, urls["zac"], ADMIN.username, podiumd_env.credentials.get(ADMIN.store_key))
+        admin_login(page, podiumd_env)
         expect(page.get_by_role("button", name="Dashboard", exact=True)).to_be_visible()
 
 
