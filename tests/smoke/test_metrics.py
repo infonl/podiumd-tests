@@ -316,6 +316,11 @@ def test_every_component_reports_rate_errors_and_duration(grafana: Grafana, podi
 # A 500's django.request line shares no id with the api.uncaught_exception line that names its cause, so each known
 # issue names the paths of its own 500s; a 500 raised outside DRF's handler logs only the django.request line.
 KNOWN_ERRORS = (
+    # Loki stores the detail ("Status code: TooManyRequests") as the next line; on ontw-dimp all 493 in 6 h had it.
+    KnownError(
+        r"^fail: Sentry\.ISentryClient\[0\]$",
+        "[omc-13] OMC logs each event its Sentry project refuses over quota (TooManyRequests) as a fail line",
+    ),
     KnownError(
         r"\[plugins\.taskManager\] Failed to poll for work: Connection closed while reading the body",
         "[kiss-9] KISS's Kibana 8.19.26 task manager loses its Elasticsearch connection now and then and retries",
