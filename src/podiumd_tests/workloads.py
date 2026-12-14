@@ -69,12 +69,14 @@ BUILD_ENTRY_LIMIT = 200
 
 
 def pod_spec(workload: JsonObject) -> JsonObject:
-    """Return the spec of a Deployment's or StatefulSet's pod template."""
-    return section(section(section(workload, "spec"), "template"), "spec")
+    """Return the spec of the workload's pod template; of a CronJob, that of its Job."""
+    spec = section(workload, "spec")
+    job = section(section(spec, "jobTemplate"), "spec")
+    return section(section(job or spec, "template"), "spec")
 
 
 def pod_containers(workload: JsonObject, *, with_init: bool) -> list[JsonObject]:
-    """Return the containers of a Deployment's or StatefulSet's pod template, init containers first when asked."""
+    """Return the containers of the workload's pod template, init containers first when asked."""
     pod = pod_spec(workload)
     found = entries(pod.get("containers"))
     return [*entries(pod.get("initContainers")), *found] if with_init else found
@@ -235,7 +237,8 @@ def is_chart_older_than(env: Environment, version: tuple[int, ...]) -> bool:
     return found is None or found < version
 
 
-def _owner_kinds(item: Item) -> set[str]:
+def owner_kinds(item: Item) -> set[str]:
+    """Return the kinds of the objects that own the item."""
     return {str(owner.get("kind")) for owner in entries(section(item, "metadata").get("ownerReferences"))}
 
 
@@ -392,7 +395,7 @@ class Operated:
 
 def operated(env: Environment, owner_kind: str, operator: str) -> Operated | None:
     """Return the StatefulSet a custom resource of `owner_kind` owns, with the operator; None without either."""
-    owned = (item for item in env.kube.items("statefulsets") if owner_kind in _owner_kinds(item))
+    owned = (item for item in env.kube.items("statefulsets") if owner_kind in owner_kinds(item))
     statefulset = next(map(metadata_name, owned), None)
     deployments = set(map(metadata_name, env.kube.items("deployments")))
     return Operated(statefulset, operator) if statefulset and operator in deployments else None
@@ -662,7 +665,7 @@ def unhealthy_pods(items: Sequence[Item]) -> list[str]:
 
 def _is_left_out(pod: Item) -> bool:
     deleted = bool(section(pod, "metadata").get("deletionTimestamp"))
-    return "Job" in _owner_kinds(pod) or deleted or _is_foreign(pod)
+    return "Job" in owner_kinds(pod) or deleted or _is_foreign(pod)
 
 
 def _pod_problems(pod: Item) -> list[str]:
@@ -688,7 +691,7 @@ class ClusterState:
 
 def cluster_state(env: Environment) -> ClusterState:
     """Return the pods (not of Jobs) and nodes now, to compare with a later state."""
-    long_running = [pod for pod in entries(env.items("pods")) if "Job" not in _owner_kinds(pod)]
+    long_running = [pod for pod in entries(env.items("pods")) if "Job" not in owner_kinds(pod)]
     pods = {str(section(pod, "metadata").get("uid")): pod for pod in long_running}
     return ClusterState(pods, frozenset(metadata_name(node) for node in env.kube.items("nodes")))
 
@@ -817,7 +820,7 @@ def failed_jobs(items: Sequence[Item], keycloaks: Sequence[Item] = ()) -> list[s
 
 def is_keycloak_setup(job: Item) -> bool:
     """Whether a Job sets up Keycloak: by its name, or as the operator's realm import."""
-    return "keycloak" in metadata_name(job) or "KeycloakRealmImport" in _owner_kinds(job)
+    return "keycloak" in metadata_name(job) or "KeycloakRealmImport" in owner_kinds(job)
 
 
 def hanging_jobs(items: Sequence[Item], started_before: datetime) -> list[str]:

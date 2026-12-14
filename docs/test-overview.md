@@ -11,15 +11,15 @@ component and integration, without and with the destructive tests; the test suit
 
 | Tier | Tests | Scenarios | Expected failures |
 | --- | --- | --- | --- |
-| smoke | 273 | 50 | 11 |
+| smoke | 274 | 51 | 12 |
 | component | 1223 | 678 | 115 |
 | integration | 324 | 175 | 59 |
 | perf | 80 | 9 | 0 |
-| **full tier** | **1693** | **832** | **142** |
+| **full tier** | **1694** | **833** | **143** |
 | **chaos tier** | **127** | **71** | **43** |
-| **test suite** | **1900** | **912** | **185** |
+| **test suite** | **1901** | **913** | **186** |
 
-Unit tests (`unit_tests/`, functions): 1310. Perf endpoints (`perf/runs.py`): 32.
+Unit tests (`unit_tests/`, functions): 1311. Perf endpoints (`perf/runs.py`): 32.
 
 ## Per area
 
@@ -28,7 +28,7 @@ Unit tests (`unit_tests/`, functions): 1310. Perf endpoints (`perf/runs.py`): 32
 | smoke | api_health | 48 | 6 |
 | smoke | berichtenbox_setup | 3 | 3 |
 | smoke | cilium | 2 | 2 |
-| smoke | cluster | 11 | 11 |
+| smoke | cluster | 12 | 12 |
 | smoke | frankgateway | 10 | 3 |
 | smoke | mail_routes | 2 | 2 |
 | smoke | metrics | 7 | 7 |
@@ -127,7 +127,7 @@ The origin of each test's first source marker (`sources.ORIGINS`).
 | draaiboek | 68 |
 | external | 241 |
 | hosting | 40 |
-| podiumd-tests | 500 |
+| podiumd-tests | 501 |
 | upstream | 342 |
 
 ## Expected failures per known issue
@@ -177,6 +177,7 @@ Ids of Dimpact-Samenwerking/PodiumD-Known-Issues.
 | open-inwoner-3 | 1 |
 | open-inwoner-9 | 1 |
 | open-inwoner-11 | 1 |
+| open-inwoner-12 | 1 |
 | open-notificaties-1 | 1 |
 | open-vtb-1 | 15 |
 | open-zaak-2 | 1 |

@@ -10,6 +10,7 @@ from podiumd_tests.hygiene import database_time_zone
 from podiumd_tests.hygiene import hosting_scope
 from podiumd_tests.hygiene import is_hosted_component
 from podiumd_tests.hygiene import literal_secrets
+from podiumd_tests.hygiene import missing_other_requests
 from podiumd_tests.hygiene import missing_probes
 from podiumd_tests.hygiene import missing_requests
 from podiumd_tests.hygiene import standards_report
@@ -72,6 +73,25 @@ def test_requests_are_checked_on_containers_only():
     containers = [{"name": "a", "image": "a:1", "resources": {}}, {"name": "b", "image": "b:1", "resources": REQUESTS}]
     found = missing_requests(workload(containers=containers, init=[{"name": "i", "image": "i:1"}]))
     assert found == ["w/a: no cpu or memory request"]
+
+
+def test_other_requests_cover_init_containers_daemonsets_cronjobs_and_unowned_jobs(env_factory, fake_runner):
+    bare = [{"name": "c", "image": "c:1"}]
+    spec = workload(containers=bare)["spec"]
+    owner = {"ownerReferences": [{"kind": "CronJob", "name": "cron"}]}
+    answers = {
+        "deployments": [workload(containers=bare, init=[{"name": "i", "image": "i:1"}])],
+        "statefulsets": [],
+        "daemonsets": [workload(init=[{"name": "d", "image": "d:1", "resources": REQUESTS}])],
+        "cronjobs": [{"metadata": {"name": "cron"}, "spec": {"jobTemplate": {"spec": spec}}}],
+        "jobs": [{"metadata": {"name": "cron-1", **owner}, "spec": spec}, {"metadata": {"name": "hook"}, "spec": spec}],
+    }
+    fake_runner.answers = {f"get {kind}": (0, json.dumps({"items": found})) for kind, found in answers.items()}
+    assert missing_other_requests(env_factory()) == [
+        "cron/c: no cpu or memory request",
+        "hook/c: no cpu or memory request",
+        "w/i: no cpu or memory request",
+    ]
 
 
 def replicated(name, replicas, labels, namespace="podiumd"):

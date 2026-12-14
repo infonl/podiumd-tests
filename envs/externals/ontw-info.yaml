@@ -27,5 +27,10 @@ urls:
   referentielijsten: https://ontw-referentielijsten.dimpact.info.nl
   grafana: https://ontw-podiumd-logs.dimpact.info.nl
 secrets:
+  # keycloak-operator's master admin (Secret seen on ontw-info 2026-12-10).
+  keycloak_admin_username:
+    k8s_secret: {name: keycloak-podiumd-admin, key: username}
+  keycloak_admin_password:
+    k8s_secret: {name: keycloak-podiumd-admin, key: password}
   pabc_api_key:
     pod_env: {deployment: pabc, var: API_KEY__0}
