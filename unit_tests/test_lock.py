@@ -460,3 +460,9 @@ def test_a_ledger_missing_on_this_host_gives_no_known_windows(tmp_path, profile_
 def test_no_ledger_setting_means_no_disruptive_windows(profile_factory, fake_runner):
     assert disruptive_windows(Environment(profile_factory(), fake_runner, environ={})) == []
     assert not fake_runner.calls
+
+
+def test_the_holder_names_what_started_the_run_and_stays_recognisable_as_stale(monkeypatch):
+    monkeypatch.setenv("PODIUMD_TESTS_STARTED_BY", " pipeline-148 run 41056 ")
+    assert holder("run full e").endswith(f" pid {os.getpid()} run full e (pipeline-148 run 41056)")
+    assert is_stale(holder("run full e").replace(str(os.getpid()), str(dead_pid())))
