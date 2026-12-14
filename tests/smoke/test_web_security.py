@@ -75,6 +75,7 @@ NGINX_FILES = (
     "openzaak",
     "referentielijsten",
 )
+XSS_SENDERS = ("grafana", "kiss", "openklant", "openzaak", "zaakbrug", "zac", "zgw-office-addin")
 NO_PERMISSIONS_POLICY = (
     "objecten",
     "objecttypen",
@@ -85,6 +86,7 @@ NO_PERMISSIONS_POLICY = (
     "openvtb",
     "openzaak",
     "referentielijsten",
+    "grafana",
 )
 # Apps that lack a header themselves; xfail without strict, as an edge may add it.
 HEADER_GAPS = {
@@ -119,7 +121,7 @@ HEADER_GAPS = {
         "[podiumd-chart-72] the frontend sends no Referrer-Policy",
     ),
     **dict.fromkeys(
-        ((component, XSS) for component in ("grafana", "kiss", "openklant", "openzaak", "zaakbrug", "zac")),
+        ((component, XSS) for component in XSS_SENDERS),
         "[podiumd-chart-73] the app still sends the deprecated X-XSS-Protection",
     ),
 }
