@@ -122,7 +122,7 @@ def test_pods_healthy(podiumd_env: Environment) -> None:
 def test_jobs_succeeded(podiumd_env: Environment) -> None:
     """No setup Job failed, and the latest run of each CronJob did not fail."""
     keycloaks = podiumd_env.items(KEYCLOAKS) if "keycloak-operator" in podiumd_env.deployment_names else []
-    failed = failed_jobs(podiumd_env.items("jobs"), keycloaks)
+    failed = failed_jobs(podiumd_env.items("jobs"), keycloaks, podiumd_env.items("cronjobs"))
     assert not failed, f"failed jobs: {failed}"
 
 

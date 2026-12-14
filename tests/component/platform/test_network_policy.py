@@ -19,6 +19,7 @@ from podiumd_tests.pytest_plugin import requiring
 from podiumd_tests.wait import wait_until
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
     from pathlib import Path
 
     from podiumd_tests.environment import Environment
@@ -53,9 +54,10 @@ TARGETS = [
     And Cilium records a policy drop of that connection
 """)
 def test_network_policy_blocks_a_non_allowlisted_pod(
-    podiumd_env: Environment, tmp_path: Path, host: str, port: str
+    podiumd_env: Environment, tmp_path: Path, need_bootstrap: Callable[..., None], host: str, port: str
 ) -> None:
     """From a pod off the allow-list a TCP connect to the backend is denied, and the drop is recorded."""
+    need_bootstrap("infra-mock-server")
     kube = podiumd_env.kube
     drops = tmp_path / "cilium-drops.jsonl"
 

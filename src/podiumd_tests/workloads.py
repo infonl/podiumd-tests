@@ -512,12 +512,12 @@ def _set_env(container: dict[str, object], env: Variables) -> None:
 
 
 def run_cronjob(kube: Kube, cronjob: str, job: str, timeout: int = 300, env: Variables | None = None) -> None:
-    """Run the CronJob once now, as Job `job` (env: variables set in its containers); waits, then deletes the Job."""
-    if env:
-        template = kube.get_json("cronjob", cronjob)
-        kube.apply(one_off_job(template, job, env))
-    else:
-        kube.run("create", "job", job, f"--from=cronjob/{cronjob}")
+    """Run the CronJob once now, as Job `job` (env: variables set in its containers); waits, then deletes the Job.
+
+    The Job is not owned by the CronJob (as `kubectl create job --from` would make it): an owned Job counts for
+    the CronJob's history limit and pushes out its last successful Job.
+    """
+    kube.apply(one_off_job(kube.get_json("cronjob", cronjob), job, env or {}))
     _wait_then_delete(kube, job, timeout)
 
 
@@ -770,7 +770,7 @@ def disruptions(before: ClusterState, after: ClusterState, besides: Collection[s
 
 
 def _started(pod: Item) -> Disruption:
-    created = str(section(pod, "metadata").get("creationTimestamp", ""))
+    created = _created(pod)
     return Disruption(created, f"pod {_where(pod)} started {created}")
 
 
@@ -837,22 +837,27 @@ def _is_expected_recreate(keycloak: Item, message: str) -> bool:
     return message.startswith(_MINOR_HOP_FAILURE) and is_condition_true(keycloak, "Ready")
 
 
-def failed_jobs(items: Sequence[Item], keycloaks: Sequence[Item] = ()) -> list[str]:
-    """Jobs that failed: every standalone Job, and the latest Job of each CronJob; not a `recreate_update_jobs` one."""
+def failed_jobs(items: Sequence[Item], keycloaks: Sequence[Item] = (), cronjobs: Sequence[Item] = ()) -> list[str]:
+    """Jobs that failed: every standalone Job, and the latest Job of each CronJob; not a `recreate_update_jobs` one.
+
+    A CronJob's failed Job from before its lastSuccessfulTime does not count: the successful Jobs after it are
+    cleaned up (history limit, TTL), so an old failed Job can be the latest one left.
+    """
+    succeeded = {metadata_name(cron): str(section(cron, "status").get("lastSuccessfulTime", "")) for cron in cronjobs}
     latest: dict[str, Item] = {}
-    standalone: list[Item] = []
     for job in items:
-        cronjob = _owner_name(job, "CronJob")
-        if cronjob is None:
-            standalone.append(job)
-            continue
-        created = str(section(job, "metadata").get("creationTimestamp", ""))
-        current = latest.get(cronjob)
-        if current is None or created > str(section(current, "metadata").get("creationTimestamp", "")):
+        cronjob = _owner_name(job, "CronJob") or ""
+        newest = _created(latest[cronjob]) if cronjob in latest else succeeded.get(cronjob, "")
+        if cronjob and _created(job) >= newest:
             latest[cronjob] = job
+    standalone = [job for job in items if _owner_name(job, "CronJob") is None]
     expected = recreate_update_jobs(keycloaks)
     counted = (*standalone, *latest.values())
     return sorted(metadata_name(job) for job in counted if _has_failed(job) and metadata_name(job) not in expected)
+
+
+def _created(item: Item) -> str:
+    return str(section(item, "metadata").get("creationTimestamp", ""))
 
 
 def is_keycloak_setup(job: Item) -> bool:

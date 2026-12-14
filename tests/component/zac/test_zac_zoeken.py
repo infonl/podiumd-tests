@@ -213,9 +213,10 @@ def test_werkvoorraad_shows_the_indicatie_of_the_zaak(
     Then ZAC answers each list
 """)
 def test_werklijsten_work_with_many_zaaktypen(
-    podiumd_env: Environment, urls: dict[str, str], registry: ResourceRegistry
+    podiumd_env: Environment, urls: dict[str, str], registry: ResourceRegistry, need_bootstrap: Callable[..., None]
 ) -> None:
     """ZAC sends its Solr query with every zaaktype of the user by POST (SearchService.search), not in a URL."""
+    need_bootstrap("keycloak-user-admin")
     group = make_other_domain_group(podiumd_env, registry, "raadpleger", zaaktypen=MANY_ZAAKTYPEN)
     user = zac_session(podiumd_env, *make_group_member(podiumd_env, registry, group))
     for flags in ({"alleenOpenstaandeZaken": True}, {"alleenMijnZaken": True}, {"alleenAfgeslotenZaken": True}):
