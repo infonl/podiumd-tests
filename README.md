@@ -72,8 +72,8 @@ sources and the check-env fix.
 `allowed_tiers` in the profile limits the tiers. `run` runs `doctor` first unless `--skip-doctor`. A failed check
 stops the run, except a URL check of a component other than Keycloak: the tests that require that component skip with
 doctor's reason, its `test_root_answers` fails, and the run exits non-zero. Every tier except
-`smoke` needs `bootstrap`. `core`, `full` and `chaos` run on pytest-xdist workers (half the CPUs, at most 8; profile
-setting `pytest_workers`).
+`smoke` needs `bootstrap`. `smoke`, `core`, `full`, `chaos` and `check-env` run on pytest-xdist workers (half the
+CPUs, at most 8, and at least 4 for the read-only `smoke` and `check-env`; profile setting `pytest_workers`).
 
 | Tier | Runs |
 |---|---|

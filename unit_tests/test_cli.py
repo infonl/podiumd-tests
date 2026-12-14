@@ -83,7 +83,8 @@ def test_run_keeps_screenshots_of_failed_browser_tests_but_no_traces(tmp_path, p
         ("full", {}, "8"),
         ("full", {"pytest_workers": "2"}, "2"),
         ("full", {"pytest_workers": "1"}, None),
-        ("smoke", {}, None),
+        ("smoke", {}, "8"),
+        ("smoke", {"pytest_workers": "1"}, None),
     ],
 )
 def test_parallel_tiers_run_on_xdist_workers(tmp_path, profile_factory, monkeypatch, tier, settings, workers):
@@ -96,11 +97,12 @@ def test_parallel_tiers_run_on_xdist_workers(tmp_path, profile_factory, monkeypa
     assert found == workers
 
 
-def test_check_env_selects_the_marked_tests_serially_on_any_profile(tmp_path, profile_factory):
+def test_check_env_selects_the_marked_tests_on_any_profile(tmp_path, profile_factory, monkeypatch):
+    monkeypatch.setattr(os, "cpu_count", lambda: 2)
     args = argparse.Namespace(keep_data=False, envs_dir="envs", pytest_args=[])
     selection = cli.pytest_selection(profile_factory(), CHECK_ENV, "2610071230a3f1", tmp_path / "j.xml", args)
     assert selection[selection.index("-m") + 1] == "check_env and not destructive"
-    assert "-n" not in selection
+    assert selection[selection.index("-n") + 1] == "4"  # a read-only tier, also on a 2-CPU pipeline agent
     assert CHECK_ENV not in TIERS  # no profile's allowed_tiers names it
 
 
