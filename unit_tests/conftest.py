@@ -67,6 +67,12 @@ def bootstrap_record(monkeypatch):
     return stub
 
 
+@pytest.fixture(autouse=True)
+def browser_starts(monkeypatch):
+    """Doctor finds a browser that starts, unless a test sets another answer."""
+    monkeypatch.setattr("podiumd_tests.doctor.start_problem", lambda _env: "")
+
+
 def make_profile(**overrides):
     raw = {
         "estate": "podiumd-infra",

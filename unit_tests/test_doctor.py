@@ -437,6 +437,13 @@ def test_a_run_goes_on_past_failed_url_checks_of_components_other_than_keycloak(
 FREE = doctor.Check("lock", "ok", "free")
 
 
+def test_a_writing_tier_fails_on_a_browser_that_does_not_start(monkeypatch, env_factory):
+    monkeypatch.setattr(doctor, "start_problem", lambda _env: "libatk-1.0.so.0: cannot open shared object file")
+    found = doctor.for_writing_tier(env_factory(), [doctor.Check("lock", "ok", "free")], ())
+    assert statuses(found) == {"lock": "ok", "browser start": "fail", "bootstrap": "skip"}
+    assert "playwright install-deps chromium" in found[1].hint
+
+
 @pytest.mark.parametrize(
     ("checks", "actions", "expected"),
     [

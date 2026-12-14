@@ -30,6 +30,7 @@ from podiumd_tests.bootstrap import runner
 from podiumd_tests.bootstrap.names import ZAC_BASE_ROLES
 from podiumd_tests.bootstrap.steps import ADMIN
 from podiumd_tests.bootstrap.steps import ZAC_ROLE_USERS
+from podiumd_tests.browser import start_problem
 from podiumd_tests.cilium import CILIUM
 from podiumd_tests.cilium import HUBBLE
 from podiumd_tests.cilium import agent_pods
@@ -75,6 +76,8 @@ BOOTSTRAP = "bootstrap"
 NEEDED_BY_EVERY_RUN = "keycloak"
 SYMBOLS: dict[Status, str] = {"ok": "✔", "warn": "!", "fail": "✘", "skip": "-"}
 BROWSER_INSTALL = (sys.executable, "-m", "playwright", "install", "chromium")
+# Needs root: the system libraries of Chromium.
+BROWSER_LIBRARIES = "playwright install-deps chromium"
 INSTALL_LOCATION = re.compile(r"Install location:\s+(\S+)")
 
 
@@ -420,12 +423,17 @@ def run_checks(
 def for_writing_tier(env: Environment, checks: list[Check], steps: Sequence[runner.Step]) -> list[Check]:
     """Return the checks as a run that changes the environment needs them.
 
-    A lock that is not free fails. Check "bootstrap" fails where no step is in place; with some missing it warns:
-    the tests that need them skip.
+    A lock that is not free fails, and so does a browser that does not start: bootstrap's checks and the UI tests
+    need it. Check "bootstrap" fails where no step is in place; with some missing it warns: the tests that need them
+    skip.
     """
     strict = [
         replace(check, status="fail") if check.name == LOCK and check.status == "warn" else check for check in checks
     ]
+    problem = "" if has_failure(strict) else start_problem(env)
+    if problem:
+        hint = f"install Chromium's system libraries: `{BROWSER_LIBRARIES}`"
+        strict.append(Check("browser start", "fail", problem, hint))
     if has_failure(strict):
         return [*strict, Check(BOOTSTRAP, "skip", "after the failed checks")]
     actions = {outcome.step: outcome.action for outcome in runner.check(env, steps)}

@@ -116,6 +116,16 @@ def headless_page(env: Environment) -> Generator[Page]:
             browser.close()
 
 
+def start_problem(env: Environment) -> str:
+    """Why headless Chromium does not start here (the decisive line of Playwright's error); "" when it starts."""
+    try:
+        with headless_page(env):
+            return ""
+    except PlaywrightError as exc:
+        lines = [line.strip() for line in str(exc).splitlines() if line.strip()]
+        return next((line for line in lines if "error while loading shared libraries" in line), lines[0])
+
+
 def keycloak_login(page: Page, username: str, password: str) -> None:
     """Fill and submit the Keycloak login form the page shows."""
 

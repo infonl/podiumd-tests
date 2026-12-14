@@ -274,3 +274,18 @@ def test_cancel_login_sends_the_cancel_error_and_state_to_the_redirect_uri(fake_
     assert page.actions == [
         ("goto", f"{APP}/callback/?error=access_denied&error_description=The+user+cancelled&state=s1"),
     ]
+
+
+def test_start_problem_names_the_missing_library(monkeypatch, env_factory):
+    message = (
+        "BrowserType.launch: Target page, context or browser has been closed\n"
+        "  - chrome-headless-shell: error while loading shared libraries: libatk-1.0.so.0: cannot open\n"
+    )
+
+    def refuse(_env):
+        raise PlaywrightError(message)
+
+    monkeypatch.setattr(browser, "headless_page", refuse)
+    assert browser.start_problem(env_factory()).endswith("libatk-1.0.so.0: cannot open")
+    monkeypatch.setattr(browser, "headless_page", lambda _env: nullcontext())
+    assert not browser.start_problem(env_factory())
