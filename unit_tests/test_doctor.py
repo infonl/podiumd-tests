@@ -431,3 +431,27 @@ def test_a_run_goes_on_past_failed_url_checks_of_components_other_than_keycloak(
     checks = [doctor.Check("url openzaak", "ok"), *(doctor.Check(name, "fail", "why") for name in failed)]
     assert doctor.unreachable_components(checks) == dict.fromkeys(unreachable, "not reachable: why")
     assert doctor.is_run_blocked(checks) is stops
+
+
+FREE = doctor.Check("lock", "ok", "free")
+
+
+@pytest.mark.parametrize(
+    ("checks", "actions", "expected"),
+    [
+        ([doctor.Check("lock", "warn", "held by kees")], [], {"lock": "fail", "bootstrap": "skip"}),
+        ([FREE], ["missing", "skipped"], {"lock": "ok", "bootstrap": "fail"}),
+        ([FREE], ["present", "missing"], {"lock": "ok", "bootstrap": "warn"}),
+        ([FREE], ["present", "skipped"], {"lock": "ok", "bootstrap": "ok"}),
+    ],
+    ids=["lock held", "never bootstrapped", "steps missing", "in place"],
+)
+def test_a_writing_tier_needs_a_free_lock_and_a_bootstrapped_environment(
+    monkeypatch, env_factory, checks, actions, expected
+):
+    outcomes = [Outcome(f"step-{number}", action) for number, action in enumerate(actions)]
+    monkeypatch.setattr(runner, "check", lambda _env, _steps: outcomes)
+    found = doctor.for_writing_tier(env_factory(), checks, ())
+    assert statuses(found) == expected
+    bootstrap = found[-1]
+    assert (bootstrap.status in {"fail", "warn"}) == (bootstrap.hint == "run `podiumd-tests bootstrap --env test-env`")
