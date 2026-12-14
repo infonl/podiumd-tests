@@ -24,6 +24,8 @@ IUfsG20CIDu6CO68jBx+XMhJxs9GjQJoaF+TU9ZAjyNyeTCPimHj
 """
 FINGERPRINT = "9e3788b6a507eb8b4bdb5466c92899583831bb26"
 KEY = "-----BEGIN PRIVATE KEY-----\nnot-a-key\n-----END PRIVATE KEY-----\n"
+# RFC2253: OpenSSL 3.0 prints "CN = name" by default, later versions "CN=name".
+NAMES = ("openssl", "x509", "-noout", "-issuer", "-subject", "-nameopt", "RFC2253")
 
 
 def test_split_separates_the_certificate_from_the_key():
@@ -76,7 +78,7 @@ def _identity(directory):
 
 def test_make_identity_signs_a_certificate_with_the_client_ca(tmp_path):
     certificate, key = inway.split(_identity(tmp_path))
-    issuer = run_checked(run_process, ["openssl", "x509", "-noout", "-issuer", "-subject"], 30, stdin=certificate)
+    issuer = run_checked(run_process, NAMES, 30, stdin=certificate)
     assert "CN=unit-ca" in issuer
     assert "CN=partner-x" in issuer
     assert key.startswith("-----BEGIN PRIVATE KEY-----")
@@ -85,7 +87,7 @@ def test_make_identity_signs_a_certificate_with_the_client_ca(tmp_path):
 
 def test_make_identity_without_a_client_ca_is_self_signed(tmp_path):
     certificate, _ = inway.split(inway.make_identity(run_process, None, tmp_path, "partner-a"))
-    names = run_checked(run_process, ["openssl", "x509", "-noout", "-issuer", "-subject"], 30, stdin=certificate)
+    names = run_checked(run_process, NAMES, 30, stdin=certificate)
     assert names.count("CN=partner-a") == 2
 
 
