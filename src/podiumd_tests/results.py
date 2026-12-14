@@ -86,6 +86,7 @@ GREEN, ORANGE, RED = "green", "orange", "red"
 # junit: the type of a skipped element of a known defect that showed, and the start of its message (annotate_junit).
 XFAIL = "pytest.xfail"
 KNOWN_DEFECT = "known defect: "
+type HelmReleases = list[dict[str, object]]
 # Any run tag in a text; legacy run ids were six hex characters. ptest-bootstrap-* is no run tag.
 RUN_TAG = re.compile(rf"\b{TAG_PREFIX}(\d{{10}}[0-9a-f]{{4}}|[0-9a-f]{{6}})(?![0-9a-z])")
 
@@ -183,6 +184,11 @@ class RunInfo:  # pylint: disable=too-many-instance-attributes  # mirrors run.js
     counts: Counts = field(default_factory=Counts)
     # GREEN, ORANGE or RED (outcome).
     outcome: str = ""
+    # Why the outcome is RED although the tests passed; "" otherwise.
+    reason: str = ""
+    # workloads.helm_releases at the "start" and the "end" of the run.
+    helm: dict[str, HelmReleases] = field(default_factory=dict[str, HelmReleases])
+    helm_changed_during_run: bool = False
 
 
 def outcome(*, is_failed: bool, has_findings: bool) -> str:
@@ -410,7 +416,7 @@ def summary_markdown(info: RunInfo, details: Details) -> str:
         "",
         f"- Started: {info.started}",
         f"- Finished: {info.finished}",
-        f"- Outcome: {info.outcome}",
+        f"- Outcome: {info.outcome}{f' ({info.reason})' if info.reason else ''}",
         f"- Exit code: {info.exit_code}",
         f"- Chart version: {info.chart_version or 'unknown'}",
         *([f"- Deployed build: {build}"] if info.build else []),

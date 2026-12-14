@@ -77,6 +77,8 @@ EXIT_NOT_ALLOWED = 3
 EXIT_BUSY = 4
 # With --exit-5-on-findings: the run's outcome is results.ORANGE.
 EXIT_FINDINGS = 5
+# RunInfo.reason of a run during which a Helm release changed: its tests saw two builds.
+DEPLOY_DURING_RUN = "deploy during the run"
 # estate-profile check and report: a profile needs an action, or a fact to decide.
 EXIT_ACTION_NEEDED = 1
 # estate-profile apply and restore, a contract with podiumd-infra's Release Gate workflow: 2 is EXIT_CONFIG.
@@ -561,21 +563,28 @@ def _run_tier(args: argparse.Namespace) -> int:
         checks = _doctor_checks(env, args, infra=not tiers.TIERS[args.tier].read_only)
     if doctor.is_run_blocked(checks):
         return EXIT_CONFIG
-    unreachable = doctor.unreachable_components(checks)
     info, _, _ = _pytest_run(env, args, args.tier, checks)
-    code = _exit_code(info.exit_code)
-    # A tier without the reachability test (perf, chaos) has no failed test for an unreachable component.
-    return _graded(args, EXIT_TESTS_FAILED if unreachable and code == EXIT_OK else code, info.outcome)
+    return _graded(args, _exit_code(info.exit_code), info)
 
 
-def _graded(args: argparse.Namespace, code: int, outcome: str) -> int:
-    """Return the run's exit code: EXIT_FINDINGS for an orange run with --exit-5-on-findings, else code."""
-    return EXIT_FINDINGS if args.exit_5_on_findings and outcome == results.ORANGE else code
+def _graded(args: argparse.Namespace, code: int, info: results.RunInfo) -> int:
+    """Return the run's exit code: code, or what the outcome of a run whose tests passed asks for.
+
+    Red (an unreachable component in a tier without the reachability test, a deploy during the run) is
+    EXIT_TESTS_FAILED; orange with --exit-5-on-findings is EXIT_FINDINGS.
+    """
+    if info.reason:
+        print(f"{info.env} {info.tier}: {info.reason}", file=sys.stderr)
+    if info.outcome == results.RED and code == EXIT_OK:
+        return EXIT_TESTS_FAILED
+    return EXIT_FINDINGS if args.exit_5_on_findings and info.outcome == results.ORANGE else code
 
 
 def _outcome(env: Environment, checks: list[doctor.Check], info: results.RunInfo, details: results.Details) -> str:
     """Return the outcome of a finished run: check-env by its findings, a tier by its exit code."""
     code = _exit_code(info.exit_code)
+    if info.reason:
+        return results.RED
     if info.tier != tiers.CHECK_ENV:
         is_failed = code != EXIT_OK or bool(doctor.unreachable_components(checks))
         return results.outcome(is_failed=is_failed, has_findings=bool(details.xfailed))
@@ -624,6 +633,7 @@ def _pytest_run(
     info.selection = [*skips, *pytest_selection(profile, tier_name, info.run_id, junit, args)]
     # Policy drops are recorded by the tests that expect them (tests/component/platform/test_network_policy.py).
     before = _cluster_state(env)
+    info.helm["start"] = workloads.helm_releases(env)
     lower_priority()
     with (
         group(f"pytest {tier_name}"),
@@ -631,6 +641,9 @@ def _pytest_run(
     ):
         info.exit_code = int(pytest.main(info.selection))
     info.finished = results.now_iso()
+    info.helm["end"] = workloads.helm_releases(env)
+    info.helm_changed_during_run = info.helm["start"] != info.helm["end"]
+    info.reason = DEPLOY_DURING_RUN if info.helm_changed_during_run else ""
     details = results.Details()
     # pytest writes the failure texts as they are; mask secrets as write_run does.
     env.credentials.register_all()
@@ -664,7 +677,7 @@ def cmd_check_env(args: argparse.Namespace) -> int:
     text = env.redactor.redact(check_env.report(env.profile.name, found, details))
     results.LocalDirSink(Path(args.results_dir)).write_text(f"{directory}/findings.md", text)
     print(text, end="")
-    return _graded(args, EXIT_TESTS_FAILED if found else EXIT_OK, info.outcome)
+    return _graded(args, EXIT_TESTS_FAILED if found else EXIT_OK, info)
 
 
 def cmd_release_criteria(args: argparse.Namespace) -> int:
