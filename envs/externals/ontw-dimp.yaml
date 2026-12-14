@@ -11,6 +11,8 @@ kube:
 # Every component's URL comes from the cluster's Ingresses and HTTPRoutes.
 urls: {}
 settings:
+  # Known issues of the environment's own content: its Open Inwoner theme and its forms' objecttypes (user, 2026-12-14).
+  environment_issues: open-inwoner-13, open-formulieren-11
   # No mock server on the externals environments for now (user, 2026-12-14); the tests that need it skip.
   mock_server: "false"
   # Azure Policy admits only images from acrprodmgmt; its Python mirror (ExternalsPodiumD pipelines/images.yml).

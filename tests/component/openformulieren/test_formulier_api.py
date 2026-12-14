@@ -17,6 +17,8 @@ import pytest
 from podiumd_tests.basisregistraties import BAG_DAM_ADRES
 from podiumd_tests.bootstrap.names import TEST_FORM
 from podiumd_tests.bootstrap.steps import OF_BAG
+from podiumd_tests.defects import expect_environment_issue
+from podiumd_tests.defects import symptom
 from podiumd_tests.django_snippets import run_snippet
 from podiumd_tests.json_data import entries
 from podiumd_tests.openformulieren import forget_submission
@@ -43,6 +45,10 @@ def fixture_form(http: requests.Session, urls: dict[str, str], need_bootstrap: C
     """The test form as the form's JavaScript SDK reads it, anonymously."""
     need_bootstrap("openformulieren-form")
     return expect_status(http.get(f"{urls['openformulieren']}/api/v2/forms/{TEST_FORM}"), HTTPStatus.OK).json()
+
+
+# Registration fields that point at the Objecttypen API's content.
+OBJECTTYPE_FIELDS = {"objecttype", "objecttype_version"}
 
 
 @pytest.mark.core
@@ -168,18 +174,27 @@ def test_upload_of_a_false_file_is_refused(
     Then every group reads them without an error
     And every active form that registers in the Objects API finds its objecttype and types in the live APIs
 """)
-def test_objects_api_groups_and_registrations_work(podiumd_env: Environment) -> None:
+def test_objects_api_groups_and_registrations_work(podiumd_env: Environment, request: pytest.FixtureRequest) -> None:
     """Every Objects API group reads with its own Services; every active form's Objects API registration validates."""
     found = cast(
         "dict[str, list[dict[str, object]]]",
         run_snippet(podiumd_env.kube, podiumd_env.deployment_for("openformulieren"), "openformulieren_objects_api", {}),
     )
     assert found["groups"], "no Objects API group in Open Formulieren"
+    invalid = [b for b in found["backends"] if b["errors"]]
+    # A form that names an objecttype or version the environment's Objecttypen API lacks: the environment's content.
+    unknown_types = [b for b in invalid if set(cast("dict[str, object]", b["errors"])) <= OBJECTTYPE_FIELDS]
     failing = [
         *(f"group {g['group']}: {g['errors']}" for g in found["groups"] if g["errors"]),
-        *(f"form {b['form']}/{b['backend']}: {b['errors']}" for b in found["backends"] if b["errors"]),
+        *(f"form {b['form']}/{b['backend']}: {b['errors']}" for b in invalid if b not in unknown_types),
     ]
     assert failing == []
+    if unknown_types:
+        expect_environment_issue(
+            request, podiumd_env, "open-formulieren-11", "forms of the environment name an objecttype it does not have"
+        )
+    with symptom():
+        assert unknown_types == [], "; ".join(f"form {b['form']}/{b['backend']}: {b['errors']}" for b in unknown_types)
 
 
 @pytest.mark.tc("INT-003")
