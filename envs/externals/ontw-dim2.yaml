@@ -13,6 +13,7 @@ urls: {}
 settings:
   # No mock server on the externals environments for now (user, 2026-12-14); the tests that need it skip.
   mock_server: "false"
+  deployed_build: podiumd/podiumd-deployed-build
 secrets:
   # The realm-scoped podiumd admin the chart creates; needed to make the test users.
   keycloak_admin_username:

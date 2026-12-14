@@ -13,6 +13,7 @@ urls: {}
 settings:
   # No mock server on the externals environments for now (user, 2026-12-14); the tests that need it skip.
   mock_server: "false"
+  deployed_build: podiumd/podiumd-deployed-build
 secrets:
   # keycloak-operator's master admin, as on podiumd-infra (checked on test-dimp 2026-10-23).
   keycloak_admin_username:
