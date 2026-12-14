@@ -185,8 +185,13 @@ def cmd_lock(args: argparse.Namespace) -> int:
 
 def cmd_doctor(args: argparse.Namespace) -> int:
     """Run the preflight checks and print them."""
-    env = _environment(_load(args))
+    profile = _load(args)
+    if args.tier and not _is_allowed(profile, args.tier):
+        return EXIT_NOT_ALLOWED
+    env = _environment(profile)
     checks = doctor.run_checks(env, infra=True)
+    if args.tier and not tiers.TIERS[args.tier].read_only:
+        checks = doctor.for_writing_tier(env, checks, STEPS)
     print(doctor.checklist(checks))
     if args.json:
         report = json.dumps([asdict(check) for check in checks], indent=2)
@@ -550,11 +555,18 @@ def cmd_run(args: argparse.Namespace) -> int:
     return smoke if code == EXIT_OK else code
 
 
+def _is_allowed(profile: config.Profile, tier: str) -> bool:
+    """Whether the profile allows the tier; prints the refusal when not."""
+    if tier in profile.allowed_tiers:
+        return True
+    allowed = ", ".join(profile.allowed_tiers)
+    print(f"tier {tier!r} is not allowed for {profile.name} (allowed: {allowed})", file=sys.stderr)
+    return False
+
+
 def _run_tier(args: argparse.Namespace) -> int:
     profile = _load(args)
-    if args.tier not in profile.allowed_tiers:
-        allowed = ", ".join(profile.allowed_tiers)
-        print(f"tier {args.tier!r} is not allowed for {profile.name} (allowed: {allowed})", file=sys.stderr)
+    if not _is_allowed(profile, args.tier):
         return EXIT_NOT_ALLOWED
     env = _environment(profile)
     with group("doctor"):
@@ -737,6 +749,11 @@ def _add_doctor_command(add_parser: _AddParser) -> None:
     """Add the doctor subcommand."""
     doc = _env_command(add_parser, "doctor", "preflight checks for an environment")
     doc.add_argument("--json", help="also write the checks to this JSON file")
+    doc.add_argument(
+        "--tier",
+        choices=sorted(tiers.TIERS),
+        help="also check that this tier can start: allowed, and for a writing tier lock free and bootstrap in place",
+    )
     doc.set_defaults(func=cmd_doctor)
 
 

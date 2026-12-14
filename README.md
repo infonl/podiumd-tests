@@ -48,7 +48,7 @@ failed doctor check, workloads not ready, unhealthy pods, failed Jobs).
 | Command | Question | Writes |
 |---|---|---|
 | `env list`, `show`, `init`, `routes` | Profiles; `init` drafts one from the cluster; `routes` prints the VPN routes | no |
-| `doctor` | Can podiumd-tests run here: kube access, URLs, secrets, test users? | no |
+| `doctor` | Can podiumd-tests run here: kube access, URLs, secrets, test users? With `--tier`: can that tier start (allowed; for a writing tier the lock free and bootstrap in place)? | no |
 | `check-env` | Is the environment healthy and set up right? | no |
 | `standards` | Does each workload meet the hosting standards? | no |
 | `release-criteria RUN…` | Do a candidate's runs meet the Mastertestplan criteria? | no |

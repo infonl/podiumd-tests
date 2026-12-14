@@ -235,6 +235,14 @@ def test_env_init_falls_back_to_configured_hosts_and_writes_minikube_profiles_at
     assert written["urls"] == {"zac": "http://zac.mk.local"}
 
 
+def test_doctor_for_a_writing_tier_refuses_a_tier_the_profile_lacks_and_fails_on_a_held_lock(envs, offline, capsys):
+    assert cli.main([*envs("smoke"), "doctor", "--env", "e", "--tier", "full"]) == cli.EXIT_NOT_ALLOWED
+    assert "tier 'full' is not allowed for e" in capsys.readouterr().err
+    offline.checks = [Check("lock", "warn", "held by kees")]
+    assert cli.main([*envs(), "doctor", "--env", "e", "--tier", "full"]) == cli.EXIT_CONFIG
+    assert cli.main([*envs(), "doctor", "--env", "e", "--tier", "smoke"]) == cli.EXIT_OK
+
+
 def test_doctor_writes_the_checks_as_json_and_fails_on_a_failed_check(envs, offline, tmp_path, capsys):
     offline.checks = [Check("kubectl", "ok"), Check("cluster", "fail", "no access", "az login")]
     target = tmp_path / "checks.json"
