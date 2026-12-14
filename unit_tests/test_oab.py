@@ -236,3 +236,16 @@ def test_waiting_period_is_7_days_unless_the_profile_sets_it(profile_factory):
     none = SimpleNamespace(profile=profile_factory(settings={"oab_waiting_period_days": "0"}))
     assert (oab.waiting_period_days(default), oab.waiting_period_days(none)) == (7, 0)  # pyright: ignore[reportArgumentType]
     assert oab.due_date(1) == (date.today() + timedelta(days=1)).isoformat()  # noqa: DTZ011  # as due_date
+
+
+@pytest.mark.parametrize(
+    ("versions", "skips"),
+    [({"openarchiefbeheer": (2, 1, 2)}, True), ({"openarchiefbeheer": (2, 2, 0)}, False), ({}, False)],
+)
+def test_resultaattype_cases_skip_below_2_2_0_only(monkeypatch, versions, skips):
+    monkeypatch.setattr(oab, "component_versions", lambda _env, _names: versions)
+    if skips:
+        with pytest.raises(pytest.skip.Exception, match="#1118"):
+            oab.skip_without_resultaattype(None)  # pyright: ignore[reportArgumentType]
+    else:
+        oab.skip_without_resultaattype(None)  # pyright: ignore[reportArgumentType]

@@ -38,6 +38,7 @@ from podiumd_tests.oab import new_list
 from podiumd_tests.oab import other_selectielijstklasse
 from podiumd_tests.oab import process_review_response
 from podiumd_tests.oab import review
+from podiumd_tests.oab import skip_without_resultaattype
 from podiumd_tests.oab import ui_login
 from podiumd_tests.oab import user_pk
 from podiumd_tests.responses import REFUSED
@@ -381,6 +382,7 @@ def test_record_manager_takes_the_proposals_over(  # fixtures and parameters
     if change == "bewaartermijn":
         proposed, stays = [closed_zaak(), closed_zaak()], closed_zaak()
     else:
+        skip_without_resultaattype(podiumd_env)
         archief: ZaaktypeParts = request.getfixturevalue("archief_parts")
         stays = closed_zaak(of=archief)
         resultaattype = archief.resultaattypen[-1]

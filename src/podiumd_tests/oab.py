@@ -12,6 +12,8 @@ from datetime import timedelta
 from http import HTTPStatus
 from typing import TYPE_CHECKING
 
+import pytest
+
 from playwright.sync_api import expect
 
 from podiumd_tests.bootstrap.names import PREFIX
@@ -26,12 +28,12 @@ from podiumd_tests.seed.openzaak import ZAKEN
 from podiumd_tests.seed.openzaak import delete_zaak
 from podiumd_tests.seed.openzaak import zaak_maker
 from podiumd_tests.wait import wait_until
+from podiumd_tests.workloads import component_versions
 from podiumd_tests.workloads import expect_defect
 
 if TYPE_CHECKING:
     from collections.abc import Callable
 
-    import pytest
     import requests
 
     from playwright.sync_api import Page
@@ -299,6 +301,17 @@ def new_list(
     if ready:
         mark_ready(oab, api, lijst)
     return lijst
+
+
+# A review response takes a resultaattype with a new selectielijstklasse from this version on (changelog #1118).
+RESULTAATTYPE_FROM = (2, 2, 0)
+
+
+def skip_without_resultaattype(env: Environment) -> None:
+    """Skip the test where the deployed Open Archiefbeheer takes no resultaattype in a review response."""
+    version = component_versions(env, ["openarchiefbeheer"]).get("openarchiefbeheer", RESULTAATTYPE_FROM)
+    if version < RESULTAATTYPE_FROM:
+        pytest.skip("Open Archiefbeheer before 2.2.0 takes no resultaattype with a new selectielijstklasse (#1118)")
 
 
 def other_selectielijstklasse(session: requests.Session, api: str, zaak: str, current: str) -> str:
