@@ -106,14 +106,27 @@ def delivery_statuses(
     return cast("list[int | None]", found)
 
 
+def _sent_to(listed: Sequence[JsonObject], callback_path: str) -> list[JsonObject]:
+    return [abonnement for abonnement in listed if str(abonnement.get("callbackUrl", "")).endswith(callback_path)]
+
+
 def subscribed_kanalen(listed: Sequence[JsonObject], callback_path: str) -> set[str]:
     """Return the kanalen of the listed abonnementen whose callback URL ends with callback_path."""
     return {
         str(kanaal.get("naam"))
-        for abonnement in listed
-        if str(abonnement.get("callbackUrl", "")).endswith(callback_path)
+        for abonnement in _sent_to(listed, callback_path)
         for kanaal in entries(abonnement.get("kanalen"))
     }
+
+
+def is_sent_cloudevents(listed: Sequence[JsonObject], callback_path: str, event_type: str) -> bool:
+    """Whether a listed abonnement sends CloudEvents of event_type to a callback URL ending with callback_path."""
+    return any(
+        str(event_filter.get("typeSubstring")) in event_type
+        for abonnement in _sent_to(listed, callback_path)
+        if abonnement.get("sendCloudevents")
+        for event_filter in entries(abonnement.get("cloudeventFilters"))
+    )
 
 
 def delete_abonnement(opennotificaties: ApiClient, url: str) -> None:

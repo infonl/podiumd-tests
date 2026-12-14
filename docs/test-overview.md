@@ -11,22 +11,22 @@ component and integration, without and with the destructive tests; the test suit
 
 | Tier | Tests | Scenarios | Expected failures |
 | --- | --- | --- | --- |
-| smoke | 272 | 49 | 11 |
+| smoke | 273 | 50 | 11 |
 | component | 1223 | 678 | 115 |
 | integration | 324 | 175 | 59 |
 | perf | 80 | 9 | 0 |
-| **full tier** | **1692** | **831** | **142** |
+| **full tier** | **1693** | **832** | **142** |
 | **chaos tier** | **127** | **71** | **43** |
-| **test suite** | **1899** | **911** | **185** |
+| **test suite** | **1900** | **912** | **185** |
 
-Unit tests (`unit_tests/`, functions): 1309. Perf endpoints (`perf/runs.py`): 32.
+Unit tests (`unit_tests/`, functions): 1310. Perf endpoints (`perf/runs.py`): 32.
 
 ## Per area
 
 | Tier | Area | Tests | Scenarios |
 | --- | --- | --- | --- |
 | smoke | api_health | 48 | 6 |
-| smoke | berichtenbox_setup | 2 | 2 |
+| smoke | berichtenbox_setup | 3 | 3 |
 | smoke | cilium | 2 | 2 |
 | smoke | cluster | 11 | 11 |
 | smoke | frankgateway | 10 | 3 |
@@ -128,7 +128,7 @@ The origin of each test's first source marker (`sources.ORIGINS`).
 | external | 241 |
 | hosting | 40 |
 | podiumd-tests | 500 |
-| upstream | 341 |
+| upstream | 342 |
 
 ## Expected failures per known issue
 
