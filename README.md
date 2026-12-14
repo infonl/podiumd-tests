@@ -41,7 +41,14 @@ outcome is orange.
 
 Each run has one outcome, in `run.json` and `summary.md`: green (passed), orange (passed with known defects, or
 check-env findings that do not block) or red (failed; an unreachable component; a check-env finding that blocks: a
-failed doctor check, workloads not ready, unhealthy pods, failed Jobs).
+failed doctor check, workloads not ready, unhealthy pods, failed Jobs; a deploy during the run, exit 1).
+`run.json` lists the Helm releases of the environment's namespaces (`kube.namespace` and
+`kube.monitoring_namespace` of the profile) at the start and the end of the run, as `helm list` names them:
+`helm.start`, `helm.end` and `helm_changed_during_run`.
+
+`junit.xml` is written for a test viewer that shows no properties: the message of a known defect starts with
+"known defect: ", and each testcase's `system-out` gives the skip reason or known defect, then the scenario, the
+sources and the check-env fix.
 
 ## Which command answers what
 
