@@ -21,6 +21,7 @@ from podiumd_tests.basisregistraties import BAG_DAM_ZOEKTEKST
 from podiumd_tests.basisregistraties import EREBOS
 from podiumd_tests.basisregistraties import KVK_TEST_HOOFDVESTIGING
 from podiumd_tests.basisregistraties import KVK_TEST_NUMMER
+from podiumd_tests.bootstrap.steps import ADMIN
 from podiumd_tests.json_data import section
 from podiumd_tests.seed.zac_zaaktype import zac_as_admin
 from podiumd_tests.sources import regressietestscript
@@ -117,13 +118,15 @@ def _aanmaken(page: Page, zac_url: str, omschrijving: str) -> tuple[JsonObject, 
 
 
 def _stored(zac: requests.Session, zac_url: str, zaak: JsonObject, initiator_keys: Iterable[str]) -> JsonObject:
-    """The zaak's omschrijving, toelichting, communicatiekanaal, groep, initiator and BAG objects, as ZAC reads them."""
+    """The zaak's omschrijving, toelichting, communicatiekanaal, groep, behandelaar, initiator and BAG objects, as ZAC
+    reads them."""
     stored = read_zaak(zac, zac_url, str(zaak["uuid"]))
     initiator = section(stored, "initiatorIdentificatie")
     linked = zaak_bag_objecten(zac, zac_url, zaak)
     return {
         **{field: stored.get(field) for field in ("omschrijving", "toelichting", "communicatiekanaal")},
         "groep": section(stored, "groep").get("id"),
+        "behandelaar": section(stored, "behandelaar").get("id"),
         "initiator": {key: initiator.get(key) for key in initiator_keys},
         "bagObjecten": [section(item, "zaakobject").get("identificatie") for item in linked],
     }
@@ -142,15 +145,22 @@ def _stored(zac: requests.Session, zac_url: str, zaak: JsonObject, initiator_key
 )
 @pytest.mark.source(regressietestscript("ZAC"), "Er moet een omschrijving ingevuld worden")
 @pytest.mark.source(regressietestscript("ZAC"), "De zaak wordt, na afronding (van het aanmaken van de zaak) geopend.")
+@pytest.mark.source(regressietestscript("ZAC"), "obv inrichting wordt de zaak aan een groep toegewezen")
+@pytest.mark.source(
+    regressietestscript("ZAC"),
+    "De zaak wordt, wanneer dit zo ingericht is aan een behandelaar toegewezen. Groep is verplicht; Behandelaar"
+    " (persoon) is optioneel",
+)
 @pytest.mark.parametrize("initiator", sorted(INITIATORS))
 @pytest.mark.scenario("""
-    Given a zaaktype with the BRP and KvK koppeling and a default groep, and a behandelaar logged in to ZAC in a browser
+    Given a zaaktype with the BRP and KvK koppeling, a default groep and the test admin as default behandelaar
+    And the test admin logged in to ZAC in a browser
     When the behandelaar fills in the zaak aanmaken screen: the zaaktype, a person from the BRP or a company from the KvK as initiator, an adres from the BAG, communicatiekanaal E-mail and a toelichting
     Then Aanmaken stays disabled until the behandelaar fills in an omschrijving
     When the behandelaar fills in the omschrijving and chooses Aanmaken
-    Then the screen sends the zaaktype's default groep, which the behandelaar left as it was
+    Then the screen sends the zaaktype's default groep and behandelaar, which the behandelaar left as they were
     And ZAC opens the new zaak with status Intake
-    And Open Zaak holds the zaak with the omschrijving, toelichting, communicatiekanaal, default groep, the initiator and the adres as BAG object
+    And Open Zaak holds the zaak with the omschrijving, toelichting, communicatiekanaal, default groep and behandelaar, the initiator and the adres as BAG object
 """)
 def test_zaak_aanmaken_screen_sends_what_the_behandelaar_chose(  # fixtures
     page: Page,
@@ -172,6 +182,7 @@ def test_zaak_aanmaken_screen_sends_what_the_behandelaar_chose(  # fixtures
     page.get_by_role("textbox", name="Toelichting").fill(toelichting)
     sent, answer = _aanmaken(page, zac_url, omschrijving)
     assert section(sent, "groep").get("id") == groep, sent.get("groep")
+    assert section(sent, "behandelaar").get("username") == ADMIN.username, sent.get("behandelaar")
     # A login after the zaaktype was made: ZAC reads the rights on a zaaktype from PABC at login.
     zac = zac_as_admin(podiumd_env)
     zaak = created_zaak(zac, zac_url, answer)
@@ -183,6 +194,7 @@ def test_zaak_aanmaken_screen_sends_what_the_behandelaar_chose(  # fixtures
         "toelichting": toelichting,
         "communicatiekanaal": "E-mail",
         "groep": groep,
+        "behandelaar": ADMIN.username,
         "initiator": identificatie,
         "bagObjecten": [BAG_DAM],
     }

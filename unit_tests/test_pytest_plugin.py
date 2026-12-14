@@ -599,3 +599,19 @@ def test_seeded(need_bootstrap):
             "*test_seeded: check_env test needs bootstrap (fixture need_bootstrap)",
         ]
     )
+
+
+def test_component_option_runs_only_the_tests_requiring_it(pytester):
+    (pytester.path / "envs").mkdir()
+    (pytester.path / "envs" / "x.yaml").write_text(
+        "estate: externals\nallowed_tiers: [smoke]\nkube: {context: c, namespace: podiumd}\nurls: {}\n",
+        encoding="utf-8",
+    )
+    pytester.makeconftest('pytest_plugins = ["podiumd_tests.pytest_plugin"]')
+    pytester.makepyfile(
+        "import pytest\n\n\n@pytest.mark.source('podiumd-tests', 'x')\n"
+        "def test_none():\n    pass\n\n\n@pytest.mark.source('podiumd-tests', 'x')\n"
+        "@pytest.mark.requires('omc')\ndef test_omc():\n    pass\n"
+    )
+    args = (*INNER_ARGS, "--podiumd-env=x", f"--podiumd-envs-dir={pytester.path / 'envs'}", "--collect-only", "-q")
+    pytester.runpytest_inprocess(*args, "--component=omc").stdout.fnmatch_lines(["*::test_omc", "*1 deselected*"])
