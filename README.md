@@ -77,8 +77,13 @@ Tests delete the data they create, pass or fail; its names carry the run tag, so
 podiumd-tests run --env <qa-env> --tier full                                  # whole tier
 podiumd-tests run --env <qa-env> --tier full -- tests/integration/test_sso.py # one file
 podiumd-tests run --env <qa-env> --tier full -- -k admin_logout               # tests by name
+podiumd-tests run --env <qa-env> --tier full -- --component omc              # every test that needs OMC
 podiumd-tests run --env minikube --tier perf -- --perf-ramp 2,4,8             # load ramp
 ```
+
+`--component` (repeatable) selects by the tests' `requires` markers, in every test directory: OMC's own tests in
+`tests/component/omc/` are 2 scenarios, the chains through OMC in `tests/integration/` and `tests/smoke/` many more.
+`docs/test-overview.md` counts them per component.
 
 ### check-env
 

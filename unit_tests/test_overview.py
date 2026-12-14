@@ -175,3 +175,11 @@ def test_render_flows_names_each_tier_of_a_parametrized_test(monkeypatch):
         requires=("openzaak", "omc"),
     )
     assert "| core, full |  |" in overview.render_flows([core, _flow_case()])
+
+
+def test_render_counts_each_component_in_every_tier():
+    text = overview.render([_case(requires=("omc",)), _flow_case()], unit_tests=0, perf_endpoints=0)
+    assert "| Component | component | integration | Tests | Scenarios |" in text
+    assert "| omc | 1 | 1 | 2 | 2 |" in text
+    assert "| openzaak | 0 | 1 | 1 | 1 |" in text
+    assert "\n| zac |" not in text
