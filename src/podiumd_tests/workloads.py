@@ -606,10 +606,47 @@ def _release_replicas(secret: Item, namespace: str) -> dict[str, int]:
     return found
 
 
+def _release(secret: Item) -> Item:
+    """Return the Helm release in this Secret."""
+    data = base64.b64decode(base64.b64decode(str(section(secret, "data").get("release", ""))))
+    return section({"release": json.loads(gzip.decompress(data))}, "release")
+
+
+def helm_releases(env: Environment) -> list[dict[str, object]]:
+    """Return namespace, name, revision, chart and status of each Helm release in the environment's namespaces.
+
+    Its newest revision, as `helm list` shows it, sorted by namespace and name; [] when unreadable.
+    """
+    rows: list[dict[str, object]] = []
+    try:
+        for namespace in env.namespaces:
+            kept = env.kube.get_json("secrets", "-l", "owner=helm,status!=superseded", namespace=namespace)
+            rows += [_release_row(namespace, _release(secret)) for secret in entries(kept.get("items"))]
+    except KubeError:
+        return []
+    # A failed revision keeps its status after a later one: the highest revision of a release is its row.
+    newest = {_release_key(row)[:2]: row for row in sorted(rows, key=_release_key)}
+    return list(newest.values())
+
+
+def _release_key(row: dict[str, object]) -> tuple[str, str, int]:
+    return str(row["namespace"]), str(row["name"]), _int(row["revision"])
+
+
+def _release_row(namespace: str, release: Item) -> dict[str, object]:
+    chart = section(section(release, "chart"), "metadata")
+    return {
+        "namespace": namespace,
+        "name": release.get("name"),
+        "revision": _int(release.get("version")),
+        "chart": f"{chart.get('name')}-{chart.get('version')}",
+        "status": section(release, "info").get("status"),
+    }
+
+
 def _release_docs(secret: Item, namespace: str) -> list[tuple[str, Item]]:
     """(namespace, object) of each object in the manifest of the Helm release in this Secret."""
-    data = base64.b64decode(base64.b64decode(str(section(secret, "data").get("release", ""))))
-    release = section({"release": json.loads(gzip.decompress(data))}, "release")
+    release = _release(secret)
     docs = entries(list(yaml.safe_load_all(str(release.get("manifest", "")))))
     default = str(release.get("namespace") or namespace)
     return [(str(section(doc, "metadata").get("namespace") or default), doc) for doc in docs]

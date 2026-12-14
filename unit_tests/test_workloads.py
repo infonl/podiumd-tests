@@ -25,6 +25,7 @@ from podiumd_tests.workloads import deployed_build
 from podiumd_tests.workloads import deployed_release
 from podiumd_tests.workloads import disruptions
 from podiumd_tests.workloads import failed_jobs
+from podiumd_tests.workloads import helm_releases
 from podiumd_tests.workloads import is_chart_older_than
 from podiumd_tests.workloads import is_scaled_to
 from podiumd_tests.workloads import operated
@@ -429,6 +430,31 @@ spec: {replicas: 1}
 kind: Service
 metadata: {name: openzaak}
 """
+
+
+def test_helm_releases_are_the_current_revisions_sorted_and_empty_when_unreadable(env_factory, fake_runner):
+    def secret(name: str, revision: int, status: str) -> dict[str, object]:
+        chart = {"metadata": {"name": name, "version": "1.2.3"}}
+        release = {"name": name, "version": revision, "chart": chart, "info": {"status": status}}
+        packed = base64.b64encode(gzip.compress(json.dumps(release).encode()))
+        return {"data": {"release": base64.b64encode(packed).decode()}}
+
+    items = [
+        secret("podiumd", 12, "failed"),
+        secret("podiumd", 9, "failed"),
+        secret("keycloak-operator", 3, "deployed"),
+    ]
+    fake_runner.answers["get secrets"] = (0, json.dumps({"items": items}))
+    env = env_factory()
+    found = helm_releases(env)
+    assert [(row["name"], row["revision"], row["chart"], row["status"]) for row in found][:2] == [
+        ("keycloak-operator", 3, "keycloak-operator-1.2.3", "deployed"),
+        ("podiumd", 12, "podiumd-1.2.3", "failed"),
+    ]
+    assert {row["namespace"] for row in found} == set(env.namespaces)
+    assert "owner=helm,status!=superseded" in fake_runner.calls[-1]
+    fake_runner.answers["get secrets"] = (1, "forbidden")
+    assert helm_releases(env) == []
 
 
 def test_release_object_finds_a_job_the_cluster_no_longer_has(env_factory, fake_runner):

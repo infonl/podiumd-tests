@@ -18,6 +18,7 @@ from podiumd_tests import doctor
 from podiumd_tests import estate_profile
 from podiumd_tests import estate_settings
 from podiumd_tests import lock
+from podiumd_tests import workloads
 from podiumd_tests.bootstrap.runner import Outcome
 from podiumd_tests.capabilities import CLUSTER
 from podiumd_tests.capabilities import Capabilities
@@ -429,6 +430,20 @@ def test_a_passed_run_with_a_known_defect_is_orange_and_exits_5_only_when_asked(
     run = json.loads(next(tmp_path.glob("*/*/run.json")).read_text(encoding="utf-8"))
     assert run["outcome"] == "orange"
     assert "- Outcome: orange" in next(tmp_path.glob("*/*/summary.md")).read_text(encoding="utf-8")
+
+
+@pytest.mark.usefixtures("offline")
+def test_a_deploy_during_the_run_makes_it_red_and_exit_1(envs, tmp_path, monkeypatch, capsys):
+    release = {"namespace": "podiumd", "name": "podiumd", "revision": 12, "chart": "podiumd-4.11.0"}
+    seen = iter([[release], [{**release, "revision": 13}]])
+    monkeypatch.setattr(workloads, "helm_releases", lambda _env: next(seen))
+    fake_pytest(monkeypatch, "<testsuites/>", pytest.ExitCode.OK)
+    assert cli.main([*envs(), "run", "--env", "e", "--results-dir", str(tmp_path)]) == cli.EXIT_TESTS_FAILED
+    run = json.loads(next(tmp_path.glob("*/*/run.json")).read_text(encoding="utf-8"))
+    assert (run["outcome"], run["reason"], run["helm_changed_during_run"]) == ("red", "deploy during the run", True)
+    assert [row["revision"] for row in (*run["helm"]["start"], *run["helm"]["end"])] == [12, 13]
+    assert "e smoke: deploy during the run" in capsys.readouterr().err
+    assert "- Outcome: red (deploy during the run)" in next(tmp_path.glob("*/*/summary.md")).read_text("utf-8")
 
 
 CHECK_ENV_JUNIT = (
