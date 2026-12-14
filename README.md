@@ -201,7 +201,8 @@ only below the fixed version. Each run records the chart version and image tags.
 Options can be set as `PODIUMD_TESTS_ENV`, `PODIUMD_TESTS_TIER`, ...; on GitHub Actions and Azure DevOps a run
 folds its log and publishes `summary.md`. Other repositories call `.github/workflows/run.yml` (see its header).
 The workflow `smoke-public` runs the smoke tier against an ExternalsPodiumD environment from a GitHub-hosted runner,
-without cluster access.
+without cluster access; its input `urls` is the JSON of `podiumd-tests env urls <env>`, run where the cluster is
+reachable. `PODIUMD_TESTS_URLS` names such a file for any run.
 
 ## Development
 

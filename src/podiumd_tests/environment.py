@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import tempfile
 
 from contextlib import ExitStack
@@ -22,6 +23,7 @@ from podiumd_tests.cilium import detect_network
 from podiumd_tests.components import COMPONENTS
 from podiumd_tests.components import DJANGO_APPS
 from podiumd_tests.components import deployed_components
+from podiumd_tests.config import load_urls
 from podiumd_tests.credentials import Redactor
 from podiumd_tests.credentials import SecretResolver
 from podiumd_tests.json_data import section
@@ -51,6 +53,10 @@ if TYPE_CHECKING:
 WORKLOAD_KINDS = ("deployments", "statefulsets")
 
 
+# A YAML or JSON file of component URLs, for a run without access to the cluster's routes.
+URLS_VARIABLE = "PODIUMD_TESTS_URLS"
+
+
 class Environment:
     """Profile plus the kubectl, credentials and HTTP access built from it."""
 
@@ -59,6 +65,7 @@ class Environment:
         self.kube: Kube = Kube(profile.kube.context, profile.kube.namespace, runner)
         self.redactor: Redactor = Redactor()
         self.credentials: SecretResolver = SecretResolver(profile, self.kube, self.redactor, environ)
+        self.environ: dict[str, str] = dict(os.environ if environ is None else environ)
         # URLs that add_detected_urls took from the cluster.
         self.detected_urls: dict[str, str] = {}
 
@@ -109,10 +116,16 @@ class Environment:
         return detect(self.profile, names, detect_network(self.kube))
 
     def add_detected_urls(self) -> None:
-        """Add the cluster's URL of each deployed component that the profile has no URL for.
+        """Add the URLs of the file PODIUMD_TESTS_URLS names, then the cluster's URL of each deployed component that
+        has none yet.
 
-        A component without a workload gets none: its configured host can be a chart placeholder (openbao.example.nl).
+        The file serves a runner without cluster access (`podiumd-tests env urls` writes it). A component without a
+        workload gets no cluster URL: its configured host can be a chart placeholder (openbao.example.nl).
         """
+        given = self.environ.get(URLS_VARIABLE)
+        if given:
+            self.profile = replace(self.profile, urls={**self.profile.urls, **load_urls(Path(given))})
+            self.__dict__.pop("capabilities", None)
         try:
             hosts = discovery.cluster_hosts(self.kube)
         except KubeError:

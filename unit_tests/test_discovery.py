@@ -2,7 +2,10 @@
 
 import json
 
+import pytest
+
 from podiumd_tests import discovery
+from podiumd_tests.config import ProfileError
 from podiumd_tests.kube import Kube
 
 
@@ -78,3 +81,23 @@ def test_detected_urls_leave_the_profile_alone_without_a_cluster(env_factory):
     env.add_detected_urls()
     assert env.detected_urls == {}
     assert env.profile.urls == urls
+
+
+def test_urls_of_the_given_file_come_before_the_cluster(env_factory, tmp_path):
+    given = tmp_path / "urls.json"
+    given.write_text('{"omc": "https://omc.public.test/", "openzaak": "https://oz.public.test"}', encoding="utf-8")
+    env = env_factory(environ={"PODIUMD_TESTS_URLS": str(given)})
+    env.add_detected_urls()
+    assert env.profile.urls["omc"] == "https://omc.public.test"
+    assert env.profile.urls["openzaak"] == "https://oz.public.test"
+    assert env.detected_urls == {}
+    assert "omc" in env.capabilities.present
+
+
+def test_a_given_file_with_an_unknown_component_is_refused(env_factory, tmp_path):
+    given = tmp_path / "urls.yaml"
+    given.write_text("wiki: https://wiki.test\n", encoding="utf-8")
+    with pytest.raises(ProfileError, match="unknown component 'wiki'"):
+        env_factory(environ={"PODIUMD_TESTS_URLS": str(given)}).add_detected_urls()
+    with pytest.raises(ProfileError, match="No such file"):
+        env_factory(environ={"PODIUMD_TESTS_URLS": str(tmp_path / "missing.json")}).add_detected_urls()

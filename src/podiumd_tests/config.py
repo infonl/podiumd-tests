@@ -234,6 +234,16 @@ def _parse_aks(value: object, where: str) -> AksCluster | None:
     return AksCluster(*(required_text(data, key, where) for key in ("subscription", "resource_group", "name")))
 
 
+def load_urls(path: Path) -> dict[str, str]:
+    """Return the component URLs of a YAML or JSON file mapping component to URL, as a profile's urls."""
+    try:
+        data: object = yaml.safe_load(path.read_text(encoding="utf-8"))
+    except (OSError, yaml.YAMLError) as error:
+        msg = f"{path}: {error}"
+        raise ProfileError(msg) from error
+    return _parse_urls(data, str(path))
+
+
 def _parse_urls(value: object, where: str) -> dict[str, str]:
     urls: dict[str, str] = {}
     for component, url in mapping(value, where).items():

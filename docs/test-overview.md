@@ -19,7 +19,7 @@ component and integration, without and with the destructive tests; the test suit
 | **chaos tier** | **127** | **71** | **43** |
 | **test suite** | **1915** | **919** | **189** |
 
-Unit tests (`unit_tests/`, functions): 1321. Perf endpoints (`perf/runs.py`): 32.
+Unit tests (`unit_tests/`, functions): 1324. Perf endpoints (`perf/runs.py`): 32.
 
 ## Per area
 

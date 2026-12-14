@@ -1,8 +1,9 @@
 ---
 # Smoke tier against one ExternalsPodiumD environment from a GitHub-hosted runner, started by hand.
 # The runner has no access to the cluster: its tests skip, and the run shows what the environment's
-# public URLs answer to an address outside the VPN. Results are the job's artifact, and summary.md
-# its step summary.
+# public URLs answer to an address outside the VPN. The cluster API only admits its allowlist, so the
+# URLs come in as input: the JSON `podiumd-tests env urls <env>` prints where the cluster is reachable.
+# Results are the job's artifact, and summary.md its step summary.
 name: smoke-public
 
 "on":
@@ -22,6 +23,10 @@ name: smoke-public
           - ontw-info
           - ontw-mayk
           - test-dimp
+      urls:
+        description: Component URLs as JSON, from `podiumd-tests env urls <env>`
+        type: string
+        required: true
 
 permissions:
   contents: read
@@ -43,7 +48,12 @@ jobs:
           pip install -e .
           python -m playwright install --with-deps chromium
       - name: Run the smoke tier
-        run: podiumd-tests run --results-dir results
+        env:
+          URLS: ${{ inputs.urls }}
+        # Doctor needs the cluster; without it, it only warns.
+        run: |
+          printf '%s' "$URLS" > "$RUNNER_TEMP/urls.json"
+          PODIUMD_TESTS_URLS="$RUNNER_TEMP/urls.json" podiumd-tests run --skip-doctor --results-dir results
       - name: Keep the results
         if: always()
         uses: actions/upload-artifact@v4

@@ -118,6 +118,12 @@ def cmd_env_list(args: argparse.Namespace) -> int:
     return EXIT_OK
 
 
+def cmd_env_urls(args: argparse.Namespace) -> int:
+    """Print the profile's URLs with those found in the cluster, as JSON for PODIUMD_TESTS_URLS."""
+    print(json.dumps(_environment(_load(args)).profile.urls, indent=2, sort_keys=True))
+    return EXIT_OK
+
+
 def cmd_env_show(args: argparse.Namespace) -> int:
     """Show one profile."""
     env = _environment(_load(args))
@@ -709,6 +715,7 @@ def _add_profile_commands(add_parser: _AddParser) -> None:
     show = env.add_parser("show", help="show one profile")
     show.add_argument("env", help="profile name")
     show.set_defaults(func=cmd_env_show)
+    _add_env_urls_command(env.add_parser)
     _add_env_init_command(env.add_parser)
     routes = env.add_parser(
         "routes", help="print the route commands (Linux, macOS) for the VPN-only addresses; pipe to sudo sh"
@@ -719,6 +726,13 @@ def _add_profile_commands(add_parser: _AddParser) -> None:
         help="VPN device (default: the tun or utun device with an IPv4 address that routes the admin allowlist)",
     )
     routes.set_defaults(func=cmd_env_routes)
+
+
+def _add_env_urls_command(add_parser: _AddParser) -> None:
+    """Add the env urls subcommand."""
+    urls = add_parser("urls", help="print the profile's and the cluster's URLs as JSON, for PODIUMD_TESTS_URLS")
+    urls.add_argument("env", help="profile name")
+    urls.set_defaults(func=cmd_env_urls)
 
 
 def _add_env_init_command(add_parser: _AddParser) -> None:
