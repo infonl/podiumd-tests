@@ -632,7 +632,8 @@ KNOWN_ERRORS = (
         "[open-notificaties-1] an abonnement with an unreachable callback",
     ),
     KnownError(
-        r"'NoneType' object has no attribute 'url'.*in process_review_response",
+        r"'NoneType' object has no attribute 'url'.*in process_review_response"
+        r"|process_review_response\[[0-9a-f-]+\] raised unexpected: AttributeError\(\"'NoneType' object has no attribute 'url'\"\)",
         "[open-archiefbeheer-6] a review of a zaak deleted elsewhere",
     ),
     KnownError(
