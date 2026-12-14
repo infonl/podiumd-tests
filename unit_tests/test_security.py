@@ -19,6 +19,7 @@ from podiumd_tests.security import header_problem
 from podiumd_tests.security import insecure_jar_cookies
 from podiumd_tests.security import insecure_session_cookies
 from podiumd_tests.security import is_foreign_origin_allowed
+from podiumd_tests.security import office_frame_problem
 from podiumd_tests.security import page_and_files
 from podiumd_tests.security import policy_breaking_passwords
 from podiumd_tests.security import realm_policy_gaps
@@ -228,7 +229,22 @@ def test_page_and_files_follow_the_pages_static_link_and_the_media_path(fake_htt
     fake_http({"GET /": (200, page), "GET /static/app.css": (200, b"x"), "GET /media/m.txt": (200, b"m")})
     found = page_and_files(requests.Session(), "https://app.example.test", "/media/m.txt")
     assert {kind: response.url for kind, response in found.items()} == {
-        "root": "https://app.example.test/",
+        "page": "https://app.example.test/",
         "static": "https://app.example.test/static/app.css",
         "media": "https://app.example.test/media/m.txt",
     }
+
+
+def test_frame_ancestors_counts_as_frame_protection(response_factory):
+    response = response_factory(url="https://app.example.test/")
+    response.headers.update({"Content-Type": "text/html", "Content-Security-Policy": "frame-ancestors 'self'"})
+    assert header_problem(response, "X-Frame-Options") == ""
+
+
+def test_office_must_be_able_to_frame_the_add_in(response_factory):
+    response = response_factory(url="https://addin.example.test/taskpane.html")
+    assert office_frame_problem(response) == "no Content-Security-Policy frame-ancestors"
+    response.headers["Content-Security-Policy"] = "frame-ancestors 'self' https://*.officeapps.live.com"
+    assert office_frame_problem(response) == ""
+    response.headers["X-Frame-Options"] = "SAMEORIGIN"
+    assert office_frame_problem(response).startswith("sends X-Frame-Options: SAMEORIGIN")

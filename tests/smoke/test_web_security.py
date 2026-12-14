@@ -15,6 +15,7 @@ import pytest
 
 from podiumd_tests.bootstrap.openinwoner import oi_media_url
 from podiumd_tests.components import HOSTED
+from podiumd_tests.office_addin import TASKPANE
 from podiumd_tests.pytest_plugin import public_url
 from podiumd_tests.pytest_plugin import requiring
 from podiumd_tests.responses import describe
@@ -27,6 +28,7 @@ from podiumd_tests.security import has_api_version
 from podiumd_tests.security import header_problem
 from podiumd_tests.security import insecure_session_cookies
 from podiumd_tests.security import is_foreign_origin_allowed
+from podiumd_tests.security import office_frame_problem
 from podiumd_tests.security import page_and_files
 from podiumd_tests.security import tls_below_ncsc
 from podiumd_tests.workloads import is_chart_older_than
@@ -117,8 +119,13 @@ HEADER_GAPS = {
         "[podiumd-chart-71] the app sends no Permissions-Policy",
     ),
     **dict.fromkeys(
-        (("openarchiefbeheer", REFERRER), ("openbeheer", REFERRER)),
+        (("openarchiefbeheer", REFERRER), ("openbeheer", REFERRER), ("grafana", REFERRER)),
         "[podiumd-chart-72] the frontend sends no Referrer-Policy",
+    ),
+    **dict.fromkeys(
+        (("zgw-office-addin", header) for header in (CSP, FRAME, REFERRER, PERMISSIONS)),
+        "[zgw-office-addin-7] the task pane sends no security headers; Office needs frame-ancestors, not "
+        "X-Frame-Options",
     ),
     **dict.fromkeys(
         ((component, XSS) for component in XSS_SENDERS),
@@ -138,15 +145,18 @@ def _responses(
     http: requests.Session, podiumd_env: Environment, root: str, component: str
 ) -> dict[str, requests.Response]:
     """Return security.page_and_files of the host, with Open Inwoner's /media/ test file; read once per run."""
-    return page_and_files(http, root, oi_media_url(podiumd_env) if component == "openinwoner" else None)
+    media = oi_media_url(podiumd_env) if component == "openinwoner" else None
+    # The add-in's root answers 404; Office loads its task pane.
+    return page_and_files(http, root, media, TASKPANE if component == "zgw-office-addin" else "/")
 
 
 @pytest.mark.parametrize("header", [*PENTEST_HEADERS, *DEPRECATED_HEADERS])
 @pytest.mark.parametrize("component", [requiring(c, c) for c in PUBLIC])
 @pytest.mark.scenario("""
-    When the root page of each public host is opened, a static file it links to and, on Open Inwoner, a /media/ file
+    When the main page of each public host is opened, a static file it links to and, on Open Inwoner, a /media/ file
     Then each sends Strict-Transport-Security and X-Content-Type-Options nosniff
-    And each that is shown sends Content-Security-Policy, X-Frame-Options, Referrer-Policy and Permissions-Policy
+    And each that is shown sends Content-Security-Policy, frame protection, Referrer-Policy and Permissions-Policy
+    And the Office add-in's task pane lets Office frame it with frame-ancestors, without X-Frame-Options
     And none sends the deprecated X-XSS-Protection
 """)
 @pytest.mark.check_env("certificates", "send the named headers from the ingress or the app")
@@ -169,9 +179,15 @@ def test_security_headers(  # fixtures
     problems = {
         kind: (problem, response.url)
         for kind, response in responses.items()
-        if (problem := header_problem(response, header))
+        if (problem := _problem(component, header, kind, response))
     }
     assert not problems, problems
+
+
+def _problem(component: str, header: str, kind: str, response: requests.Response) -> str:
+    if (component, header, kind) == ("zgw-office-addin", FRAME, "page"):
+        return office_frame_problem(response)
+    return header_problem(response, header)
 
 
 @pytest.mark.parametrize("component", [requiring(c, c) for c in PUBLIC])

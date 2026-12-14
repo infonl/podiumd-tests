@@ -163,13 +163,15 @@ DEPRECATED_HEADERS = ("X-XSS-Protection",)
 STATIC_LINK = re.compile(r'(?:src|href)="([^"]*/static/[^"]+)"')
 
 
-def page_and_files(http: requests.Session, root: str, media: str | None) -> dict[str, requests.Response]:
-    """Return the host's root page, the first static file it links to and the media file at path media (if any).
+def page_and_files(
+    http: requests.Session, root: str, media: str | None, page_path: str = "/"
+) -> dict[str, requests.Response]:
+    """Return the host's page at page_path, the first static file it links to and the media file at path media.
 
     The pentest found its gaps on files: nginx serves /static/ and /media/ without the app's middleware.
     """
-    page = http.get(f"{root}/", allow_redirects=False)
-    found = {"root": page}
+    page = http.get(f"{root}{page_path}", allow_redirects=False)
+    found = {"page": page}
     link = STATIC_LINK.search(page.text) if page.ok else None
     if link:
         found["static"] = http.get(urljoin(page.url, link.group(1)))
@@ -189,11 +191,29 @@ def header_problem(response: requests.Response, header: str) -> str:
         return "" if value is None else f"sends {header}: {value}"
     if header == "X-Content-Type-Options":
         return _nosniff_problem(value)
+    if header == "X-Frame-Options" and _has_frame_ancestors(response):
+        # CSP frame-ancestors replaces X-Frame-Options: browsers ignore the latter when both are sent.
+        return ""
     if header == "Strict-Transport-Security":
         applies = response.url.startswith("https://")
     else:
         applies = response.ok and not response.is_redirect
     return f"no {header}" if applies and not value else ""
+
+
+def office_frame_problem(response: requests.Response) -> str:
+    """Why Office on the web cannot frame the add-in page safely; "" when it can.
+
+    X-Frame-Options allows no other origin, so it breaks the add-in in Office on the web; CSP frame-ancestors names
+    the Office hosts that may frame it (Microsoft publishes no fixed list).
+    """
+    if "X-Frame-Options" in response.headers:
+        return f"sends X-Frame-Options: {response.headers['X-Frame-Options']}, which Office on the web cannot pass"
+    return "" if _has_frame_ancestors(response) else "no Content-Security-Policy frame-ancestors"
+
+
+def _has_frame_ancestors(response: requests.Response) -> bool:
+    return "frame-ancestors" in response.headers.get("Content-Security-Policy", "")
 
 
 def _nosniff_problem(value: str | None) -> str:
