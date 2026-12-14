@@ -486,6 +486,5 @@ Updated 2026-11-12. The detail lives where it is kept up to date: blocked ports 
 **Phase 8 (decommission):**
 
 - Done: every source test has a decision in MIGRATION.md, and `docs/draaiboek-coverage.md` (`python -m podiumd_tests.draaiboek`) maps the draaiboek's 546 cases from the tests' own `@pytest.mark.tc` markers (R15): of 417 automatable (A) cases 309 covered and 108 out of scope, of 41 B cases 32 covered and 9 out of scope; none blocked or not covered. Cases no test covers on purpose have their reason in MIGRATION.md, section Draaiboek.
-- Backlog beyond the migration: INT-016 (admin not reachable from the public internet) needs per estate which hosts are public (ontw-dimp answered 502 on all hosts on 2026-10-10).
 - podiumd-minikube: done (its commit 514e6bd). Its tests now cover only its own code (memory, OpenBao, ClamAV, Elasticsearch, edge, realm sync, HTTPRoutes, its outway routes); its application checks moved here, and its post-deploy check is `podiumd-tests run --env minikube --tier smoke`.
 - Freezing TA (icatt podiumd-testautomation), PI (podiumd-infra `tests/`) and EX (ExternalsPodiumD smoke tests) is for their owners; draft notices are in `docs/handoff/notices/`.

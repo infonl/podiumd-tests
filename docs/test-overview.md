@@ -12,12 +12,12 @@ component and integration, without and with the destructive tests; the test suit
 | Tier | Tests | Scenarios | Expected failures |
 | --- | --- | --- | --- |
 | smoke | 274 | 51 | 12 |
-| component | 1236 | 683 | 117 |
+| component | 1237 | 684 | 118 |
 | integration | 324 | 175 | 59 |
 | perf | 80 | 9 | 0 |
-| **full tier** | **1707** | **838** | **145** |
+| **full tier** | **1708** | **839** | **146** |
 | **chaos tier** | **127** | **71** | **43** |
-| **test suite** | **1914** | **918** | **188** |
+| **test suite** | **1915** | **919** | **189** |
 
 Unit tests (`unit_tests/`, functions): 1320. Perf endpoints (`perf/runs.py`): 32.
 
@@ -56,7 +56,7 @@ Unit tests (`unit_tests/`, functions): 1320. Perf endpoints (`perf/runs.py`): 32
 | component | platform | 117 | 25 |
 | component | referentielijsten | 4 | 4 |
 | component | zaakbrug | 16 | 12 |
-| component | zac | 423 | 291 |
+| component | zac | 424 | 292 |
 | component | zgw_office_addin | 19 | 9 |
 | integration | continuiteit | 24 | 14 |
 | integration | continuiteit_belasting | 8 | 7 |
@@ -116,7 +116,7 @@ Tests that require the component (`@pytest.mark.requires`), in every test direct
 | grafana | 13 | 4 | 0 | 0 | 17 | 17 |
 | inway | 8 | 11 | 1 | 0 | 20 | 13 |
 | ita | 8 | 54 | 10 | 0 | 72 | 48 |
-| keycloak | 28 | 529 | 134 | 2 | 693 | 424 |
+| keycloak | 28 | 530 | 134 | 2 | 694 | 425 |
 | keycloak-admin | 6 | 6 | 0 | 0 | 12 | 12 |
 | kiss | 9 | 74 | 35 | 10 | 128 | 62 |
 | mailpit | 1 | 103 | 38 | 0 | 142 | 109 |
@@ -129,13 +129,13 @@ Tests that require the component (`@pytest.mark.requires`), in every test direct
 | openformulieren | 8 | 28 | 73 | 0 | 109 | 73 |
 | openinwoner | 11 | 63 | 77 | 6 | 157 | 106 |
 | openklant | 11 | 79 | 77 | 8 | 175 | 128 |
-| opennotificaties | 12 | 63 | 96 | 2 | 173 | 145 |
+| opennotificaties | 12 | 64 | 96 | 2 | 174 | 146 |
 | openvtb | 17 | 51 | 18 | 0 | 86 | 45 |
-| openzaak | 20 | 668 | 197 | 27 | 912 | 584 |
+| openzaak | 20 | 669 | 197 | 27 | 913 | 585 |
 | pabc | 10 | 234 | 13 | 0 | 257 | 176 |
 | referentielijsten | 8 | 8 | 5 | 0 | 21 | 21 |
 | zaakbrug | 8 | 16 | 2 | 2 | 28 | 24 |
-| zac | 7 | 455 | 58 | 12 | 532 | 360 |
+| zac | 7 | 456 | 58 | 12 | 533 | 361 |
 | zgw-office-addin | 9 | 19 | 0 | 0 | 28 | 17 |
 
 ## Per source
@@ -160,7 +160,7 @@ The origin of each test's first source marker (`sources.ORIGINS`).
 | draaiboek | 68 |
 | external | 241 |
 | hosting | 40 |
-| podiumd-tests | 501 |
+| podiumd-tests | 502 |
 | upstream | 342 |
 
 ## Expected failures per known issue
@@ -287,6 +287,7 @@ Ids of Dimpact-Samenwerking/PodiumD-Known-Issues.
 | zac-67 | 1 |
 | zac-68 | 1 |
 | zac-69 | 1 |
+| zac-70 | 1 |
 | zgw-office-addin-1 | 2 |
 | zgw-office-addin-3 | 2 |
 | zgw-office-addin-4 | 1 |
