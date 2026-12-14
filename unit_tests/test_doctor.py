@@ -419,14 +419,15 @@ def test_zac_users_skips_without_zac_or_bootstrapped_users(profile_factory, fake
 
 
 @pytest.mark.parametrize(
-    ("failed", "expected"),
+    ("failed", "unreachable", "stops"),
     [
-        (["url openbao"], {"openbao": "not reachable: why"}),
-        (["url openbao", "url keycloak"], {}),
-        (["url openbao", "secret zac_admin"], {}),
-        ([], {}),
+        (["url openbao"], ["openbao"], False),
+        (["url openbao", "url keycloak"], ["openbao", "keycloak"], True),
+        (["url openbao", "secret zac_admin"], ["openbao"], True),
+        ([], [], False),
     ],
 )
-def test_a_run_goes_on_past_failed_url_checks_of_components_other_than_keycloak(failed, expected):
+def test_a_run_goes_on_past_failed_url_checks_of_components_other_than_keycloak(failed, unreachable, stops):
     checks = [doctor.Check("url openzaak", "ok"), *(doctor.Check(name, "fail", "why") for name in failed)]
-    assert doctor.unreachable_components(checks) == expected
+    assert doctor.unreachable_components(checks) == dict.fromkeys(unreachable, "not reachable: why")
+    assert doctor.is_run_blocked(checks) is stops

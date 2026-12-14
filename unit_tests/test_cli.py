@@ -436,6 +436,8 @@ def test_check_env_runs_on_a_smoke_only_profile_without_lock_and_reports_per_own
     assert text in capsys.readouterr().out
     assert "- Platform, `test_cluster::test_jobs_succeeded`: failed jobs: ***-job; fix: rerun the Job" in text
     assert "- Test prerequisites, `url zac`: HTTP 503; fix: environment down?" in text
+    run = json.loads(next(results.glob("*/*_e_check-env_*/run.json")).read_text(encoding="utf-8"))
+    assert run["selection"][0] == "--podiumd-unreachable=zac=not reachable: HTTP 503"
     assert "- requires: cilium (1)" in text
 
 

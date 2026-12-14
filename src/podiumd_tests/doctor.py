@@ -418,14 +418,19 @@ def has_failure(checks: list[Check]) -> bool:
 
 
 def unreachable_components(checks: list[Check]) -> dict[str, str]:
-    """Return the reason per component whose URL check failed; none when another failure stops a run anyway."""
-    failed = [check for check in checks if check.status == "fail"]
-    found = {
+    """Return the reason per component whose URL check failed."""
+    return {
         check.name.removeprefix(URL_CHECK): f"not reachable: {check.detail}"
-        for check in failed
-        if check.name.startswith(URL_CHECK)
+        for check in checks
+        if check.status == "fail" and check.name.startswith(URL_CHECK)
     }
-    return {} if len(found) < len(failed) or NEEDED_BY_EVERY_RUN in found else found
+
+
+def is_run_blocked(checks: list[Check]) -> bool:
+    """Return True when a check failed that a run cannot go on past: any but a URL check, and Keycloak's."""
+    failed = sum(check.status == "fail" for check in checks)
+    unreachable = unreachable_components(checks)
+    return failed > len(unreachable) or NEEDED_BY_EVERY_RUN in unreachable
 
 
 def checklist(checks: list[Check]) -> str:
