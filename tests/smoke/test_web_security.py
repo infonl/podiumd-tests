@@ -1,6 +1,6 @@
 """Security baseline of every public host: headers, session cookies, CORS, TLS, and the APIs' API-Version header.
 
-Neither estate's edge adds security headers, so each app must send its own.
+The edge of estate externals adds HSTS and nosniff; elsewhere each app must send its own.
 """
 
 from __future__ import annotations
@@ -29,8 +29,6 @@ from podiumd_tests.workloads import is_chart_older_than
 if TYPE_CHECKING:
     import requests
 
-    from _pytest.mark.structures import ParameterSet
-
     from podiumd_tests.environment import Environment
 
 pytestmark = [
@@ -56,7 +54,11 @@ APIS = {
     "openvtb": ("taken/api/v1", "verzoeken/api/v1", "berichten/api/v1"),
 }
 ADR_VALIDATOR = "external commonground/don/adr-validator"
-# Apps that send none or part of the headers themselves; xfail without strict, as an edge may add them.
+# Estates whose edge adds HSTS and nosniff to every response (measured on 8 externals environments, 2026-12-14).
+EDGE_ADDS_HEADERS = frozenset(("externals",))
+# No edge adds frame protection, so this gap shows on every estate.
+FRAME_GAPS = frozenset(("pabc",))
+# Apps that send none or part of the headers themselves; xfail without strict, as an ingress may add them.
 HEADER_GAPS = {
     "pabc": "[pabc-1] PABC sends no HSTS, nosniff or frame protection",
     "ita": "[ita-2] ITA sends no HSTS and no nosniff",
@@ -68,14 +70,13 @@ HEADER_GAPS = {
 }
 
 
-def headers_param(component: str) -> ParameterSet:
-    """The component as a parameter, xfail where HEADER_GAPS knows it lacks headers."""
-    gap = HEADER_GAPS.get(component)
-    marks = [pytest.mark.xfail(strict=False, reason=f"{gap}; not yet reported upstream")] if gap else []
-    return requiring(component, component, marks=marks)
+def header_gap(component: str, estate: str) -> str:
+    """Return the known defect of the component's headers that shows on the estate; "" for none."""
+    hidden = estate in EDGE_ADDS_HEADERS and component not in FRAME_GAPS
+    return "" if hidden else HEADER_GAPS.get(component, "")
 
 
-@pytest.mark.parametrize("component", [headers_param(c) for c in PUBLIC])
+@pytest.mark.parametrize("component", [requiring(c, c) for c in PUBLIC])
 @pytest.mark.scenario("""
     When the root of each public host is opened
     Then it sends HSTS and nosniff headers
@@ -93,6 +94,9 @@ def test_security_headers(
     if component == "openbao" and is_chart_older_than(podiumd_env, (4, 10, 1)):
         reason = "[podiumd-chart-23] podiumd before 4.10.1 sets no custom_response_headers for OpenBao: no nosniff"
         request.applymarker(pytest.mark.xfail(strict=False, reason=f"{reason} (helm-charts #664)"))
+    gap = header_gap(component, podiumd_env.profile.estate)
+    if gap:
+        request.applymarker(pytest.mark.xfail(strict=False, reason=f"{gap}; not yet reported upstream"))
     response = http.get(f"{public_url(podiumd_env, urls, component)}/", allow_redirects=False)
     assert not missing_security_headers(response), f"{describe(response)} lacks {missing_security_headers(response)}"
 

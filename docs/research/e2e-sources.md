@@ -234,9 +234,12 @@ Port value:
 - Gap 2: chains that end in the e-Suite apply only to estates with an e-Suite (capability `kiss-adapter`-like); skip
   elsewhere.
 
-How to port: one test in `tests/component/openformulieren/test_formulier_api.py` calling
-`/api/v2/geo/address-autocomplete?postcode=…&house_number=…` with a BAG test address from `basisregistraties.py`.
-Verify that OF's BAG (Kadaster) configuration exists on the estates.
+Gap 1 is ported: `test_formulier_api.py` calls Open Formulieren's `/api/v2/geo/address-autocomplete`.
+
+Its Confluence page (PCP "End-to-end tests", read 2026-12-14) describes the setup, not more tests: nightly runs against
+Dimpact TEST and ACC, an e-Suite JWT, a DigiD test account and a form category `playwright_testscripts`. Its one bug,
+Ogone payments failing because TEST and ACC share one Ogone backend and generate the same order ids, does not apply:
+podiumd-tests plays the payment provider itself, and Open Formulieren 4.0 removed the Ogone (legacy) plugin.
 
 ### 7. Datamigratie (DMT) with its FakeDet (medium, conditional)
 

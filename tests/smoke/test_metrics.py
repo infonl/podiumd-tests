@@ -318,6 +318,10 @@ KNOWN_ERRORS = (
     KnownError(
         r"Case statuses could not be retrieved from OpenZaak", "OMC gets the notification of a status a test deleted"
     ),
+    KnownError(
+        r'"event": "ignored notification: cannot retrieve zaak"',
+        "Open Inwoner gets the notification of a zaak a test deleted",
+    ),
     KnownError(r"Submission matching query does not exist", "a test deleted its submission before the mail task ran"),
     KnownError(
         r"connect\(\) (to \S+ )?failed \(11[13]: |recv\(\) failed \(104: ",
@@ -503,15 +507,22 @@ KNOWN_ERRORS = (
         r"datamodel_(notificati_abonnement_id|scheduledn_sub_id)_\w+_fk|Internal Server Error: /api/v1/abonnement/"
         r'|"code": 500, "request": "(DELETE /api/v1/abonnement/|POST /api/v1/(notificaties|cloudevents)")'
         r'|Internal Server Error: /api/v1/(notificaties|cloudevents)"|scheduled_notification_does_not_exist'
-        r"|send_to_sub\[\S+\] raised unexpected: DatabaseError|Save with update_fields did not affect any rows"
+        r"|send_to_sub\[\S+\] raised unexpected: DatabaseError"
+        # Open Zaak raises this Django error too.
+        r"|/app/src/nrc/api/tasks\.py.*Save with update_fields did not affect any rows"
         # The cloudevent is stored before the 500, so Open Notificaties refuses each retry as a duplicate (400).
         r'|"source": "openvtb", .*"event": "cloudevent_delivery_failed", .*(500 Server|400 Client) Error: '
-        r"[\w ]+ for url: \S+/api/v1/cloudevents",
+        r"[\w ]+ for url: \S+/api/v1/cloudevents"
+        # The task's last try ends so; a worker restart can deliver that try again a day later.
+        r"|send_cloudevent\[\S+\] raised unexpected: CloudEventException\(\)"
+        r'|in send_cloudevent\\n +raise CloudEventException from exc\\n.*"event": "task_failed"',
         "[open-notificaties-2] an abonnement deleted while Open Notificaties delivers to it",
     ),
     KnownError(
-        r'authorizations_applicatie_uuid_key|"(code": 500, "request": "POST|event": "Internal Server Error:) /api/v1/callbacks"',
-        "[open-notificaties-3] two autorisaties notifications of one new applicatie at once",
+        r'authorizations_applicatie_uuid_key|"(code": 500, "request": "POST|event": "Internal Server Error:) /api/v1/callbacks"'
+        # The auth middleware stores the applicatie of a client not cached yet; the 500 names the request's own path.
+        r"|in _save_auth\\n.*on a serializer with invalid data",
+        "[open-notificaties-3] one new applicatie stored twice at once (callback or auth middleware)",
     ),
     KnownError(
         # Only an app without a broker falls back to localhost; with redis-ha the line names redis-ha-master.
@@ -632,8 +643,9 @@ KNOWN_ERRORS = (
         "the BPMN mail test sends a mail without a valid vertrouwelijkheidaanduiding",
     ),
     KnownError(
-        r'"message":"Unexpected failure while reindexing".*"exceptionType":"jakarta\.ws\.rs\.NotFoundException"',
-        "ZAC reindexes a zaak a test deleted",
+        r'"message":"Unexpected failure while reindexing".*"exceptionType":"(jakarta\.ws\.rs\.NotFoundException'
+        r'|nl\.info\.client\.zgw\.shared\.exception\.ZgwValidationErrorException",.*zaak \[invalid_choice\])',
+        "ZAC reindexes a zaak a test deleted (Open Zaak answers 404, or 400 to its zaakinformatieobjecten)",
     ),
     KnownError(
         r"Failed to handle signalering event: \w+ ZAAK_OP_NAAM .*zaak \[invalid_choice\]",

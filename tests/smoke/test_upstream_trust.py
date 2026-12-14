@@ -11,6 +11,7 @@ import pytest
 
 from podiumd_tests.upstream_trust import API_PROXY
 from podiumd_tests.upstream_trust import OUTWAY
+from podiumd_tests.upstream_trust import NoHandshakeError
 from podiumd_tests.upstream_trust import gateway_upstreams
 from podiumd_tests.upstream_trust import untrusted
 
@@ -34,6 +35,7 @@ pytestmark = [
     Given a gateway to the registers (the api-proxy or the Frank!Gateway outway)
     When it connects to each https register it forwards to, with its own CA bundle
     Then it trusts the register's certificate chain
+    And a register that answers no connection in two minutes is reported apart from a trust problem
 """)
 def test_gateway_trusts_its_register_upstreams(kube: Kube, gateway: str) -> None:
     """Each https upstream the gateway verifies has a certificate chain its CA bundle trusts."""
@@ -43,5 +45,13 @@ def test_gateway_trusts_its_register_upstreams(kube: Kube, gateway: str) -> None
     verified = [upstream for upstream in gateway_upstreams(kube, gateway) if upstream.verify]
     if not verified:
         pytest.skip(f"{gateway} verifies no https upstream")
-    problems = [problem for upstream in verified if (problem := untrusted(kube, upstream, deployment))]
-    assert not problems, "; ".join(problems)
+    problems: list[str] = []
+    silent: list[str] = []
+    for upstream in verified:
+        try:
+            problems.append(untrusted(kube, upstream, deployment))
+        except NoHandshakeError as exc:
+            silent.append(str(exc))
+    assert not any(problems), "; ".join(filter(None, problems))
+    if silent:
+        pytest.xfail(f"certificate chain not checked, the register did not answer: {'; '.join(silent)}")

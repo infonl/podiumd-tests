@@ -294,6 +294,10 @@ def _lift_and_mark_again(
 
 
 @pytest.mark.source("ZAC ZaakspecifiekeAutorisatieService", "Who may mark a zaak, and when it is refused.")
+@pytest.mark.source(
+    "PZW Sprint 86 regressietest",
+    "Zaak zaakspecifiek autoriseren: behandelaar1 may not mark the zaak, its behandelaar Zaakspecifiek Behandelaar 1 may.",
+)
 @pytest.mark.scenario("""
     Given a zaak of a zaaktype without zaakspecifieke autorisatie
     Then marking it is refused

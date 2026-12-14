@@ -130,18 +130,27 @@ def test_recorded_drops_writes_policy_drops_of_every_agent(tmp_path, fake_runner
 
 
 class FakeKubectl:
-    """A kubectl exec that writes output to its pty and exits; records its command and kill."""
+    """A kubectl exec that writes output to its pty and holds it until exit; records its command and kill.
+
+    macOS drops a pty's unread output once its last slave descriptor closes, so the pty stays open like a
+    running kubectl's.
+    """
 
     def __init__(self, output):
         self.output: bytes = output
         self.command: list[str] = []
         self.killed: bool = False
+        self._pty: int = -1
 
     def start(self, command, stdin, stdout, stderr):
         assert stdin == stdout == stderr
         self.command = list(command)
-        os.write(stdout, self.output)
+        self._pty = os.dup(stdout)
+        os.write(self._pty, self.output)
         return self
+
+    def exit(self):
+        os.close(self._pty)
 
     def kill(self):
         self.killed = True
@@ -151,7 +160,10 @@ def test_monitor_reads_the_agent_pty_until_kubectl_exits(fake_runner, monkeypatc
     kubectl = FakeKubectl(b'{"type": "drop"}\nchatter\n')
     monkeypatch.setattr(cilium, "start_process", kubectl.start)
     monitor = cilium.start_monitor(Kube("ctx", "podiumd", fake_runner), "cilium-a")
-    assert [line.strip() for line in monitor.lines()] == ['{"type": "drop"}', "chatter"]
+    lines = monitor.lines()
+    assert [next(lines).strip(), next(lines).strip()] == ['{"type": "drop"}', "chatter"]
+    kubectl.exit()
+    assert list(lines) == []
     assert kubectl.command[-len(cilium.MONITOR) - 4 :] == ["cilium-a", "-c", "cilium-agent", "--", *cilium.MONITOR]
     assert not kubectl.killed
     monitor.stop()

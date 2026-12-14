@@ -1,7 +1,8 @@
 """Read-only preflight checks: can a run against this environment work?
 
 Each check gives ok, warn, fail or skip (a check it depends on failed).
-Any fail means exit code 2.
+Any fail means exit code 2. A run goes on past a failed URL check of a component other than Keycloak:
+the tests that require the component skip.
 """
 
 from __future__ import annotations
@@ -16,6 +17,7 @@ import time
 
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
+from dataclasses import replace
 from pathlib import Path
 from typing import TYPE_CHECKING
 from typing import Literal
@@ -53,6 +55,7 @@ from podiumd_tests.zac import zac_session
 if TYPE_CHECKING:
     from collections.abc import Callable
     from collections.abc import Iterable
+    from collections.abc import Sequence
 
     from podiumd_tests.bootstrap.keycloak import KeycloakUser
     from podiumd_tests.environment import Environment
@@ -64,6 +67,11 @@ Status = Literal["ok", "warn", "fail", "skip"]
 DNS_TIMEOUT = 12.0
 HTTP_TIMEOUT = (5, 10)  # connect, read
 DOWN_HINT = "environment down or DNS removed? (scheduled shutdown)"
+URL_CHECK = "url "
+LOCK = "lock"
+BOOTSTRAP = "bootstrap"
+# Nearly every test logs in through Keycloak.
+NEEDED_BY_EVERY_RUN = "keycloak"
 SYMBOLS: dict[Status, str] = {"ok": "✔", "warn": "!", "fail": "✘", "skip": "-"}
 BROWSER_INSTALL = (sys.executable, "-m", "playwright", "install", "chromium")
 INSTALL_LOCATION = re.compile(r"Install location:\s+(\S+)")
@@ -146,14 +154,14 @@ def _api_error(env: Environment) -> str:
 
 def _lock(env: Environment) -> Check:
     if env.profile.is_smoke_only:
-        return Check("lock", "skip", f"{env.profile.name} is smoke-only: no run takes the lock")
+        return Check(LOCK, "skip", f"{env.profile.name} is smoke-only: no run takes the lock")
     try:
         current = lease_holder(env.kube)
     except KubeError as exc:
-        return Check("lock", "warn", f"cannot read the lease: {exc}", "writing runs need RBAC on leases")
+        return Check(LOCK, "warn", f"cannot read the lease: {exc}", "writing runs need RBAC on leases")
     if current:
-        return Check("lock", "warn", f"held by {current}", "writing runs refuse until it is free")
-    return Check("lock", "ok", "free")
+        return Check(LOCK, "warn", f"held by {current}", "writing runs refuse until it is free")
+    return Check(LOCK, "ok", "free")
 
 
 def _workloads(env: Environment, namespace: str) -> Check:
@@ -202,8 +210,12 @@ def resolve_all(hosts: Iterable[str], resolve: Resolver = _getaddrinfo, timeout:
     return {host: done.get(host, f"DNS lookup gave no answer within {timeout:g}s") for host in unique}
 
 
+def _url_name(component: str) -> str:
+    return f"{URL_CHECK}{component}"
+
+
 def _url_check(session: requests.Session, component: str, url: str, target: str) -> Check:
-    name = f"url {component}"
+    name = _url_name(component)
     try:
         response = get_root(session, target, HTTP_TIMEOUT)
     except requests.exceptions.SSLError as exc:
@@ -240,9 +252,9 @@ def _url_checks(env: Environment, session: requests.Session, console: dict[str, 
     for component, url in urls:
         error = dns_errors.get(url_host(console[component]), "")
         if component in absent:
-            checks[component] = Check(f"url {component}", "skip", absent[component])
+            checks[component] = Check(_url_name(component), "skip", absent[component])
         elif error:
-            checks[component] = Check(f"url {component}", "fail", f"{url}: {error}", DOWN_HINT)
+            checks[component] = Check(_url_name(component), "fail", f"{url}: {error}", DOWN_HINT)
         else:
             reachable.append((component, url))
     if reachable:
@@ -404,9 +416,46 @@ def run_checks(
     return [Check(check.name, check.status, env.redactor.redact(check.detail), check.hint) for check in checks]
 
 
+def for_writing_tier(env: Environment, checks: list[Check], steps: Sequence[runner.Step]) -> list[Check]:
+    """Return the checks as a run that changes the environment needs them.
+
+    A lock that is not free fails. Check "bootstrap" fails where no step is in place; with some missing it warns:
+    the tests that need them skip.
+    """
+    strict = [
+        replace(check, status="fail") if check.name == LOCK and check.status == "warn" else check for check in checks
+    ]
+    if has_failure(strict):
+        return [*strict, Check(BOOTSTRAP, "skip", "after the failed checks")]
+    actions = {outcome.step: outcome.action for outcome in runner.check(env, steps)}
+    missing = sorted(step for step, action in actions.items() if action == "missing")
+    hint = f"run `podiumd-tests bootstrap --env {env.profile.name}`"
+    if "present" not in actions.values():
+        return [*strict, Check(BOOTSTRAP, "fail", "no step is in place", hint)]
+    if missing:
+        return [*strict, Check(BOOTSTRAP, "warn", f"missing: {', '.join(missing)}", hint)]
+    return [*strict, Check(BOOTSTRAP, "ok", f"{len(actions)} steps checked")]
+
+
 def has_failure(checks: list[Check]) -> bool:
     """Return True when any check failed."""
     return any(check.status == "fail" for check in checks)
+
+
+def unreachable_components(checks: list[Check]) -> dict[str, str]:
+    """Return the reason per component whose URL check failed."""
+    return {
+        check.name.removeprefix(URL_CHECK): f"not reachable: {check.detail}"
+        for check in checks
+        if check.status == "fail" and check.name.startswith(URL_CHECK)
+    }
+
+
+def is_run_blocked(checks: list[Check]) -> bool:
+    """Return True when a check failed that a run cannot go on past: any but a URL check, and Keycloak's."""
+    failed = sum(check.status == "fail" for check in checks)
+    unreachable = unreachable_components(checks)
+    return failed > len(unreachable) or NEEDED_BY_EVERY_RUN in unreachable
 
 
 def checklist(checks: list[Check]) -> str:

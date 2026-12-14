@@ -15,6 +15,9 @@ import pytest
 from podiumd_tests.auth.keycloak_admin import for_environment
 from podiumd_tests.bootstrap.bpmn import INTAKE
 from podiumd_tests.bootstrap.steps import ADMIN
+from podiumd_tests.defects import DefectSymptomError
+from podiumd_tests.defects import symptom
+from podiumd_tests.json_data import entries
 from podiumd_tests.responses import expect_status
 from podiumd_tests.seed.zac_zaaktype import make_group_member
 from podiumd_tests.seed.zac_zaaktype import make_other_domain_group
@@ -30,6 +33,8 @@ from podiumd_tests.zac import vrijgeven
 from podiumd_tests.zac import zac_session
 from podiumd_tests.zac_documents import uploaded_document
 from podiumd_tests.zac_search import is_zaak_listed
+from podiumd_tests.zac_signaleringen import DASHBOARD_CARDS
+from podiumd_tests.zac_signaleringen import add_dashboard_card
 from podiumd_tests.zac_signaleringen import save_signalering_setting
 from podiumd_tests.zac_signaleringen import signalering_mail
 from podiumd_tests.zac_signaleringen import signalering_overzichten
@@ -327,3 +332,27 @@ def test_dashboard_hides_the_zaak_after_a_lost_role(
     # Before DROPS_STALE_SIGNALS ZAC lists the zaak without its details.
     expected = ([None], []) if is_older_than(podiumd_env, "zac", DROPS_STALE_SIGNALS) else ([],)
     assert [item.get("omschrijving") for item in shown] in expected, shown
+
+
+@pytest.mark.xfail(
+    raises=DefectSymptomError,
+    reason="[zac-70] ZAC 5.13.0 answers 500 (Could not commit transaction) to adding a dashboard card the user"
+    " already has: addDashboardCard inserts without a check and dashboard_card is unique per medewerker and card;"
+    " not yet reported upstream",
+)
+@pytest.mark.scenario("""
+    Given the card Mijn zaken on the test admin's dashboard
+    When the admin adds the card Mijn zaken again
+    Then ZAC accepts it and the dashboard has the card once
+""")
+def test_adding_a_card_already_on_the_dashboard_keeps_one(
+    zac: requests.Session, urls: dict[str, str], registry: ResourceRegistry
+) -> None:
+    """A second PUT dasboardcard of the same card answers 200 and lists the card once."""
+    zac_url = urls["zac"]
+    add_dashboard_card(zac, zac_url, registry, "MIJN_ZAKEN")
+    with symptom():
+        again = expect_status(
+            zac.put(zac_url + DASHBOARD_CARDS, json={"cardId": "MIJN_ZAKEN", "column": 0, "row": 0}), HTTPStatus.OK
+        )
+    assert [card.get("cardId") for card in entries(again.json())].count("MIJN_ZAKEN") == 1

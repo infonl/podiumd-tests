@@ -18,19 +18,25 @@ from urllib.parse import urlsplit
 
 from podiumd_tests.json_data import entries
 from podiumd_tests.json_data import section
-from podiumd_tests.kube import KubeError
+from podiumd_tests.wait import WaitTimeoutError
+from podiumd_tests.wait import wait_until
 from podiumd_tests.workloads import pod_containers
 from podiumd_tests.workloads import pod_spec
 
 if TYPE_CHECKING:
     from podiumd_tests.json_data import JsonObject
     from podiumd_tests.kube import Kube
+    from podiumd_tests.wait import Clock
 
 API_PROXY = "api-proxy"
 OUTWAY = "frankgateway-outway"
 # The nginx.conf each gateway runs: the podiumd chart mounts the api-proxy's; APISIX generates the outway's.
 CONFIG_FILES = {API_PROXY: "/etc/nginx/nginx.conf", OUTWAY: "/usr/local/apisix/conf/nginx.conf"}
 HANDSHAKE_TIMEOUT = 10
+# An upstream outside the platform answers no connection for minutes at a time (api.kvk.nl, 2026-12-14: 3 of 14
+# runs, on two environments in the same minutes), so the attempts are a minute apart: three in two minutes.
+HANDSHAKE_WINDOW = 100
+HANDSHAKE_PAUSE = 50
 HTTPS_PORT = 443
 LOCATION = re.compile(r"^\s*location\s+(\S+)\s*\{(.*?)^\s*\}", re.MULTILINE | re.DOTALL)
 VERIFY_RESULT = re.compile(r"^\s*Verify return code: (\d+) \((.*)\)$", re.MULTILINE)
@@ -183,15 +189,28 @@ def chain_problem(output: str) -> str:
     return f"{message}; the bundle lacks {issuer[1].strip() if issuer else issuers[-1]}"
 
 
-def untrusted(kube: Kube, upstream: Upstream, deployment: JsonObject) -> str:
-    """Return why the gateway (its Deployment) does not trust the upstream's certificate chain; "" when it does."""
+class NoHandshakeError(Exception):
+    """The upstream completed no TLS handshake with the gateway's pod, so its certificate chain was not seen."""
+
+
+def untrusted(kube: Kube, upstream: Upstream, deployment: JsonObject, clock: Clock | None = None) -> str:
+    """Return why the gateway (its Deployment) does not trust the upstream's certificate chain; "" when it does.
+
+    NoHandshakeError when no attempt within HANDSHAKE_WINDOW completes a handshake.
+    """
     command = ["timeout", str(HANDSHAKE_TIMEOUT), "openssl", "s_client", "-connect", f"{upstream.host}:{upstream.port}"]
     command += ["-servername", upstream.host, "-verify_hostname", upstream.host, "-CAfile", upstream.bundle]
     command += upstream.client
     try:
-        output = kube.exec(upstream.gateway, *command, timeout=HANDSHAKE_TIMEOUT + 20)
-    except KubeError as exc:
-        return f"{upstream.name}: no TLS handshake from the gateway's pod: {exc}"
+        output = wait_until(
+            lambda: kube.exec(upstream.gateway, *command, timeout=HANDSHAKE_TIMEOUT + 20),
+            timeout=HANDSHAKE_WINDOW,
+            interval=HANDSHAKE_PAUSE,
+            description=f"a TLS handshake of {upstream.name} from the gateway's pod",
+            clock=clock,
+        )
+    except WaitTimeoutError as exc:
+        raise NoHandshakeError(str(exc)) from exc
     problem = chain_problem(output)
     if not problem:
         return ""

@@ -2,6 +2,7 @@
 zip download.
 
 The zaak is of the zaaktype ZAC handles productaanvragen for; the test admin is ZAC beheerder of every domain.
+The test of a closed zaak uses the BPMN test zaaktype, on which bootstrap's test users have one ZAC role each.
 """
 
 from __future__ import annotations
@@ -19,12 +20,22 @@ from typing import TYPE_CHECKING
 
 import pytest
 
+from playwright.sync_api import expect
+
+from podiumd_tests.defects import DefectSymptomError
+from podiumd_tests.defects import symptom
 from podiumd_tests.json_data import section
 from podiumd_tests.json_data import strings
 from podiumd_tests.responses import REFUSED
+from podiumd_tests.responses import describe
 from podiumd_tests.responses import expect_status
 from podiumd_tests.seed.openzaak import CATALOGI
+from podiumd_tests.sources import regressietestscript
+from podiumd_tests.zac import ACCESS_CONTROL
+from podiumd_tests.zac import LOGGED_IN_USER
 from podiumd_tests.zac import MANUAL
+from podiumd_tests.zac import ZAAK_RECHTEN
+from podiumd_tests.zac import afsluiten
 from podiumd_tests.zac_documents import FILES
 from podiumd_tests.zac_documents import convert_to_pdf
 from podiumd_tests.zac_documents import document_historie
@@ -38,13 +49,17 @@ from podiumd_tests.zac_documents import upload
 from podiumd_tests.zac_documents import upload_of_size
 from podiumd_tests.zac_documents import uploaded_document
 from podiumd_tests.zac_documents import zaak_documents
+from podiumd_tests.zac_screens import admin_login
 
 if TYPE_CHECKING:
     from collections.abc import Callable
 
     import requests
 
+    from playwright.sync_api import Page
+
     from podiumd_tests.clients.api import ApiClient
+    from podiumd_tests.environment import Environment
     from podiumd_tests.json_data import JsonObject
     from podiumd_tests.seed.registry import ResourceRegistry
 
@@ -306,3 +321,178 @@ def test_selected_documents_download_as_one_zip(
     with zipfile.ZipFile(io.BytesIO(expect_status(response, HTTPStatus.OK).content)) as archive:
         assert set(archive.namelist()) == {*paths.values(), "samenvatting.txt"}
         assert {archive.read(path) for path in paths.values()} == {FILES["txt"][1]}
+
+
+@pytest.mark.requires("pabc")
+@pytest.mark.source(
+    ACCESS_CONTROL, "toevoegen_document: a behandelaar or coordinator on an open zaak, a recordmanager always."
+)
+@pytest.mark.source(ZAAK_RECHTEN, "toevoegen_document has no open check for a recordmanager or beheerder.")
+@pytest.mark.scenario("""
+    Given an afgehandelde zaak of the BPMN test zaaktype
+    When a behandelaar or a coordinator adds a definitief document to it
+    Then ZAC refuses it
+    When a recordmanager adds a definitief document to it
+    Then ZAC lists the document with the zaak, definitief
+    And the behandelaar may not change the document
+""")
+def test_only_a_recordmanager_adds_a_document_to_a_closed_zaak(
+    zac: requests.Session,
+    zac_as: Callable[[str], requests.Session],
+    urls: dict[str, str],
+    registry: ResourceRegistry,
+    bpmn_zaak: JsonObject,
+) -> None:
+    """The upload answers 403 to the behandelaar and coordinator; the recordmanager's document is on the zaak."""
+    zaak, zac_url = bpmn_zaak, urls["zac"]
+    expect_status(afsluiten(zac, zac_url, zaak), HTTPStatus.OK)
+    for role in ("behandelaar", "coordinator"):
+        refused = upload(zac_as(role), zac_url, zaak, registry, extension="txt", file=FILES["txt"])
+        assert refused.status_code == HTTPStatus.FORBIDDEN, f"{role}: {describe(refused)}"
+    document = uploaded_document(zac_as("recordmanager"), zac_url, zaak, registry)
+    listed = {item.get("uuid"): item.get("status") for item in zaak_documents(zac, zac_url, zaak)}
+    assert listed == {document["uuid"]: "definitief"}
+    shown = zac_as("behandelaar").get(document_url(zac_url, document), params={"zaak": str(zaak["uuid"])})
+    assert section(expect_status(shown, HTTPStatus.OK).json(), "rechten").get("wijzigen") is False
+
+
+@pytest.mark.requires("pabc")
+@pytest.mark.source(
+    MANUAL,
+    "Ook bij het toevoegen van een document aan een beëindigde zaak wordt de status automatisch op Definitief gezet.",
+)
+@pytest.mark.source(
+    "Jira PZ-1327", "Recordmanager moet na het afhandelen van een zaak nog definitieve documenten toevoegen."
+)
+@pytest.mark.xfail(
+    strict=True,
+    raises=DefectSymptomError,
+    reason="[zac-67] ZAC 5.13.0 keeps the status a recordmanager gives a document added to a beëindigde zaak"
+    " instead of setting it to Definitief (the step went with ZAC PR #4397); not yet reported upstream",
+)
+@pytest.mark.scenario("""
+    Given an afgehandelde zaak of the BPMN test zaaktype
+    When a recordmanager adds a document in bewerking to it
+    Then ZAC lists the document with the zaak as definitief
+""")
+def test_document_added_to_a_closed_zaak_is_definitief(
+    zac: requests.Session,
+    zac_as: Callable[[str], requests.Session],
+    urls: dict[str, str],
+    registry: ResourceRegistry,
+    bpmn_zaak: JsonObject,
+) -> None:
+    """A document the recordmanager adds as in_bewerking to a closed zaak is listed as definitief."""
+    zaak, zac_url = bpmn_zaak, urls["zac"]
+    expect_status(afsluiten(zac, zac_url, zaak), HTTPStatus.OK)
+    document = uploaded_document(zac_as("recordmanager"), zac_url, zaak, registry, status="in_bewerking")
+    listed = {item.get("uuid"): item.get("status") for item in zaak_documents(zac, zac_url, zaak)}
+    with symptom():
+        assert listed == {document["uuid"]: "definitief"}
+
+
+@pytest.mark.requires("pabc")
+@pytest.mark.source(ACCESS_CONTROL, "toevoegen_document: a recordmanager may add a document to any zaak.")
+@pytest.mark.source(
+    "Jira PZ-1327", "Recordmanager moet na het afhandelen van een zaak nog definitieve documenten toevoegen."
+)
+@pytest.mark.xfail(
+    strict=True,
+    raises=DefectSymptomError,
+    reason="[zac-68] ZAC 5.13.0 offers no Document toevoegen on a closed zaak: its screen needs rechten.creerenDocument,"
+    " which a closed zaak never has, and the zaak's rechten have no toevoegenDocument; not yet reported upstream",
+)
+@pytest.mark.scenario("""
+    Given an afgehandelde zaak of the BPMN test zaaktype
+    When a recordmanager opens it in ZAC
+    Then the zaak's rechten let the screen offer to add a document
+""")
+def test_recordmanager_is_offered_to_add_a_document_to_a_closed_zaak(
+    zac: requests.Session,
+    zac_as: Callable[[str], requests.Session],
+    urls: dict[str, str],
+    bpmn_zaak: JsonObject,
+) -> None:
+    """The closed zaak's rechten for the recordmanager hold creerenDocument or toevoegenDocument as true."""
+    zaak, zac_url = bpmn_zaak, urls["zac"]
+    expect_status(afsluiten(zac, zac_url, zaak), HTTPStatus.OK)
+    shown = zac_as("recordmanager").get(f"{zac_url}/rest/zaken/zaak/{zaak['uuid']}")
+    rechten = section(expect_status(shown, HTTPStatus.OK).json(), "rechten")
+    with symptom():
+        assert True in {rechten.get("creerenDocument"), rechten.get("toevoegenDocument")}, rechten
+
+
+@pytest.mark.ui
+@pytest.mark.requires("keycloak")
+@pytest.mark.source(regressietestscript("ZAC"), "Er kan een document aan de zaak toegevoegd worden - default vulling")
+@pytest.mark.source(
+    regressietestscript("ZAC"), "Er kan nog een document worden toegevoegd met de optie 'nog een document toevoegen'"
+)
+@pytest.mark.scenario("""
+    Given a zaak in ZAC and the test admin in a browser
+    When the admin opens Document toevoegen and chooses a file
+    Then the screen fills in the file's name as titel, today as creatiedatum, the admin as auteur and Nederlands as taal
+    When the admin adds it with Nog een document toevoegen ticked
+    Then the screen stays open without titel and file, and keeps the other fields
+    And after a second file the zaak has both documents
+""")
+def test_document_toevoegen_screen_fills_in_defaults_and_adds_another(  # fixtures
+    page: Page,
+    podiumd_env: Environment,
+    zac: requests.Session,
+    urls: dict[str, str],
+    zac_zaak: Callable[..., JsonObject],
+    registry: ResourceRegistry,
+    tmp_path: Path,
+) -> None:
+    """InformatieObjectAddComponent prefills titel, creatiedatum, auteur and taal and keeps all but titel and file."""
+    zac_url, zaak = urls["zac"], zac_zaak()
+    titels = [registry.tagged("eerste"), registry.tagged("tweede")]
+    auteur = str(expect_status(zac.get(zac_url + LOGGED_IN_USER), HTTPStatus.OK).json()["naam"])
+    admin_login(page, podiumd_env)
+    _open_with_file(page, f"{zac_url}/zaken/{zaak['identificatie']}", tmp_path, titels[0])
+    _expect_defaults(page, titels[0], auteur)
+    _fill_in_and_add(page, another=True)
+    _expect_kept(page, auteur)
+    _choose_file(page, tmp_path, titels[1])
+    _fill_in_and_add(page, another=False)
+    assert sorted(str(document["titel"]) for document in zaak_documents(zac, zac_url, zaak)) == sorted(titels)
+
+
+def _expect_defaults(page: Page, titel: str, auteur: str) -> None:
+    """The browser's own date is the creatiedatum, as the runner's local date."""
+    today = datetime.now(tz=UTC).astimezone().date().isoformat()
+    for field, value in {"Titel": titel, "Creatiedatum": today, "Auteur": auteur}.items():
+        expect(page.get_by_role("textbox", name=field)).to_have_value(value)
+    expect(page.get_by_role("combobox", name="Taal")).to_contain_text("Nederlands")
+
+
+def _open_with_file(page: Page, zaak_url: str, directory: Path, titel: str) -> None:
+    page.goto(zaak_url)
+    page.get_by_role("button", name="Document toevoegen").click()
+    _choose_file(page, directory, titel)
+
+
+def _fill_in_and_add(page: Page, *, another: bool) -> None:
+    """Choose the first Documenttype, Vertrouwelijkheidaanduiding and Status where empty, and add the document."""
+    for combobox in ("Documenttype", "Vertrouwelijkheidaanduiding", "Status"):
+        field = page.get_by_role("combobox", name=combobox)
+        if field.get_by_text("Kies een").count():
+            field.click()
+            page.get_by_role("listbox", name=combobox).get_by_role("option").first.click()
+    if another:
+        page.get_by_role("checkbox", name="Nog een document toevoegen").check()
+    page.get_by_role("button", name="Toevoegen", exact=True).click()
+    expect(page.get_by_role("textbox", name="Titel")).to_have_value("")
+
+
+def _expect_kept(page: Page, auteur: str) -> None:
+    """After Nog een document toevoegen, the form keeps all but the titel and the file."""
+    expect(page.get_by_role("textbox", name="Auteur")).to_have_value(auteur)
+    expect(page.get_by_role("combobox", name="Documenttype")).not_to_contain_text("Kies een documenttype")
+
+
+def _choose_file(page: Page, directory: Path, titel: str) -> None:
+    path = directory / f"{titel}.txt"
+    path.write_text("podiumd-tests", encoding="utf-8")
+    page.locator("input[type=file]").set_input_files(path)

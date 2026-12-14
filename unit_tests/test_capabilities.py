@@ -1,6 +1,12 @@
 """Unit tests for capability detection."""
 
+from typing import cast
+
+import pytest
+
 from podiumd_tests.capabilities import detect
+from podiumd_tests.capabilities import select_components
+from podiumd_tests.capabilities import split_by_component
 
 
 def test_profile_alone_decides_without_cluster(profile_factory):
@@ -27,3 +33,27 @@ def test_in_cluster_url_needs_the_cluster(profile_factory):
         "requires: frankgateway (in-cluster URL, and the kube API is not reachable)"
     )
     assert "frankgateway" in detect(profile_factory(urls=IN_CLUSTER), ["frankgateway-outway"]).present
+
+
+def test_without_gives_the_removed_capabilities_their_reason(profile_factory):
+    caps = detect(profile_factory(), None).without({"openzaak": "not reachable: TLS error"})
+    assert caps.skip_reason("openzaak") == "requires: openzaak (not reachable: TLS error)"
+
+
+class _Required:
+    def __init__(self, *capabilities):
+        self.markers: list[pytest.Mark] = [pytest.mark.requires(*capabilities).mark]
+
+    def iter_markers(self, _name):
+        return iter(self.markers)
+
+
+def test_split_by_component_keeps_the_tests_that_require_one_of_them():
+    omc, zac, both = _Required("openzaak", "omc"), _Required("zac"), _Required("zac", "omc")
+    items = cast("list[pytest.Item]", [omc, zac, both])
+    assert split_by_component(items, ["omc"]) == ([omc, both], [zac])
+
+
+def test_select_components_refuses_an_unknown_component():
+    with pytest.raises(pytest.UsageError, match="--component nope: not a component; one of api-proxy"):
+        select_components(cast("pytest.Config", None), ["nope"], [])

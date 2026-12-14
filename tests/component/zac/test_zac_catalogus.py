@@ -19,13 +19,16 @@ from podiumd_tests.bootstrap.steps import ADMIN
 from podiumd_tests.json_data import entries
 from podiumd_tests.json_data import section
 from podiumd_tests.json_data import strings
+from podiumd_tests.seed.catalogi import CATALOGUS_TYPES
 from podiumd_tests.seed.openzaak import today
 from podiumd_tests.seed.zac_zaaktype import ZAC_TYPES
 from podiumd_tests.seed.zac_zaaktype import publish_zac_zaaktype
 from podiumd_tests.wait import wait_until
 from podiumd_tests.workloads import is_older_than
 from podiumd_tests.workloads import skip_older_than
+from podiumd_tests.zac import clear_ztc_cache
 from podiumd_tests.zac import configure_zaaktype
+from podiumd_tests.zac import get_page
 from podiumd_tests.zac import inrichtingscheck_problems
 from podiumd_tests.zac import inrichtingschecks
 from podiumd_tests.zac import is_eformulier_kanaal_present
@@ -66,6 +69,10 @@ def _listed(zac: requests.Session, zac_url: str, zaaktype: JsonObject) -> JsonOb
 
 
 @pytest.mark.tc("FB-011")
+@pytest.mark.source(
+    "podiumd-tests",
+    "zac-9: a configuration whose resultaattype no longer exists in Open Zaak must not break ZAC's list.",
+)
 @pytest.mark.parametrize("archiefactietermijn", [True, False], ids=["met-archieftermijn", "zonder-archieftermijn"])
 @pytest.mark.scenario("""
     Given ZAC's own catalogus in Open Zaak
@@ -74,6 +81,9 @@ def _listed(zac: requests.Session, zac_url: str, zaaktype: JsonObject) -> JsonOb
     And its zaakafhandelparameters offer the afzenders gemeente and medewerker
     When the beheerder saves them
     Then the list shows today as their creatiedatum
+    When their niet-ontvankelijk resultaattype is deleted in Open Zaak
+    Then the list still shows the zaaktype with that creatiedatum
+    And its zaakafhandelparameters open without a niet-ontvankelijk resultaattype
 """)
 def test_new_zaaktype_in_zacs_catalogus_is_listed(
     podiumd_env: Environment,
@@ -86,7 +96,8 @@ def test_new_zaaktype_in_zacs_catalogus_is_listed(
     *,
     archiefactietermijn: bool,
 ) -> None:
-    """GET zaakafhandelparameters lists a zaaktype published in ZAC's catalogus, without a cache clear."""
+    """GET zaakafhandelparameters lists a zaaktype published in ZAC's catalogus, without a cache clear, also once its
+    niet-ontvankelijk resultaattype is gone."""
     types = dataclasses.replace(ZAC_TYPES, archiefactietermijn=archiefactietermijn)
     zaaktype = publish_zac_zaaktype(
         podiumd_env, openzaak, registry, test_zaaktype, types=types, catalogus=eigen_catalogus["url"]
@@ -98,9 +109,15 @@ def test_new_zaaktype_in_zacs_catalogus_is_listed(
     assert (listed.get("id"), listed.get("creatiedatum"), listed.get("valide")) == (None, None, False)
     found = read_zaakafhandelparameters(zac, zac_url, uuid)
     assert {str(afzender.get("mail")) for afzender in entries(found.get("zaakAfzenders"))} == {"GEMEENTE", "MEDEWERKER"}
-    configure_zaaktype(zac, zac_url, uuid, user_groups(zac, zac_url)[0])
+    saved = configure_zaaktype(zac, zac_url, uuid, user_groups(zac, zac_url)[0])
     configured = _listed(zac, zac_url, zaaktype) or {}
     assert str(configured.get("creatiedatum")).startswith(today())
+
+    resultaattype = str(section(saved, "zaakNietOntvankelijkResultaattype")["naam"])
+    CATALOGUS_TYPES.remove(podiumd_env, str(zaaktype["identificatie"]), resultaattype=resultaattype)
+    clear_ztc_cache(zac, zac_url)
+    assert (_listed(zac, zac_url, zaaktype) or {}).get("creatiedatum") == configured["creatiedatum"]
+    assert read_zaakafhandelparameters(zac, zac_url, uuid).get("zaakNietOntvankelijkResultaattype") is None
 
 
 # From this release ZAC lists the zaakafhandelparameters in pages, with filters (#7972).
@@ -111,6 +128,9 @@ def _uuids(rows: list[JsonObject]) -> list[str]:
     return [str(section(row, "zaaktype").get("uuid")) for row in rows]
 
 
+@pytest.mark.source(
+    "PZW Sprint 84 PZ-12505", "The list of zaakafhandelparameters no longer loads all at once but pages per 25."
+)
 @pytest.mark.scenario("""
     Given ZAC's own catalogus has a configured zaaktype and a new one that is not configured
     When the beheerder pages through ZAC's list of zaakafhandelparameters one row at a time
@@ -170,6 +190,10 @@ BROKEN = {
 }
 
 
+@pytest.mark.source(
+    "PZW Sprint 84 PZ-12506",
+    "The inrichtingscheck pages per 25 zaaktypen and filters on the title text and on goedgekeurd or not.",
+)
 @pytest.mark.scenario("""
     Given ZAC's own catalogus has a zaaktype with every statustype and roltype ZAC needs
     And broken ones without roltype Behandelaar, without or with two roltypen Initiator
@@ -178,6 +202,7 @@ BROKEN = {
     When the beheerder runs ZAC's inrichtingscheck
     Then it reports each broken zaaktype for what it lacks, besides what the complete one lacks
     And it finds the communicatiekanaal E-formulier, which it checks once, not per zaaktype
+    And its filter on Aandacht nodig lists each broken zaaktype, In orde none, and a search on one omschrijving only it
 """)
 def test_inrichtingscheck_reports_what_a_broken_zaaktype_lacks(
     podiumd_env: Environment,
@@ -207,6 +232,17 @@ def test_inrichtingscheck_reports_what_a_broken_zaaktype_lacks(
         lacks: {lacks} - {""} for lacks in zaaktypen
     }
     assert is_eformulier_kanaal_present(zac, urls["zac"])
+    if is_older_than(podiumd_env, "zac", PAGED_LIST):
+        return
+    read_page = functools.partial(get_page, zac, f"{urls['zac']}/rest/health-check/zaaktypes")
+    broken = {zaaktypen[lacks] for lacks in BROKEN}
+    aandacht = read_page(status="AANDACHT_NODIG", rows=len(checks))
+    assert broken <= {section(check, "zaaktype").get("omschrijving") for check in entries(aandacht["resultaten"])}
+    in_orde = read_page(status="IN_ORDE", rows=len(checks))
+    assert not broken & {section(check, "zaaktype").get("omschrijving") for check in entries(in_orde["resultaten"])}
+    one = next(iter(broken))
+    found = read_page(zoekterm=str(one))
+    assert [section(check, "zaaktype").get("omschrijving") for check in entries(found["resultaten"])] == [one]
 
 
 # ZAC reports a resultaattype whose brondatum it cannot derive from this release on (PZ-13306).

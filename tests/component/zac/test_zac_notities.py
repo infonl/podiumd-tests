@@ -136,14 +136,20 @@ def test_notitie_records_its_date_and_author(
 
 @ZAC_TEAM
 @PZ_12906
+@pytest.mark.source(
+    "PZW Sprint 84 PZ-10893",
+    "Notities of other behandelaars cannot be changed or deleted, not even by a beheerder.",
+)
 @pytest.mark.requires("pabc")
 @pytest.mark.scenario("""
-    Given a zaak of the BPMN test zaaktype with a notitie of the test admin
-    When a behandelaar of that zaaktype changes or deletes that notitie, or adds one in the name of the test admin
-    Then the test admin's notities are as before
+    Given a zaak of the BPMN test zaaktype with a notitie of the test admin, or of a behandelaar
+    When another user changes or deletes the notitie, or adds one in the author's name
+    And that user is the behandelaar for the admin's notitie, or the test admin, a beheerder, for the behandelaar's
+    Then the author's notities are as before
 """)
+@pytest.mark.parametrize("door", ["behandelaar", "beheerder"])
 @pytest.mark.parametrize("actie", ["wijzigen", "verwijderen", "toevoegen"])
-def test_notitie_of_another_user_is_not_changed_or_deleted(  # the users, the zaak and the actie
+def test_notitie_of_another_user_is_not_changed_or_deleted(  # the users, the zaak and the parameters
     request: pytest.FixtureRequest,
     podiumd_env: Environment,
     zac: requests.Session,
@@ -151,23 +157,26 @@ def test_notitie_of_another_user_is_not_changed_or_deleted(  # the users, the za
     urls: dict[str, str],
     bpmn_zaak: JsonObject,
     registry: ResourceRegistry,
+    door: str,
     actie: str,
 ) -> None:
-    """After the behandelaar's PATCH, DELETE or POST naming the admin, the admin has only the one notitie, unchanged."""
+    """After another user's PATCH, DELETE or POST naming the author, the author has only the one notitie, unchanged."""
     _expect_zac_21(request, podiumd_env)
+    behandelaar = (zac_as(BEHANDELAAR), ZAC_ROLE_USERS[BEHANDELAAR].username)
+    (author, naam), (other, _) = ((zac, ADMIN.username), behandelaar)[:: 1 if door == "behandelaar" else -1]
     tekst = registry.tagged("notitie")
-    note = expect_status(_add(zac, urls["zac"], bpmn_zaak, tekst, ADMIN.username), HTTPStatus.OK).json()
-    behandelaar, notities = zac_as(BEHANDELAAR), _notities_url(urls["zac"])
+    note = expect_status(_add(author, urls["zac"], bpmn_zaak, tekst, naam), HTTPStatus.OK).json()
+    notities = _notities_url(urls["zac"])
     if actie == "wijzigen":
-        response = behandelaar.patch(notities, json={**note, "tekst": registry.tagged("gewijzigd")})
+        response = other.patch(notities, json={**note, "tekst": registry.tagged("gewijzigd")})
     elif actie == "verwijderen":
-        response = behandelaar.delete(f"{notities}/{note['id']}")
+        response = other.delete(f"{notities}/{note['id']}")
     else:
-        response = _add(behandelaar, urls["zac"], bpmn_zaak, registry.tagged("namens"), ADMIN.username)
+        response = _add(other, urls["zac"], bpmn_zaak, registry.tagged("namens"), naam)
     listed = _notities(zac, urls["zac"], bpmn_zaak)
-    van_admin = [n["tekst"] for n in listed if n["gebruikersnaamMedewerker"] == ADMIN.username]
+    van_author = [n["tekst"] for n in listed if n["gebruikersnaamMedewerker"] == naam]
     with symptom():
-        assert van_admin == [tekst], describe(response)
+        assert van_author == [tekst], describe(response)
 
 
 @ZAC_TEAM

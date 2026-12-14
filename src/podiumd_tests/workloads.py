@@ -27,6 +27,7 @@ from typing import cast
 import pytest
 import yaml
 
+from podiumd_tests.components import COMPONENTS
 from podiumd_tests.defects import DefectSymptomError
 from podiumd_tests.django_snippets import run_snippet
 from podiumd_tests.json_data import JsonObject
@@ -68,12 +69,14 @@ BUILD_ENTRY_LIMIT = 200
 
 
 def pod_spec(workload: JsonObject) -> JsonObject:
-    """Return the spec of a Deployment's or StatefulSet's pod template."""
-    return section(section(section(workload, "spec"), "template"), "spec")
+    """Return the spec of the workload's pod template; of a CronJob, that of its Job."""
+    spec = section(workload, "spec")
+    job = section(section(spec, "jobTemplate"), "spec")
+    return section(section(job or spec, "template"), "spec")
 
 
 def pod_containers(workload: JsonObject, *, with_init: bool) -> list[JsonObject]:
-    """Return the containers of a Deployment's or StatefulSet's pod template, init containers first when asked."""
+    """Return the containers of the workload's pod template, init containers first when asked."""
     pod = pod_spec(workload)
     found = entries(pod.get("containers"))
     return [*entries(pod.get("initContainers")), *found] if with_init else found
@@ -234,7 +237,8 @@ def is_chart_older_than(env: Environment, version: tuple[int, ...]) -> bool:
     return found is None or found < version
 
 
-def _owner_kinds(item: Item) -> set[str]:
+def owner_kinds(item: Item) -> set[str]:
+    """Return the kinds of the objects that own the item."""
     return {str(owner.get("kind")) for owner in entries(section(item, "metadata").get("ownerReferences"))}
 
 
@@ -297,6 +301,12 @@ def workload_ref(env: Environment, name: str) -> str | None:
     """Return "kind/name" of the Deployment or StatefulSet called `name` ("statefulset/clamav"), None if absent."""
     found = [item for item in env.workloads() if metadata_name(item) == name]
     return f"{str(found[0].get('kind')).lower()}/{name}" if found else None
+
+
+def component_workload(env: Environment, component: str) -> str | None:
+    """Return "kind/name" of the component's first Deployment or StatefulSet by its names; None if absent."""
+    found = (workload_ref(env, name) for name in COMPONENTS[component].deployment_prefixes)
+    return next((ref for ref in found if ref), None)
 
 
 def scaled_leftovers(env: Environment) -> list[tuple[str, str, int]]:
@@ -385,7 +395,7 @@ class Operated:
 
 def operated(env: Environment, owner_kind: str, operator: str) -> Operated | None:
     """Return the StatefulSet a custom resource of `owner_kind` owns, with the operator; None without either."""
-    owned = (item for item in env.kube.items("statefulsets") if owner_kind in _owner_kinds(item))
+    owned = (item for item in env.kube.items("statefulsets") if owner_kind in owner_kinds(item))
     statefulset = next(map(metadata_name, owned), None)
     deployments = set(map(metadata_name, env.kube.items("deployments")))
     return Operated(statefulset, operator) if statefulset and operator in deployments else None
@@ -596,10 +606,47 @@ def _release_replicas(secret: Item, namespace: str) -> dict[str, int]:
     return found
 
 
+def _release(secret: Item) -> Item:
+    """Return the Helm release in this Secret."""
+    data = base64.b64decode(base64.b64decode(str(section(secret, "data").get("release", ""))))
+    return section({"release": json.loads(gzip.decompress(data))}, "release")
+
+
+def helm_releases(env: Environment) -> list[dict[str, object]]:
+    """Return namespace, name, revision, chart and status of each Helm release in the environment's namespaces.
+
+    Its newest revision, as `helm list` shows it, sorted by namespace and name; [] when unreadable.
+    """
+    rows: list[dict[str, object]] = []
+    try:
+        for namespace in env.namespaces:
+            kept = env.kube.get_json("secrets", "-l", "owner=helm,status!=superseded", namespace=namespace)
+            rows += [_release_row(namespace, _release(secret)) for secret in entries(kept.get("items"))]
+    except KubeError:
+        return []
+    # A failed revision keeps its status after a later one: the highest revision of a release is its row.
+    newest = {_release_key(row)[:2]: row for row in sorted(rows, key=_release_key)}
+    return list(newest.values())
+
+
+def _release_key(row: dict[str, object]) -> tuple[str, str, int]:
+    return str(row["namespace"]), str(row["name"]), _int(row["revision"])
+
+
+def _release_row(namespace: str, release: Item) -> dict[str, object]:
+    chart = section(section(release, "chart"), "metadata")
+    return {
+        "namespace": namespace,
+        "name": release.get("name"),
+        "revision": _int(release.get("version")),
+        "chart": f"{chart.get('name')}-{chart.get('version')}",
+        "status": section(release, "info").get("status"),
+    }
+
+
 def _release_docs(secret: Item, namespace: str) -> list[tuple[str, Item]]:
     """(namespace, object) of each object in the manifest of the Helm release in this Secret."""
-    data = base64.b64decode(base64.b64decode(str(section(secret, "data").get("release", ""))))
-    release = section({"release": json.loads(gzip.decompress(data))}, "release")
+    release = _release(secret)
     docs = entries(list(yaml.safe_load_all(str(release.get("manifest", "")))))
     default = str(release.get("namespace") or namespace)
     return [(str(section(doc, "metadata").get("namespace") or default), doc) for doc in docs]
@@ -655,7 +702,7 @@ def unhealthy_pods(items: Sequence[Item]) -> list[str]:
 
 def _is_left_out(pod: Item) -> bool:
     deleted = bool(section(pod, "metadata").get("deletionTimestamp"))
-    return "Job" in _owner_kinds(pod) or deleted or _is_foreign(pod)
+    return "Job" in owner_kinds(pod) or deleted or _is_foreign(pod)
 
 
 def _pod_problems(pod: Item) -> list[str]:
@@ -681,7 +728,7 @@ class ClusterState:
 
 def cluster_state(env: Environment) -> ClusterState:
     """Return the pods (not of Jobs) and nodes now, to compare with a later state."""
-    long_running = [pod for pod in entries(env.items("pods")) if "Job" not in _owner_kinds(pod)]
+    long_running = [pod for pod in entries(env.items("pods")) if "Job" not in owner_kinds(pod)]
     pods = {str(section(pod, "metadata").get("uid")): pod for pod in long_running}
     return ClusterState(pods, frozenset(metadata_name(node) for node in env.kube.items("nodes")))
 
@@ -810,7 +857,7 @@ def failed_jobs(items: Sequence[Item], keycloaks: Sequence[Item] = ()) -> list[s
 
 def is_keycloak_setup(job: Item) -> bool:
     """Whether a Job sets up Keycloak: by its name, or as the operator's realm import."""
-    return "keycloak" in metadata_name(job) or "KeycloakRealmImport" in _owner_kinds(job)
+    return "keycloak" in metadata_name(job) or "KeycloakRealmImport" in owner_kinds(job)
 
 
 def hanging_jobs(items: Sequence[Item], started_before: datetime) -> list[str]:

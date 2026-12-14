@@ -75,6 +75,10 @@ EXIT_TESTS_FAILED = 1
 EXIT_CONFIG = 2
 EXIT_NOT_ALLOWED = 3
 EXIT_BUSY = 4
+# With --exit-5-on-findings: the run's outcome is results.ORANGE.
+EXIT_FINDINGS = 5
+# RunInfo.reason of a run during which a Helm release changed: its tests saw two builds.
+DEPLOY_DURING_RUN = "deploy during the run"
 # estate-profile check and report: a profile needs an action, or a fact to decide.
 EXIT_ACTION_NEEDED = 1
 # estate-profile apply and restore, a contract with podiumd-infra's Release Gate workflow: 2 is EXIT_CONFIG.
@@ -83,6 +87,7 @@ EXIT_STATE = 4
 # pytest-xdist workers of a parallel tier at most: 8 need Open Zaak at 2 pods (the Maykin chart default) or 3 uWSGI
 # processes; one pod of 2 processes overloads at 8, so such a profile sets pytest_workers 6. 1 runs serially.
 MAX_WORKERS = 8
+READ_ONLY_WORKERS = 4
 # Niceness of a run outside CI: the workstation stays usable while runs of several environments overlap.
 WORKSTATION_NICE = 10
 
@@ -93,9 +98,13 @@ def lower_priority() -> None:
         os.nice(WORKSTATION_NICE)
 
 
-def default_workers(cpus: int | None) -> int:
-    """Workers for this machine: half its CPUs, at most MAX_WORKERS; the browsers and a local cluster share them."""
-    return max(1, min(MAX_WORKERS, (cpus or 2) // 2))
+def default_workers(cpus: int | None, *, read_only: bool = False) -> int:
+    """Workers for this machine: half its CPUs, at most MAX_WORKERS; the browsers and a local cluster share them.
+
+    A read-only tier waits for kubectl and HTTP answers, so it gets READ_ONLY_WORKERS on a small machine too.
+    """
+    workers = max(1, min(MAX_WORKERS, (cpus or 2) // 2))
+    return max(workers, READ_ONLY_WORKERS) if read_only else workers
 
 
 def _load(args: argparse.Namespace) -> config.Profile:
@@ -183,8 +192,13 @@ def cmd_lock(args: argparse.Namespace) -> int:
 
 def cmd_doctor(args: argparse.Namespace) -> int:
     """Run the preflight checks and print them."""
-    env = _environment(_load(args))
+    profile = _load(args)
+    if args.tier and not _is_allowed(profile, args.tier):
+        return EXIT_NOT_ALLOWED
+    env = _environment(profile)
     checks = doctor.run_checks(env, infra=True)
+    if args.tier and not tiers.TIERS[args.tier].read_only:
+        checks = doctor.for_writing_tier(env, checks, STEPS)
     print(doctor.checklist(checks))
     if args.json:
         report = json.dumps([asdict(check) for check in checks], indent=2)
@@ -366,6 +380,13 @@ def _is_repo_path(arg: str) -> bool:
         return False
 
 
+def _markers(tier: tiers.Tier, args: argparse.Namespace) -> str:
+    """Return the tier's marker expression, without the tests of check-env under --without-check-env."""
+    if getattr(args, "without_check_env", False):
+        return f"({tier.marker_expression}) and not check_env"
+    return tier.marker_expression
+
+
 def pytest_selection(
     profile: config.Profile, tier_name: str, run_id: str, junit: Path, args: argparse.Namespace
 ) -> list[str]:
@@ -390,7 +411,7 @@ def pytest_selection(
     selection = [
         *([] if given else paths),
         "-m",
-        tier.marker_expression,
+        _markers(tier, args),
         f"--podiumd-env={profile.name}",
         f"--podiumd-envs-dir={args.envs_dir}",
         f"--junitxml={junit}",
@@ -403,20 +424,24 @@ def pytest_selection(
     selection += [f"--html={junit.parent / 'report.html'}", "--self-contained-html"]
     if args.keep_data:
         selection.append("--keep-data")
-    workers = int(profile.settings.get("pytest_workers", default_workers(os.cpu_count())))
+    workers = int(profile.settings.get("pytest_workers", default_workers(os.cpu_count(), read_only=tier.read_only)))
     if tier.parallel and workers > 1:
         selection += ["-n", str(workers)]
     return [*selection, *args.pytest_args]
 
 
-def _is_preflight_ok(env: Environment, args: argparse.Namespace, *, infra: bool = False) -> bool:
+def _doctor_checks(env: Environment, args: argparse.Namespace, *, infra: bool = False) -> list[doctor.Check]:
+    """Return doctor's checks, none with --skip-doctor; prints the failed ones."""
     if args.skip_doctor:
-        return True
+        return []
     checks = doctor.run_checks(env, infra=infra)
     if doctor.has_failure(checks):
         print(doctor.checklist([check for check in checks if check.status == "fail"]), file=sys.stderr)
-        return False
-    return True
+    return checks
+
+
+def _is_preflight_ok(env: Environment, args: argparse.Namespace, *, infra: bool = False) -> bool:
+    return not doctor.has_failure(_doctor_checks(env, args, infra=infra))
 
 
 def _bootstrap_env(args: argparse.Namespace) -> Environment | int:
@@ -544,19 +569,54 @@ def cmd_run(args: argparse.Namespace) -> int:
     return smoke if code == EXIT_OK else code
 
 
+def _is_allowed(profile: config.Profile, tier: str) -> bool:
+    """Whether the profile allows the tier; prints the refusal when not."""
+    if tier in profile.allowed_tiers:
+        return True
+    allowed = ", ".join(profile.allowed_tiers)
+    print(f"tier {tier!r} is not allowed for {profile.name} (allowed: {allowed})", file=sys.stderr)
+    return False
+
+
 def _run_tier(args: argparse.Namespace) -> int:
     profile = _load(args)
-    if args.tier not in profile.allowed_tiers:
-        allowed = ", ".join(profile.allowed_tiers)
-        print(f"tier {args.tier!r} is not allowed for {profile.name} (allowed: {allowed})", file=sys.stderr)
+    if not _is_allowed(profile, args.tier):
         return EXIT_NOT_ALLOWED
     env = _environment(profile)
     with group("doctor"):
-        preflight = _is_preflight_ok(env, args, infra=not tiers.TIERS[args.tier].read_only)
-    if not preflight:
+        checks = _doctor_checks(env, args, infra=not tiers.TIERS[args.tier].read_only)
+    if doctor.is_run_blocked(checks):
         return EXIT_CONFIG
-    info, _, _ = _pytest_run(env, args, args.tier)
-    return _exit_code(info.exit_code)
+    info, _, _ = _pytest_run(env, args, args.tier, checks)
+    return _graded(args, _exit_code(info.exit_code), info)
+
+
+def _graded(args: argparse.Namespace, code: int, info: results.RunInfo) -> int:
+    """Return the run's exit code: code, or what the outcome of a run whose tests passed asks for.
+
+    Red (an unreachable component in a tier without the reachability test, a deploy during the run) is
+    EXIT_TESTS_FAILED; orange with --exit-5-on-findings is EXIT_FINDINGS.
+    """
+    if info.reason:
+        print(f"{info.env} {info.tier}: {info.reason}", file=sys.stderr)
+    if info.outcome == results.RED and code == EXIT_OK:
+        return EXIT_TESTS_FAILED
+    return EXIT_FINDINGS if args.exit_5_on_findings and info.outcome == results.ORANGE else code
+
+
+def _outcome(env: Environment, checks: list[doctor.Check], info: results.RunInfo, details: results.Details) -> str:
+    """Return the outcome of a finished run: check-env by its findings, a tier by its exit code."""
+    code = _exit_code(info.exit_code)
+    if info.reason:
+        return results.RED
+    # A known defect with a registered report is no news; one without a report id is.
+    unregistered = results.NO_REPORT_ID in results.defect_outcomes(details)
+    if info.tier != tiers.CHECK_ENV:
+        is_failed = code != EXIT_OK or bool(doctor.unreachable_components(checks))
+        return results.outcome(is_failed=is_failed, has_findings=unregistered)
+    found = check_env.findings(checks, details, wiring=env.profile.wiring)
+    is_failed = code == EXIT_CONFIG or any(finding.blocks for finding in found)
+    return results.outcome(is_failed=is_failed, has_findings=bool(found) or unregistered)
 
 
 def _exit_code(pytest_code: int) -> int:
@@ -567,9 +627,12 @@ def _exit_code(pytest_code: int) -> int:
 
 
 def _pytest_run(
-    env: Environment, args: argparse.Namespace, tier_name: str
+    env: Environment, args: argparse.Namespace, tier_name: str, checks: list[doctor.Check]
 ) -> tuple[results.RunInfo, results.Details, str]:
-    """Run pytest on the selection and write its results; return them and the run's directory in the sink."""
+    """Run pytest on the selection and write its results; return them and the run's directory in the sink.
+
+    checks: doctor's checks; the tests of a component they found unreachable skip.
+    """
     profile = env.profile
     tier = tiers.SELECTIONS[tier_name]
     info = results.RunInfo(
@@ -581,6 +644,7 @@ def _pytest_run(
         exit_code=0,
         selection=[],
         suite_commit=results.suite_commit(config.REPO_ROOT),
+        runner=results.runner_details(next(iter(profile.urls.values()), "")),
         chart_version=workloads.chart_version(env),
         build=workloads.deployed_build(env),
         capabilities=sorted(env.capabilities.present),
@@ -590,9 +654,12 @@ def _pytest_run(
     directory = results.run_dir(datetime.fromisoformat(info.started), profile.name, tier_name, info.run_id)
     junit = Path(sink.location(f"{directory}/junit.xml"))
     junit.parent.mkdir(parents=True, exist_ok=True)
-    info.selection = pytest_selection(profile, tier_name, info.run_id, junit, args)
+    unreachable = doctor.unreachable_components(checks)
+    skips = [f"--podiumd-unreachable={component}={reason}" for component, reason in unreachable.items()]
+    info.selection = [*skips, *pytest_selection(profile, tier_name, info.run_id, junit, args)]
     # Policy drops are recorded by the tests that expect them (tests/component/platform/test_network_policy.py).
     before = _cluster_state(env)
+    info.helm["start"] = workloads.helm_releases(env)
     lower_priority()
     with (
         group(f"pytest {tier_name}"),
@@ -600,6 +667,9 @@ def _pytest_run(
     ):
         info.exit_code = int(pytest.main(info.selection))
     info.finished = results.now_iso()
+    info.helm["end"] = workloads.helm_releases(env)
+    info.helm_changed_during_run = info.helm["start"] != info.helm["end"]
+    info.reason = DEPLOY_DURING_RUN if info.helm_changed_during_run else ""
     details = results.Details()
     # pytest writes the failure texts as they are; mask secrets as write_run does.
     env.credentials.register_all()
@@ -607,11 +677,13 @@ def _pytest_run(
         if written.exists():
             written.write_text(env.redactor.redact(written.read_text(encoding="utf-8")), encoding="utf-8")
     if junit.exists():
+        junit.write_text(results.annotate_junit(junit.read_text(encoding="utf-8")), encoding="utf-8")
         counts, details = results.parse_junit(junit.read_text(encoding="utf-8"))
         info.counts = counts
     after = _cluster_state(env)
     if before and after:
         details.disruptions = [disruption.text for disruption in workloads.disruptions(before, after)]
+    info.outcome = _outcome(env, checks, info, details)
     results.write_run(sink, directory, info, details, env.redactor)
     publish_summary(Path(sink.location(f"{directory}/summary.md")))
     print(f"results: {sink.location(directory)}")
@@ -619,11 +691,11 @@ def _pytest_run(
 
 
 def cmd_check_env(args: argparse.Namespace) -> int:
-    """Run the check-env checks and print their findings per owner; 1 when any."""
+    """Run the check-env checks and print their findings per owner; 1 when any, see _graded."""
     env = _environment(_load(args))
     with group("doctor"):
         checks = doctor.run_checks(env, infra=True)
-    info, details, directory = _pytest_run(env, args, tiers.CHECK_ENV)
+    info, details, directory = _pytest_run(env, args, tiers.CHECK_ENV, checks)
     code = _exit_code(info.exit_code)
     if code == EXIT_CONFIG:
         return code
@@ -631,7 +703,7 @@ def cmd_check_env(args: argparse.Namespace) -> int:
     text = env.redactor.redact(check_env.report(env.profile.name, found, details))
     results.LocalDirSink(Path(args.results_dir)).write_text(f"{directory}/findings.md", text)
     print(text, end="")
-    return EXIT_TESTS_FAILED if found else EXIT_OK
+    return _graded(args, EXIT_TESTS_FAILED if found else EXIT_OK, info)
 
 
 def cmd_release_criteria(args: argparse.Namespace) -> int:
@@ -705,6 +777,11 @@ def _add_doctor_command(add_parser: _AddParser) -> None:
     """Add the doctor subcommand."""
     doc = _env_command(add_parser, "doctor", "preflight checks for an environment")
     doc.add_argument("--json", help="also write the checks to this JSON file")
+    doc.add_argument(
+        "--tier",
+        choices=sorted(tiers.TIERS),
+        help="also check that this tier can start: allowed, and for a writing tier lock free and bootstrap in place",
+    )
     doc.set_defaults(func=cmd_doctor)
 
 
@@ -770,10 +847,24 @@ def _add_run_command(add_parser: _AddParser) -> None:
         "--tier", choices=sorted(tiers.TIERS), default=_from_env("tier", "smoke"), help="tier to run (default: smoke)"
     )
     _add_results_dir(run)
+    _add_exit_on_findings(run)
+    run.add_argument(
+        "--without-check-env",
+        action="store_true",
+        help="leave out the tests that check-env runs, after a check-env of the same build (default: run them)",
+    )
     run.add_argument("--keep-data", action="store_true", help="skip cleanup of created resources")
     run.add_argument("--skip-doctor", action="store_true")
     run.add_argument("pytest_args", nargs=argparse.REMAINDER, help="extra pytest arguments after --")
     run.set_defaults(func=cmd_run)
+
+
+def _add_exit_on_findings(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument(
+        "--exit-5-on-findings",
+        action="store_true",
+        help="exit 5 when the run passed with findings or known defects (default: 0, check-env 1)",
+    )
 
 
 def _add_results_dir(parser: argparse.ArgumentParser) -> None:
@@ -788,6 +879,7 @@ def _add_check_env_command(add_parser: _AddParser) -> None:
     """Add the check-env subcommand."""
     check = _env_command(add_parser, "check-env", "read-only: is the environment healthy and set up right")
     _add_results_dir(check)
+    _add_exit_on_findings(check)
     check.set_defaults(func=cmd_check_env, keep_data=False, pytest_args=[])
 
 

@@ -27,6 +27,7 @@ from podiumd_tests.seed.opennotificaties import CALLBACK_AUTH
 from podiumd_tests.seed.opennotificaties import abonnementen
 from podiumd_tests.seed.opennotificaties import delivery_attempts
 from podiumd_tests.seed.opennotificaties import dispatch_deliveries
+from podiumd_tests.seed.opennotificaties import is_sent_cloudevents
 from podiumd_tests.seed.opennotificaties import make_abonnement
 from podiumd_tests.seed.opennotificaties import make_cloudevent_abonnement
 from podiumd_tests.seed.opennotificaties import scheduled_deliveries
@@ -152,6 +153,7 @@ def test_make_tabel_creates_it_and_cleanup_deletes_it(monkeypatch):
     registry = ResourceRegistry("run1")
     env = SimpleNamespace(kube=object(), deployment_for=lambda component: f"{component}-deploy")
     referentielijsten.make_tabel(env, registry, "t", [{"code": "a", "naam": "A"}])  # pyright: ignore[reportArgumentType]
+    referentielijsten.make_tabel(env, registry, "u", [], einddatum="2026-01-01")  # pyright: ignore[reportArgumentType]
     registry.cleanup()
     assert ran == [
         (
@@ -159,6 +161,12 @@ def test_make_tabel_creates_it_and_cleanup_deletes_it(monkeypatch):
             "referentielijsten_tabel",
             {"action": "create", "code": "t", "naam": "t", "items": [{"code": "a", "naam": "A"}]},
         ),
+        (
+            "referentielijsten-deploy",
+            "referentielijsten_tabel",
+            {"action": "create", "code": "u", "naam": "u", "items": [], "einddatum": "2026-01-01"},
+        ),
+        ("referentielijsten-deploy", "referentielijsten_tabel", {"action": "delete", "code": "u"}),
         ("referentielijsten-deploy", "referentielijsten_tabel", {"action": "delete", "code": "t"}),
     ]
 
@@ -343,8 +351,8 @@ def test_download_accepts_any_content_type(fake_http):
 
 def test_audittrail_reads_the_entries_of_the_hoofdobject(env_factory, fake_runner):
     fake_runner.answers["get deployments"] = (0, json.dumps({"items": [{"metadata": {"name": "openzaak"}}]}))
-    fake_runner.answers["exec -i deploy/openzaak"] = (0, 'PTEST_VALUE=[["zaak", "create", "ptest-id", "ptest"]]\n')
-    assert openzaak.audittrail(env_factory(), ZAAK) == [("zaak", "create", "ptest-id", "ptest")]
+    fake_runner.answers["exec -i deploy/openzaak"] = (0, 'PTEST_VALUE=[["zaak", "create", "ptest-id", "ptest", "t"]]\n')
+    assert openzaak.audittrail(env_factory(), ZAAK) == [("zaak", "create", "ptest-id", "ptest", "t")]
     assert json.dumps({"url": ZAAK}).strip("{}") in fake_runner.stdins[-1]
 
 
@@ -664,6 +672,22 @@ def test_subscribed_kanalen_of_the_callback_path():
         {"callbackUrl": "https://omc.example.test/Events/Listen", "kanalen": [{"naam": "besluiten"}]},
     ]
     assert subscribed_kanalen(listed, "/rest/notificaties") == {"zaken", "objecten", "documenten"}
+
+
+@pytest.mark.parametrize(
+    ("abonnement", "expected"),
+    [
+        ({"sendCloudevents": True, "cloudeventFilters": [{"typeSubstring": "nl.overheid.berichten."}]}, True),
+        ({"sendCloudevents": False, "cloudeventFilters": [{"typeSubstring": "nl.overheid.berichten."}]}, False),
+        ({"sendCloudevents": True, "cloudeventFilters": [{"typeSubstring": "nl.overheid.taken."}]}, False),
+        ({"kanalen": [{"naam": "zaken"}]}, False),
+    ],
+)
+def test_cloudevents_are_sent_by_an_abonnement_whose_filter_is_in_the_type(abonnement, expected):
+    listed = [{"callbackUrl": "https://omc.example.test/Events/Listen", **abonnement}]
+    event = "nl.overheid.berichten.bericht-gepubliceerd"
+    assert is_sent_cloudevents(listed, "/Events/Listen", event) is expected
+    assert not is_sent_cloudevents(listed, "/rest/notificaties", event)
 
 
 def test_abonnement_on_a_kanaal_can_take_cloudevents_and_filter_on_several_types(fake_http):

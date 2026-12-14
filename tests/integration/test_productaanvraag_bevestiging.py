@@ -15,8 +15,9 @@ from typing import TYPE_CHECKING
 import pytest
 
 from podiumd_tests import basisregistraties
+from podiumd_tests import wait
 from podiumd_tests import zac_productaanvraag as aanvraag
-from podiumd_tests.bootstrap.bpmn import uuid_of
+from podiumd_tests.bootstrap import bpmn
 from podiumd_tests.bootstrap.zac import EMAIL_CONFIRMATION
 from podiumd_tests.defects import symptom
 from podiumd_tests.json_data import entries
@@ -35,8 +36,7 @@ from podiumd_tests.seed.openklant import make_partij
 from podiumd_tests.seed.openklant import make_partij_identificator
 from podiumd_tests.seed.openklant import make_submission_contact
 from podiumd_tests.seed.openklant import partijen_of
-from podiumd_tests.wait import is_never
-from podiumd_tests.wait import wait_until
+from podiumd_tests.workloads import skip_older_than
 from podiumd_tests.zac import BEVESTIGING_NIET_VERSTUURD
 from podiumd_tests.zac import E_FORMULIER
 from podiumd_tests.zac import PRODUCTAANVRAAG_FLOW
@@ -109,10 +109,29 @@ VESTIGING_INITIATOR = {
                 pytest.mark.requires("pabc"),
             ],
         ),
+        pytest.param(
+            "bpmn_bevestiging_productaanvraagtype",
+            "openzaak",
+            [],
+            id="bpmn",
+            marks=[
+                pytest.mark.source(
+                    "PZW Sprint 85 PZ-12975",
+                    "ZAC 5.14: a BPMN zaaktype's Mailgegevens send the automatic ontvangstbevestiging for a "
+                    "productaanvraag, without a task in the process.",
+                ),
+                pytest.mark.source(
+                    "upstream infonl/dimpact-zaakafhandelcomponent docs/manuals/bpmn-guide",
+                    "Send confirmation email: the zaaktype configuration sends it right after the process starts.",
+                ),
+                pytest.mark.requires("pabc"),
+            ],
+        ),
     ],
 )
 @pytest.mark.scenario("""
     Given a form's submitter, anonymous or a vestiging of a bedrijf, left an e-mail address in Open Klant
+    And the zaaktype runs ZAC's CMMN model, or a BPMN process without a task for the ontvangstbevestiging
     When the form's productaanvraag makes ZAC start a zaak
     Then the zaak shows that address as zaakspecifiek contactgegeven, and the vestiging as its initiator
     And the submitter receives a mail with the zaaknummer from the zaaktype's afzenders, naming the initiator
@@ -156,7 +175,8 @@ def test_zac_mails_the_initiator_an_ontvangstbevestiging(  # fixtures and parame
     assert {(initiator.get("kvkNummer"), initiator.get("vestigingsnummer"))} - {(None, None)} == set(vestigingen)
     message = received_message(mailpit, registry, timeout=PRODUCTAANVRAAG_TIMEOUT, to=adres)
     assert str(zaak["identificatie"]) in str(message.get("HTML"))
-    parameters = read_zaakafhandelparameters(zac, zac_url, uuid_of(zaak["zaaktype"]))
+    assert len(search(mailpit, f"to:{quoted(adres)}")) == 1
+    parameters = read_zaakafhandelparameters(zac, zac_url, bpmn.uuid_of(zaak["zaaktype"]))
     bevestiging = section(parameters, "automaticEmailConfirmation")
     afzender = mail_address(podiumd_env, str(bevestiging["emailSender"]))
     assert section(message, "From").get("Address") == afzender
@@ -181,17 +201,19 @@ def own_productaanvraagtype(
     registry: ResourceRegistry,
     test_zaaktype: JsonObject,
     need_bootstrap: Callable[..., None],
+    bpmn_process: str | None = None,
     **wanted: JsonObject,
 ) -> str:
     """Return a run-tagged productaanvraagtype of a throwaway zaaktype whose zaakafhandelparameters get wanted.
 
-    The zaaktype has the e-mail informatieobjecttype, which ZAC keeps the ontvangstbevestiging as.
+    The zaaktype has the e-mail informatieobjecttype, which ZAC keeps the ontvangstbevestiging as; it runs the BPMN
+    process with key bpmn_process, else ZAC's CMMN model.
     """
     zac_url = podiumd_env.profile.urls["zac"]
     need_bootstrap("openzaak-iot-email")
     email = zac_zaaktype.email_informatieobjecttype(openzaak, str(test_zaaktype["catalogus"]))
     parameters = zac_zaaktype.make_zac_zaaktype(
-        podiumd_env, openzaak, registry, test_zaaktype, informatieobjecttypen=(email,)
+        podiumd_env, openzaak, registry, test_zaaktype, informatieobjecttypen=(email,), bpmn_process=bpmn_process
     )
     # ZAC refuses a productaanvraagtype that the zaakafhandelparameters of another zaaktype have.
     productaanvraagtype = registry.tagged(f"aanvraag-{secrets.token_hex(3)}")
@@ -227,6 +249,34 @@ def fixture_initiator_productaanvraagtype(
         test_zaaktype,
         need_bootstrap,
         betrokkeneKoppelingen={"brpKoppelen": True, "kvkKoppelen": True},
+        automaticEmailConfirmation=dict(EMAIL_CONFIRMATION.wanted),
+    )
+
+
+# ZAC 5.14 (PZ-12975) sends the ontvangstbevestiging of a BPMN zaaktype's Mailgegevens.
+CONFIRMS_BPMN = (5, 14)
+
+
+@pytest.fixture(name="bpmn_bevestiging_productaanvraagtype")
+def fixture_bpmn_bevestiging_productaanvraagtype(
+    podiumd_env: Environment,
+    zac: requests.Session,
+    openzaak: ApiClient,
+    registry: ResourceRegistry,
+    test_zaaktype: JsonObject,
+    need_bootstrap: Callable[..., None],
+) -> str:
+    """Return the productaanvraagtype of a throwaway zaaktype of the BPMN process, with ontvangstbevestiging."""
+    skip_older_than(podiumd_env, "zac", CONFIRMS_BPMN, "no ontvangstbevestiging for a BPMN zaaktype")
+    need_bootstrap("zac-bpmn-process")
+    return own_productaanvraagtype(
+        podiumd_env,
+        zac,
+        openzaak,
+        registry,
+        test_zaaktype,
+        need_bootstrap,
+        bpmn_process=bpmn.PROCESS_KEY,
         automaticEmailConfirmation=dict(EMAIL_CONFIRMATION.wanted),
     )
 
@@ -313,7 +363,7 @@ def is_left_unconfirmed(zac: requests.Session, zac_url: str, zaak: JsonObject) -
     the aanvraag's contactgegevens.
     """
     aanvraag.zaak_with_contactgegevens(zac, zac_url, str(zaak["uuid"]))
-    return is_never(
+    return wait.is_never(
         lambda: is_confirmed(zac, zac_url, zaak),
         timeout=BEVESTIGING_WAIT,
         description=f"bevestiging of zaak {zaak['identificatie']}",
@@ -322,7 +372,7 @@ def is_left_unconfirmed(zac: requests.Session, zac_url: str, zaak: JsonObject) -
 
 def wait_for_bevestiging(zac: requests.Session, zac_url: str, zaak: JsonObject) -> None:
     """Wait BEVESTIGING_WAIT seconds at most until the zaak no longer has the indicatie that no bevestiging was sent."""
-    wait_until(
+    wait.wait_until(
         lambda: is_confirmed(zac, zac_url, zaak),
         timeout=BEVESTIGING_WAIT,
         description=f"bevestiging of zaak {zaak['identificatie']}",
@@ -427,6 +477,6 @@ def test_zaak_from_the_inbox_productaanvragen_gets_no_ontvangstbevestiging(
     zaak = start_zaak(zac, urls["zac"], {**body, "inboxProductaanvraag": entry})
     clean_up_zaak(zac, urls["zac"], openzaak_productaanvraag, registry, zaak)
     assert BEVESTIGING_NIET_VERSTUURD in strings(zaak.get("indicaties"))
-    assert is_never(
+    assert wait.is_never(
         lambda: search(mailpit, f"to:{quoted(adres)}"), timeout=BEVESTIGING_WAIT, description=f"mail to {adres}"
     )

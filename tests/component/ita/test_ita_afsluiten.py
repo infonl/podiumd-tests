@@ -12,6 +12,7 @@ import pytest
 
 from podiumd_tests.bootstrap.steps import ITA_GROEP
 from podiumd_tests.ita import afdeling_or_groep_historie
+from podiumd_tests.ita import afgehandeld
 from podiumd_tests.ita import answer_body
 from podiumd_tests.ita import assign_to_me
 from podiumd_tests.ita import close_with_klantcontact
@@ -26,6 +27,7 @@ from podiumd_tests.seed.openklant import close_internetaak
 from podiumd_tests.seed.openklant import klantcontact_body
 from podiumd_tests.seed.openklant import klantcontacten_about
 from podiumd_tests.seed.openklant import make_actor
+from podiumd_tests.workloads import is_older_than
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -33,12 +35,19 @@ if TYPE_CHECKING:
     import requests
 
     from podiumd_tests.clients.api import ApiClient
+    from podiumd_tests.environment import Environment
     from podiumd_tests.json_data import JsonObject
     from podiumd_tests.seed.registry import ResourceRegistry
 
 pytestmark = [pytest.mark.component, pytest.mark.ui, pytest.mark.requires("ita", "openklant", "objecten", "keycloak")]
 
 SCENARIOS = "upstream interne-taak-afhandeling/ITA InterneTaakAfhandeling.EndToEndTest/Contactverzoek/ContactverzoekScenarios.cs"
+NAVIGATIE = (
+    "upstream interne-taak-afhandeling/ITA InterneTaakAfhandeling.EndToEndTest/Contactverzoek/"
+    "AlleContactverzoekenNavigatieScenarios.cs"
+)
+# ITA 3.5.0 gives a closed contactverzoek no urgentie in its lists (ITA#564).
+NO_URGENTIE_WHEN_CLOSED = (3, 5, 0)
 
 
 def close_contactverzoek(
@@ -63,6 +72,7 @@ def close_contactverzoek(
 )
 @pytest.mark.source(SCENARIOS, "Opslaan en afsluiten sets the contactverzoek verwerkt, with afgehandeldOp.")
 @pytest.mark.source(SCENARIOS, "An unassigned contactverzoek, assigned to oneself and closed, is in Mijn historie.")
+@pytest.mark.source(NAVIGATIE, "Mijn historie shows when a closed contactverzoek was afgehandeld.")
 @pytest.mark.scenario("""
     Given the KCC medewerker is logged in to ITA
     And an unassigned contactverzoek in Open Klant
@@ -72,6 +82,7 @@ def close_contactverzoek(
     Then the contactverzoek is verwerkt in Open Klant, with the moment it was afgehandeld
     And the contactmoment is in Open Klant, marked gelukt
     And the contactverzoek left the medewerker's open list for Mijn historie
+    And Mijn historie shows the moment it was afgehandeld instead of an urgentie
 """)
 def test_closing_a_contactverzoek_moves_it_to_mijn_historie(
     ita: requests.Session,
@@ -79,8 +90,9 @@ def test_closing_a_contactverzoek_moves_it_to_mijn_historie(
     openklant: ApiClient,
     registry: ResourceRegistry,
     internetaak: JsonObject,
+    podiumd_env: Environment,
 ) -> None:
-    """Closing with a klantcontact sets the internetaak verwerkt with afgehandeldOp; ITA lists it in Mijn historie."""
+    """Closing sets the internetaak verwerkt with afgehandeldOp; Mijn historie lists it with that afgehandeldOp."""
     assign_to_me(ita, urls["ita"], internetaak)
     assert entries(openklant.get(f"internetaken/{internetaak['uuid']}")["toegewezenAanActoren"])
     assert internetaak["uuid"] in uuids(my_internetaken(ita, urls["ita"]))
@@ -89,7 +101,10 @@ def test_closing_a_contactverzoek_moves_it_to_mijn_historie(
     assert (closed["status"], bool(closed.get("afgehandeldOp"))) == ("verwerkt", True), closed
     assert [k["indicatieContactGelukt"] for k in klantcontacten_about(openklant, onderwerp)] == [True]
     assert internetaak["uuid"] not in uuids(my_internetaken(ita, urls["ita"]))
-    assert internetaak["uuid"] in uuids(my_internetaken(ita, urls["ita"], afgerond=True))
+    historie = [t for t in my_internetaken(ita, urls["ita"], afgerond=True) if t.get("uuid") == internetaak["uuid"]]
+    assert [afgehandeld(t) for t in historie] == [afgehandeld(closed)]
+    if not is_older_than(podiumd_env, "ita", NO_URGENTIE_WHEN_CLOSED):
+        assert [t.get("urgentie") for t in historie] == [None]
 
 
 @pytest.mark.provokes_errors("ita")
@@ -160,11 +175,13 @@ def test_mijn_historie_lists_the_latest_first(
 @pytest.mark.tc("ITA-023", "ITA-028")
 @pytest.mark.parametrize(("soort", "objecttype"), [("afdeling", "afd"), ("groep", "grp")])
 @pytest.mark.source(SCENARIOS, "Afdelings- and Groephistorie list the closed contactverzoeken of an afdeling or groep.")
+@pytest.mark.source(NAVIGATIE, "The Afdelingshistorie shows when a closed contactverzoek was afgehandeld.")
 @pytest.mark.scenario("""
     Given the KCC medewerker is logged in to ITA
     And an open and a closed contactverzoek of an afdeling or groep
     When the medewerker opens the Afdelings- or Groephistorie of it
-    Then ITA lists the closed contactverzoek and not the open one
+    Then ITA lists the closed contactverzoek with the moment it was afgehandeld instead of an urgentie
+    And not the open one
     And lists the open one among the afdeling's or groep's open contactverzoeken
 """)
 def test_afdelings_and_groepshistorie_list_the_closed_contactverzoeken(
@@ -176,15 +193,19 @@ def test_afdelings_and_groepshistorie_list_the_closed_contactverzoeken(
     logboek_type: str,
     soort: str,
     objecttype: str,
+    podiumd_env: Environment,
 ) -> None:
-    """ITA's afdelingen-groepen overview lists an afdeling's or groep's verwerkt internetaken, or its open ones."""
+    """ITA's afdelingen-groepen overview lists an afdeling's or groep's verwerkt internetaken with afgehandeldOp."""
     naam = registry.tagged(soort)
     actor = make_actor(openklant, registry, "organisatorische_eenheid", naam, objecttype)
     taken = [make_contactverzoek(openklant, objecten, registry, logboek_type, [actor]) for _ in range(2)]
-    open_taak, closed_taak = uuids(taken)
-    close_internetaak(openklant, taken[1])
-    assert uuids(afdeling_or_groep_historie(ita, urls["ita"], naam)) == [closed_taak]
-    assert uuids(afdeling_or_groep_historie(ita, urls["ita"], naam, afgerond=False)) == [open_taak]
+    open_taak, closed_taak = taken
+    closed = close_internetaak(openklant, closed_taak)
+    historie = afdeling_or_groep_historie(ita, urls["ita"], naam)
+    assert [afgehandeld(t) for t in historie] == [afgehandeld(closed)]
+    if not is_older_than(podiumd_env, "ita", NO_URGENTIE_WHEN_CLOSED):
+        assert [t.get("urgentie") for t in historie] == [None]
+    assert uuids(afdeling_or_groep_historie(ita, urls["ita"], naam, afgerond=False)) == uuids([open_taak])
 
 
 @pytest.mark.source(SCENARIOS, "The Afdelingshistorie offers the medewerker's own afdelingen and groepen to choose.")

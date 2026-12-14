@@ -10,14 +10,14 @@ Scenarios: test functions; Tests: the runs pytest collects.
 | Flow | Marker | Scenarios | Tests |
 | --- | --- | --- | --- |
 | Inwoner or company logs in with DigiD or eHerkenning | `inwoner-login` | 9 | 15 |
-| Medewerker single sign-on through Keycloak | `medewerker-sso` | 3 | 17 |
+| Medewerker single sign-on through Keycloak | `medewerker-sso` | 3 | 19 |
 | A form submission becomes a zaak in Open Zaak | `formulier-zaak` | 8 | 10 |
 | A form with a payment | `formulier-betaling` | 7 | 22 |
 | Open Formulieren mails a submission and asks a co-signer | `formulier-mail` | 3 | 4 |
 | Open Formulieren prefills a form from the BRP, KvK or Objecten | `formulier-prefill` | 3 | 6 |
 | Open Formulieren's klantprofiel reads and writes Open Klant | `klantprofiel` | 1 | 1 |
 | A productaanvraag becomes a zaak in ZAC | `productaanvraag` | 19 | 21 |
-| ZAC mails an ontvangstbevestiging for a productaanvraag | `ontvangstbevestiging` | 5 | 6 |
+| ZAC mails an ontvangstbevestiging for a productaanvraag | `ontvangstbevestiging` | 5 | 7 |
 | A zaak shows in Open Inwoner's Mijn zaken | `mijn-zaken` | 18 | 42 |
 | A question asked in Open Inwoner reaches the KCC | `portaal-vragen` | 7 | 10 |
 | A zaak's status or document informs the inwoner through the portal and OMC | `portaal-notificaties` | 3 | 6 |
@@ -124,7 +124,7 @@ Steps, the scenario of `tests/integration/test_formulier_zaak.py::test_submissio
 | Test | Checks | Tier | Known issue |
 | --- | --- | --- | --- |
 | [test_formulier_pauzeren.py::test_resume_link_continues_and_completes_the_submission](../tests/integration/test_formulier_pauzeren.py) | In a new session, the mailed link opens the paused submission with its saved data; finishing it registers a zaak. | full |  |
-| [test_formulier_referentielijsten.py::test_select_options_come_from_referentielijsten](../tests/integration/test_formulier_referentielijsten.py) | The keuzelijst offers the tabel's items, refuses another value and registers the chosen item's code. | full |  |
+| [test_formulier_referentielijsten.py::test_select_options_come_from_referentielijsten](../tests/integration/test_formulier_referentielijsten.py) | The keuzelijst offers the tabel's valid items, refuses another value and registers the chosen item's code. | full |  |
 | [test_formulier_wijzigen.py::test_changed_form_registers_the_new_field](../tests/integration/test_formulier_wijzigen.py) | After the editor adds a field mapped to a zaak eigenschap, a new submission's zaak has that value. | full |  |
 | [test_formulier_zaak.py::test_file_field_takes_files_up_to_its_maximum](../tests/integration/test_formulier_zaak.py) | A file within fileMaxSize becomes a document of the zaak; above it Open Formulieren answers 413. | full |  |
 | [test_formulier_zaak.py::test_repeating_group_rows_are_added_edited_and_submitted](../tests/integration/test_formulier_zaak.py) | Open Formulieren saves, changes and checks the rows of a repeating group, and registers the submission. | full |  |
@@ -299,7 +299,7 @@ Steps, the scenario of `tests/integration/test_productaanvraag.py::test_new_form
 | [test_productaanvraag.py::test_aanvraagspecifieke_contactgegevens_are_on_the_zaak](../tests/integration/test_productaanvraag.py) | ZAC shows the aanvraag's own e-mail address and telefoonnummer and links its klantcontact; no initiator. | core |  |
 | [test_productaanvraag.py::test_betrokkenen_of_a_productaanvraag_become_rollen](../tests/integration/test_productaanvraag.py) | ZAC adds the first initiator and a BSN and KvK belanghebbende; not a second initiator or a behandelaar. | core |  |
 | [test_productaanvraag.py::test_company_betrokkene_at_vestiging_level_becomes_a_rol](../tests/integration/test_productaanvraag.py) | Objecten stores a betrokkene with kvkNummer and vestigingsNummer; ZAC adds a rol with the vestigingsnummer. | core |  |
-| [test_productaanvraag.py::test_form_pdf_and_bijlage_become_documents_of_the_zaak](../tests/integration/test_productaanvraag.py) | Open Formulieren's PDF and upload are the productaanvraag's pdf and bijlagen, and the zaak's two documents. | core |  |
+| [test_productaanvraag.py::test_form_pdf_and_bijlage_become_documents_of_the_zaak](../tests/integration/test_productaanvraag.py) | The productaanvraag has type, bron, data, PDF and uploads; the zaak's three documents have the form's RSIN. | core |  |
 | [test_productaanvraag.py::test_line_or_polygon_from_a_form_becomes_the_zaak_location](../tests/integration/test_productaanvraag.py) | A line or polygon drawn on the form's map reaches the zaak's zaakgeometrie through Objecten and ZAC. | core | podiumd-chart-59 |
 | [test_productaanvraag.py::test_new_form_becomes_a_zac_zaak](../tests/integration/test_productaanvraag.py) | A new form registered as a productaanvraag makes ZAC start a zaak with its toelichting, point, zaakdata and status. | core |  |
 | [test_productaanvraag.py::test_productaanvraag_becomes_a_zaak](../tests/integration/test_productaanvraag.py) | ZAC starts a zaak for a new productaanvraag object, names its kenmerk in the toelichting and links the object. | core |  |
@@ -338,6 +338,7 @@ flowchart LR
 Steps, the scenario of `tests/integration/test_productaanvraag_bevestiging.py::test_zac_mails_the_initiator_an_ontvangstbevestiging`:
 
 - Given a form's submitter, anonymous or a vestiging of a bedrijf, left an e-mail address in Open Klant
+- And the zaaktype runs ZAC's CMMN model, or a BPMN process without a task for the ontvangstbevestiging
 - When the form's productaanvraag makes ZAC start a zaak
 - Then the zaak shows that address as zaakspecifiek contactgegeven, and the vestiging as its initiator
 - And the submitter receives a mail with the zaaknummer from the zaaktype's afzenders, naming the initiator
@@ -701,7 +702,7 @@ Steps, the scenario of `tests/integration/test_notificaties.py::test_every_subsc
 | [test_kanalen_abonnementen.py::test_abonnement_on_an_unknown_kanaal_is_refused](../tests/component/opennotificaties/test_kanalen_abonnementen.py) | An abonnement on a kanaal that does not exist answers 400 (TA reg-53b). | full |  |
 | [test_kanalen_abonnementen.py::test_abonnement_with_an_unknown_filter_is_refused](../tests/component/opennotificaties/test_kanalen_abonnementen.py) | An abonnement filtering on an attribute the kanaal lacks answers 400 (TA reg-53d). | full |  |
 | [test_kanalen_abonnementen.py::test_abonnement_with_an_unreachable_callback_is_refused](../tests/component/opennotificaties/test_kanalen_abonnementen.py) | A callback that cannot be reached is a validation error. | full | open-notificaties-1 |
-| [test_kanalen_abonnementen.py::test_component_is_subscribed_to_the_kanalen_it_acts_on](../tests/component/opennotificaties/test_kanalen_abonnementen.py) | Each subscriber has abonnementen on its callback path covering the kanalen it acts on. | full |  |
+| [test_kanalen_abonnementen.py::test_component_is_subscribed_to_the_kanalen_it_acts_on](../tests/component/opennotificaties/test_kanalen_abonnementen.py) | Each subscriber has abonnementen on its callback path covering the kanalen it acts on. | full | podiumd-chart-69 |
 | [test_kanalen_abonnementen.py::test_kanaal_has_the_filters_tests_use](../tests/component/opennotificaties/test_kanalen_abonnementen.py) | Each kanaal the tests publish on exists with its filters (bootstrap wiring opennotificaties-kanalen). | full |  |
 | [test_kanalen_abonnementen.py::test_kanaal_name_is_unique](../tests/component/opennotificaties/test_kanalen_abonnementen.py) | A second kanaal named zaken is refused (TA reg-53a). | full |  |
 | [test_kanalen_abonnementen.py::test_omc_gets_no_kanaal_of_the_scenarios_podiumd_keeps_off](../tests/component/opennotificaties/test_kanalen_abonnementen.py) | OMC's callback has no abonnement on objecten or besluiten, the kanalen of its unsupported scenarios. | full |  |
@@ -713,7 +714,7 @@ Steps, the scenario of `tests/integration/test_notificaties.py::test_every_subsc
 | [test_notificaties.py::test_handelingen_send_their_cloudevents](../tests/integration/test_notificaties.py) | Each handeling's CloudEvent arrives with its zaak, document or besluit as subject and Open Zaak as source. | full |  |
 | [test_notificaties.py::test_internetaak_changes_are_notified](../tests/integration/test_notificaties.py) | Creating an internetaak and completing it reach kanaal internetaken (TA reg-45). | full |  |
 | [test_notificaties.py::test_kenmerk_filter_selects_the_subscriber](../tests/integration/test_notificaties.py) | Only the subscriber whose filter matches the vertrouwelijkheidaanduiding gets the zaak (TA reg-25). | full |  |
-| [test_notificaties.py::test_object_is_notified_on_kanaal_objecten](../tests/integration/test_notificaties.py) | A new and a changed object reach kanaal objecten, the new one with its objecttype as kenmerk. | full |  |
+| [test_notificaties.py::test_object_is_notified_on_kanaal_objecten](../tests/integration/test_notificaties.py) | A new, a changed and a deleted object reach kanaal objecten, the new one with its objecttype as kenmerk. | full |  |
 | [test_notificaties.py::test_open_zaak_test_notification_reaches_a_subscriber](../tests/integration/test_notificaties.py) | Open Zaak's send_test_notification publishes with its own credentials and Open Notificaties delivers it. | full |  |
 | [test_notificaties.py::test_partij_changes_are_notified](../tests/integration/test_notificaties.py) | Creating and changing a partij reach kanaal partijen (TA reg-37). | full |  |
 | [test_notificaties.py::test_zaak_changes_are_notified_with_their_resource](../tests/integration/test_notificaties.py) | Status, substatus, rol, update, document link and rol removal each reach kanaal zaken (TA reg-27, 30, 33, 34, 46). | full |  |

@@ -4,6 +4,7 @@ the choice of procesmodel for a zaaktype."""
 from __future__ import annotations
 
 import json
+import re
 import uuid
 
 from http import HTTPStatus
@@ -135,6 +136,73 @@ def test_procesdefinitie_beheer_from_upload_to_delete(
     assert _definition(zac, zac_url, key) is None
 
 
+# ZAC 5.13 (PZ-13470) refuses a procesdefinitie without a process name or id, or with two processes.
+CHECKS_PROCESS = (5, 13)
+# ZAC 5.14 (PZ-13637) refuses a procesdefinitie with a part outside its allowed list, naming the element.
+CHECKS_PARTS = (5, 14)
+# An element ZAC 5.14 does not allow, by fault; the first id in it is the element ZAC names.
+NOT_ALLOWED = {
+    "script-task": '<scriptTask id="ptestScript" scriptFormat="groovy"><script>1</script></scriptTask>',
+    "shell-task": '<serviceTask id="ptestShell" flowable:type="shell"/>',
+    "http-task": '<serviceTask id="ptestHttp" flowable:type="http"/>',
+    "delegate-expression": '<serviceTask id="ptestDelegate" flowable:delegateExpression="${ptestBean}"/>',
+    "get-class": '<userTask id="ptestGetClass" flowable:assignee="${zaakGroep.getClass().getName()}"/>',
+    "class-property": '<userTask id="ptestClass" flowable:assignee="${zaakGroep.class.name}"/>',
+}
+
+
+@pytest.mark.source(
+    "PZW Sprint 84 PZ-13470",
+    "Uploading a procesdefinitie without name, without id, or with more than one process fails with a message.",
+)
+@pytest.mark.source(
+    "upstream infonl/dimpact-zaakafhandelcomponent docs/manuals/bpmn-guide",
+    "ZAC 5.14 allowed elements and expressions: the upload of another part fails, naming the element and the reason.",
+)
+@pytest.mark.parametrize("fault", ["no-name", "no-id", "two-processes", *NOT_ALLOWED])
+@pytest.mark.scenario("""
+    Given a BPMN procesdefinitie with one fault: no process name, no process id, or two processes
+    And from ZAC 5.14 also a script task, a shell or http task, a delegate expression or a class in an expression
+    When the beheerder uploads it
+    Then ZAC refuses it with a message, which names the element it does not allow
+    And ZAC does not list it
+""")
+def test_procesdefinitie_without_name_or_id_or_with_two_processes_is_refused(
+    zac: requests.Session,
+    urls: dict[str, str],
+    podiumd_env: Environment,
+    throwaway_process: tuple[str, dict[str, str]],
+    fault: str,
+) -> None:
+    """ZAC answers 400 to a .bpmn without process name or id, with two processes or a part it does not allow."""
+    zac_url = urls["zac"]
+    key, files = throwaway_process
+    name, model = next((name, content) for name, content in files.items() if name.endswith(".bpmn"))
+    if fault in NOT_ALLOWED:
+        skip_older_than(podiumd_env, "zac", CHECKS_PARTS, "no check of the procesdefinitie's elements")
+        broken = model.replace("</process>", f"{NOT_ALLOWED[fault]}</process>", 1)
+    else:
+        skip_older_than(podiumd_env, "zac", CHECKS_PROCESS, "no check of the process's name, id and count")
+        broken = {
+            "no-name": model.replace(' name="podiumd-tests BPMN process"', ""),
+            "no-id": re.sub(r'<process id="[^"]+" ', "<process ", model, count=1),
+            "two-processes": model.replace(
+                "</definitions>", f'<process id="{key}Second" isExecutable="false"/></definitions>'
+            ),
+        }[fault]
+    assert broken != model
+    response = zac.post(zac_url + DEFINITIONS, json={"filename": name, "content": broken})
+    assert response.status_code == HTTPStatus.BAD_REQUEST, describe(response)
+    assert response.text, "ZAC gave no message"
+    if fault in NOT_ALLOWED:
+        element = re.search(r'id="([^"]+)"', NOT_ALLOWED[fault])
+        assert element is not None
+        refusal = response.json()
+        assert refusal.get("message") == "msg.error.bpmn.processdefinition.not-allowed", describe(response)
+        assert f"{element[1]!r}:" in str(refusal.get("exception")), describe(response)
+    assert _definition(zac, zac_url, key) is None
+
+
 @pytest.mark.scenario("""
     Given the BPMN procesdefinitie of a zaaktype
     When the beheerder deletes it, or one of its forms
@@ -162,6 +230,10 @@ PROCESMODEL_FIXED_BY_FIRST_ZAAK = (5, 13, 0)
 @pytest.mark.source(
     INRICHTING_MANUAL,
     "Procesmodel: another CMMN model or BPMN process until the first zaak of the zaaktype version, fixed after it.",
+)
+@pytest.mark.source(
+    "PZW Sprint 84 PZ-13372",
+    "ZAC 5.13: switch between CMMN and BPMN until the first zaak of the zaaktype version; then the procesmodel stays.",
 )
 @pytest.mark.requires("cluster")
 @pytest.mark.scenario("""

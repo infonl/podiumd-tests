@@ -9,24 +9,12 @@ kube:
   namespace: podiumd
   monitoring_namespace: monitoring
 urls:
-  zac: https://ontw-zac.dev.dimpact.nl
-  openzaak: https://ontw-openzaak.dev.dimpact.nl
-  openklant: https://ontw-openklant.dev.dimpact.nl
-  objecten: https://ontw-objecten.dev.dimpact.nl
-  objecttypen: https://ontw-objecttypen.dev.dimpact.nl
-  opennotificaties: https://ontw-notificaties.dev.dimpact.nl
-  openformulieren: https://ontw-formulier.dev.dimpact.nl
-  openinwoner: https://ontw-mijn.dev.dimpact.nl
-  keycloak: https://ontw-keycloak.dev.dimpact.nl
-  keycloak-admin: https://ontw-keycloak-admin.dev.dimpact.nl
-  kiss: https://ontw-contact.dev.dimpact.nl
-  ita: https://ontw-ita.dev.dimpact.nl
-  pabc: https://ontw-pabc.dev.dimpact.nl
-  openarchiefbeheer: https://ontw-abc.dev.dimpact.nl
-  openbeheer: https://ontw-openbeheer.dev.dimpact.nl
-  referentielijsten: https://ontw-referentielijsten.dev.dimpact.nl
-  grafana: https://ontw-podiumd-logs.dev.dimpact.nl
+  # The other components' URLs come from the cluster's Ingresses and HTTPRoutes.
+  # Not among the cluster's Ingress and HTTPRoute hosts (checked 2026-12-14).
   openbao: https://ontw-openbao-admin.dev.dimpact.nl
+settings:
+  # No mock server on the externals environments for now (user, 2026-12-14); the tests that need it skip.
+  mock_server: "false"
 secrets:
   # keycloak-operator's master admin, as on podiumd-infra (checked on ontw-dim1 2026-10-27).
   keycloak_admin_username:

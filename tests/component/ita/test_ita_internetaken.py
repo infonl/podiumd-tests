@@ -17,10 +17,14 @@ from typing import TYPE_CHECKING
 
 import pytest
 
+from podiumd_tests.bootstrap.steps import ITA_BEHEERDER
 from podiumd_tests.bootstrap.steps import ITA_GROEP
 from podiumd_tests.clients.platform import objecten_client
+from podiumd_tests.ita import add_notitie
 from podiumd_tests.ita import answer_body
 from podiumd_tests.ita import assign_to_me
+from podiumd_tests.ita import logboek
+from podiumd_tests.ita import make_contactverzoek
 from podiumd_tests.json_data import section
 from podiumd_tests.kcc import add_klantcontact
 from podiumd_tests.kcc import expect_ita_group_access_bug
@@ -40,12 +44,14 @@ from podiumd_tests.seed.openklant import make_internetaak
 from podiumd_tests.seed.openklant import make_klantcontact
 from podiumd_tests.seed.openklant import onderwerpobjecten_about
 from podiumd_tests.wait import wait_until
+from podiumd_tests.workloads import is_older_than
 
 if TYPE_CHECKING:
     from collections.abc import Callable
 
     import requests
 
+    from podiumd_tests.bootstrap.keycloak import KeycloakUser
     from podiumd_tests.clients.api import ApiClient
     from podiumd_tests.environment import Environment
     from podiumd_tests.json_data import JsonObject
@@ -58,6 +64,12 @@ ITA_E2E = "upstream interne-taak-afhandeling/ITA InterneTaakAfhandeling.EndToEnd
 MAIL_TIMEOUT = 60
 # A klantcontact nummer Open Klant never hands out (its numbers come from random_nummer).
 UNKNOWN_NUMMER = "0000000000"
+# ITA 3.5.0 checks the medewerker's afdelingen and groepen on every call on a contactverzoek (ITA#638).
+GUARDS_EVERY_CALL = (3, 5, 0)
+# errorCode of ITA's 403 problem details.
+GEEN_TOEGANG = "CONTACTVERZOEK_GEEN_TOEGANG"
+# What a refused call must leave as it was.
+UNCHANGED = ("status", "toegewezenAanActoren")
 
 
 @pytest.mark.source(
@@ -183,19 +195,26 @@ def test_kiss_reads_itas_logboek(
     assert [o["url"] for o in kiss.list("objects", query)] == [o["url"] for o in written]
 
 
+@pytest.mark.provokes_errors("ita")
 @pytest.mark.source(
     f"{ITA_E2E}/Contactverzoek/KlantcontactZoekenScenarios.cs",
     "A medewerker finds a contactverzoek by its klantcontact number; not one outside their rights, nor an unknown one.",
+)
+@pytest.mark.source(
+    f"{ITA_E2E}/Contactverzoek/ContactverzoekAfdelingAutorisatieScenarios.cs",
+    "Every read and change of another afdeling's contactverzoek answers 403 and changes nothing; the beheerder may.",
 )
 @pytest.mark.scenario("""
     Given the KCC medewerker is logged in to ITA
     When the medewerker searches a contactverzoek by its klantcontact's nummer
     Then ITA finds one assigned to the medewerker's groep
-    And refuses one outside the medewerker's afdelingen and groepen
-    And answers 404 to an unknown nummer
+    And refuses one outside the medewerker's afdelingen and groepen, and answers 404 to an unknown nummer
+    And ITA refuses every read and change of another afdeling's contactverzoek, which stays unchanged
+    And the functioneel beheerder may read it and add a notitie
 """)
 def test_contactverzoek_is_found_by_its_klantcontactnummer(
     ita: requests.Session,
+    ita_as: Callable[[KeycloakUser], requests.Session],
     urls: dict[str, str],
     openklant: ApiClient,
     objecten: ApiClient,
@@ -205,10 +224,9 @@ def test_contactverzoek_is_found_by_its_klantcontactnummer(
     request: pytest.FixtureRequest,
     podiumd_env: Environment,
 ) -> None:
-    """ITA finds a contactverzoek of the user's groep by its klantcontact's nummer; not one outside the user's groepen.
+    """ITA gives a medewerker only the contactverzoeken of their afdelingen and groepen, by nummer and by any call.
 
-    ITA shows a medewerker only contactverzoeken assigned to one of their afdelingen or groepen (403), and answers
-    404 to an unknown nummer.
+    ITA answers 403 outside them and 404 to an unknown nummer; the functioneel beheerder reaches every contactverzoek.
     """
     expect_ita_group_access_bug(request, podiumd_env)
     need_bootstrap("objecten-medewerker-kcc")
@@ -224,6 +242,39 @@ def test_contactverzoek_is_found_by_its_klantcontactnummer(
     assert str(expect_status(ita.get(f"{by_nummer}/{mine}"), HTTPStatus.OK).json()["aanleidinggevendKlantcontact"])
     expect_status(ita.get(f"{by_nummer}/{nummer_of([])}"), HTTPStatus.FORBIDDEN)
     expect_status(ita.get(f"{by_nummer}/{UNKNOWN_NUMMER}"), HTTPStatus.NOT_FOUND)
+    if is_older_than(podiumd_env, "ita", GUARDS_EVERY_CALL):
+        return
+    afdeling = registry.tagged("vreemde-afdeling")
+    actor = make_actor(openklant, registry, "organisatorische_eenheid", afdeling, "afd")
+    taak, ander = (make_contactverzoek(openklant, objecten, registry, logboek_type, [actor]) for _ in range(2))
+    klantcontact = str(section(taak, "aanleidinggevendKlantcontact")["uuid"])
+    reads = (
+        f"/api/internetaken/{taak['nummer']}",
+        f"/api/internetaken/{taak['uuid']}/logboek",
+        f"/api/klantcontacten/{klantcontact}/klantcontacten",
+        f"/api/internetaken/afdelingen-groepen?naamActor={afdeling}",
+    )
+    writes = _guarded_calls(taak)
+    close, contactmoment = writes["register a contactmoment"]
+    # The 403 comes before the 422 of a klantcontact that belongs to another contactverzoek.
+    unrelated = section(ander, "aanleidinggevendKlantcontact")["uuid"]
+    writes["contactmoment about another contactverzoek"] = (
+        close,
+        {**contactmoment, "aanleidinggevendKlantcontactUuid": unrelated},
+    )
+    answers = {path: ita.get(urls["ita"] + path) for path in reads}
+    answers |= {action: ita.post(urls["ita"] + path, json=body) for action, (path, body) in writes.items()}
+    refused = {call: (answer.status_code, GEEN_TOEGANG in answer.text) for call, answer in answers.items()}
+    assert refused == dict.fromkeys(answers, (HTTPStatus.FORBIDDEN, True))
+    after = openklant.get(f"internetaken/{taak['uuid']}")
+    assert [after[key] for key in UNCHANGED] == [taak[key] for key in UNCHANGED]
+    assert onderwerpobjecten_about(openklant, klantcontact) == []
+    beheerder = ita_as(ITA_BEHEERDER)
+    assert {path: beheerder.get(urls["ita"] + path).status_code for path in reads} == dict.fromkeys(
+        reads, HTTPStatus.OK
+    )
+    assert logboek(beheerder, urls["ita"], taak) == []
+    add_notitie(beheerder, urls["ita"], taak, "podiumd-tests")
 
 
 type _Call = tuple[str, dict[str, object]]
@@ -233,6 +284,17 @@ def _guarded_calls(taak: JsonObject) -> dict[str, _Call]:
     """ITA's writes on one contactverzoek: path and the smallest body its model accepts."""
     uuid = str(taak["uuid"])
     klantcontact = str(section(taak, "aanleidinggevendKlantcontact").get("uuid"))
+    contactmoment = answer_body(
+        taak,
+        {
+            "indicatieContactGelukt": True,
+            "onderwerp": "podiumd-tests",
+            "inhoud": "podiumd-tests",
+            "kanaal": "e-mail",
+            "taal": "nl",
+            "vertrouwelijk": False,
+        },
+    )
     return {
         "assign to self": (f"/api/internetaken/{uuid}/aan-mij-toewijzen", {}),
         "notitie": (f"/api/internetaken/{uuid}/notitie", {"notitie": "podiumd-tests"}),
@@ -245,20 +307,8 @@ def _guarded_calls(taak: JsonObject) -> dict[str, _Call]:
                 "aanleidinggevendKlantcontactUuid": klantcontact,
             },
         ),
-        "register a contactmoment": (
-            "/api/internetaken/close-with-klantcontact",
-            answer_body(
-                taak,
-                {
-                    "indicatieContactGelukt": True,
-                    "onderwerp": "podiumd-tests",
-                    "inhoud": "podiumd-tests",
-                    "kanaal": "e-mail",
-                    "taal": "nl",
-                    "vertrouwelijk": False,
-                },
-            ),
-        ),
+        "register a contactmoment": ("/api/internetaken/close-with-klantcontact", contactmoment),
+        "contactmoment without closing": ("/api/klantcontacten/add-klantcontact", contactmoment),
     }
 
 

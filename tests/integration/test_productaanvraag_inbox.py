@@ -49,6 +49,9 @@ pytestmark = [
 ]
 
 
+@pytest.mark.source(
+    "ZAC src/e2e/bdd/@zaak/@cmmn/inbox-productaanvragen.feature", "A productaanvraag of an unknown type becomes a zaak."
+)
 @pytest.mark.source(PRODUCTAANVRAAG_SOURCE, "ZAC keeps a productaanvraag of a type it does not handle in its inbox.")
 @pytest.mark.source(
     PRODUCTAANVRAAG_FLOW, "Without a CMMN or BPMN mapping ZAC registers an inbox productaanvraag, no zaak."

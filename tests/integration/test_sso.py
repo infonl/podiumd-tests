@@ -18,7 +18,6 @@ from podiumd_tests.auth.keycloak import realm_url
 from podiumd_tests.auth.keycloak_admin import realm_of
 from podiumd_tests.bootstrap.steps import ADMIN
 from podiumd_tests.browser import keycloak_login
-from podiumd_tests.browser import redirect_login
 from podiumd_tests.components import DJANGO_APPS
 from podiumd_tests.defects import symptom
 from podiumd_tests.oab import expect_admin_logout_bug
@@ -28,6 +27,7 @@ from podiumd_tests.oidc import keycloak_hosts
 from podiumd_tests.pytest_plugin import requiring
 from podiumd_tests.responses import url_host
 from podiumd_tests.wait import wait_until
+from podiumd_tests.zac_screens import admin_login
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -46,6 +46,8 @@ pytestmark = [
 ]
 
 BUSY_APP_TIMEOUT = 240
+# The Django apps whose admin may log in through Keycloak; Referentielijsten only where the estate turns it on.
+SSO_APPS = (*DJANGO_APPS, "referentielijsten")
 # The logout control of the Django admins, in Dutch or English.
 LOGOUT = re.compile(r"Afmelden|Uitloggen|Log out", re.IGNORECASE)
 
@@ -71,15 +73,19 @@ def fixture_sso_admins(http: requests.Session, urls: dict[str, str], podiumd_env
 
         return wait_until(probe, timeout=BUSY_APP_TIMEOUT, interval=5, description=f"login redirect of {url}")[0]
 
-    admins = {c: urls[podiumd_env.admin_of(c)] for c in DJANGO_APPS if c in urls}
+    admins = {c: urls[podiumd_env.admin_of(c)] for c in SSO_APPS if c in urls}
     return {c: url for c, url in admins.items() if is_through_keycloak(c, url)}
 
 
-@pytest.mark.parametrize("component", [requiring(c, c) for c in DJANGO_APPS])
+@pytest.mark.parametrize("component", [requiring(c, c) for c in SSO_APPS])
 @pytest.mark.tc("FB-005")
 @pytest.mark.source(
     "TA smoke/92-fb-cross-component-sso.spec.ts",
     "One Keycloak login works across PodiumD components: the second component asks for no new login.",
+)
+@pytest.mark.source(
+    "TA login-smoke (branch feat/ssc-login-smoke)",
+    "A Keycloak login reaches every app of the SSC environments, Referentielijsten's admin included.",
 )
 @pytest.mark.scenario("""
     Given the test admin logged in through Keycloak at another app's Django admin
@@ -127,7 +133,6 @@ def test_one_login_opens_every_admin(
 """)
 def test_zac_login_opens_a_django_admin(
     page: Page,
-    urls: dict[str, str],
     podiumd_env: Environment,
     need_bootstrap: Callable[..., None],
     sso_admins: dict[str, str],
@@ -137,13 +142,13 @@ def test_zac_login_opens_a_django_admin(
         pytest.skip("no app's admin logs in through Keycloak")
     component, admin = next(iter(sso_admins.items()))
     need_bootstrap(ADMIN.name)
-    redirect_login(page, podiumd_env, urls["zac"], ADMIN.username, podiumd_env.credentials.get(ADMIN.store_key))
+    admin_login(page, podiumd_env)
     page.goto(admin + LOGIN_PATHS[component])
     page.wait_for_url(lambda url: url_host(url) == url_host(admin))
     assert is_in_admin(page.url, admin), f"the login did not reach {component}'s admin: {page.url}"
 
 
-@pytest.mark.parametrize("component", [requiring(c, c) for c in DJANGO_APPS])
+@pytest.mark.parametrize("component", [requiring(c, c) for c in SSO_APPS])
 @pytest.mark.tc("FB-006")
 @pytest.mark.source("draaiboek FB-006", "Users can log out, which returns them to the login screen.")
 @pytest.mark.scenario("""

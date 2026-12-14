@@ -39,6 +39,7 @@ LOGIN_PATHS = {
     "pabc": CHALLENGE,
     "openbeheer": "/auth/oidc/authenticate/?next=/",
     "openvtb": "/auth/oidc/authenticate/?next=/admin/",
+    "referentielijsten": AUTHENTICATE,
     "zaakbrug": "/iaf/gui",
 }
 # An app with one replica busy with browser logins (Open Formulieren on kees00) can take longer than

@@ -48,6 +48,32 @@ HEALTH = [
     ("zgw-office-addin", "/proxy/health"),
 ]
 
+# Open Beheer's routes to Open Zaak's catalogi; the service slug and uuids need not exist.
+_OB_ZAAKTYPE = "service/catalogi-service/zaaktypen/00000000-0000-0000-0000-000000000000"
+OPENBEHEER_ROUTES = [
+    ("GET", "health-checks/"),
+    ("GET", "service/choices/"),
+    ("GET", "template/zaaktype/"),
+    ("GET", "selectielijst/resultaten/"),
+    ("GET", "service/catalogi-service/catalogi/choices/"),
+    ("GET", "service/catalogi-service/informatieobjecttypen/"),
+    ("GET", "service/catalogi-service/zaaktypen/"),
+    ("GET", f"{_OB_ZAAKTYPE}/"),
+    ("POST", f"{_OB_ZAAKTYPE}/publish/"),
+    *[
+        ("GET", f"{_OB_ZAAKTYPE}/{kind}/")
+        for kind in (
+            "besluittypen",
+            "eigenschappen",
+            "resultaattypen",
+            "roltypen",
+            "statustypen",
+            "zaakobjecttypen",
+            "zaaktypeinformatieobjecttypen",
+        )
+    ],
+]
+
 # (component, method, path, extra headers)
 ANONYMOUS = [
     ("openzaak", "GET", "/catalogi/api/v1/catalogussen", {}),
@@ -58,6 +84,7 @@ ANONYMOUS = [
     ("opennotificaties", "GET", "/api/v1/kanaal", {}),
     ("ita", "GET", "/api/kanalen", {}),
     ("openbeheer", "GET", "/api/v1/whoami/", {}),
+    *[("openbeheer", method, f"/api/v1/{path}", {}) for method, path in OPENBEHEER_ROUTES],
     ("omc", "POST", "/Events/Listen", {}),
     ("openvtb", "GET", "/verzoeken/api/v1/verzoeken", {}),
     ("openvtb", "GET", "/taken/api/v1/externetaken", {}),
@@ -196,6 +223,10 @@ def test_open_notificaties_receives_autorisatie_changes(
 @pytest.mark.source(
     "podiumd-tests",
     "Open Beheer and PodiumD 4.10's Open VTB and ZGW Office add-in hold zaak data; their APIs must refuse anonymous calls.",
+)
+@pytest.mark.source(
+    "upstream maykinmedia/open-beheer backend/src/openbeheer/zgw/zaaktype/tests/test_zaaktype_detail.py",
+    "test_not_authenticated, as in every view module's tests: each route refuses an anonymous client.",
 )
 @pytest.mark.parametrize(
     ("component", "method", "path", "headers"),

@@ -228,6 +228,8 @@ Sources:
 | `test_monitoring.py` | smoke | 1 | merge | Alloy keeps `NODE_NAME`, or no log reaches Loki: `test_every_pod_logs_to_loki` (`tests/smoke/test_metrics.py`) fails without it. |
 | `test_redis.py` | component | 3 | merge | `test_redis_ha_master_service_points_at_the_master` (`tests/component/platform/test_redis.py`). |
 | `test_solr.py` | — | — | drop | Solr's and ZooKeeper's JVM settings are podiumd-minikube's laptop budget. |
+| `test_bag_mock.py` | component | 3 | merge | The BAG through the api-proxy: `tests/component/zac/test_zac_bag.py` and `tests/component/basisregistraties/test_bag.py`; the checks of the mock itself (412 without Accept-Crs) test minikube's bag-mock, not PodiumD. |
+| `test_waf_mtls.py` | component | 3 | merge | `test_inway_admits_only_the_allowed_consumer` (`tests/component/frankgateway/test_inway_consumers.py`): no certificate, self-signed, hand-written headers; forged headers over plain HTTP test minikube's WAF, which imitates the edge. |
 
 ## PI
 

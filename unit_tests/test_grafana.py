@@ -27,6 +27,7 @@ from podiumd_tests.grafana import error_lines_query
 from podiumd_tests.grafana import error_summary
 from podiumd_tests.grafana import grafana_auth
 from podiumd_tests.grafana import is_logged_before
+from podiumd_tests.grafana import logged_lines
 from podiumd_tests.grafana import loki_time
 from podiumd_tests.grafana import monitors_without_targets
 from podiumd_tests.grafana import otel_jobs_query
@@ -290,6 +291,14 @@ def test_unexpected_errors_asks_loki_for_the_window_in_slices(fake_http):
     assert len(spans) == 4
     assert set(spans) == {15 * 60 * 10**9}
     assert all(newer["start"] == older["end"] for newer, older in itertools.pairwise(ranges))
+
+
+def test_logged_lines_are_the_workloads_lines_with_the_text(fake_http, monkeypatch):
+    grafana = grafana_with(fake_http({"/api/datasources": (200, DATASOURCES)}))
+    now = datetime.now(UTC)
+    queries = loki_honouring(grafana, monkeypatch, [now - timedelta(minutes=5)])
+    assert logged_lines(grafana, "podiumd", "nginx", "ptest-marker", now - timedelta(minutes=10)) == [STOPPED]
+    assert queries[0]["query"] == '{namespace="podiumd", pod=~"nginx-.*"} |= `ptest-marker`'
 
 
 def test_outside_leaves_the_stretches_no_disruption_covers():

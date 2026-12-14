@@ -35,6 +35,7 @@ from podiumd_tests.seed.zac_zaaktype import make_role_group
 from podiumd_tests.zac import GERELATEERD
 from podiumd_tests.zac import LOGGED_IN_USER
 from podiumd_tests.zac import POLICIES
+from podiumd_tests.zac import ZAAK_RECHTEN
 from podiumd_tests.zac import besluittypen
 from podiumd_tests.zac import can_open_zaak
 from podiumd_tests.zac import clean_up_zaak
@@ -96,6 +97,7 @@ BEHANDELAAR_RECHTEN = (
     "creerenDocument",
     "versturenEmail",
     "wijzigenLocatie",
+    "koppelen",
 )
 ZAAK: dict[str, str | None] = {
     "lezen": "raadpleger",
@@ -186,6 +188,7 @@ def test_logged_in_user_shows_the_role_per_zaaktype(
 
 
 @pytest.mark.source(POLICIES, "Each base role has the rights of the roles below it and the rights of its own.")
+@pytest.mark.source(ZAAK_RECHTEN, "koppelen on an open zaak needs a behandelaar or a higher base role.")
 @pytest.mark.scenario("""
     Given a test user with only one ZAC base role on the BPMN test zaaktype
     And an open zaak of that zaaktype

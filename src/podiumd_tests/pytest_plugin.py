@@ -74,7 +74,24 @@ def pytest_addoption(parser: pytest.Parser) -> None:
     group.addoption("--keep-data", action="store_true", help="skip cleanup of created resources")
     group.addoption("--auto-bootstrap", action="store_true", help="apply missing bootstrap steps instead of failing")
     group.addoption("--podiumd-progress", help="file to append one line per finished test to (default: none)")
+    _add_component_options(group)
     _add_perf_options(group)
+
+
+def _add_component_options(group: pytest.OptionGroup) -> None:
+    group.addoption(
+        "--podiumd-unreachable",
+        action="append",
+        default=[],
+        metavar="COMPONENT=REASON",
+        help="component whose tests skip for this reason, except those marked reachability (default: none)",
+    )
+    group.addoption(
+        "--component",
+        action="append",
+        default=[],
+        help="run only the tests that require this component, in any test directory (repeatable; default: all)",
+    )
 
 
 def _add_perf_options(group: pytest.OptionGroup) -> None:
@@ -638,6 +655,7 @@ def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item
     scenario or check_env marker, stops the run (_check_markers).
     """
     _check_markers(config, items)
+    capabilities.select_components(config, cast("list[str]", config.getoption("--component")), items)
     switching = any(
         "several_replicas" in getattr(test, "fixturenames", ()) for test in items
     ) and replicas.can_switch_replicas(_environment(config).profile)
@@ -688,6 +706,8 @@ def pytest_configure(config: pytest.Config) -> None:
 def pytest_runtest_setup(item: pytest.Item) -> None:
     """Error a test with malformed markers (_check_markers); skip one whose @pytest.mark.requires(...) are absent.
 
+    A test marked reachability also runs for a component of --podiumd-unreachable: it reports the failure.
+
     A hook rather than an autouse fixture: it runs before any fixture, also
     before module- or session-scoped ones that would need the capability.
     """
@@ -696,7 +716,11 @@ def pytest_runtest_setup(item: pytest.Item) -> None:
         pytest.fail("\n".join(problems), pytrace=False)
     needed = capabilities.required(item)
     if needed:
-        reason = _environment(item.config).capabilities.skip_reason(*needed)
+        present = _environment(item.config).capabilities
+        if not item.get_closest_marker("reachability"):
+            entries = cast("list[str]", item.config.getoption("--podiumd-unreachable"))
+            present = present.without(dict(entry.split("=", 1) for entry in entries))
+        reason = present.skip_reason(*needed)
         if reason:
             pytest.skip(reason)
 

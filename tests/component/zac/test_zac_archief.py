@@ -13,6 +13,13 @@ from typing import TYPE_CHECKING
 
 import pytest
 
+from podiumd_tests.bootstrap.bpmn import KEUZE_ROUTE
+from podiumd_tests.bootstrap.bpmn import SUMMARY
+from podiumd_tests.bootstrap.bpmn import complete_intake
+from podiumd_tests.bootstrap.bpmn import complete_keuze
+from podiumd_tests.bootstrap.steps import ADMIN
+from podiumd_tests.defects import DefectSymptomError
+from podiumd_tests.defects import symptom
 from podiumd_tests.json_data import entries
 from podiumd_tests.json_data import section
 from podiumd_tests.responses import REFUSED
@@ -24,6 +31,8 @@ from podiumd_tests.seed.openzaak import BESLUITEN
 from podiumd_tests.seed.openzaak import ZAKEN
 from podiumd_tests.seed.openzaak import after_period
 from podiumd_tests.seed.openzaak import expect_utc_date_defect
+from podiumd_tests.workloads import is_older_than
+from podiumd_tests.workloads import skip_older_than
 from podiumd_tests.zac import DEELZAAK
 from podiumd_tests.zac import afbreken
 from podiumd_tests.zac import afhandelen
@@ -38,6 +47,10 @@ from podiumd_tests.zac import recorded_besluit
 from podiumd_tests.zac import resultaattypen
 from podiumd_tests.zac import vastleggen_besluit
 from podiumd_tests.zac import zoned_brondatum
+from podiumd_tests.zac_search import is_zaak_listed
+from podiumd_tests.zac_search import wait_among_closed_zaken
+from podiumd_tests.zac_taken import open_task
+from podiumd_tests.zac_taken import submit_task
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -45,6 +58,7 @@ if TYPE_CHECKING:
     import requests
 
     from podiumd_tests.clients.api import ApiClient
+    from podiumd_tests.environment import Environment
     from podiumd_tests.json_data import JsonObject
     from podiumd_tests.seed.registry import ResourceRegistry
 
@@ -63,6 +77,14 @@ pytestmark = [
 BRONDATUM_DAYS = 5
 INGANGSDATUM_DAYS = 2
 VERVALDATUM_DAYS = 30
+
+
+# ZAC 5.14 (PZ-12617): a BPMN process closes a zaak with a brondatum; Open Zaak derives the bewaartermijn as for CMMN.
+BPMN_BRONDATUM = (5, 14)
+# ZAC 5.14 (PZ-13584): a zaak with an einddatum is afgehandeld, also a deelzaak without archiefnominatie yet.
+AFGEHANDELD_BY_EINDDATUM = (5, 14)
+# The archief zaaktype's eindstatus.
+AFGEROND = "Afgerond"
 
 
 def _day(days: int) -> str:
@@ -99,6 +121,41 @@ def fixture_in_behandeling(
     return start
 
 
+@pytest.fixture(name="bpmn_in_behandeling")
+def fixture_bpmn_in_behandeling(
+    request: pytest.FixtureRequest,
+    podiumd_env: Environment,
+    zac: requests.Session,
+    urls: dict[str, str],
+    zac_group: str,
+) -> Callable[[], JsonObject]:
+    """Start a zaak of the BPMN archief zaaktype and take its process to the summary, whose submit closes it."""
+    skip_older_than(podiumd_env, "zac", BPMN_BRONDATUM, "a BPMN process closes a zaak without brondatum")
+    start: Callable[[], JsonObject] = request.getfixturevalue("zac_bpmn_archief_zaak")
+
+    def started() -> JsonObject:
+        zaak = start()
+        intake = {"ZK_Status": AFGEROND, KEUZE_ROUTE: True}
+        complete_intake(zac, urls["zac"], zaak, (zac_group, ADMIN.username), **intake)
+        complete_keuze(zac, urls["zac"], zaak, "afronden")
+        return zaak
+
+    return started
+
+
+def _close(  # the zaak, its resultaat, brondatum and process
+    zac: requests.Session, zac_url: str, zaak: JsonObject, afleidingswijze: str, brondatum: str | None, procesmodel: str
+) -> requests.Response:
+    """Close the zaak with the resultaat of the afleidingswijze: CMMN afhandelen or the BPMN summary; ZAC's answer."""
+    zoned = zoned_brondatum(brondatum) if brondatum else None
+    if procesmodel == "cmmn":
+        resultaattype = _resultaattype(zac, zac_url, zaak, afleidingswijze)
+        return afhandelen(zac, zac_url, zaak, resultaattype, **({"brondatum": zoned} if zoned else {}))
+    summary = open_task(zac, zac_url, str(zaak["uuid"]), SUMMARY)
+    data = {"ZK_Result": afleidingswijze, **({"ZK_Brondatum": zoned} if zoned else {})}
+    return submit_task(zac, zac_url, summary, data)
+
+
 def _afgehandeld_zonder_brondatum(
     zac: requests.Session, zac_url: str, openzaak: ApiClient, in_behandeling: Callable[[], JsonObject]
 ) -> tuple[JsonObject, str]:
@@ -123,6 +180,11 @@ def fixture_besluit(
     return record
 
 
+@pytest.mark.source(
+    "PZW Sprint 85 PZ-12617",
+    "ZAC 5.14: when a BPMN taak closes the zaak, the bewaartermijn follows the afleidingswijze as for a CMMN zaak.",
+)
+@pytest.mark.parametrize("procesmodel", ["cmmn", "bpmn"])
 @pytest.mark.parametrize(
     ("afleidingswijze", "besluit_days"),
     [
@@ -137,8 +199,9 @@ def fixture_besluit(
     ],
 )
 @pytest.mark.scenario("""
-    Given a zaak in behandeling of a zaaktype with a resultaat per brondatum afleidingswijze
-    When the behandelaar afhandelt it with the resultaat of one afleidingswijze, with a brondatum or a besluit it needs
+    Given a zaak in behandeling of a zaaktype with a resultaat per brondatum afleidingswijze, run by CMMN or BPMN
+    When the behandelaar closes it with the resultaat of one afleidingswijze, with a brondatum or a besluit it needs
+    And a CMMN zaak is closed by afhandelen, a BPMN zaak by the taak that closes it
     Then Open Zaak's brondatum is that brondatum, the einddatum plus the procestermijn, or the besluit's date
     And the archiefactiedatum is the archiefactietermijn after the brondatum
 """)
@@ -147,17 +210,19 @@ def test_brondatum_follows_the_afleidingswijze_of_the_resultaat(  # the fixtures
     urls: dict[str, str],
     openzaak: ApiClient,
     in_behandeling: Callable[[], JsonObject],
+    request: pytest.FixtureRequest,
     besluit: Callable[..., JsonObject],
     afleidingswijze: str,
     besluit_days: dict[str, int],
+    procesmodel: str,
 ) -> None:
-    """startdatumBewaartermijn per afleidingswijze; archiefactiedatum the archiefactietermijn after it."""
-    zaak = in_behandeling()
+    """startdatumBewaartermijn per afleidingswijze, for CMMN and BPMN; archiefactiedatum the archiefactietermijn after."""
+    zaak = in_behandeling() if procesmodel == "cmmn" else request.getfixturevalue("bpmn_in_behandeling")()
     if besluit_days:
         besluit(zaak, **{field: _day(days) for field, days in besluit_days.items()})
-    fields = {"brondatum": zoned_brondatum(_day(BRONDATUM_DAYS))} if afleidingswijze == "eigenschap" else {}
-    resultaattype = _resultaattype(zac, urls["zac"], zaak, afleidingswijze)
-    expect_status(afhandelen(zac, urls["zac"], zaak, resultaattype, **fields), HTTPStatus.OK, HTTPStatus.NO_CONTENT)
+    brondatum = _day(BRONDATUM_DAYS) if afleidingswijze == "eigenschap" else None
+    closing = _close(zac, urls["zac"], zaak, afleidingswijze, brondatum, procesmodel)
+    expect_status(closing, HTTPStatus.OK, HTTPStatus.NO_CONTENT)
     closed = _in_open_zaak(openzaak, zaak)
     expected = {
         "eigenschap": _day(BRONDATUM_DAYS),
@@ -173,19 +238,29 @@ def test_brondatum_follows_the_afleidingswijze_of_the_resultaat(  # the fixtures
 
 @pytest.mark.xfail(
     strict=True,
+    raises=DefectSymptomError,
     reason="[open-zaak-14] Open Zaak 1.29.3 gives a deelzaak the hoofdzaak's brondatum, not its einddatum, for "
     "afleidingswijze hoofdzaak (by design since open-zaak#2072, against the ZGW definition); not yet reported upstream",
+)
+@pytest.mark.source(
+    "PZW Sprint 85 PZ-13584",
+    "ZAC 5.14: an afgehandelde deelzaak leaves the zaken werkvoorraad and shows among the afgehandelde zaken.",
 )
 @pytest.mark.scenario("""
     Given a hoofdzaak in behandeling with a deelzaak in behandeling
     When the behandelaar afhandelt the deelzaak with a resultaat that takes its brondatum from the hoofdzaak
     Then the deelzaak has no brondatum yet
+    And ZAC lists the deelzaak among the afgehandelde zaken, not in the werkvoorraad
     When the behandelaar afhandelt the hoofdzaak
     Then the deelzaak's brondatum is the hoofdzaak's einddatum
     And the deelzaak's archiefactiedatum is its archiefactietermijn after that
 """)
 def test_deelzaak_takes_its_brondatum_from_the_hoofdzaak(
-    zac: requests.Session, urls: dict[str, str], openzaak: ApiClient, in_behandeling: Callable[[], JsonObject]
+    zac: requests.Session,
+    urls: dict[str, str],
+    openzaak: ApiClient,
+    podiumd_env: Environment,
+    in_behandeling: Callable[[], JsonObject],
 ) -> None:
     """Afleidingswijze hoofdzaak: Open Zaak sets the deelzaak's startdatumBewaartermijn when the hoofdzaak closes.
 
@@ -197,27 +272,42 @@ def test_deelzaak_takes_its_brondatum_from_the_hoofdzaak(
     resultaattype = _resultaattype(zac, zac_url, deel, "hoofdzaak")
     expect_status(afhandelen(zac, zac_url, deel, resultaattype), HTTPStatus.OK, HTTPStatus.NO_CONTENT)
     assert _in_open_zaak(openzaak, deel)["startdatumBewaartermijn"] is None
+    if not is_older_than(podiumd_env, "zac", AFGEHANDELD_BY_EINDDATUM):
+        assert read_zaak(zac, zac_url, str(deel["uuid"]))["isOpen"] is False
+        wait_among_closed_zaken(zac, zac_url, deel)
+        assert not is_zaak_listed(zac, zac_url, deel, alleenOpenstaandeZaken=True)
     resultaattype = _resultaattype(zac, zac_url, hoofd, "termijn")
     expect_status(afhandelen(zac, zac_url, hoofd, resultaattype), HTTPStatus.OK, HTTPStatus.NO_CONTENT)
     einddatum = str(_in_open_zaak(openzaak, hoofd)["einddatum"])
     closed = _in_open_zaak(openzaak, deel)
-    assert closed["startdatumBewaartermijn"] == einddatum
-    assert closed["archiefactiedatum"] == _archiefactiedatum(openzaak, closed, einddatum)
+    with symptom():
+        assert closed["startdatumBewaartermijn"] == einddatum
+        assert closed["archiefactiedatum"] == _archiefactiedatum(openzaak, closed, einddatum)
 
 
+@pytest.mark.source(
+    "upstream infonl/dimpact-zaakafhandelcomponent docs/manuals/bpmn-guide",
+    "ZAC 5.14 Brondatum: ZAC refuses a brondatum before the einddatum of the zaak, and the zaak stays open.",
+)
+@pytest.mark.parametrize("procesmodel", ["cmmn", "bpmn"])
 @pytest.mark.scenario("""
-    Given a zaak in behandeling whose resultaat takes its brondatum from an eigenschap
-    When the behandelaar afhandelt it with a brondatum before today
+    Given a zaak in behandeling whose resultaat takes its brondatum from an eigenschap, run by CMMN or BPMN
+    When the behandelaar afhandelt it, or completes the BPMN taak that closes it, with a brondatum before today
     Then ZAC refuses it and the zaak stays open
 """)
 def test_eigenschap_brondatum_before_the_afronddatum_is_refused(
-    zac: requests.Session, urls: dict[str, str], in_behandeling: Callable[[], JsonObject]
+    zac: requests.Session,
+    urls: dict[str, str],
+    in_behandeling: Callable[[], JsonObject],
+    request: pytest.FixtureRequest,
+    procesmodel: str,
 ) -> None:
-    """ZAAK_AFHANDELEN with a brondatum of yesterday answers 400."""
-    zaak = in_behandeling()
-    resultaattype = _resultaattype(zac, urls["zac"], zaak, "eigenschap")
-    refused = afhandelen(zac, urls["zac"], zaak, resultaattype, brondatum=zoned_brondatum(_day(-1)))
+    """ZAAK_AFHANDELEN, or the BPMN summary, with a brondatum of yesterday answers 400."""
+    zaak = in_behandeling() if procesmodel == "cmmn" else request.getfixturevalue("bpmn_in_behandeling")()
+    refused = _close(zac, urls["zac"], zaak, "eigenschap", _day(-1), procesmodel)
     assert refused.status_code == HTTPStatus.BAD_REQUEST, describe(refused)
+    if procesmodel == "bpmn":
+        assert "msg.error.brondatum.cannot.be.before.end.date" in refused.text, describe(refused)
     assert read_zaak(zac, urls["zac"], str(zaak["uuid"]))["isOpen"] is True
 
 

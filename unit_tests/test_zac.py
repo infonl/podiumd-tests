@@ -316,6 +316,12 @@ def test_open_task_skips_completed_tasks_and_complete_task_sends_the_form_data(f
     assert json.loads(sent[-1].body)["taakdata"] == {"bestaand": "x", "veld": "y"}
 
 
+def test_submit_task_gives_zacs_refusal(fake_http):
+    fake_http({"PATCH /rest/taken/complete": (400, {"message": "msg.error"})})
+    refused = zac_taken.submit_task(requests.Session(), ZAC, {"id": "t-1"}, {"veld": "y"})
+    assert (refused.status_code, refused.json()) == (400, {"message": "msg.error"})
+
+
 def test_user_event_runs_the_open_plan_item_of_the_action(fake_http):
     sent = fake_http(
         {
@@ -480,7 +486,7 @@ def test_attempt_zaak_without_omschrijving_finds_the_zaken_by_toelichting(fake_h
         zac.attempt_zaak(requests.Session(), ZAC, openzaak, registry, {"zaak": {"omschrijving": ""}})
 
 
-def test_zaak_historie_lists_zacs_answer_and_one_attribuut_of_it(fake_http):
+def test_zaak_historie_lists_zacs_answer_one_attribuut_and_the_toelichtingen(fake_http):
     lines = [
         {"actie": "AANGEMAAKT", "attribuutLabel": "zaak"},
         {"attribuutLabel": "toelichting", "oudeWaarde": "a", "nieuweWaarde": "b", "toelichting": "r"},
@@ -488,6 +494,7 @@ def test_zaak_historie_lists_zacs_answer_and_one_attribuut_of_it(fake_http):
     fake_http({"GET /rest/zaken/zaak/z1/historie": (200, lines)})
     assert zac.zaak_historie(requests.Session(), ZAC, {"uuid": "z1"}) == lines
     assert zac.attribuut_historie(requests.Session(), ZAC, {"uuid": "z1"}, "toelichting") == [("a", "b", "r")]
+    assert zac.historie_toelichtingen(requests.Session(), ZAC, {"uuid": "z1"}) == {("zaak", None), ("toelichting", "r")}
 
 
 def test_koppel_zoekresultaat_matches_the_uuid_not_the_identificatie(fake_http):
@@ -899,6 +906,14 @@ def test_taak_listed_searches_by_zaak_identificatie_and_matches_the_id(fake_http
     assert not zac_search.is_taak_listed(requests.Session(), ZAC, {**taak, "id": "t2"})
     body = json.loads(sent[0].body)
     assert (body["type"], body["zoeken"], body["alleenMijnTaken"]) == ("TAAK", {"TAAK_ZAAK_ID": "ZAAK-1"}, True)
+
+
+def test_wait_among_closed_zaken_searches_the_closed_zaken_until_listed_or_gone(fake_http):
+    found = {"resultaten": [{"id": "z1", "identificatie": "ZAAK-1"}]}
+    sent = fake_http({"PUT /rest/zoeken/list": (200, found)})
+    zac_search.wait_among_closed_zaken(requests.Session(), ZAC, {"uuid": "z1", "identificatie": "ZAAK-1"})
+    zac_search.wait_among_closed_zaken(requests.Session(), ZAC, {"uuid": "z2", "identificatie": "ZAAK-2"}, listed=False)
+    assert [json.loads(request.body)["alleenAfgeslotenZaken"] for request in sent] == [True, True]
 
 
 def test_wait_for_indicatie_needs_the_indicatie_on_the_open_zaak(fake_http):

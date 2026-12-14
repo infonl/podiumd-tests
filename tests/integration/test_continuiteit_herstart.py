@@ -55,13 +55,13 @@ MAYKIN = (
 )
 # The components whose main Deployment serves a public root.
 RESTARTED = (*MAYKIN, "kiss", "ita", "pabc", "omc", "zaakbrug", "zac")
-# Intermittent: 14 of 70 rolling restarts on kees00 and minikube, 2026-11-26 and 2026-11-30; 2 of 33 pod deletes,
-# 2026-11-30 to 2026-12-03.
+# Intermittent: 14 of 70 rolling restarts on kees00 and minikube, 2026-11-26 and 2026-11-30, and 5 of 33 with helm-charts
+# #824 (minikube, 2026-12-10); 2 of 33 pod deletes, 2026-11-30 to 2026-12-03.
 NO_PRESTOP = pytest.mark.xfail(
     strict=False,
     raises=DefectSymptomError,
-    reason="[podiumd-chart-56] the Maykin sub-charts of podiumd 4.10.2 have no preStop: a stopping pod resets a request"
-    " the gateway still sends it, which answers 502; not yet reported upstream",
+    reason="[maykin-charts-1] the Maykin charts (podiumd 4.11.0) have no preStop wait: a stopping pod gets new requests"
+    " until its endpoint is removed, and the gateway answers 502; not yet reported upstream",
 )
 # A stopping pod of a Maykin component can answer 502.
 STOPPED_PODS = [requiring(c, c, marks=[NO_PRESTOP] if c in MAYKIN else []) for c in RESTARTED]

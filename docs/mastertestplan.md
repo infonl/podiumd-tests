@@ -51,7 +51,7 @@ as known issues, each with an id that the test's xfail marker names, and rates e
 | Laag | cosmetic | Low, Info |
 
 A finding with a workaround in place (mitigated) counts one priority lower. An issue can set its MTP priority itself
-(`mtp:` in its line-1 comment) where the severity says otherwise. For each Hoog the report shows its next step and
+(`mtp:` in its header block) where the severity says otherwise. For each Hoog the report shows its next step and
 whether a workaround exists.
 
 The MTP's acceptance criteria for a release (no Blokkerend, at most 2 Hoog, at most 5 Midden open) are checked against
