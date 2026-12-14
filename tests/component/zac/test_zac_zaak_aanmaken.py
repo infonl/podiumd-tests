@@ -21,8 +21,6 @@ from podiumd_tests.basisregistraties import BAG_DAM_ZOEKTEKST
 from podiumd_tests.basisregistraties import EREBOS
 from podiumd_tests.basisregistraties import KVK_TEST_HOOFDVESTIGING
 from podiumd_tests.basisregistraties import KVK_TEST_NUMMER
-from podiumd_tests.bootstrap.steps import ADMIN
-from podiumd_tests.browser import redirect_login
 from podiumd_tests.json_data import section
 from podiumd_tests.seed.zac_zaaktype import zac_as_admin
 from podiumd_tests.sources import regressietestscript
@@ -30,6 +28,7 @@ from podiumd_tests.zac import created_zaak
 from podiumd_tests.zac import forget_zaak_at_cleanup
 from podiumd_tests.zac import read_zaak
 from podiumd_tests.zac_bag import zaak_bag_objecten
+from podiumd_tests.zac_screens import admin_login
 
 if TYPE_CHECKING:
     from collections.abc import Iterable
@@ -94,7 +93,7 @@ def _choose_bag_object(page: Page, zoektekst: str, identificatie: str) -> None:
 
 def _open_aanmaken(page: Page, env: Environment, zac_url: str, zaaktype: str) -> None:
     """Log in as the test admin, open the zaak aanmaken screen and choose the zaaktype."""
-    redirect_login(page, env, zac_url, ADMIN.username, env.credentials.get(ADMIN.store_key))
+    admin_login(page, env)
     page.goto(f"{zac_url}/zaken/create")
     _choose_option(page, "Zaaktype", zaaktype)
 

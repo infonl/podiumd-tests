@@ -18,13 +18,13 @@ from podiumd_tests.bootstrap.names import TEST_FORM
 from podiumd_tests.bootstrap.steps import ADMIN
 from podiumd_tests.bootstrap.steps import INWONER
 from podiumd_tests.bootstrap.steps import KCC
-from podiumd_tests.browser import redirect_login
 from podiumd_tests.browser import refuse_cookies
 from podiumd_tests.kcc import kcc_login
 from podiumd_tests.openinwoner import MIJN_ZAKEN_WIRING
 from podiumd_tests.openinwoner import mijn_zaken_login
 from podiumd_tests.pytest_plugin import requiring
 from podiumd_tests.sources import regressietestscript
+from podiumd_tests.zac_screens import admin_login
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -73,7 +73,7 @@ def _open_mijn_zaken(page: Page, env: Environment, need_bootstrap: Callable[...,
 
 def _open_zac(page: Page, env: Environment, need_bootstrap: Callable[..., None]) -> None:
     need_bootstrap(ADMIN.name)
-    redirect_login(page, env, env.profile.urls["zac"], ADMIN.username, env.credentials.get(ADMIN.store_key))
+    admin_login(page, env)
     # The navigation only renders once the SPA has loaded the user's rights.
     expect(page.get_by_role("button", name="Menu voor zaken", exact=True)).to_be_visible()
 
