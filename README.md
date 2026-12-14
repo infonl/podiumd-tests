@@ -36,7 +36,12 @@ Extra pytest arguments go after `--`: `podiumd-tests run --env <name> --tier ful
 Each run writes `summary.md`, `report.html`, `junit.xml` and `run.json`; outcomes: [results/README.md](results/README.md).
 
 Exit codes: 0 pass, 1 test failures (check-env: a finding; release-criteria: not met), 2 configuration or preflight
-error, 3 tier not allowed, 4 environment locked.
+error, 3 tier not allowed, 4 environment locked. `run` and `check-env` with `--exit-5-on-findings` exit 5 when the
+outcome is orange.
+
+Each run has one outcome, in `run.json` and `summary.md`: green (passed), orange (passed with known defects, or
+check-env findings that do not block) or red (failed; an unreachable component; a check-env finding that blocks: a
+failed doctor check, workloads not ready, unhealthy pods, failed Jobs).
 
 ## Which command answers what
 

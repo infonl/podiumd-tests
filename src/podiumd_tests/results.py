@@ -81,6 +81,8 @@ class LocalDirSink:
 # time in every tag lets sweep judge a leftover's age without a timestamp on the object.
 RUN_ID = re.compile(r"(\d{10})([0-9a-f]{4})")
 TAG_PREFIX = "ptest-"
+# Outcome of a run: passed, passed with findings or known defects, failed.
+GREEN, ORANGE, RED = "green", "orange", "red"
 # Any run tag in a text; legacy run ids were six hex characters. ptest-bootstrap-* is no run tag.
 RUN_TAG = re.compile(rf"\b{TAG_PREFIX}(\d{{10}}[0-9a-f]{{4}}|[0-9a-f]{{6}})(?![0-9a-z])")
 
@@ -137,6 +139,8 @@ class Entry:
     # The check-env group and the fix of the finding (marker check_env); "" without one.
     group: str = ""
     fix: str = ""
+    # A finding of this check-env check stops the tiers after check-env (marker check_env, blocks=True).
+    blocks: bool = False
 
 
 @dataclass
@@ -174,6 +178,15 @@ class RunInfo:  # pylint: disable=too-many-instance-attributes  # mirrors run.js
     # Component versions read from the cluster, e.g. {"ita": "3.3.4"}.
     versions: dict[str, str] = field(default_factory=dict[str, str])
     counts: Counts = field(default_factory=Counts)
+    # GREEN, ORANGE or RED (outcome).
+    outcome: str = ""
+
+
+def outcome(*, is_failed: bool, has_findings: bool) -> str:
+    """Return RED for a failed run, ORANGE for a passed one with findings or known defects, else GREEN."""
+    if is_failed:
+        return RED
+    return ORANGE if has_findings else GREEN
 
 
 def suite_commit(repo: Path) -> str:
@@ -247,7 +260,9 @@ def _count(case: ET.Element, counts: Counts, details: Details) -> None:
         else:
             counts.errors += 1
         story = single.get("scenario") or ""
-        details.failures.append(Entry(test_id, _first_line(problem.get("message")), found, story, group, fix))
+        message = _first_line(problem.get("message"))
+        blocks = single.get("blocks") == "true"
+        details.failures.append(Entry(test_id, message, found, story, group, fix, blocks))
         return
     skipped = case.find("skipped")
     if skipped is not None:
@@ -348,6 +363,7 @@ def summary_markdown(info: RunInfo, details: Details) -> str:
         "",
         f"- Started: {info.started}",
         f"- Finished: {info.finished}",
+        f"- Outcome: {info.outcome}",
         f"- Exit code: {info.exit_code}",
         f"- Chart version: {info.chart_version or 'unknown'}",
         *([f"- Deployed build: {build}"] if info.build else []),
