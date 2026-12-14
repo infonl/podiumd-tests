@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 
+from http import HTTPStatus
 from typing import TYPE_CHECKING
 
 import pytest
@@ -13,19 +14,25 @@ from playwright.sync_api import expect
 from podiumd_tests.bootstrap.bpmn import HARDCODED
 from podiumd_tests.bootstrap.bpmn import TOEWIJZING
 from podiumd_tests.bootstrap.bpmn import complete_intake
+from podiumd_tests.bootstrap.steps import ADMIN
 from podiumd_tests.defects import DefectSymptomError
 from podiumd_tests.defects import symptom
+from podiumd_tests.mailpit import mail_link
+from podiumd_tests.responses import expect_status
 from podiumd_tests.seed.openzaak import make_document
 from podiumd_tests.seed.openzaak import zaaktype_parts
 from podiumd_tests.wait import wait_until
 from podiumd_tests.workloads import skip_older_than
 from podiumd_tests.zac import AFGEROND
+from podiumd_tests.zac import LIST_TIMEOUT
 from podiumd_tests.zac import NOTIFICATION_TIMEOUT
 from podiumd_tests.zac_documents import inbox_document
 from podiumd_tests.zac_screens import admin_login
 from podiumd_tests.zac_signaleringen import add_dashboard_card
+from podiumd_tests.zac_signaleringen import signalering_mail
 from podiumd_tests.zac_taken import open_task
 from podiumd_tests.zac_taken import read_taak
+from podiumd_tests.zac_taken import verdelen_taken
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -148,13 +155,52 @@ def test_completing_a_taak_returns_to_where_it_was_opened(  # fixtures
     landing = ORIGINS[origin](page, zac_url, bpmn_zaak, admin_taak)
     _complete(page)
     expect(page).to_have_url(re.compile(f"{re.escape(landing)}$"))
-    wait_until(
-        lambda: read_taak(zac, zac_url, str(admin_taak["id"])).get("status") == AFGEROND,
-        timeout=NOTIFICATION_TIMEOUT,
-        description=f"taak {admin_taak['id']} afgerond",
-    )
+    _wait_afgerond(zac, zac_url, admin_taak)
     if origin in LISTS:
         expect(page.locator(f"a[href='/taken/{admin_taak['id']}']")).to_have_count(0)
+
+
+def _wait_afgerond(zac: requests.Session, zac_url: str, taak: JsonObject) -> None:
+    wait_until(
+        lambda: read_taak(zac, zac_url, str(taak["id"])).get("status") == AFGEROND,
+        timeout=NOTIFICATION_TIMEOUT,
+        description=f"taak {taak['id']} afgerond",
+    )
+
+
+@pytest.mark.requires("mailpit", "opennotificaties")
+# The test admin's signalering settings are shared with the tests of this group.
+@pytest.mark.xdist_group("zac-signaleringen")
+@pytest.mark.scenario("""
+    Given an open taak on a BPMN zaak, and the test admin wants a mail for taken put on their name
+    When the coordinator assigns the taak to the admin
+    And the admin opens the taak from the link in that mail and completes it
+    Then ZAC stays on the completed taak
+""")
+def test_completing_a_taak_opened_from_its_mail_stays_on_the_taak(  # fixtures
+    page: Page,
+    podiumd_env: Environment,
+    zac: requests.Session,
+    zac_as: Callable[[str], requests.Session],
+    urls: dict[str, str],
+    admin_taak: JsonObject,
+    zac_group: str,
+    signaleringen: Callable[..., None],
+    mailpit: ApiClient,
+    registry: ResourceRegistry,
+) -> None:
+    """A mail's taak link carries bron=email, and TakenService.leaveTaak does not navigate for it."""
+    zac_url, taak_path = urls["zac"], f"/taken/{admin_taak['id']}"
+    signaleringen(mail=True, TAAK_OP_NAAM=False)
+    verdeeld = verdelen_taken(zac_as("coordinator"), zac_url, [admin_taak], zac_group, ADMIN.username)
+    expect_status(verdeeld, HTTPStatus.NO_CONTENT)
+    mail = signalering_mail(mailpit, registry, ADMIN.username, taak_path, timeout=LIST_TIMEOUT)
+    admin_login(page, podiumd_env)
+    page.goto(mail_link(str(mail["HTML"]), taak_path))
+    _complete(page)
+    _wait_afgerond(zac, zac_url, admin_taak)
+    expect(page).to_have_url(re.compile(f"{re.escape(taak_path)}\\?bron=email$"))
+    expect(page.get_by_role("heading", name=HARDCODED, level=1)).to_be_visible()
 
 
 @pytest.mark.xfail(
