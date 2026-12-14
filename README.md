@@ -101,6 +101,8 @@ outbound links, wiring, configuration data, test prerequisites. A component doct
 podiumd-tests check-env --env test-dimp   # prints the findings; results/<YYYY-MM>/<run>/findings.md
 ```
 
+A tier that follows a check-env of the same build leaves those tests out with `run --without-check-env`.
+
 ### standards
 
 Prints the workloads against the hosting standard checks (COMP numbers); `--output <file>` writes Markdown. The

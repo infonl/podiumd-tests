@@ -103,6 +103,14 @@ def test_check_env_selects_the_marked_tests_serially_on_any_profile(tmp_path, pr
     assert CHECK_ENV not in TIERS  # no profile's allowed_tiers names it
 
 
+def test_without_check_env_leaves_the_check_env_tests_out_of_a_tier(tmp_path, profile_factory):
+    args = argparse.Namespace(keep_data=False, envs_dir="envs", pytest_args=[], without_check_env=True)
+    selection = cli.pytest_selection(profile_factory(), "smoke", "2610071230a3f1", tmp_path / "j.xml", args)
+    marker = selection[selection.index("-m") + 1]
+    assert marker.startswith("(")
+    assert marker.endswith(") and not check_env")
+
+
 @pytest.mark.parametrize(("cpus", "workers"), [(24, 8), (16, 8), (12, 6), (8, 4), (4, 2), (2, 1), (1, 1), (None, 1)])
 def test_default_workers_are_half_the_cpus_at_most_eight(cpus, workers):
     assert cli.default_workers(cpus) == workers

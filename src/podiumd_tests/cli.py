@@ -368,6 +368,13 @@ def _is_repo_path(arg: str) -> bool:
         return False
 
 
+def _markers(tier: tiers.Tier, args: argparse.Namespace) -> str:
+    """Return the tier's marker expression, without the tests of check-env under --without-check-env."""
+    if getattr(args, "without_check_env", False):
+        return f"({tier.marker_expression}) and not check_env"
+    return tier.marker_expression
+
+
 def pytest_selection(
     profile: config.Profile, tier_name: str, run_id: str, junit: Path, args: argparse.Namespace
 ) -> list[str]:
@@ -392,7 +399,7 @@ def pytest_selection(
     selection = [
         *([] if given else paths),
         "-m",
-        tier.marker_expression,
+        _markers(tier, args),
         f"--podiumd-env={profile.name}",
         f"--podiumd-envs-dir={args.envs_dir}",
         f"--junitxml={junit}",
@@ -803,6 +810,11 @@ def _add_run_command(add_parser: _AddParser) -> None:
     )
     _add_results_dir(run)
     _add_exit_on_findings(run)
+    run.add_argument(
+        "--without-check-env",
+        action="store_true",
+        help="leave out the tests that check-env runs, after a check-env of the same build (default: run them)",
+    )
     run.add_argument("--keep-data", action="store_true", help="skip cleanup of created resources")
     run.add_argument("--skip-doctor", action="store_true")
     run.add_argument("pytest_args", nargs=argparse.REMAINDER, help="extra pytest arguments after --")
