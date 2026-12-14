@@ -49,7 +49,8 @@ failed doctor check, workloads not ready, unhealthy pods, failed Jobs; a deploy 
 
 `junit.xml` is written for a test viewer that shows no properties: the message of a known defect starts with
 "known defect: ", and each testcase's `system-out` gives the skip reason or known defect, then the scenario, the
-sources and the check-env fix.
+sources and the check-env fix. `junit-executed.xml` beside it holds only the tests that ran: publish that one to a
+viewer that counts skipped tests against the pass percentage (Azure DevOps' Tests tab).
 
 ## Which command answers what
 
