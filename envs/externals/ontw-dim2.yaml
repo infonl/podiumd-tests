@@ -23,6 +23,9 @@ urls:
   ita: https://ontw-ita.dim2.dimpact.nl
   openarchiefbeheer: https://ontw-abc.dim2.dimpact.nl
   grafana: https://ontw-podiumd-logs.dim2.dimpact.nl
+settings:
+  # No mock server here (environment owner, 2026-12-14).
+  mock_server: "false"
 secrets:
   # The realm-scoped podiumd admin the chart creates; needed to make the test users.
   keycloak_admin_username:

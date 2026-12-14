@@ -68,6 +68,12 @@ def test_mock_server_is_present_only_with_current_infra_image_and_a_ready_replic
     assert not MockServer().is_present(ctx)
 
 
+def test_mock_server_is_not_allowed_where_the_profile_turns_it_off(env_factory, profile_factory):
+    off = profile_factory(settings={"mock_server": "false"})
+    assert MockServer().not_allowed(ctx_for(env_factory(off))) == f"profile setting mock_server is false for {off.name}"
+    assert MockServer().not_allowed(ctx_for(env_factory())) is None
+
+
 def test_manifests_take_the_profiles_image():
     deployment = mock_server.manifests("acr.example/python:3.13-alpine")[1]
     containers = entries(section(section(section(deployment, "spec"), "template"), "spec").get("containers"))
