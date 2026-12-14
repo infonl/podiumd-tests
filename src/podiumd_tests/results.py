@@ -83,6 +83,10 @@ RUN_ID = re.compile(r"(\d{10})([0-9a-f]{4})")
 TAG_PREFIX = "ptest-"
 # Outcome of a run: passed, passed with findings or known defects, failed.
 GREEN, ORANGE, RED = "green", "orange", "red"
+# junit: the type of a skipped element of a known defect that showed, and the start of its message (annotate_junit).
+XFAIL = "pytest.xfail"
+KNOWN_DEFECT = "known defect: "
+type HelmReleases = list[dict[str, object]]
 # Any run tag in a text; legacy run ids were six hex characters. ptest-bootstrap-* is no run tag.
 RUN_TAG = re.compile(rf"\b{TAG_PREFIX}(\d{{10}}[0-9a-f]{{4}}|[0-9a-f]{{6}})(?![0-9a-z])")
 
@@ -155,6 +159,8 @@ class Details:
     disruptions: list[str] = field(default_factory=list[str])
     # (test id, Markdown) of each junit property "report", which a test records with record_property.
     reports: list[tuple[str, str]] = field(default_factory=list[tuple[str, str]])
+    # (test id, result, first line of its message or reason) of every test, in the order they ran.
+    tests: list[tuple[str, str, str]] = field(default_factory=list[tuple[str, str, str]])
 
 
 @dataclass
@@ -180,6 +186,11 @@ class RunInfo:  # pylint: disable=too-many-instance-attributes  # mirrors run.js
     counts: Counts = field(default_factory=Counts)
     # GREEN, ORANGE or RED (outcome).
     outcome: str = ""
+    # Why the outcome is RED although the tests passed; "" otherwise.
+    reason: str = ""
+    # workloads.helm_releases at the "start" and the "end" of the run.
+    helm: dict[str, HelmReleases] = field(default_factory=dict[str, HelmReleases])
+    helm_changed_during_run: bool = False
 
 
 def outcome(*, is_failed: bool, has_findings: bool) -> str:
@@ -229,6 +240,51 @@ def _first_line(text: str | None) -> str:
     return (text or "").partition("\n")[0][:300]
 
 
+def annotate_junit(xml_text: str) -> str:
+    """Return the junit.xml as a test viewer needs it, which shows no properties and one kind of skip.
+
+    The message of a known defect starts with KNOWN_DEFECT. Each testcase's system-out names why it did not run
+    or what its known defect is, then its scenario, sources and check-env fix.
+    """
+    root = ET.fromstring(xml_text)  # nosec B314  # noqa: S314
+    for case in root.iter("testcase"):
+        skipped = case.find("skipped")
+        if skipped is not None and skipped.get("type") == XFAIL and not _is_known_defect(skipped):
+            skipped.set("message", f"{KNOWN_DEFECT}{skipped.get('message') or ''}")
+        lines = _viewer_lines(case, skipped)
+        if lines:
+            ET.SubElement(case, "system-out").text = "\n".join(lines)
+    return ET.tostring(root, encoding="unicode", xml_declaration=True)
+
+
+def _is_known_defect(skipped: ET.Element) -> bool:
+    return (skipped.get("message") or "").startswith(KNOWN_DEFECT)
+
+
+def _properties(case: ET.Element) -> list[tuple[str | None, str]]:
+    """Return (name, value) of each junit property of the testcase."""
+    elements = case.iter("property")
+    return [(prop.get("name"), prop.get("value") or "") for prop in elements]
+
+
+def _viewer_lines(case: ET.Element, skipped: ET.Element | None) -> list[str]:
+    """Return the lines of a testcase's system-out: the reason first."""
+    properties = _properties(case)
+    single = dict(properties)
+    lines: list[str] = []
+    if skipped is not None:
+        reason = skipped.get("message") or ""
+        lines.append(reason if _is_known_defect(skipped) else f"skipped: {reason}")
+    if "xpass" in single:
+        lines.append(f"known defect did not show: {single['xpass']}")
+    if single.get("scenario"):
+        lines += ["scenario:", single["scenario"]]
+    lines += [f"source: {value}" for name, value in properties if name == "source"]
+    if single.get("check_env"):
+        lines.append(f"check-env: {single['check_env']}; fix: {single.get('fix') or ''}")
+    return lines
+
+
 def parse_junit(xml_text: str) -> tuple[Counts, Details]:
     """Return the counts and the tests per outcome from a pytest junit.xml.
 
@@ -238,16 +294,17 @@ def parse_junit(xml_text: str) -> tuple[Counts, Details]:
     details = Details()
     root = ET.fromstring(xml_text)  # nosec B314  # noqa: S314
     for case in root.iter("testcase"):
-        _count(case, counts, details)
+        test_id = f"{case.get('classname', '')}::{case.get('name', '')}".strip(":")
+        result, message = _count(case, test_id, counts, details)
+        # A "|" would end the cell of summary.md's table "All tests".
+        details.tests.append((test_id, result, message.replace("|", "/")))
     return counts, details
 
 
-def _count(case: ET.Element, counts: Counts, details: Details) -> None:
-    """Count one junit testcase and list it under its outcome."""
+def _count(case: ET.Element, test_id: str, counts: Counts, details: Details) -> tuple[str, str]:
+    """Count one junit testcase and list it under its outcome; return its result and message."""
     counts.total += 1
-    test_id = f"{case.get('classname', '')}::{case.get('name', '')}".strip(":")
-    elements = case.iter("property")
-    properties = [(prop.get("name"), prop.get("value") or "") for prop in elements]
+    properties = _properties(case)
     found = [value for name, value in properties if name == "source"]
     details.reports += [(test_id, value) for name, value in properties if name == "report"]
     single = dict(properties)
@@ -263,23 +320,27 @@ def _count(case: ET.Element, counts: Counts, details: Details) -> None:
         message = _first_line(problem.get("message"))
         blocks = single.get("blocks") == "true"
         details.failures.append(Entry(test_id, message, found, story, group, fix, blocks))
-        return
+        return _RESULTS[problem.tag], message
     skipped = case.find("skipped")
     if skipped is not None:
-        reason = _first_line(skipped.get("message"))
-        if skipped.get("type") == "pytest.xfail":
+        reason = _first_line(skipped.get("message")).removeprefix(KNOWN_DEFECT)
+        if skipped.get("type") == XFAIL:
             counts.xfailed += 1
             details.xfailed.append(Entry(test_id, reason, found, group=group, fix=fix))
-        else:
-            counts.skipped += 1
-            details.skipped.append(Entry(test_id, reason, group=group, fix=fix))
-        return
+            return "known defect", reason
+        counts.skipped += 1
+        details.skipped.append(Entry(test_id, reason, group=group, fix=fix))
+        return "skipped", reason
     xpass = single.get("xpass")
     if xpass is None:
         counts.passed += 1
-        return
+        return "passed", ""
     counts.xpassed += 1
     details.xpassed.append(Entry(test_id, _first_line(xpass), found))
+    return "known defect did not show", _first_line(xpass)
+
+
+_RESULTS = {"failure": "failed", "error": "error"}
 
 
 def by_message(entries: list[Entry], *, named: bool = True) -> list[str]:
@@ -363,7 +424,7 @@ def summary_markdown(info: RunInfo, details: Details) -> str:
         "",
         f"- Started: {info.started}",
         f"- Finished: {info.finished}",
-        f"- Outcome: {info.outcome}",
+        f"- Outcome: {info.outcome}{f' ({info.reason})' if info.reason else ''}",
         f"- Exit code: {info.exit_code}",
         f"- Chart version: {info.chart_version or 'unknown'}",
         *([f"- Deployed build: {build}"] if info.build else []),
@@ -405,7 +466,15 @@ def _detail_lines(details: Details) -> list[str]:
     if sourced:
         lines += ["", "## Sources of the failed and known-defect tests", ""]
         lines += [f"- `{entry.test_id}`: {'; '.join(entry.sources)}" for entry in sourced]
-    return lines + _scenario_lines(details)
+    return lines + _scenario_lines(details) + _test_lines(details)
+
+
+def _test_lines(details: Details) -> list[str]:
+    """Return the table of every test with its result."""
+    if not details.tests:
+        return []
+    rows = [f"| `{test_id}` | {result} | {message} |" for test_id, result, message in details.tests]
+    return ["", "## All tests", "", "| Test | Result | Reason |", "|---|---|---|", *rows]
 
 
 def _scenario_lines(details: Details) -> list[str]:

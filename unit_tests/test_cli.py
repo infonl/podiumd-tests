@@ -18,6 +18,7 @@ from podiumd_tests import doctor
 from podiumd_tests import estate_profile
 from podiumd_tests import estate_settings
 from podiumd_tests import lock
+from podiumd_tests import workloads
 from podiumd_tests.bootstrap.runner import Outcome
 from podiumd_tests.capabilities import CLUSTER
 from podiumd_tests.capabilities import Capabilities
@@ -82,7 +83,8 @@ def test_run_keeps_screenshots_of_failed_browser_tests_but_no_traces(tmp_path, p
         ("full", {}, "8"),
         ("full", {"pytest_workers": "2"}, "2"),
         ("full", {"pytest_workers": "1"}, None),
-        ("smoke", {}, None),
+        ("smoke", {}, "8"),
+        ("smoke", {"pytest_workers": "1"}, None),
     ],
 )
 def test_parallel_tiers_run_on_xdist_workers(tmp_path, profile_factory, monkeypatch, tier, settings, workers):
@@ -95,12 +97,21 @@ def test_parallel_tiers_run_on_xdist_workers(tmp_path, profile_factory, monkeypa
     assert found == workers
 
 
-def test_check_env_selects_the_marked_tests_serially_on_any_profile(tmp_path, profile_factory):
+def test_check_env_selects_the_marked_tests_on_any_profile(tmp_path, profile_factory, monkeypatch):
+    monkeypatch.setattr(os, "cpu_count", lambda: 2)
     args = argparse.Namespace(keep_data=False, envs_dir="envs", pytest_args=[])
     selection = cli.pytest_selection(profile_factory(), CHECK_ENV, "2610071230a3f1", tmp_path / "j.xml", args)
     assert selection[selection.index("-m") + 1] == "check_env and not destructive"
-    assert "-n" not in selection
+    assert selection[selection.index("-n") + 1] == "4"  # a read-only tier, also on a 2-CPU pipeline agent
     assert CHECK_ENV not in TIERS  # no profile's allowed_tiers names it
+
+
+def test_without_check_env_leaves_the_check_env_tests_out_of_a_tier(tmp_path, profile_factory):
+    args = argparse.Namespace(keep_data=False, envs_dir="envs", pytest_args=[], without_check_env=True)
+    selection = cli.pytest_selection(profile_factory(), "smoke", "2610071230a3f1", tmp_path / "j.xml", args)
+    marker = selection[selection.index("-m") + 1]
+    assert marker.startswith("(")
+    assert marker.endswith(") and not check_env")
 
 
 @pytest.mark.parametrize(("cpus", "workers"), [(24, 8), (16, 8), (12, 6), (8, 4), (4, 2), (2, 1), (1, 1), (None, 1)])
@@ -154,13 +165,13 @@ def test_env_show_lists_where_each_secret_comes_from_but_no_value(tmp_path, caps
     assert "b_password                   keyvault name=n vault=v\n" in out
 
 
-def test_env_urls_prints_the_profile_urls_as_json(tmp_path, capsys):
+def test_env_show_prints_the_urls_as_json(tmp_path, capsys):
     (tmp_path / "x.yaml").write_text(
         "estate: minikube\nallowed_tiers: [smoke]\nkube: {context: no-such-context, namespace: podiumd}\n"
         "urls: {openzaak: https://openzaak.local}\nsecrets: {}\n",
         encoding="utf-8",
     )
-    assert cli.main(["--envs-dir", str(tmp_path), "env", "urls", "x"]) == 0
+    assert cli.main(["--envs-dir", str(tmp_path), "env", "show", "x", "--urls-json"]) == 0
     assert json.loads(capsys.readouterr().out) == {"openzaak": "https://openzaak.local"}
 
 
@@ -243,6 +254,14 @@ def test_env_init_falls_back_to_configured_hosts_and_writes_minikube_profiles_at
     assert cli.main([*argv, "--scheme", "http"]) == cli.EXIT_OK
     written = yaml.safe_load((tmp_path / "mk.yaml").read_text(encoding="utf-8"))
     assert written["urls"] == {"zac": "http://zac.mk.local"}
+
+
+def test_doctor_for_a_writing_tier_refuses_a_tier_the_profile_lacks_and_fails_on_a_held_lock(envs, offline, capsys):
+    assert cli.main([*envs("smoke"), "doctor", "--env", "e", "--tier", "full"]) == cli.EXIT_NOT_ALLOWED
+    assert "tier 'full' is not allowed for e" in capsys.readouterr().err
+    offline.checks = [Check("lock", "warn", "held by kees")]
+    assert cli.main([*envs(), "doctor", "--env", "e", "--tier", "full"]) == cli.EXIT_CONFIG
+    assert cli.main([*envs(), "doctor", "--env", "e", "--tier", "smoke"]) == cli.EXIT_OK
 
 
 def test_doctor_writes_the_checks_as_json_and_fails_on_a_failed_check(envs, offline, tmp_path, capsys):
@@ -430,15 +449,37 @@ KNOWN_DEFECT_JUNIT = (
 
 
 @pytest.mark.usefixtures("offline")
-@pytest.mark.parametrize(("flags", "expected"), [([], cli.EXIT_OK), ([ON_FINDINGS], cli.EXIT_FINDINGS)])
-def test_a_passed_run_with_a_known_defect_is_orange_and_exits_5_only_when_asked(
-    envs, tmp_path, monkeypatch, flags, expected
+@pytest.mark.parametrize(
+    ("junit", "flags", "expected", "outcome"),
+    [
+        (KNOWN_DEFECT_JUNIT, [ON_FINDINGS], cli.EXIT_OK, "green"),
+        (KNOWN_DEFECT_JUNIT.replace("[x-1] ", ""), [], cli.EXIT_OK, "orange"),
+        (KNOWN_DEFECT_JUNIT.replace("[x-1] ", ""), [ON_FINDINGS], cli.EXIT_FINDINGS, "orange"),
+    ],
+    ids=["registered defect", "no report id", "no report id, exit 5 asked"],
+)
+def test_a_passed_run_is_orange_only_for_a_known_defect_without_a_report_id(
+    envs, tmp_path, monkeypatch, junit, flags, expected, outcome
 ):
-    fake_pytest(monkeypatch, KNOWN_DEFECT_JUNIT, pytest.ExitCode.OK)
+    fake_pytest(monkeypatch, junit, pytest.ExitCode.OK)
     assert cli.main([*envs(), "run", "--env", "e", "--results-dir", str(tmp_path), *flags]) == expected
     run = json.loads(next(tmp_path.glob("*/*/run.json")).read_text(encoding="utf-8"))
-    assert run["outcome"] == "orange"
-    assert "- Outcome: orange" in next(tmp_path.glob("*/*/summary.md")).read_text(encoding="utf-8")
+    assert run["outcome"] == outcome
+    assert f"- Outcome: {outcome}" in next(tmp_path.glob("*/*/summary.md")).read_text(encoding="utf-8")
+
+
+@pytest.mark.usefixtures("offline")
+def test_a_deploy_during_the_run_makes_it_red_and_exit_1(envs, tmp_path, monkeypatch, capsys):
+    release = {"namespace": "podiumd", "name": "podiumd", "revision": 12, "chart": "podiumd-4.11.0"}
+    seen = iter([[release], [{**release, "revision": 13}]])
+    monkeypatch.setattr(workloads, "helm_releases", lambda _env: next(seen))
+    fake_pytest(monkeypatch, "<testsuites/>", pytest.ExitCode.OK)
+    assert cli.main([*envs(), "run", "--env", "e", "--results-dir", str(tmp_path)]) == cli.EXIT_TESTS_FAILED
+    run = json.loads(next(tmp_path.glob("*/*/run.json")).read_text(encoding="utf-8"))
+    assert (run["outcome"], run["reason"], run["helm_changed_during_run"]) == ("red", "deploy during the run", True)
+    assert [row["revision"] for row in (*run["helm"]["start"], *run["helm"]["end"])] == [12, 13]
+    assert "e smoke: deploy during the run" in capsys.readouterr().err
+    assert "- Outcome: red (deploy during the run)" in next(tmp_path.glob("*/*/summary.md")).read_text("utf-8")
 
 
 CHECK_ENV_JUNIT = (

@@ -11,15 +11,15 @@ component and integration, without and with the destructive tests; the test suit
 
 | Tier | Tests | Scenarios | Expected failures |
 | --- | --- | --- | --- |
-| smoke | 274 | 51 | 12 |
+| smoke | 274 | 51 | 5 |
 | component | 1237 | 684 | 118 |
 | integration | 324 | 175 | 59 |
 | perf | 80 | 9 | 0 |
-| **full tier** | **1708** | **839** | **146** |
+| **full tier** | **1708** | **839** | **139** |
 | **chaos tier** | **127** | **71** | **43** |
-| **test suite** | **1915** | **919** | **189** |
+| **test suite** | **1915** | **919** | **182** |
 
-Unit tests (`unit_tests/`, functions): 1324. Perf endpoints (`perf/runs.py`): 32.
+Unit tests (`unit_tests/`, functions): 1332. Perf endpoints (`perf/runs.py`): 32.
 
 ## Per area
 
@@ -170,7 +170,6 @@ Ids of Dimpact-Samenwerking/PodiumD-Known-Issues.
 | Known issue | Tests |
 | --- | --- |
 | ita-1 | 1 |
-| ita-2 | 1 |
 | ita-4 | 2 |
 | ita-5 | 1 |
 | kiss-2 | 1 |
@@ -181,24 +180,20 @@ Ids of Dimpact-Samenwerking/PodiumD-Known-Issues.
 | maykin-common-1 | 1 |
 | notifications-api-common-1 | 4 |
 | omc-1 | 1 |
-| omc-3 | 1 |
 | omc-4 | 1 |
 | omc-12 | 1 |
 | open-archiefbeheer-2 | 2 |
 | open-archiefbeheer-3 | 1 |
-| open-archiefbeheer-5 | 1 |
 | open-archiefbeheer-6 | 1 |
 | open-archiefbeheer-9 | 1 |
 | open-archiefbeheer-12 | 1 |
 | open-archiefbeheer-13 | 1 |
 | open-archiefbeheer-18 | 4 |
-| open-beheer-1 | 1 |
 | open-beheer-2 | 1 |
 | open-beheer-3 | 1 |
 | open-beheer-4 | 1 |
 | open-beheer-5 | 1 |
 | open-formulieren-2 | 1 |
-| open-formulieren-3 | 1 |
 | open-formulieren-4 | 2 |
 | open-formulieren-5 | 2 |
 | open-formulieren-7 | 1 |
@@ -232,8 +227,6 @@ Ids of Dimpact-Samenwerking/PodiumD-Known-Issues.
 | open-zaak-23 | 1 |
 | open-zaak-24 | 1 |
 | open-zaak-25 | 2 |
-| pabc-1 | 1 |
-| podiumd-chart-1 | 1 |
 | podiumd-chart-5 | 1 |
 | podiumd-chart-7 | 1 |
 | podiumd-chart-24 | 2 |

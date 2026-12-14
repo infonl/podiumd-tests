@@ -10,6 +10,7 @@ import ipaddress
 import itertools
 import platform
 import socket
+import sys
 
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
@@ -217,3 +218,13 @@ def route_commands(
         for address, label in targets.items()
         if not is_routed(runner, address, device, tool)
     ]
+
+
+def print_routes(profiles: list[Profile], device: str, tool: RouteTool) -> None:
+    """Print the route commands for the profiles' VPN-only addresses; the counts and skipped targets to stderr."""
+    targets, problems = route_targets(profiles)
+    commands = route_commands(targets, device, tool=tool)
+    print("\n".join(commands) or f"# every address already goes through {device}")
+    already = len(targets) - len(commands)
+    print(f"{len(commands)} to route, {already} already through {device}", file=sys.stderr)
+    print("".join(f"skipped {problem}\n" for problem in problems), end="", file=sys.stderr)

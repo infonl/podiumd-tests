@@ -17,6 +17,7 @@ import time
 
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
+from dataclasses import replace
 from pathlib import Path
 from typing import TYPE_CHECKING
 from typing import Literal
@@ -54,6 +55,7 @@ from podiumd_tests.zac import zac_session
 if TYPE_CHECKING:
     from collections.abc import Callable
     from collections.abc import Iterable
+    from collections.abc import Sequence
 
     from podiumd_tests.bootstrap.keycloak import KeycloakUser
     from podiumd_tests.environment import Environment
@@ -66,6 +68,8 @@ DNS_TIMEOUT = 12.0
 HTTP_TIMEOUT = (5, 10)  # connect, read
 DOWN_HINT = "environment down or DNS removed? (scheduled shutdown)"
 URL_CHECK = "url "
+LOCK = "lock"
+BOOTSTRAP = "bootstrap"
 # Nearly every test logs in through Keycloak.
 NEEDED_BY_EVERY_RUN = "keycloak"
 SYMBOLS: dict[Status, str] = {"ok": "✔", "warn": "!", "fail": "✘", "skip": "-"}
@@ -150,14 +154,14 @@ def _api_error(env: Environment) -> str:
 
 def _lock(env: Environment) -> Check:
     if env.profile.is_smoke_only:
-        return Check("lock", "skip", f"{env.profile.name} is smoke-only: no run takes the lock")
+        return Check(LOCK, "skip", f"{env.profile.name} is smoke-only: no run takes the lock")
     try:
         current = lease_holder(env.kube)
     except KubeError as exc:
-        return Check("lock", "warn", f"cannot read the lease: {exc}", "writing runs need RBAC on leases")
+        return Check(LOCK, "warn", f"cannot read the lease: {exc}", "writing runs need RBAC on leases")
     if current:
-        return Check("lock", "warn", f"held by {current}", "writing runs refuse until it is free")
-    return Check("lock", "ok", "free")
+        return Check(LOCK, "warn", f"held by {current}", "writing runs refuse until it is free")
+    return Check(LOCK, "ok", "free")
 
 
 def _workloads(env: Environment, namespace: str) -> Check:
@@ -410,6 +414,27 @@ def run_checks(
         if infra:
             checks.extend((_infra(env), zac_users(env)))
     return [Check(check.name, check.status, env.redactor.redact(check.detail), check.hint) for check in checks]
+
+
+def for_writing_tier(env: Environment, checks: list[Check], steps: Sequence[runner.Step]) -> list[Check]:
+    """Return the checks as a run that changes the environment needs them.
+
+    A lock that is not free fails. Check "bootstrap" fails where no step is in place; with some missing it warns:
+    the tests that need them skip.
+    """
+    strict = [
+        replace(check, status="fail") if check.name == LOCK and check.status == "warn" else check for check in checks
+    ]
+    if has_failure(strict):
+        return [*strict, Check(BOOTSTRAP, "skip", "after the failed checks")]
+    actions = {outcome.step: outcome.action for outcome in runner.check(env, steps)}
+    missing = sorted(step for step, action in actions.items() if action == "missing")
+    hint = f"run `podiumd-tests bootstrap --env {env.profile.name}`"
+    if "present" not in actions.values():
+        return [*strict, Check(BOOTSTRAP, "fail", "no step is in place", hint)]
+    if missing:
+        return [*strict, Check(BOOTSTRAP, "warn", f"missing: {', '.join(missing)}", hint)]
+    return [*strict, Check(BOOTSTRAP, "ok", f"{len(actions)} steps checked")]
 
 
 def has_failure(checks: list[Check]) -> bool:

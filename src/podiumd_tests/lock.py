@@ -20,6 +20,8 @@ disruptive booking of the environment named as the profile in that ledger, kept 
 the hold ends. The ledger skips the run's own locks (--ignore-lock-holder). Any conflicting booking refuses the run,
 except the one PODIUMD_TESTS_BOOKING names: a booking made by hand for this work, which the run joins.
 
+With PODIUMD_TESTS_STARTED_BY set, the holder ends with that text in brackets, e.g. a pipeline's run number.
+
 With PODIUMD_TESTS_HELD_BY set, an orchestrator holds the lease, lock file and booking for the run: the run only
 checks that the lease names that holder.
 """
@@ -68,6 +70,8 @@ if TYPE_CHECKING:
 HOLDER = "podiumd-tests"
 # The holderIdentity of the lease an orchestrator holds for the run.
 HELD_BY = "PODIUMD_TESTS_HELD_BY"
+# What started the run, e.g. "pipeline-148 run 41056"; holder() names it.
+FROM = "PODIUMD_TESTS_STARTED_BY"
 # The id of the env ledger booking, made by hand for this work, that the run joins.
 JOINS = "PODIUMD_TESTS_BOOKING"
 LEASE = "podiumd-tests-lock"
@@ -102,8 +106,13 @@ def _me() -> str:
 
 
 def holder(what: str) -> str:
-    """Who takes the lock and for what, e.g. "podiumd-tests kees@laptop pid 4242 run full kees00"."""
-    return f"{HOLDER} {_me()} pid {os.getpid()} {what}"
+    """Who takes the lock and for what, e.g. "podiumd-tests kees@laptop pid 4242 run full kees00".
+
+    The text of FROM follows in brackets: on a shared pipeline agent user@host names no run.
+    """
+    origin = os.environ.get(FROM, "").strip()
+    who = f"{HOLDER} {_me()} pid {os.getpid()} {what}"
+    return f"{who} ({origin})" if origin else who
 
 
 def is_stale(text: str, lock: Path | None = None) -> bool:

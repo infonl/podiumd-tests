@@ -119,8 +119,9 @@ class Environment:
         """Add the URLs of the file PODIUMD_TESTS_URLS names, then the cluster's URL of each deployed component that
         has none yet.
 
-        The file serves a runner without cluster access (`podiumd-tests env urls` writes it). A component without a
-        workload gets no cluster URL: its configured host can be a chart placeholder (openbao.example.nl).
+        The file serves a runner without cluster access (`podiumd-tests env show <env> --urls-json` writes it). A
+        component without a workload gets no cluster URL: its configured host can be a chart placeholder
+        (openbao.example.nl).
         """
         given = self.environ.get(URLS_VARIABLE)
         if given:

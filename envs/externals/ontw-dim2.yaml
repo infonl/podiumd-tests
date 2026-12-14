@@ -11,7 +11,7 @@ kube:
 # Every component's URL comes from the cluster's Ingresses and HTTPRoutes.
 urls: {}
 settings:
-  # No mock server here (environment owner, 2026-12-14).
+  # No mock server on the externals environments for now (user, 2026-12-14); the tests that need it skip.
   mock_server: "false"
 secrets:
   # The realm-scoped podiumd admin the chart creates; needed to make the test users.

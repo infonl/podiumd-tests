@@ -2,7 +2,7 @@
 # Smoke tier against one ExternalsPodiumD environment from a GitHub-hosted runner, started by hand.
 # The runner has no access to the cluster: its tests skip, and the run shows what the environment's
 # public URLs answer to an address outside the VPN. The cluster API only admits its allowlist, so the
-# URLs come in as input: the JSON `podiumd-tests env urls <env>` prints where the cluster is reachable.
+# URLs come in as input: the JSON `podiumd-tests env show <env> --urls-json` prints where the cluster is reachable.
 # Results are the job's artifact, and summary.md its step summary.
 name: smoke-public
 
@@ -24,7 +24,7 @@ name: smoke-public
           - ontw-mayk
           - test-dimp
       urls:
-        description: Component URLs as JSON, from `podiumd-tests env urls <env>`
+        description: Component URLs as JSON, from `podiumd-tests env show <env> --urls-json`
         type: string
         required: true
 

@@ -10,6 +10,9 @@ kube:
   monitoring_namespace: monitoring
 # Every component's URL comes from the cluster's Ingresses and HTTPRoutes.
 urls: {}
+settings:
+  # No mock server on the externals environments for now (user, 2026-12-14); the tests that need it skip.
+  mock_server: "false"
 secrets:
   # keycloak-operator's master admin (Secret seen on ontw-dim3 2026-12-10).
   keycloak_admin_username:

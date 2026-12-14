@@ -13,4 +13,7 @@ urls:
   # test-formulier.rotterdam.nl has no DNS record (2026-10-13); Deployments configure it. Ask Rotterdam.
   # Not among the cluster's Ingress and HTTPRoute hosts (checked 2026-12-14).
   objecttypen: https://test-objecttypen.rotterdam.nl
+settings:
+  # No mock server on the externals environments for now (user, 2026-12-14); the tests that need it skip.
+  mock_server: "false"
 secrets: {}

@@ -3,15 +3,19 @@
 import json
 import subprocess
 
+import pytest
+
 from podiumd_tests.kube import Kube
 from podiumd_tests.upstream_trust import API_PROXY
 from podiumd_tests.upstream_trust import OUTWAY
+from podiumd_tests.upstream_trust import NoHandshakeError
 from podiumd_tests.upstream_trust import Upstream
 from podiumd_tests.upstream_trust import api_proxy_upstreams
 from podiumd_tests.upstream_trust import bundle_source
 from podiumd_tests.upstream_trust import chain_problem
 from podiumd_tests.upstream_trust import gateway_upstreams
 from podiumd_tests.upstream_trust import untrusted
+from podiumd_tests.wait import Clock
 
 API_PROXY_CONF = """
 http {
@@ -129,10 +133,11 @@ def test_untrusted_runs_openssl_in_the_gateways_pod(fake_runner):
     assert untrusted(kube, KVK, DEPLOYMENT) == ""
     fake_runner.calls.clear()
     fake_runner.answers["s_client"] = (1, "connect:errno=2")
-    refused = untrusted(kube, KVK, DEPLOYMENT)
-    assert "no TLS handshake from the gateway's pod in 3 attempts" in refused
-    assert refused.endswith("connect:errno=2")
-    assert len(fake_runner.calls) == 3
+    pauses: list[float] = []
+    clock = Clock(now=lambda: sum(pauses), sleep=pauses.append)
+    with pytest.raises(NoHandshakeError, match=r"a TLS handshake of api.kvk.nl:443 .*connect:errno=2"):
+        untrusted(kube, KVK, DEPLOYMENT, clock)
+    assert (len(fake_runner.calls), pauses) == (3, [50, 50])
 
 
 def test_untrusted_passes_when_a_later_handshake_attempt_connects():
@@ -142,5 +147,5 @@ def test_untrusted_passes_when_a_later_handshake_attempt_connects():
         code, out = next(answers)
         return subprocess.CompletedProcess(list(args), code, out, "")
 
-    assert untrusted(Kube("ctx", "podiumd", runner), KVK, DEPLOYMENT) == ""
+    assert untrusted(Kube("ctx", "podiumd", runner), KVK, DEPLOYMENT, Clock(sleep=lambda _pause: None)) == ""
     assert next(answers, None) is None

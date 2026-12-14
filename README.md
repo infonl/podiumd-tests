@@ -39,16 +39,24 @@ Exit codes: 0 pass, 1 test failures (check-env: a finding; release-criteria: not
 error, 3 tier not allowed, 4 environment locked. `run` and `check-env` with `--exit-5-on-findings` exit 5 when the
 outcome is orange.
 
-Each run has one outcome, in `run.json` and `summary.md`: green (passed), orange (passed with known defects, or
-check-env findings that do not block) or red (failed; an unreachable component; a check-env finding that blocks: a
-failed doctor check, workloads not ready, unhealthy pods, failed Jobs).
+Each run has one outcome, in `run.json` and `summary.md`: green (passed, also with known defects that have a report id; `summary.md`
+lists them), orange (passed with a known-defect result that names no report id, or check-env findings that do not
+block) or red (failed; an unreachable component; a check-env finding that blocks: a
+failed doctor check, workloads not ready, unhealthy pods, failed Jobs; a deploy during the run, exit 1).
+`run.json` lists the Helm releases of the environment's namespaces (`kube.namespace` and
+`kube.monitoring_namespace` of the profile) at the start and the end of the run, as `helm list` names them:
+`helm.start`, `helm.end` and `helm_changed_during_run`.
+
+`junit.xml` is written for a test viewer that shows no properties: the message of a known defect starts with
+"known defect: ", and each testcase's `system-out` gives the skip reason or known defect, then the scenario, the
+sources and the check-env fix.
 
 ## Which command answers what
 
 | Command | Question | Writes |
 |---|---|---|
 | `env list`, `show`, `init`, `routes` | Profiles; `init` drafts one from the cluster; `routes` prints the VPN routes | no |
-| `doctor` | Can podiumd-tests run here: kube access, URLs, secrets, test users? | no |
+| `doctor` | Can podiumd-tests run here: kube access, URLs, secrets, test users? With `--tier`: can that tier start (allowed; for a writing tier the lock free and bootstrap in place)? | no |
 | `check-env` | Is the environment healthy and set up right? | no |
 | `standards` | Does each workload meet the hosting standards? | no |
 | `release-criteria RUN…` | Do a candidate's runs meet the Mastertestplan criteria? | no |
@@ -65,8 +73,8 @@ failed doctor check, workloads not ready, unhealthy pods, failed Jobs).
 `allowed_tiers` in the profile limits the tiers. `run` runs `doctor` first unless `--skip-doctor`. A failed check
 stops the run, except a URL check of a component other than Keycloak: the tests that require that component skip with
 doctor's reason, its `test_root_answers` fails, and the run exits non-zero. Every tier except
-`smoke` needs `bootstrap`. `core`, `full` and `chaos` run on pytest-xdist workers (half the CPUs, at most 8; profile
-setting `pytest_workers`).
+`smoke` needs `bootstrap`. `smoke`, `core`, `full`, `chaos` and `check-env` run on pytest-xdist workers (half the
+CPUs, at most 8, and at least 4 for the read-only `smoke` and `check-env`; profile setting `pytest_workers`).
 
 | Tier | Runs |
 |---|---|
@@ -100,6 +108,8 @@ outbound links, wiring, configuration data, test prerequisites. A component doct
 ```bash
 podiumd-tests check-env --env test-dimp   # prints the findings; results/<YYYY-MM>/<run>/findings.md
 ```
+
+A tier that follows a check-env of the same build leaves those tests out with `run --without-check-env`.
 
 ### standards
 
@@ -201,7 +211,7 @@ only below the fixed version. Each run records the chart version and image tags.
 Options can be set as `PODIUMD_TESTS_ENV`, `PODIUMD_TESTS_TIER`, ...; on GitHub Actions and Azure DevOps a run
 folds its log and publishes `summary.md`. Other repositories call `.github/workflows/run.yml` (see its header).
 The workflow `smoke-public` runs the smoke tier against an ExternalsPodiumD environment from a GitHub-hosted runner,
-without cluster access; its input `urls` is the JSON of `podiumd-tests env urls <env>`, run where the cluster is
+without cluster access; its input `urls` is the JSON of `podiumd-tests env show <env> --urls-json`, run where the cluster is
 reachable. `PODIUMD_TESTS_URLS` names such a file for any run.
 
 ## Development
