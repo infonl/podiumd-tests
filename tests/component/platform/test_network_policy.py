@@ -16,6 +16,7 @@ from podiumd_tests.cilium import describe_drops
 from podiumd_tests.cilium import recorded_drops
 from podiumd_tests.kube import KubeError
 from podiumd_tests.pytest_plugin import requiring
+from podiumd_tests.wait import wait_until
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -35,6 +36,8 @@ pytestmark = [
 ATTACKER = "ptest-bootstrap-mock-server"
 # APISIX's Admin API; only Frank!Gateway's seed and sync jobs may reach it.
 GATEWAY_ADMIN_PORT = "9180"
+# A few connection attempts, each up to nc's 4 s.
+DROP_TIMEOUT = 40
 TARGETS = [
     pytest.param("redis-ha-master", "6379", id="redis"),
     requiring("frankgateway", "frankgateway-outway", GATEWAY_ADMIN_PORT, test_id="frankgateway-outway-admin"),
@@ -55,9 +58,16 @@ def test_network_policy_blocks_a_non_allowlisted_pod(
     """From a pod off the allow-list a TCP connect to the backend is denied, and the drop is recorded."""
     kube = podiumd_env.kube
     drops = tmp_path / "cilium-drops.jsonl"
-    with recorded_drops(kube, drops), pytest.raises(KubeError):  # nc exits non-zero: the SYN is dropped
-        kube.run("exec", f"deployment/{ATTACKER}", "--", "nc", "-w", "4", "-z", host, port)
-    denied = [line for line in describe_drops(kube, drops) if f":{port}" in line and ATTACKER in line]
-    assert denied, (
-        f"the blocked connection to {host}:{port} left no policy drop; recorded: {describe_drops(kube, drops)}"
-    )
+
+    def connect_and_find_drop() -> list[str]:
+        # The monitors print nothing when they attach, so the first attempts may come before they listen.
+        with pytest.raises(KubeError):  # nc exits non-zero: the SYN is dropped
+            kube.run("exec", f"deployment/{ATTACKER}", "--", "nc", "-w", "4", "-z", host, port)
+        return [line for line in describe_drops(kube, drops) if f":{port}" in line and ATTACKER in line]
+
+    with recorded_drops(kube, drops):
+        wait_until(
+            connect_and_find_drop,
+            timeout=DROP_TIMEOUT,
+            description=f"a recorded policy drop of {ATTACKER} to {host}:{port}",
+        )
