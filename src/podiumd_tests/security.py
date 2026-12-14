@@ -13,6 +13,7 @@ import string
 
 from typing import TYPE_CHECKING
 from typing import cast
+from urllib.parse import urljoin
 
 from podiumd_tests.json_data import section
 
@@ -145,24 +146,60 @@ def policy_breaking_passwords(policy: str) -> dict[str, str]:
     return {rule: _password(rules, rule) for rule in rules if rule != "maxLength"}
 
 
-def missing_security_headers(response: requests.Response) -> list[str]:
-    """Return the baseline headers the response lacks: HSTS and nosniff always, frame protection on an HTML page.
+# The headers a pentest of an estate (2026) asked for on every page and file, /media/ files included.
+PENTEST_HEADERS = (
+    "Content-Security-Policy",
+    "Strict-Transport-Security",
+    "X-Frame-Options",
+    "X-Content-Type-Options",
+    "Referrer-Policy",
+    "Permissions-Policy",
+)
+# The deprecated header the same pentest asked to remove.
+DEPRECATED_HEADERS = ("X-XSS-Protection",)
 
-    A redirect's HTML body is never rendered, so it cannot be framed: frame protection applies to 2xx only.
+
+# A static file a page links to, found in its HTML.
+STATIC_LINK = re.compile(r'(?:src|href)="([^"]*/static/[^"]+)"')
+
+
+def page_and_files(http: requests.Session, root: str, media: str | None) -> dict[str, requests.Response]:
+    """Return the host's root page, the first static file it links to and the media file at path media (if any).
+
+    The pentest found its gaps on files: nginx serves /static/ and /media/ without the app's middleware.
     """
-    headers = {name.lower(): value for name, value in response.headers.items()}
-    missing: list[str] = []
-    if response.url.startswith("https://") and "strict-transport-security" not in headers:
-        missing.append("Strict-Transport-Security")
+    page = http.get(f"{root}/", allow_redirects=False)
+    found = {"root": page}
+    link = STATIC_LINK.search(page.text) if page.ok else None
+    if link:
+        found["static"] = http.get(urljoin(page.url, link.group(1)))
+    if media:
+        found["media"] = http.get(urljoin(page.url, media))
+    return found
+
+
+def header_problem(response: requests.Response, header: str) -> str:
+    """Why the response breaks the rule for this security header; "" when it keeps it.
+
+    HSTS applies to https, nosniff to every response, a deprecated header must be absent, and the other headers
+    apply to a 2xx that is no redirect: a redirect's body is never rendered.
+    """
+    value = response.headers.get(header)
+    if header in DEPRECATED_HEADERS:
+        return "" if value is None else f"sends {header}: {value}"
+    if header == "X-Content-Type-Options":
+        return _nosniff_problem(value)
+    if header == "Strict-Transport-Security":
+        applies = response.url.startswith("https://")
+    else:
+        applies = response.ok and not response.is_redirect
+    return f"no {header}" if applies and not value else ""
+
+
+def _nosniff_problem(value: str | None) -> str:
     # An app and its nginx may each send it: "nosniff, nosniff".
-    options = headers.get("x-content-type-options", "").split(",")
-    if {option.strip().lower() for option in options} != {"nosniff"}:
-        missing.append("X-Content-Type-Options: nosniff")
-    html = response.ok and not response.is_redirect and headers.get("content-type", "").startswith("text/html")
-    framed = "x-frame-options" in headers or "frame-ancestors" in headers.get("content-security-policy", "")
-    if html and not framed:
-        missing.append("X-Frame-Options or CSP frame-ancestors")
-    return missing
+    options = {option.strip().lower() for option in (value or "").split(",")}
+    return "" if options == {"nosniff"} else f"X-Content-Type-Options: {value or 'none'}"
 
 
 def insecure_session_cookies(response: requests.Response) -> list[str]:

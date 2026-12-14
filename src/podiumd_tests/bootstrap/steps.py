@@ -13,6 +13,7 @@ from podiumd_tests.basisregistraties import KVK_RECHTSVORMEN
 from podiumd_tests.basisregistraties import KVK_TEST_NUMMER
 from podiumd_tests.basisregistraties import KVK_TEST_VESTIGING
 from podiumd_tests.bootstrap import names
+from podiumd_tests.bootstrap import openinwoner as oi_steps
 from podiumd_tests.bootstrap.bpmn import ZacBpmnProcess
 from podiumd_tests.bootstrap.bpmn import ZacBpmnProductaanvraag
 from podiumd_tests.bootstrap.inway import InwayConsumers
@@ -25,7 +26,6 @@ from podiumd_tests.bootstrap.oidc_mock import oidc_params
 from podiumd_tests.bootstrap.omc import OMC_BERICHT_OBJECTTYPE
 from podiumd_tests.bootstrap.omc import OMC_TAAK_OBJECTTYPE
 from podiumd_tests.bootstrap.omc import OmcAbonnement
-from podiumd_tests.bootstrap.openinwoner import OI_CMS_PAGES
 from podiumd_tests.bootstrap.openinwoner import OI_SETTINGS
 from podiumd_tests.bootstrap.openinwoner import OI_VIRUS_SCAN
 from podiumd_tests.bootstrap.snippet_step import SnippetStep
@@ -926,7 +926,8 @@ STEPS: tuple[Step, ...] = (
         context_params=oidc_params("openformulieren"),
     ),
     # Wiring W5: Open Inwoner's portal pages (TA seed-oi-cms-pages.sh).
-    OI_CMS_PAGES,
+    oi_steps.OI_CMS_PAGES,
+    oi_steps.OI_MEDIA_FILE,
     OI_SETTINGS,
     OI_BEGELEIDER,
     # Wiring W4: Open Inwoner shows zaken through an API group (TA seed-oi-bedrading.sh).

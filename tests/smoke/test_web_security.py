@@ -1,6 +1,7 @@
 """Security baseline of every public host: headers, session cookies, CORS, TLS, and the APIs' API-Version header.
 
-The edge of estate externals adds HSTS and nosniff; elsewhere each app must send its own.
+The security headers are those a pentest of an estate asked for, on a page, a static file and an Open Inwoner
+/media/ file of each host. The edge of estate externals adds HSTS and nosniff; elsewhere each app sends its own.
 """
 
 from __future__ import annotations
@@ -12,17 +13,21 @@ from typing import TYPE_CHECKING
 
 import pytest
 
+from podiumd_tests.bootstrap.openinwoner import oi_media_url
 from podiumd_tests.components import HOSTED
 from podiumd_tests.pytest_plugin import public_url
 from podiumd_tests.pytest_plugin import requiring
 from podiumd_tests.responses import describe
 from podiumd_tests.responses import url_host
+from podiumd_tests.security import DEPRECATED_HEADERS
 from podiumd_tests.security import MIN_CERT_DAYS
+from podiumd_tests.security import PENTEST_HEADERS
 from podiumd_tests.security import days_valid
 from podiumd_tests.security import has_api_version
+from podiumd_tests.security import header_problem
 from podiumd_tests.security import insecure_session_cookies
 from podiumd_tests.security import is_foreign_origin_allowed
-from podiumd_tests.security import missing_security_headers
+from podiumd_tests.security import page_and_files
 from podiumd_tests.security import tls_below_ncsc
 from podiumd_tests.workloads import is_chart_older_than
 
@@ -54,51 +59,117 @@ APIS = {
     "openvtb": ("taken/api/v1", "verzoeken/api/v1", "berichten/api/v1"),
 }
 ADR_VALIDATOR = "external commonground/don/adr-validator"
-# Estates whose edge adds HSTS and nosniff to every response (measured on 8 externals environments, 2026-12-14).
-EDGE_ADDS_HEADERS = frozenset(("externals",))
-# No edge adds frame protection, so this gap shows on every estate.
-FRAME_GAPS = frozenset(("pabc",))
-# Apps that send none or part of the headers themselves; xfail without strict, as an ingress may add them.
+# Headers the edge of an estate adds to every response (measured on 8 externals environments, 2026-12-14).
+EDGE_HEADERS = {"externals": frozenset(("Strict-Transport-Security", "X-Content-Type-Options"))}
+HSTS, NOSNIFF, FRAME = "Strict-Transport-Security", "X-Content-Type-Options", "X-Frame-Options"
+CSP, REFERRER = "Content-Security-Policy", "Referrer-Policy"
+PERMISSIONS, XSS = "Permissions-Policy", "X-XSS-Protection"
+# Apps whose nginx serves /static/ (Open Inwoner also /media/) without the pages' headers (2026-12-14, kees00).
+NGINX_FILES = (
+    "objecten",
+    "objecttypen",
+    "openinwoner",
+    "openklant",
+    "opennotificaties",
+    "openvtb",
+    "openzaak",
+    "referentielijsten",
+)
+NO_PERMISSIONS_POLICY = (
+    "objecten",
+    "objecttypen",
+    "openarchiefbeheer",
+    "openbeheer",
+    "openklant",
+    "opennotificaties",
+    "openvtb",
+    "openzaak",
+    "referentielijsten",
+)
+# Apps that lack a header themselves; xfail without strict, as an edge may add it.
 HEADER_GAPS = {
-    "pabc": "[pabc-1] PABC sends no HSTS, nosniff or frame protection",
-    "ita": "[ita-2] ITA sends no HSTS and no nosniff",
-    "openarchiefbeheer": "[open-archiefbeheer-5] Open Archiefbeheer sends no HSTS and no nosniff",
-    "openformulieren": "[open-formulieren-3] Open Formulieren sends no HSTS",
-    "grafana": "[podiumd-chart-1] Grafana sends no HSTS (its strict_transport_security setting is off)",
-    "openbeheer": "[open-beheer-1] Open Beheer 0.9.1 sends no HSTS and no nosniff on its frontend",
-    "omc": "[omc-3] OMC 2.3.1 sends no HSTS and no nosniff",
+    **dict.fromkeys((("pabc", HSTS), ("pabc", NOSNIFF), ("pabc", FRAME)), "[pabc-1] PABC sends no security headers"),
+    **dict.fromkeys((("ita", HSTS), ("ita", NOSNIFF)), "[ita-2] ITA sends no HSTS and no nosniff"),
+    **dict.fromkeys(
+        (("openarchiefbeheer", HSTS), ("openarchiefbeheer", NOSNIFF)),
+        "[open-archiefbeheer-5] Open Archiefbeheer sends no HSTS and no nosniff",
+    ),
+    ("openformulieren", HSTS): "[open-formulieren-3] Open Formulieren sends no HSTS",
+    ("grafana", HSTS): "[podiumd-chart-1] Grafana sends no HSTS (its strict_transport_security setting is off)",
+    **dict.fromkeys(
+        (("openbeheer", HSTS), ("openbeheer", NOSNIFF)),
+        "[open-beheer-1] Open Beheer 0.9.1 sends no HSTS and no nosniff on its frontend",
+    ),
+    **dict.fromkeys((("omc", HSTS), ("omc", NOSNIFF)), "[omc-3] OMC 2.3.1 sends no HSTS and no nosniff"),
+    **dict.fromkeys(
+        (("pabc", CSP), ("pabc", REFERRER), ("pabc", PERMISSIONS)), "[pabc-1] PABC sends no security headers"
+    ),
+    **dict.fromkeys(
+        ((component, header) for component in NGINX_FILES for header in (CSP, FRAME, REFERRER)),
+        "[podiumd-chart-70] files under /static/ and /media/ come from the app's nginx without the pages' headers",
+    ),
+    ("openinwoner", PERMISSIONS): "[podiumd-chart-70] Open Inwoner's /static/ and /media/ files send no "
+    "Permissions-Policy",
+    **dict.fromkeys(
+        ((component, PERMISSIONS) for component in NO_PERMISSIONS_POLICY),
+        "[podiumd-chart-71] the app sends no Permissions-Policy",
+    ),
+    **dict.fromkeys(
+        (("openarchiefbeheer", REFERRER), ("openbeheer", REFERRER)),
+        "[podiumd-chart-72] the frontend sends no Referrer-Policy",
+    ),
+    **dict.fromkeys(
+        ((component, XSS) for component in ("grafana", "kiss", "openklant", "openzaak", "zaakbrug", "zac")),
+        "[podiumd-chart-73] the app still sends the deprecated X-XSS-Protection",
+    ),
 }
 
 
-def header_gap(component: str, estate: str) -> str:
-    """Return the known defect of the component's headers that shows on the estate; "" for none."""
-    hidden = estate in EDGE_ADDS_HEADERS and component not in FRAME_GAPS
-    return "" if hidden else HEADER_GAPS.get(component, "")
+def header_gap(component: str, header: str, estate: str) -> str:
+    """Return the known defect of the component's header that shows on the estate; "" for none."""
+    hidden = header in EDGE_HEADERS.get(estate, frozenset())
+    return "" if hidden else HEADER_GAPS.get((component, header), "")
 
 
+@functools.cache
+def _responses(
+    http: requests.Session, podiumd_env: Environment, root: str, component: str
+) -> dict[str, requests.Response]:
+    """Return security.page_and_files of the host, with Open Inwoner's /media/ test file; read once per run."""
+    return page_and_files(http, root, oi_media_url(podiumd_env) if component == "openinwoner" else None)
+
+
+@pytest.mark.parametrize("header", [*PENTEST_HEADERS, *DEPRECATED_HEADERS])
 @pytest.mark.parametrize("component", [requiring(c, c) for c in PUBLIC])
 @pytest.mark.scenario("""
-    When the root of each public host is opened
-    Then it sends HSTS and nosniff headers
-    And an HTML page also sends frame protection
+    When the root page of each public host is opened, a static file it links to and, on Open Inwoner, a /media/ file
+    Then each sends Strict-Transport-Security and X-Content-Type-Options nosniff
+    And each that is shown sends Content-Security-Policy, X-Frame-Options, Referrer-Policy and Permissions-Policy
+    And none sends the deprecated X-XSS-Protection
 """)
 @pytest.mark.check_env("certificates", "send the named headers from the ingress or the app")
-def test_security_headers(
+def test_security_headers(  # fixtures
     request: pytest.FixtureRequest,
     http: requests.Session,
     podiumd_env: Environment,
     urls: dict[str, str],
     component: str,
+    header: str,
 ) -> None:
-    """The root sends HSTS and nosniff, and frame protection when it is an HTML page."""
-    if component == "openbao" and is_chart_older_than(podiumd_env, (4, 10, 1)):
+    """Each fetched response keeps the rule of the header (security.header_problem)."""
+    if component == "openbao" and header == NOSNIFF and is_chart_older_than(podiumd_env, (4, 10, 1)):
         reason = "[podiumd-chart-23] podiumd before 4.10.1 sets no custom_response_headers for OpenBao: no nosniff"
         request.applymarker(pytest.mark.xfail(strict=False, reason=f"{reason} (helm-charts #664)"))
-    gap = header_gap(component, podiumd_env.profile.estate)
+    gap = header_gap(component, header, podiumd_env.profile.estate)
     if gap:
         request.applymarker(pytest.mark.xfail(strict=False, reason=f"{gap}; not yet reported upstream"))
-    response = http.get(f"{public_url(podiumd_env, urls, component)}/", allow_redirects=False)
-    assert not missing_security_headers(response), f"{describe(response)} lacks {missing_security_headers(response)}"
+    responses = _responses(http, podiumd_env, public_url(podiumd_env, urls, component), component)
+    problems = {
+        kind: (problem, response.url)
+        for kind, response in responses.items()
+        if (problem := header_problem(response, header))
+    }
+    assert not problems, problems
 
 
 @pytest.mark.parametrize("component", [requiring(c, c) for c in PUBLIC])

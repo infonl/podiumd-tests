@@ -4,18 +4,22 @@ import re
 import ssl
 
 import pytest
+import requests
 
 from requests.cookies import RequestsCookieJar
 from urllib3 import HTTPHeaderDict
 from urllib3 import HTTPResponse
 
+from podiumd_tests.security import DEPRECATED_HEADERS
+from podiumd_tests.security import PENTEST_HEADERS
 from podiumd_tests.security import conforming_password
 from podiumd_tests.security import days_valid
 from podiumd_tests.security import has_api_version
+from podiumd_tests.security import header_problem
 from podiumd_tests.security import insecure_jar_cookies
 from podiumd_tests.security import insecure_session_cookies
 from podiumd_tests.security import is_foreign_origin_allowed
-from podiumd_tests.security import missing_security_headers
+from podiumd_tests.security import page_and_files
 from podiumd_tests.security import policy_breaking_passwords
 from podiumd_tests.security import realm_policy_gaps
 from podiumd_tests.security import tls_below_ncsc
@@ -57,51 +61,55 @@ def test_each_shortfall_is_a_gap(change, gap):
     assert gaps[0].startswith(gap)
 
 
-def test_headers_of_a_good_html_page(response_factory):
+GOOD_HEADERS = {
+    "Content-Type": "text/html; charset=utf-8",
+    "Content-Security-Policy": "default-src 'self'",
+    "Strict-Transport-Security": "max-age=31536000",
+    "X-Frame-Options": "DENY",
+    "X-Content-Type-Options": "nosniff",
+    "Referrer-Policy": "same-origin",
+    "Permissions-Policy": "camera=()",
+}
+
+
+def test_a_page_with_every_pentest_header_has_no_problem(response_factory):
     response = response_factory(url="https://app.example.test/")
-    response.headers.update(
-        {
-            "Content-Type": "text/html; charset=utf-8",
-            "Strict-Transport-Security": "max-age=31536000",
-            "X-Content-Type-Options": "nosniff",
-            "Content-Security-Policy": "frame-ancestors 'self'",
-        }
-    )
-    assert missing_security_headers(response) == []
+    response.headers.update(GOOD_HEADERS)
+    assert not any(header_problem(response, header) for header in (*PENTEST_HEADERS, *DEPRECATED_HEADERS))
 
 
-def test_frame_protection_only_matters_for_html(response_factory):
-    response = response_factory(url="https://app.example.test/")
-    response.headers.update({"Content-Type": "application/json", "X-Content-Type-Options": "nosniff"})
-    assert missing_security_headers(response) == ["Strict-Transport-Security"]
-    response.headers["Content-Type"] = "text/html"
-    assert missing_security_headers(response) == ["Strict-Transport-Security", "X-Frame-Options or CSP frame-ancestors"]
+def test_each_missing_header_is_named(response_factory):
+    response = response_factory(url="https://app.example.test/media/a.txt")
+    assert [header_problem(response, header) for header in PENTEST_HEADERS] == [
+        "no Content-Security-Policy",
+        "no Strict-Transport-Security",
+        "no X-Frame-Options",
+        "X-Content-Type-Options: none",
+        "no Referrer-Policy",
+        "no Permissions-Policy",
+    ]
 
 
-def test_a_redirects_html_body_needs_no_frame_protection(response_factory):
+def test_a_redirect_needs_only_hsts_and_nosniff(response_factory):
     # e.g. OpenBao's / answers 307 to /ui/ with a small text/html body; a redirect is not rendered.
     response = response_factory(status=307, url="https://app.example.test/")
-    response.headers.update(
-        {
-            "Content-Type": "text/html; charset=utf-8",
-            "Location": "/ui/",
-            "Strict-Transport-Security": "max-age=31536000",
-            "X-Content-Type-Options": "nosniff",
-        }
-    )
-    assert missing_security_headers(response) == []
+    response.headers.update({"Location": "/ui/", "X-Content-Type-Options": "nosniff"})
+    assert header_problem(response, "Strict-Transport-Security") == "no Strict-Transport-Security"
+    assert header_problem(response, "X-Content-Type-Options") == ""
+    assert header_problem(response, "Content-Security-Policy") == ""
 
 
-def test_nosniff_sent_twice_counts(response_factory):
+def test_hsts_is_not_expected_over_http_and_nosniff_may_come_twice(response_factory):
     response = response_factory(url="http://app.example.test/")
     response.headers["X-Content-Type-Options"] = "nosniff, nosniff"
-    assert missing_security_headers(response) == []
+    assert header_problem(response, "Strict-Transport-Security") == ""
+    assert header_problem(response, "X-Content-Type-Options") == ""
 
 
-def test_hsts_is_not_expected_over_http(response_factory):
-    response = response_factory(url="http://app.example.test/")
-    response.headers["X-Content-Type-Options"] = "nosniff"
-    assert missing_security_headers(response) == []
+def test_the_deprecated_xss_header_must_be_absent(response_factory):
+    response = response_factory(url="https://app.example.test/")
+    response.headers["X-XSS-Protection"] = "1; mode=block"
+    assert header_problem(response, "X-XSS-Protection") == "sends X-XSS-Protection: 1; mode=block"
 
 
 def test_only_session_cookies_need_secure_and_httponly(response_factory):
@@ -213,3 +221,14 @@ def test_tls_below_ncsc_lists_old_versions_and_each_weak_tls12_suite():
     assert offered[0] == "ALL:COMPLEMENTOFALL:@SECLEVEL=0"
     assert "!ECDHE-RSA-AES128-GCM-SHA256" in offered[2]
     assert offered[-1].endswith("!AES256-SHA:!ECDHE-ARIA128-GCM-SHA256:@SECLEVEL=0")
+
+
+def test_page_and_files_follow_the_pages_static_link_and_the_media_path(fake_http):
+    page = b'<link href="/static/app.css"><img src="/static/logo.svg">'
+    fake_http({"GET /": (200, page), "GET /static/app.css": (200, b"x"), "GET /media/m.txt": (200, b"m")})
+    found = page_and_files(requests.Session(), "https://app.example.test", "/media/m.txt")
+    assert {kind: response.url for kind, response in found.items()} == {
+        "root": "https://app.example.test/",
+        "static": "https://app.example.test/static/app.css",
+        "media": "https://app.example.test/media/m.txt",
+    }
