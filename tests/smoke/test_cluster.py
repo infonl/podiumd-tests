@@ -187,12 +187,12 @@ def test_containers_request_cpu_and_memory(podiumd_env: Environment) -> None:
     Then each requests CPU and memory
 """)
 def test_init_and_job_containers_request_cpu_and_memory(
-    podiumd_env: Environment, record_property: Callable[[str, object], None]
+    podiumd_env: Environment, report_property: Callable[[str, object], None]
 ) -> None:
     """Every init container and every container of a DaemonSet, CronJob or Job requests CPU and memory."""
     found = missing_other_requests(podiumd_env)
     if found:
-        record_property("report", f"Without a CPU or memory request: {', '.join(found)}.")
+        report_property("report", f"Without a CPU or memory request: {', '.join(found)}.")
     with symptom():
         assert not found, found
 

@@ -157,7 +157,7 @@ class Details:
     skipped: list[Entry] = field(default_factory=list[Entry])
     # Pods and nodes that came, went or restarted during the run (workloads.disruptions).
     disruptions: list[str] = field(default_factory=list[str])
-    # (test id, Markdown) of each junit property "report", which a test records with record_property.
+    # (test id, Markdown) of each junit property "report", which a test records with fixture report_property.
     reports: list[tuple[str, str]] = field(default_factory=list[tuple[str, str]])
     # (test id, result, first line of its message or reason) of every test, in the order they ran.
     tests: list[tuple[str, str, str]] = field(default_factory=list[tuple[str, str, str]])

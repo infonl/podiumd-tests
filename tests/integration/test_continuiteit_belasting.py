@@ -162,7 +162,7 @@ def test_no_notificatie_is_lost_while_the_notifier_is_down(  # fixtures
     new_callback: Callable[..., Callback],
     inwoner_zaak: Callable[..., InwonerZaak],
     page: Page,
-    record_property: Callable[[str, object], None],
+    report_property: Callable[[str, object], None],
     stopped: str,
 ) -> None:
     """Every zaak created while the notifier is down reaches the subscriber and ZAC's search once it is back.
@@ -199,12 +199,12 @@ def test_no_notificatie_is_lost_while_the_notifier_is_down(  # fixtures
             load.run_for(OUTAGE)
         back = time.time()
         load.run_for(chaos_load.CALM)
-    record_property("report", chaos_load.load_report(load, watch, start))
+    report_property("report", chaos_load.load_report(load, watch, start))
     assert [*chaos_load.failures(load.attempts, start), *problems(watch)] == []
     zaken = load.created()
     lost = callback.missing(zaken, chaos_load.DELIVERY_TIMEOUT)
-    record_property("outage_seconds", round(back - down))
-    record_property("delivered_seconds_after_restart", round(time.time() - back))
+    report_property("outage_seconds", round(back - down))
+    report_property("delivered_seconds_after_restart", round(time.time() - back))
     assert lost == [], f"{len(lost)} of {len(zaken)} notificaties lost"
     assert portal_outcome(podiumd_env, str(status["url"]))["status"] == "success"
     assert received_message(mailpit, registry, timeout=MAIL_TIMEOUT, to=portaal.adres)
@@ -236,7 +236,7 @@ def test_a_refusing_subscriber_does_not_slow_down_open_zaak(  # fixtures
     test_zaaktype: JsonObject,
     registry: ResourceRegistry,
     new_callback: Callable[..., Callback],
-    record_property: Callable[[str, object], None],
+    report_property: Callable[[str, object], None],
 ) -> None:
     """Under write load, a subscriber that answers 403 gets each notificatie once plus Open Notificaties' retries.
 
@@ -272,13 +272,13 @@ def test_a_refusing_subscriber_does_not_slow_down_open_zaak(  # fixtures
         wait_until(is_settled, timeout=chaos_load.DELIVERY_TIMEOUT, interval=10, description="every delivery and retry")
     refused = refusing.notified("zaken", "zaak", "create")
     calm, refusal, limit = chaos_load.slowdown(load.attempts, refused_since, "oz_zaak_create")
-    record_property("report", chaos_load.load_report(load, watch, start))
+    report_property("report", chaos_load.load_report(load, watch, start))
     measured = {
         "p95_ms": {"before": round(calm), "while_refusing": round(refusal), "limit": round(limit)},
         "refused": {"notificaties": len(later), "deliveries": sum(refused[zaak] for zaak in zaken)},
         "settled_seconds_after_load": round(time.time() - ended),
     }
-    record_property("measured", measured)
+    report_property("measured", measured)
     assert [*chaos_load.failures(load.attempts, start), *problems(watch)] == []
     assert workloads.disruptions(before, workloads.cluster_state(podiumd_env), set()) == []
     assert refusal <= limit, f"p95 while refusing {refusal:.0f} ms > {limit:.0f} ms (before {calm:.0f})"
@@ -311,7 +311,7 @@ def test_zac_finds_the_zaken_made_while_it_restarts(
     openzaak: ApiClient,
     registry: ResourceRegistry,
     need_bootstrap: Callable[..., None],
-    record_property: Callable[[str, object], None],
+    report_property: Callable[[str, object], None],
 ) -> None:
     """ZAC's search finds every zaak Open Zaak created while ZAC's pod was replaced."""
     need_bootstrap(*ZAC_ZAAKTYPE_STEPS)
@@ -327,8 +327,8 @@ def test_zac_finds_the_zaken_made_while_it_restarts(
         workloads.replace_pod(podiumd_env, pods[0], ZAC_RECOVERY)
         back = time.time()
         load.run_for(chaos_load.CALM)
-    record_property("report", chaos_load.load_report(load, watch, start))
-    record_property("zac_back_seconds", round(back - start - chaos_load.CALM))
+    report_property("report", chaos_load.load_report(load, watch, start))
+    report_property("zac_back_seconds", round(back - start - chaos_load.CALM))
     assert [*chaos_load.failures(load.attempts, start), *problems(watch)] == []
     missing = unlisted_in_zac(podiumd_env, load.attempts)
     assert missing == [], f"ZAC's search misses {len(missing)} of {len(load.created())} zaken: {missing}"
@@ -387,7 +387,7 @@ def test_no_submission_is_lost_while_the_open_formulieren_worker_is_down(
     openzaak: ApiClient,
     registry: ResourceRegistry,
     need_bootstrap: Callable[..., None],
-    record_property: Callable[[str, object], None],
+    report_property: Callable[[str, object], None],
 ) -> None:
     """Every form submitted while Open Formulieren's worker is down is registered as a zaak once it is back."""
     need_bootstrap(*forms.KLACHT_STEPS)
@@ -401,10 +401,10 @@ def test_no_submission_is_lost_while_the_open_formulieren_worker_is_down(
             load.run_for(OUTAGE)
         back = time.time()
         load.run_for(chaos_load.CALM)
-    record_property("report", chaos_load.load_report(load, watch, start))
+    report_property("report", chaos_load.load_report(load, watch, start))
     assert [*chaos_load.failures(load.attempts, start), *problems(watch)] == []
     lost = unregistered(podiumd_env, openzaak, registry, load.attempts, start)
-    record_property("registered_seconds_after_restart", round(time.time() - back))
+    report_property("registered_seconds_after_restart", round(time.time() - back))
     assert lost == [], f"{len(lost)} of {len(load.attempts)} submissions not registered"
     assert workloads.disruptions(before, workloads.cluster_state(podiumd_env), {worker}) == []
 
@@ -432,7 +432,7 @@ def test_no_accepted_submission_is_lost_when_postgres_restarts(
     openzaak: ApiClient,
     registry: ResourceRegistry,
     need_bootstrap: Callable[..., None],
-    record_property: Callable[[str, object], None],
+    report_property: Callable[[str, object], None],
 ) -> None:
     """Every form Open Formulieren accepted around a Postgres restart is registered as a zaak."""
     database = workloads.database_pod(podiumd_env)
@@ -445,7 +445,7 @@ def test_no_accepted_submission_is_lost_when_postgres_restarts(
         load.run_for(chaos_load.CALM)
         workloads.replace_pod(podiumd_env, database, OUTAGE * 5)
         load.run_for(OUTAGE)
-    record_property("report", chaos_load.load_report(load, watch, start))
+    report_property("report", chaos_load.load_report(load, watch, start))
     accepted = [attempt for attempt in load.attempts if attempt.error is None]
     lost = unregistered(podiumd_env, openzaak, registry, accepted, start)
     with symptom():
@@ -481,7 +481,7 @@ def test_logins_recover_after_a_keycloak_pod_is_deleted(
     podiumd_env: Environment,
     urls: dict[str, str],
     need_bootstrap: Callable[..., None],
-    record_property: Callable[[str, object], None],
+    report_property: Callable[[str, object], None],
 ) -> None:
     """Logins and token requests recover after a Keycloak pod is deleted; the recovery time is recorded.
 
@@ -493,19 +493,19 @@ def test_logins_recover_after_a_keycloak_pod_is_deleted(
     pods = [pod for pod in podiumd_env.items("pods") if workloads.pod_workload(pod) in names]
     assert pods, "no Keycloak pod"
     workload = str(workloads.pod_workload(pods[0]))
-    record_property("keycloak_pods", len(pods))
+    report_property("keycloak_pods", len(pods))
     before = workloads.cluster_state(podiumd_env)
     with chaos_load.watched_load(podiumd_env, urls, ["kiss"], calls, workers=2, pause=1) as (load, watch):
         load.run_for(chaos_load.CALM)
         deleted = time.time()
         workloads.replace_pod(podiumd_env, pods[0], KEYCLOAK_RECOVERY)
         load.run_for(chaos_load.CALM)
-    record_property("report", chaos_load.load_report(load, watch, deleted))
+    report_property("report", chaos_load.load_report(load, watch, deleted))
     recovered = {
         name: chaos_load.recovery_seconds([attempt for attempt in load.attempts if attempt.name == name], deleted)
         for name in calls
     }
-    record_property("recovery_seconds", recovered)
+    report_property("recovery_seconds", recovered)
     assert None not in recovered.values(), f"not recovered: {recovered}"
     assert problems(watch) == []
     assert workloads.disruptions(before, workloads.cluster_state(podiumd_env), {workload}) == []
@@ -526,7 +526,7 @@ def test_zac_session_survives_a_keycloak_restart(
     podiumd_env: Environment,
     urls: dict[str, str],
     need_bootstrap: Callable[..., None],
-    record_property: Callable[[str, object], None],
+    report_property: Callable[[str, object], None],
 ) -> None:
     """A ZAC session logged in before a Keycloak pod is deleted keeps working past its access token's lifespan."""
     need_bootstrap(ADMIN.name)
@@ -541,6 +541,6 @@ def test_zac_session_survives_a_keycloak_restart(
         workloads.replace_pod(podiumd_env, pods[0], KEYCLOAK_RECOVERY)
         # Past the access token's expiry, so ZAC refreshes it at the new Keycloak instance.
         load.run_for(max(logged_in + lifespan + REFRESH_MARGIN - time.time(), chaos_load.CALM))
-    record_property("report", chaos_load.load_report(load, watch, logged_in))
-    record_property("access_token_lifespan", lifespan)
+    report_property("report", chaos_load.load_report(load, watch, logged_in))
+    report_property("access_token_lifespan", lifespan)
     assert chaos_load.failures(load.attempts, logged_in) == [], "the ZAC session failed around the Keycloak restart"

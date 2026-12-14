@@ -218,7 +218,7 @@ def test_a_productaanvraag_made_during_an_outage_becomes_a_zaak(  # fixtures
     registry: ResourceRegistry,
     test_zaaktype: JsonObject,
     productaanvraag_objecttype: str,
-    record_property: Callable[[str, object], None],
+    report_property: Callable[[str, object], None],
     stopped: str,
 ) -> None:
     """A productaanvraag that arrives while ZAC or Open Notificaties is down becomes a zaak once it is back."""
@@ -227,7 +227,7 @@ def test_a_productaanvraag_made_during_an_outage_becomes_a_zaak(  # fixtures
     with component_down(podiumd_env, http, stopped):
         down = time.time()
         make_productaanvraag(objecten, registry, productaanvraag_objecttype, aanvraagtype, kenmerk)
-    record_property("measured", {"outage_seconds": round(time.time() - down)})
+    report_property("measured", {"outage_seconds": round(time.time() - down)})
     productaanvraag_zaak(openzaak, registry, kenmerk)
 
 
@@ -255,7 +255,7 @@ def test_a_productaanvraag_made_while_zac_is_down_past_the_retries_becomes_a_zaa
     registry: ResourceRegistry,
     test_zaaktype: JsonObject,
     productaanvraag_objecttype: str,
-    record_property: Callable[[str, object], None],
+    report_property: Callable[[str, object], None],
 ) -> None:
     """A productaanvraag whose notificatie Open Notificaties gave up on while ZAC was down still becomes a zaak."""
     kenmerk = registry.tagged("uitval-zac-lang")
@@ -275,6 +275,6 @@ def test_a_productaanvraag_made_while_zac_is_down_past_the_retries_becomes_a_zaa
             interval=10,
             description=f"Open Notificaties done with productaanvraag {kenmerk}",
         )
-    record_property("measured", {"outage_seconds": round(time.time() - down)})
+    report_property("measured", {"outage_seconds": round(time.time() - down)})
     with symptom():
         productaanvraag_zaak(openzaak, registry, kenmerk)

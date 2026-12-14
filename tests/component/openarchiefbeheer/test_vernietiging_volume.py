@@ -72,7 +72,7 @@ def test_large_list_is_destroyed_without_disruption(  # fixtures
     parts: ZaaktypeParts,
     registry: ResourceRegistry,
     oab_config: Callable[..., None],
-    record_property: Callable[[str, object], None],
+    report_property: Callable[[str, object], None],
 ) -> None:
     """OAB destroys a large list completely while its worker and Open Zaak stay within perf.yaml's availability."""
     count = int(str(request.config.getoption("--oab-destruction-zaken")))
@@ -82,8 +82,8 @@ def test_large_list_is_destroyed_without_disruption(  # fixtures
     timeout = DESTRUCTION_BASE + DESTRUCTION_PER_ZAAK * count
     with watched(podiumd_env, urls, ["openarchiefbeheer", "openzaak"]) as watch, symptom():
         text = destroy(podiumd_env, oab, api, lijst, openzaak=openzaak, parts=parts, registry=registry, timeout=timeout)
-    record_property("destruction_seconds", round(watch.ended - watch.started))
-    record_property("report", report(watch, ""))
+    report_property("destruction_seconds", round(watch.ended - watch.started))
+    report_property("report", report(watch, ""))
     assert [str(zaak["identificatie"]) for zaak in zaken if str(zaak["identificatie"]) not in text] == []
     assert problems(watch) == []
 

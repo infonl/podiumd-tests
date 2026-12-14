@@ -56,7 +56,7 @@ def test_soak_memory_levels_off(
     need_bootstrap: Callable[..., None],
     perf_dir: Path,
     run_tag: str,
-    record_property: Callable[[str, object], None],
+    report_property: Callable[[str, object], None],
 ) -> None:
     """No container's RSS keeps growing over the soak; the loaded components stay within perf.yaml's `availability`."""
     soak = request.config.getoption("--perf-soak")
@@ -69,5 +69,5 @@ def test_soak_memory_levels_off(
     command = locust_command(LOCUSTFILE, users, f"{seconds}s", prefix, podiumd_env.profile.name, urls=urls)
     command += [*mix_arguments(SOAK_MIX, urls, run_tag), "ApiUser"]
     watch = watched_run(podiumd_env, urls, ENDPOINTS.values(), command, timeout=seconds + 600)
-    record_property("report", report(watch, locust_csv(prefix, HISTORY).read_text(encoding="utf-8")))
+    report_property("report", report(watch, locust_csv(prefix, HISTORY).read_text(encoding="utf-8")))
     assert problems(watch) == []

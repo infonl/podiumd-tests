@@ -108,7 +108,7 @@ def current_master(env: Environment) -> JsonObject:
 def fail_over(
     env: Environment,
     registry: ResourceRegistry,
-    record_property: Callable[[str, object], None],
+    report_property: Callable[[str, object], None],
     stop: Callable[[JsonObject], object],
     settle: Callable[[], object] | None = None,
 ) -> tuple[str, Takeover]:
@@ -158,7 +158,7 @@ def fail_over(
     )
     assert [number for number in lost if number not in window] == [], lost_text
     if lost:
-        record_property("report", f"Asynchronous replication: {lost_text}.")
+        report_property("report", f"Asynchronous replication: {lost_text}.")
     return metadata_name(master), takeover
 
 
@@ -194,11 +194,11 @@ def expect_takeover(env: Environment, stopped: str, takeover: Takeover) -> None:
     And the deleted pod comes back as a replica
 """)
 def test_a_replica_takes_over_when_the_master_pod_is_deleted(
-    podiumd_env: Environment, registry: ResourceRegistry, record_property: Callable[[str, object], None]
+    podiumd_env: Environment, registry: ResourceRegistry, report_property: Callable[[str, object], None]
 ) -> None:
     """After the master pod is deleted, a replica that kept the data is master, and all pods are ready again."""
     stopped, takeover = fail_over(
-        podiumd_env, registry, record_property, lambda master: podiumd_env.kube.delete("pod", metadata_name(master))
+        podiumd_env, registry, report_property, lambda master: podiumd_env.kube.delete("pod", metadata_name(master))
     )
     expect_takeover(podiumd_env, stopped, takeover)
 
@@ -216,7 +216,7 @@ def test_a_replica_takes_over_when_the_master_pod_is_deleted(
     And the labellers name only the new master, without relabelling in a loop
 """)
 def test_a_replica_takes_over_when_the_master_node_is_drained(
-    podiumd_env: Environment, registry: ResourceRegistry, record_property: Callable[[str, object], None]
+    podiumd_env: Environment, registry: ResourceRegistry, report_property: Callable[[str, object], None]
 ) -> None:
     """After `kubectl drain` of the master's node a replica takes over; the labellers relabel once, without a loop.
 
@@ -240,10 +240,10 @@ def test_a_replica_takes_over_when_the_master_node_is_drained(
             assert process.returncode == 0, f"kubectl drain {node} failed: {out[-2000:]}"
             podiumd_env.kube.run("uncordon", node)
 
-    stopped, takeover = fail_over(podiumd_env, registry, record_property, drain, uncordon)
+    stopped, takeover = fail_over(podiumd_env, registry, report_property, drain, uncordon)
     new = metadata_name(takeover.master)
     on_node = [name for name, node in before.items() if node in drains]
-    record_property(
+    report_property(
         "report", f"Drained {', '.join(drains)} with {', '.join(on_node)}; {new} took over after {takeover.seconds} s."
     )
     expect_takeover(podiumd_env, stopped, takeover)
@@ -268,7 +268,7 @@ def test_a_replica_takes_over_when_the_master_node_is_drained(
     And redis-ha-master never points at two pods or at a replica
 """)
 def test_a_replica_takes_over_when_the_master_and_a_sentinel_go(
-    podiumd_env: Environment, registry: ResourceRegistry, record_property: Callable[[str, object], None]
+    podiumd_env: Environment, registry: ResourceRegistry, report_property: Callable[[str, object], None]
 ) -> None:
     """With the master pod and one Sentinel deleted, the remaining Sentinels let a replica take over."""
     sentinels = sentinel_pods(podiumd_env)
@@ -279,5 +279,5 @@ def test_a_replica_takes_over_when_the_master_and_a_sentinel_go(
         podiumd_env.kube.delete("pod", metadata_name(sentinels[0]))
         podiumd_env.kube.delete("pod", metadata_name(master))
 
-    stopped, takeover = fail_over(podiumd_env, registry, record_property, stop)
+    stopped, takeover = fail_over(podiumd_env, registry, report_property, stop)
     expect_takeover(podiumd_env, stopped, takeover)

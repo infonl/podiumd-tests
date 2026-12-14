@@ -148,13 +148,13 @@ def endpoint_params() -> list[ParameterSet]:
     And so does its ratio of failed requests
 """)
 def test_endpoint_meets_its_threshold(
-    load: tuple[dict[str, EndpointStats], Watch], record_property: Callable[[str, object], None], endpoint: str
+    load: tuple[dict[str, EndpointStats], Watch], report_property: Callable[[str, object], None], endpoint: str
 ) -> None:
     """The endpoint's p95 and failure ratio stay within perf.yaml; Keycloak's against its sizing guide in the report."""
     stats, watch = load
     assert endpoint in stats, f"Locust made no {endpoint} requests"
     if endpoint in KEYCLOAK_PER_VCPU:
-        record_property("report", capacity(watch, "keycloak", KEYCLOAK_PER_VCPU[endpoint], stats[endpoint]))
+        report_property("report", capacity(watch, "keycloak", KEYCLOAK_PER_VCPU[endpoint], stats[endpoint]))
     assert violations(stats[endpoint], thresholds(REPO_ROOT / "perf.yaml", endpoint)) == []
 
 
@@ -194,9 +194,9 @@ def test_endpoint_is_not_slower_than_before(stats: dict[str, EndpointStats], per
     And no container's memory came close to its limit
 """)
 def test_loaded_components_stay_available(
-    load: tuple[dict[str, EndpointStats], Watch], perf_dir: Path, record_property: Callable[[str, object], None]
+    load: tuple[dict[str, EndpointStats], Watch], perf_dir: Path, report_property: Callable[[str, object], None]
 ) -> None:
     """The loaded components stay within perf.yaml's availability limits; the timeline goes to summary.md."""
     watch = load[1]
-    record_property("report", report(watch, (perf_dir / HISTORY).read_text(encoding="utf-8")))
+    report_property("report", report(watch, (perf_dir / HISTORY).read_text(encoding="utf-8")))
     assert problems(watch) == []

@@ -61,7 +61,7 @@ def test_admin_page_renders_its_javascript_bundle(
 """)
 @pytest.mark.check_env("configuration", "repair the named form definitions or logic in the Open Formulieren admin")
 def test_open_formulieren_finds_no_broken_forms(
-    podiumd_env: Environment, record_property: Callable[[str, object], None]
+    podiumd_env: Environment, report_property: Callable[[str, object], None]
 ) -> None:
     """Open Formulieren's bin/report_*.py checks find no broken live form; their upgrade reviews go to the report."""
     results = cast(
@@ -69,5 +69,5 @@ def test_open_formulieren_finds_no_broken_forms(
         run_snippet(podiumd_env.kube, podiumd_env.deployment_for("openformulieren"), "openformulieren_reports", {}),
     )
     for name, output in results["review"].items():
-        record_property("report", f"Review before an upgrade of Open Formulieren ({name}):\n\n```\n{output}\n```")
+        report_property("report", f"Review before an upgrade of Open Formulieren ({name}):\n\n```\n{output}\n```")
     assert not results["defects"], results["defects"]

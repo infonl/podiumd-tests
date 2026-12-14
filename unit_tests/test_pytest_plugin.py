@@ -616,3 +616,22 @@ def test_component_option_runs_only_the_tests_requiring_it(pytester):
     )
     args = (*INNER_ARGS, "--podiumd-env=x", f"--podiumd-envs-dir={pytester.path / 'envs'}", "--collect-only", "-q")
     pytester.runpytest_inprocess(*args, "--component=omc").stdout.fnmatch_lines(["*::test_omc", "*1 deselected*"])
+
+
+def test_report_property_lands_in_the_junit_report_without_a_warning(pytester):
+    (pytester.path / "envs").mkdir()
+    (pytester.path / "envs" / "x.yaml").write_text(
+        "estate: externals\nallowed_tiers: [smoke]\nkube: {context: c, namespace: podiumd}\nurls: {}\n",
+        encoding="utf-8",
+    )
+    pytester.makeconftest('pytest_plugins = ["podiumd_tests.pytest_plugin"]')
+    pytester.makepyfile(
+        "import pytest\n\n\n@pytest.mark.source('podiumd-tests', 'x')\n"
+        "def test_x(report_property):\n    report_property('report', 'hello')\n"
+    )
+    junit = pytester.path / "junit.xml"
+    envs = ("--podiumd-env=x", f"--podiumd-envs-dir={pytester.path / 'envs'}")
+    result = pytester.runpytest_inprocess(*INNER_ARGS, *envs, f"--junitxml={junit}")
+    result.assert_outcomes(passed=1)
+    assert "incompatible with junit_family" not in result.stdout.str()
+    assert '<property name="report" value="hello"' in junit.read_text(encoding="utf-8")

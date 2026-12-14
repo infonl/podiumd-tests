@@ -254,7 +254,7 @@ FLOWS = [
 def test_work_is_completed_although_its_task_message_was_lost(
     podiumd_env: Environment,
     request: pytest.FixtureRequest,
-    record_property: Callable[[str, object], None],
+    report_property: Callable[[str, object], None],
     component: str,
     task: str,
     start: Callable[[pytest.FixtureRequest], Work],
@@ -266,6 +266,6 @@ def test_work_is_completed_although_its_task_message_was_lost(
     back = time.time()
     with suppress(WaitTimeoutError):
         wait_until(work.is_done, timeout=RECOVERY_LIMIT, interval=10, description=f"the work of task {lost.id}")
-    record_property("completed_seconds_after_restart", round(time.time() - back))
+    report_property("completed_seconds_after_restart", round(time.time() - back))
     with symptom():
         assert work.is_done(), f"{component} did not complete {task} {lost.id} ({work.about}) within {RECOVERY_LIMIT} s"

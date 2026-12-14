@@ -655,7 +655,7 @@ def test_kiss_refuses_a_contactmoment_while_open_klant_is_down(  # fixtures
     parts: ZaaktypeParts,
     registry: ResourceRegistry,
     need_bootstrap: Callable[..., None],
-    record_property: Callable[[str, object], None],
+    report_property: Callable[[str, object], None],
 ) -> None:
     """KISS refuses a contactmoment it cannot save in Open Klant but finds a zaak by zaaknummer; it saves one after."""
     need_bootstrap(KCC.name)
@@ -666,7 +666,7 @@ def test_kiss_refuses_a_contactmoment_while_open_klant_is_down(  # fixtures
     with workloads.component_down(podiumd_env, http, "openklant"):
         asked = time.monotonic()
         response = kcc.post_kiss_klantcontact(kiss, kiss_url, unsaved)
-        record_property("answer_seconds", round(time.monotonic() - asked, 1))
+        report_property("answer_seconds", round(time.monotonic() - asked, 1))
         assert not response.ok, describe(response)
         found = kcc.kiss_zaken(kiss, kiss_url, identificatie=str(zaak["identificatie"]))
         assert [z.get("uuid") for z in found] == [zaak["uuid"]]

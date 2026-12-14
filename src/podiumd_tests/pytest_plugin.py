@@ -568,6 +568,16 @@ def fixture_zac_as(podiumd_env: Environment, need_bootstrap: Callable[..., None]
     return login
 
 
+@pytest.fixture(name="report_property")
+def fixture_report_property(request: pytest.FixtureRequest) -> Callable[[str, object], None]:
+    """Record a (name, value) property of the test in its junit report, as pytest's record_property does.
+
+    pytest's own fixture warns that junit_family xunit2 has no such properties; it writes them all the same.
+    """
+    item = cast("pytest.Item", request.node)
+    return lambda name, value: item.user_properties.append((name, value))
+
+
 @pytest.fixture(name="zac_group")
 def fixture_zac_group(zac: requests.Session, urls: dict[str, str]) -> str:
     """Return a group of the test admin, to assign zaken and taken to together with the admin."""

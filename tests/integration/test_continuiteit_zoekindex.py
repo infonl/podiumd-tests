@@ -132,10 +132,10 @@ def fixture_search_index_restart(
     Then the app's start page keeps opening
 """)
 def test_app_answers_while_its_elasticsearch_restarts(
-    search_index_restart: ElasticsearchRestart, record_property: Callable[[str, object], None]
+    search_index_restart: ElasticsearchRestart, report_property: Callable[[str, object], None]
 ) -> None:
     """The app's start page answers throughout an Elasticsearch restart."""
-    record_property("report", search_index_restart.report)
+    report_property("report", search_index_restart.report)
     assert search_index_restart.page_failures == []
 
 

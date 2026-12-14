@@ -59,7 +59,7 @@ def test_ramp_finds_the_knee(
     need_bootstrap: Callable[..., None],
     perf_dir: Path,
     run_tag: str,
-    record_property: Callable[[str, object], None],
+    report_property: Callable[[str, object], None],
 ) -> None:
     """The ramp's steps and knee go to the report; the loaded components stay within perf.yaml's `availability`."""
     ramp = request.config.getoption("--perf-ramp")
@@ -81,5 +81,5 @@ def test_ramp_finds_the_knee(
     watch = watched_run(podiumd_env, urls, ENDPOINTS.values(), command, timeout=int(step_s * len(steps)) + 600)
     stats = by_label(read_stats(locust_csv(prefix, STATS).read_text(encoding="utf-8")))
     knee = ramp_report(stats, lambda endpoint: thresholds(REPO_ROOT / "perf.yaml", endpoint))
-    record_property("report", f"{knee}\n\n{report(watch, locust_csv(prefix, HISTORY).read_text(encoding='utf-8'))}")
+    report_property("report", f"{knee}\n\n{report(watch, locust_csv(prefix, HISTORY).read_text(encoding='utf-8'))}")
     assert problems(watch) == []

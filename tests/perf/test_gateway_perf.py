@@ -58,7 +58,7 @@ def test_gateway_scenario_meets_its_threshold(  # fixtures
     podiumd_env: Environment,
     urls: dict[str, str],
     perf_dir: Path,
-    record_property: Callable[[str, object], None],
+    report_property: Callable[[str, object], None],
     scenario: str,
     rnd: int,
 ) -> None:
@@ -74,7 +74,7 @@ def test_gateway_scenario_meets_its_threshold(  # fixtures
     command += ["--podiumd-scenario", scenario, "--podiumd-warmup", str(warmup)]
     watch = watched_run(podiumd_env, urls, [component], command, timeout=900)
     history = locust_csv(prefix, HISTORY).read_text(encoding="utf-8")
-    record_property("report", report(watch, history))
+    report_property("report", report(watch, history))
     stats = read_stats(locust_csv(prefix, STATS).read_text(encoding="utf-8"))
     assert scenario in stats, f"Locust made no {scenario} requests"
     assert [*violations(stats[scenario], thresholds(REPO_ROOT / "perf.yaml", scenario)), *problems(watch)] == []
