@@ -424,8 +424,7 @@ def for_writing_tier(env: Environment, checks: list[Check], steps: Sequence[runn
     """Return the checks as a run that changes the environment needs them.
 
     A lock that is not free fails, and so does a browser that does not start: bootstrap's checks and the UI tests
-    need it. Check "bootstrap" fails where no step is in place; with some missing it warns: the tests that need them
-    skip.
+    need it. Check "bootstrap" fails when a step is missing: the tests that need it fail at setup.
     """
     strict = [
         replace(check, status="fail") if check.name == LOCK and check.status == "warn" else check for check in checks
@@ -443,7 +442,7 @@ def for_writing_tier(env: Environment, checks: list[Check], steps: Sequence[runn
         return [*strict, Check(BOOTSTRAP, "fail", "no step is in place", hint)]
     since = record.describe(env.kube)
     if missing:
-        return [*strict, Check(BOOTSTRAP, "warn", f"missing: {', '.join(missing)}; {since}", hint)]
+        return [*strict, Check(BOOTSTRAP, "fail", f"missing: {', '.join(missing)}; {since}", hint)]
     return [*strict, Check(BOOTSTRAP, "ok", f"{len(actions)} steps checked; {since}")]
 
 

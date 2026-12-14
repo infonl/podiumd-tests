@@ -449,7 +449,7 @@ def test_a_writing_tier_fails_on_a_browser_that_does_not_start(monkeypatch, env_
     [
         ([doctor.Check("lock", "warn", "held by kees")], [], {"lock": "fail", "bootstrap": "skip"}),
         ([FREE], ["missing", "skipped"], {"lock": "ok", "bootstrap": "fail"}),
-        ([FREE], ["present", "missing"], {"lock": "ok", "bootstrap": "warn"}),
+        ([FREE], ["present", "missing"], {"lock": "ok", "bootstrap": "fail"}),
         ([FREE], ["present", "skipped"], {"lock": "ok", "bootstrap": "ok"}),
     ],
     ids=["lock held", "never bootstrapped", "steps missing", "in place"],
@@ -461,7 +461,7 @@ def test_a_writing_tier_needs_a_free_lock_and_a_bootstrapped_environment(
     monkeypatch.setattr(runner, "check", lambda _env, _steps: outcomes)
     monkeypatch.setattr(record, "describe", lambda _kube: "RECORD")
     found = doctor.for_writing_tier(env_factory(), checks, ())
-    assert found[-1].detail.endswith("; RECORD") == (found[-1].status in {"ok", "warn"})
+    assert found[-1].detail.endswith("; RECORD") == ("present" in actions)
     assert statuses(found) == expected
     bootstrap = found[-1]
-    assert (bootstrap.status in {"fail", "warn"}) == (bootstrap.hint == "run `podiumd-tests bootstrap --env test-env`")
+    assert (bootstrap.status == "fail") == (bootstrap.hint == "run `podiumd-tests bootstrap --env test-env`")
