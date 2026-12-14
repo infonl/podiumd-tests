@@ -318,6 +318,10 @@ KNOWN_ERRORS = (
     KnownError(
         r"Case statuses could not be retrieved from OpenZaak", "OMC gets the notification of a status a test deleted"
     ),
+    KnownError(
+        r'"event": "ignored notification: cannot retrieve zaak"',
+        "Open Inwoner gets the notification of a zaak a test deleted",
+    ),
     KnownError(r"Submission matching query does not exist", "a test deleted its submission before the mail task ran"),
     KnownError(
         r"connect\(\) (to \S+ )?failed \(11[13]: |recv\(\) failed \(104: ",
