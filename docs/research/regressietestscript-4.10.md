@@ -16,13 +16,13 @@ Classes: **covered** (a test checks it), **extend** (add a step to the named tes
 | Open Inwoner 2.5.0 | 37 | 27 | 0 | 0 | 10 |
 | Contact (KISS) | 62 | 36 | 0 | 0 | 26 |
 | ITA | 24 | 24 | 0 | 0 | 0 |
-| ZAC | 66 | 56 | 0 | 4 | 6 |
+| ZAC | 66 | 60 | 0 | 0 | 6 |
 | ABC (Open Archiefbeheer) | 42 | 41 | 0 | 0 | 1 |
 | Office Add-in | 9 | 9 | 0 | 0 | 0 |
 | FB (functioneel beheer) | 17 | 12 | 0 | 0 | 5 |
 | Continuïteit - Connectiviteit | 58 | 40 | 0 | 0 | 18 |
 | Integratieteam | 18 | 17 | 0 | 0 | 1 |
-| **Total** | **521** | **392** | **0** | **4** | **125** |
+| **Total** | **521** | **396** | **0** | **0** | **125** |
 
 Three scenario headings in the export have no body (rules without scenarios); they are left out.
 
@@ -41,7 +41,7 @@ Work in this order; each batch is one or a few commits, each test gets `@pytest.
    - Metrics RED and Loki error-log check (3184-3201, done) in `tests/smoke/test_metrics.py`: RED series of Keycloak, Frank!Gateway and the Django apps (skipped by name where OpenTelemetry is off, as on minikube); error lines of the last hour less `KNOWN_ERRORS`.
    - Open Inwoner version check (620, done): the admin footer against the image. Open Archiefbeheer zaak link to ZAC (2573, done): the link comes from `OAB_ZAAK_URL_TEMPLATE`, deployment configuration that minikube sets to ZAC; no bootstrap step.
    - SmartDocuments (3177, done): `test_smartdocuments_koppeling_off_makes_no_document` checks the koppeling off; a WireMock would change ZAC's deployment, and the earlier decision keeps SmartDocuments off.
-   - ZAC UI prefills (2027, 2038, 2155, 2161): Playwright only; `zac-scenario-gaps.md` marks the ZAP default prefills "not planned". Recommendation: leave them.
+   - ZAC UI prefills (2027, 2038, 2155, 2161, done): in the browser; `zac/test_zac_zaak_aanmaken.py` (default groep and behandelaar) and `zac/test_zac_document_uploads.py::test_document_toevoegen_screen_fills_in_defaults_and_adds_another`.
 8. **Correct `docs/draaiboek-coverage.md`** (done): the report comes only from `@pytest.mark.tc` markers on tests that assert the case and from `MIGRATION.md`'s Draaiboek reasons.
 
 9. **Open Inwoner as on Dimpact's acceptance** (done): bootstrap step openinwoner-settings sets the status filter, zaken without status and up to beperkt openbaar, registration and the BRP service; openinwoner-cms-pages nests the pages under the home page and adds the redirect page Mijn Contactmomenten, no inbox page. Rows 652, 742, 747, 755, 789, 904, 1022, 1027, 1214, 1246, 1261, 1333, 1402 and 3213 followed.
@@ -261,7 +261,7 @@ Work in this order; each batch is one or a few commits, each test gets `@pytest.
 | --- | --- | --- | --- | --- |
 | 1958, 1964 | Login, logout | covered | `zac/test_zac_login.py` | |
 | 1978-2022 | New zaak, zaaktype, initiator, startdatum, BAG | covered | `zac/test_zac_zaak.py`, `zac/test_zac_klanten.py`, `zac/test_zac_bedrijven.py`, `zac/test_zac_bag.py` | |
-| 2027, 2038 | Groep and behandelaar prefilled from the ZAP | new (UI) | Playwright | ZAC's API ignores the ZAP defaults; recommendation: leave |
+| 2027, 2038 | Groep and behandelaar prefilled from the ZAP | covered | `zac/test_zac_zaak_aanmaken.py::test_zaak_aanmaken_screen_sends_what_the_behandelaar_chose` | browser |
 | 2033, 2044, 2093 | Change groep, behandelaar | covered | `zac/test_zac_toekennen.py::test_zaak_is_assigned_to_a_group_and_behandelaar` | |
 | 2050 | Behandelaar cleared, groep required | covered | `zac/test_zac_toekennen.py::test_zaak_bewerken_without_a_behandelaar_releases_it` | ZAC 5.13.0 does not refuse Zaak bewerken without groep (200), it keeps groep and behandelaar |
 | 2055, 2070 | Communicatiekanaal, toelichting | covered | `zac/test_zac_zaak.py::test_new_zaak_keeps_the_chosen_fields` | |
@@ -274,7 +274,7 @@ Work in this order; each batch is one or a few commits, each test gets `@pytest.
 | 2111-2121 | Notities | covered | `zac/test_zac_notities.py` | |
 | 2128, 2133 | Aanvullende informatie | covered | `zac/test_zac_taak_mail.py`, `zac/test_zac_taken.py` | |
 | 2140 | Mail | covered | `zac/test_zac_mail.py` | |
-| 2155, 2161 | Document upload prefills, another document | new (UI) | Playwright | UI only; recommendation: leave |
+| 2155, 2161 | Document upload prefills, another document | covered | `zac/test_zac_document_uploads.py::test_document_toevoegen_screen_fills_in_defaults_and_adds_another` | browser |
 | 2166-2198 | Verzenden, intake, opschorten, hervatten, verlengen, afbreken | covered | `zac/test_zac_zaak.py`, `zac/test_zac_afhandelen.py`, `zac/test_zac_taken.py` | |
 | 2205-2233 | Taken, betrokkenen, BAG, locatie | covered | `zac/test_zac_taken.py`, `zac/test_zac_klanten.py`, `zac/test_zac_bag.py` | |
 | 2238 | Locatie wijzigen | covered | `zac/test_zac_bag.py::test_locatie_is_set_kept_and_removed_with_a_reden` | second point |

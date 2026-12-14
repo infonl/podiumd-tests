@@ -20,6 +20,8 @@ from typing import TYPE_CHECKING
 
 import pytest
 
+from playwright.sync_api import expect
+
 from podiumd_tests.defects import DefectSymptomError
 from podiumd_tests.defects import symptom
 from podiumd_tests.json_data import section
@@ -28,7 +30,9 @@ from podiumd_tests.responses import REFUSED
 from podiumd_tests.responses import describe
 from podiumd_tests.responses import expect_status
 from podiumd_tests.seed.openzaak import CATALOGI
+from podiumd_tests.sources import regressietestscript
 from podiumd_tests.zac import ACCESS_CONTROL
+from podiumd_tests.zac import LOGGED_IN_USER
 from podiumd_tests.zac import MANUAL
 from podiumd_tests.zac import ZAAK_RECHTEN
 from podiumd_tests.zac import afsluiten
@@ -45,13 +49,17 @@ from podiumd_tests.zac_documents import upload
 from podiumd_tests.zac_documents import upload_of_size
 from podiumd_tests.zac_documents import uploaded_document
 from podiumd_tests.zac_documents import zaak_documents
+from podiumd_tests.zac_screens import admin_login
 
 if TYPE_CHECKING:
     from collections.abc import Callable
 
     import requests
 
+    from playwright.sync_api import Page
+
     from podiumd_tests.clients.api import ApiClient
+    from podiumd_tests.environment import Environment
     from podiumd_tests.json_data import JsonObject
     from podiumd_tests.seed.registry import ResourceRegistry
 
@@ -412,3 +420,79 @@ def test_recordmanager_is_offered_to_add_a_document_to_a_closed_zaak(
     rechten = section(expect_status(shown, HTTPStatus.OK).json(), "rechten")
     with symptom():
         assert True in {rechten.get("creerenDocument"), rechten.get("toevoegenDocument")}, rechten
+
+
+@pytest.mark.ui
+@pytest.mark.requires("keycloak")
+@pytest.mark.source(regressietestscript("ZAC"), "Er kan een document aan de zaak toegevoegd worden - default vulling")
+@pytest.mark.source(
+    regressietestscript("ZAC"), "Er kan nog een document worden toegevoegd met de optie 'nog een document toevoegen'"
+)
+@pytest.mark.scenario("""
+    Given a zaak in ZAC and the test admin in a browser
+    When the admin opens Document toevoegen and chooses a file
+    Then the screen fills in the file's name as titel, today as creatiedatum, the admin as auteur and Nederlands as taal
+    When the admin adds it with Nog een document toevoegen ticked
+    Then the screen stays open without titel and file, and keeps the other fields
+    And after a second file the zaak has both documents
+""")
+def test_document_toevoegen_screen_fills_in_defaults_and_adds_another(  # fixtures
+    page: Page,
+    podiumd_env: Environment,
+    zac: requests.Session,
+    urls: dict[str, str],
+    zac_zaak: Callable[..., JsonObject],
+    registry: ResourceRegistry,
+    tmp_path: Path,
+) -> None:
+    """InformatieObjectAddComponent prefills titel, creatiedatum, auteur and taal and keeps all but titel and file."""
+    zac_url, zaak = urls["zac"], zac_zaak()
+    titels = [registry.tagged("eerste"), registry.tagged("tweede")]
+    auteur = str(expect_status(zac.get(zac_url + LOGGED_IN_USER), HTTPStatus.OK).json()["naam"])
+    admin_login(page, podiumd_env)
+    _open_with_file(page, f"{zac_url}/zaken/{zaak['identificatie']}", tmp_path, titels[0])
+    _expect_defaults(page, titels[0], auteur)
+    _fill_in_and_add(page, another=True)
+    _expect_kept(page, auteur)
+    _choose_file(page, tmp_path, titels[1])
+    _fill_in_and_add(page, another=False)
+    assert sorted(str(document["titel"]) for document in zaak_documents(zac, zac_url, zaak)) == sorted(titels)
+
+
+def _expect_defaults(page: Page, titel: str, auteur: str) -> None:
+    """The browser's own date is the creatiedatum, as the runner's local date."""
+    today = datetime.now(tz=UTC).astimezone().date().isoformat()
+    for field, value in {"Titel": titel, "Creatiedatum": today, "Auteur": auteur}.items():
+        expect(page.get_by_role("textbox", name=field)).to_have_value(value)
+    expect(page.get_by_role("combobox", name="Taal")).to_contain_text("Nederlands")
+
+
+def _open_with_file(page: Page, zaak_url: str, directory: Path, titel: str) -> None:
+    page.goto(zaak_url)
+    page.get_by_role("button", name="Document toevoegen").click()
+    _choose_file(page, directory, titel)
+
+
+def _fill_in_and_add(page: Page, *, another: bool) -> None:
+    """Choose the first Documenttype, Vertrouwelijkheidaanduiding and Status where empty, and add the document."""
+    for combobox in ("Documenttype", "Vertrouwelijkheidaanduiding", "Status"):
+        field = page.get_by_role("combobox", name=combobox)
+        if field.get_by_text("Kies een").count():
+            field.click()
+            page.get_by_role("listbox", name=combobox).get_by_role("option").first.click()
+    if another:
+        page.get_by_role("checkbox", name="Nog een document toevoegen").check()
+    page.get_by_role("button", name="Toevoegen", exact=True).click()
+    expect(page.get_by_role("textbox", name="Titel")).to_have_value("")
+
+
+def _expect_kept(page: Page, auteur: str) -> None:
+    """After Nog een document toevoegen, the form keeps all but the titel and the file."""
+    expect(page.get_by_role("textbox", name="Auteur")).to_have_value(auteur)
+    expect(page.get_by_role("combobox", name="Documenttype")).not_to_contain_text("Kies een documenttype")
+
+
+def _choose_file(page: Page, directory: Path, titel: str) -> None:
+    path = directory / f"{titel}.txt"
+    path.write_text("podiumd-tests", encoding="utf-8")
+    page.locator("input[type=file]").set_input_files(path)
