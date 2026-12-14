@@ -439,15 +439,23 @@ KNOWN_DEFECT_JUNIT = (
 
 
 @pytest.mark.usefixtures("offline")
-@pytest.mark.parametrize(("flags", "expected"), [([], cli.EXIT_OK), ([ON_FINDINGS], cli.EXIT_FINDINGS)])
-def test_a_passed_run_with_a_known_defect_is_orange_and_exits_5_only_when_asked(
-    envs, tmp_path, monkeypatch, flags, expected
+@pytest.mark.parametrize(
+    ("junit", "flags", "expected", "outcome"),
+    [
+        (KNOWN_DEFECT_JUNIT, [ON_FINDINGS], cli.EXIT_OK, "green"),
+        (KNOWN_DEFECT_JUNIT.replace("[x-1] ", ""), [], cli.EXIT_OK, "orange"),
+        (KNOWN_DEFECT_JUNIT.replace("[x-1] ", ""), [ON_FINDINGS], cli.EXIT_FINDINGS, "orange"),
+    ],
+    ids=["registered defect", "no report id", "no report id, exit 5 asked"],
+)
+def test_a_passed_run_is_orange_only_for_a_known_defect_without_a_report_id(
+    envs, tmp_path, monkeypatch, junit, flags, expected, outcome
 ):
-    fake_pytest(monkeypatch, KNOWN_DEFECT_JUNIT, pytest.ExitCode.OK)
+    fake_pytest(monkeypatch, junit, pytest.ExitCode.OK)
     assert cli.main([*envs(), "run", "--env", "e", "--results-dir", str(tmp_path), *flags]) == expected
     run = json.loads(next(tmp_path.glob("*/*/run.json")).read_text(encoding="utf-8"))
-    assert run["outcome"] == "orange"
-    assert "- Outcome: orange" in next(tmp_path.glob("*/*/summary.md")).read_text(encoding="utf-8")
+    assert run["outcome"] == outcome
+    assert f"- Outcome: {outcome}" in next(tmp_path.glob("*/*/summary.md")).read_text(encoding="utf-8")
 
 
 @pytest.mark.usefixtures("offline")

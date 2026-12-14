@@ -609,12 +609,14 @@ def _outcome(env: Environment, checks: list[doctor.Check], info: results.RunInfo
     code = _exit_code(info.exit_code)
     if info.reason:
         return results.RED
+    # A known defect with a registered report is no news; one without a report id is.
+    unregistered = results.NO_REPORT_ID in results.defect_outcomes(details)
     if info.tier != tiers.CHECK_ENV:
         is_failed = code != EXIT_OK or bool(doctor.unreachable_components(checks))
-        return results.outcome(is_failed=is_failed, has_findings=bool(details.xfailed))
+        return results.outcome(is_failed=is_failed, has_findings=unregistered)
     found = check_env.findings(checks, details, wiring=env.profile.wiring)
     is_failed = code == EXIT_CONFIG or any(finding.blocks for finding in found)
-    return results.outcome(is_failed=is_failed, has_findings=bool(found or details.xfailed))
+    return results.outcome(is_failed=is_failed, has_findings=bool(found) or unregistered)
 
 
 def _exit_code(pytest_code: int) -> int:

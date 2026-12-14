@@ -39,8 +39,9 @@ Exit codes: 0 pass, 1 test failures (check-env: a finding; release-criteria: not
 error, 3 tier not allowed, 4 environment locked. `run` and `check-env` with `--exit-5-on-findings` exit 5 when the
 outcome is orange.
 
-Each run has one outcome, in `run.json` and `summary.md`: green (passed), orange (passed with known defects, or
-check-env findings that do not block) or red (failed; an unreachable component; a check-env finding that blocks: a
+Each run has one outcome, in `run.json` and `summary.md`: green (passed, also with known defects that have a report id; `summary.md`
+lists them), orange (passed with a known-defect result that names no report id, or check-env findings that do not
+block) or red (failed; an unreachable component; a check-env finding that blocks: a
 failed doctor check, workloads not ready, unhealthy pods, failed Jobs; a deploy during the run, exit 1).
 `run.json` lists the Helm releases of the environment's namespaces (`kube.namespace` and
 `kube.monitoring_namespace` of the profile) at the start and the end of the run, as `helm list` names them:
