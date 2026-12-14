@@ -20,6 +20,11 @@ secrets:
     k8s_secret: {name: keycloak-podiumd-admin, key: username}
   keycloak_admin_password:
     k8s_secret: {name: keycloak-podiumd-admin, key: password}
+  # Grafana's admin, to read Prometheus and Loki through it.
+  grafana_username:
+    k8s_secret: {name: podiumd-grafana, key: admin-user, namespace: monitoring}
+  grafana_password:
+    k8s_secret: {name: podiumd-grafana, key: admin-password, namespace: monitoring}
   kiss_elastic_password:
     k8s_secret: {name: kiss-es-elastic-user, key: elastic}
   pabc_api_key:
