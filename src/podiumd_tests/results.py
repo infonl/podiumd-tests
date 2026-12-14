@@ -5,10 +5,15 @@ All writing goes through a ResultsSink, so another storage needs no caller chang
 
 from __future__ import annotations
 
+import ipaddress
 import json
+import os
+import platform
 import re
 import secrets
+import socket
 
+from contextlib import suppress
 from dataclasses import asdict
 from dataclasses import dataclass
 from dataclasses import field
@@ -21,14 +26,26 @@ from typing import Protocol
 # Parses only the junit.xml written by our own pytest run.
 from xml.etree import ElementTree as ET  # nosec B405
 
+import requests
+
+from podiumd_tests import ci
 from podiumd_tests.process import ProcessError
 from podiumd_tests.process import run_checked
 from podiumd_tests.process import run_process
+from podiumd_tests.responses import url_host
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+    from collections.abc import Mapping
     from pathlib import Path
 
     from podiumd_tests.credentials import Redactor
+
+type IpLookup = Callable[[], str]
+# Answers a GET with the caller's public IP address as plain text.
+PUBLIC_IP_URL = "https://api.ipify.org"
+PUBLIC_IP_TIMEOUT = 5
+RUNNER_NAMES = {"github": "RUNNER_NAME", "azure": "AGENT_NAME"}
 
 
 class ResultsSink(Protocol):
@@ -64,6 +81,8 @@ class LocalDirSink:
 # time in every tag lets sweep judge a leftover's age without a timestamp on the object.
 RUN_ID = re.compile(r"(\d{10})([0-9a-f]{4})")
 TAG_PREFIX = "ptest-"
+# Outcome of a run: passed, passed with findings or known defects, failed.
+GREEN, ORANGE, RED = "green", "orange", "red"
 # Any run tag in a text; legacy run ids were six hex characters. ptest-bootstrap-* is no run tag.
 RUN_TAG = re.compile(rf"\b{TAG_PREFIX}(\d{{10}}[0-9a-f]{{4}}|[0-9a-f]{{6}})(?![0-9a-z])")
 
@@ -120,6 +139,8 @@ class Entry:
     # The check-env group and the fix of the finding (marker check_env); "" without one.
     group: str = ""
     fix: str = ""
+    # A finding of this check-env check stops the tiers after check-env (marker check_env, blocks=True).
+    blocks: bool = False
 
 
 @dataclass
@@ -148,6 +169,8 @@ class RunInfo:  # pylint: disable=too-many-instance-attributes  # mirrors run.js
     exit_code: int
     selection: list[str]
     suite_commit: str
+    # runner_details, e.g. {"name": "azure test-agent1", "os": "Linux", "public_ip": "203.0.113.7"}.
+    runner: dict[str, str] = field(default_factory=dict[str, str])
     chart_version: str | None = None
     # What the deployer recorded, e.g. {"monitoring-logging": "checkout ..."}.
     build: dict[str, str] = field(default_factory=dict[str, str])
@@ -155,6 +178,15 @@ class RunInfo:  # pylint: disable=too-many-instance-attributes  # mirrors run.js
     # Component versions read from the cluster, e.g. {"ita": "3.3.4"}.
     versions: dict[str, str] = field(default_factory=dict[str, str])
     counts: Counts = field(default_factory=Counts)
+    # GREEN, ORANGE or RED (outcome).
+    outcome: str = ""
+
+
+def outcome(*, is_failed: bool, has_findings: bool) -> str:
+    """Return RED for a failed run, ORANGE for a passed one with findings or known defects, else GREEN."""
+    if is_failed:
+        return RED
+    return ORANGE if has_findings else GREEN
 
 
 def suite_commit(repo: Path) -> str:
@@ -165,6 +197,32 @@ def suite_commit(repo: Path) -> str:
         )
     except ProcessError:
         return "unknown"
+
+
+def runner_details(
+    url: str, environ: Mapping[str, str] | None = None, public_ip: IpLookup | None = None
+) -> dict[str, str]:
+    """Describe where the run executes: name, os, python, and its source addresses local_ip and public_ip.
+
+    local_ip is the address on the route to the URL's host; public_ip is what PUBLIC_IP_URL sees. The
+    environment sees the public one, or the VPN's own address when the local one is the VPN's. An address that
+    cannot be found is left out.
+    """
+    environ = os.environ if environ is None else environ
+    kind = ci.runner(environ) or "local"
+    name = environ.get(RUNNER_NAMES.get(kind, ""), "") or socket.gethostname()
+    found = {"name": f"{kind} {name}", "os": platform.system(), "python": platform.python_version()}
+    with suppress(OSError), socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as route:
+        route.connect((url_host(url), 443))  # UDP: picks the route, sends nothing
+        found["local_ip"] = str(route.getsockname()[0])
+    with suppress(requests.RequestException, ValueError):
+        answer = (public_ip or _public_ip)()
+        found["public_ip"] = str(ipaddress.ip_address(answer.strip()))
+    return found
+
+
+def _public_ip() -> str:
+    return requests.get(PUBLIC_IP_URL, timeout=PUBLIC_IP_TIMEOUT).text
 
 
 def _first_line(text: str | None) -> str:
@@ -202,7 +260,9 @@ def _count(case: ET.Element, counts: Counts, details: Details) -> None:
         else:
             counts.errors += 1
         story = single.get("scenario") or ""
-        details.failures.append(Entry(test_id, _first_line(problem.get("message")), found, story, group, fix))
+        message = _first_line(problem.get("message"))
+        blocks = single.get("blocks") == "true"
+        details.failures.append(Entry(test_id, message, found, story, group, fix, blocks))
         return
     skipped = case.find("skipped")
     if skipped is not None:
@@ -297,16 +357,19 @@ def summary_markdown(info: RunInfo, details: Details) -> str:
     build = "; ".join(f"{name} {version}" for name, version in build_pairs)
     pairs = sorted(info.versions.items())
     versions = ", ".join(f"{name} {version}" for name, version in pairs) or "unknown"
+    runner = ", ".join(map(" ".join, info.runner.items())) or "unknown"
     lines = [
         f"# {info.env} {info.tier} {info.run_id}",
         "",
         f"- Started: {info.started}",
         f"- Finished: {info.finished}",
+        f"- Outcome: {info.outcome}",
         f"- Exit code: {info.exit_code}",
         f"- Chart version: {info.chart_version or 'unknown'}",
         *([f"- Deployed build: {build}"] if info.build else []),
         f"- Component versions: {versions}",
         f"- Suite commit: {info.suite_commit}",
+        f"- Runner: {runner}",
         "- What the outcomes mean: [results/README.md](../../README.md)",
         "",
         f"| {' | '.join(_COUNT_COLUMNS.values())} |",

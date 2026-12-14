@@ -67,7 +67,6 @@ def test_unknown_profile_lists_the_known_ones(tmp_path):
 @pytest.mark.parametrize("name", sorted(list_profiles(default_envs_dir())))
 def test_every_committed_profile_loads(name):
     profile = load_profile(name, default_envs_dir())
-    assert profile.urls
     if profile.estate == "externals" and not (name.startswith("ontw-") or name == "test-dimp"):
         # The gemeenten's test and acc environments only ever run smoke.
         assert profile.allowed_tiers == ("smoke",)

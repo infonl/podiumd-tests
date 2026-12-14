@@ -9,6 +9,7 @@ from podiumd_tests.capabilities import Capabilities
 from podiumd_tests.clients.api import ApiClient
 from podiumd_tests.mailpit import delete_message
 from podiumd_tests.mailpit import forget_mails
+from podiumd_tests.mailpit import mail_link
 from podiumd_tests.mailpit import mail_queue
 from podiumd_tests.mailpit import own_address
 from podiumd_tests.mailpit import received
@@ -91,3 +92,10 @@ def test_received_mails_times_out_below_the_count(fake_http):
     fake_http({"GET /api/v1/search": (200, {"messages": [{"ID": "a"}]})})
     with pytest.raises(AssertionError, match="2 mail"):
         received_mails(ApiClient(requests.Session(), API, {}), ResourceRegistry("ptest-abc"), "x", count=2, timeout=0)
+
+
+def test_mail_link_returns_the_unescaped_href_holding_the_part():
+    html = '<a href="https://x.test/a">a</a><a href="https://x.test/taken/7?bron=email&amp;x=1">taak</a>'
+    assert mail_link(html, "/taken/7") == "https://x.test/taken/7?bron=email&x=1"
+    with pytest.raises(AssertionError, match="no link with '/zaken/'"):
+        mail_link(html, "/zaken/")

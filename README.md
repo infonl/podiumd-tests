@@ -36,7 +36,12 @@ Extra pytest arguments go after `--`: `podiumd-tests run --env <name> --tier ful
 Each run writes `summary.md`, `report.html`, `junit.xml` and `run.json`; outcomes: [results/README.md](results/README.md).
 
 Exit codes: 0 pass, 1 test failures (check-env: a finding; release-criteria: not met), 2 configuration or preflight
-error, 3 tier not allowed, 4 environment locked.
+error, 3 tier not allowed, 4 environment locked. `run` and `check-env` with `--exit-5-on-findings` exit 5 when the
+outcome is orange.
+
+Each run has one outcome, in `run.json` and `summary.md`: green (passed), orange (passed with known defects, or
+check-env findings that do not block) or red (failed; an unreachable component; a check-env finding that blocks: a
+failed doctor check, workloads not ready, unhealthy pods, failed Jobs).
 
 ## Which command answers what
 
@@ -57,7 +62,9 @@ error, 3 tier not allowed, 4 environment locked.
 
 ### run and its tiers
 
-`allowed_tiers` in the profile limits the tiers. `run` runs `doctor` first unless `--skip-doctor`; every tier except
+`allowed_tiers` in the profile limits the tiers. `run` runs `doctor` first unless `--skip-doctor`. A failed check
+stops the run, except a URL check of a component other than Keycloak: the tests that require that component skip with
+doctor's reason, its `test_root_answers` fails, and the run exits non-zero. Every tier except
 `smoke` needs `bootstrap`. `core`, `full` and `chaos` run on pytest-xdist workers (half the CPUs, at most 8; profile
 setting `pytest_workers`).
 
@@ -75,14 +82,20 @@ Tests delete the data they create, pass or fail; its names carry the run tag, so
 podiumd-tests run --env <qa-env> --tier full                                  # whole tier
 podiumd-tests run --env <qa-env> --tier full -- tests/integration/test_sso.py # one file
 podiumd-tests run --env <qa-env> --tier full -- -k admin_logout               # tests by name
+podiumd-tests run --env <qa-env> --tier full -- --component omc              # every test that needs OMC
 podiumd-tests run --env minikube --tier perf -- --perf-ramp 2,4,8             # load ramp
 ```
+
+`--component` (repeatable) selects by the tests' `requires` markers, in every test directory: OMC's own tests in
+`tests/component/omc/` are 2 scenarios, the chains through OMC in `tests/integration/` and `tests/smoke/` many more.
+`docs/test-overview.md` counts them per component.
 
 ### check-env
 
 Runs the tests marked `@pytest.mark.check_env(group, fix)` and doctor's checks in about five minutes, without
 bootstrap or lock, so also on smoke-only estates. Findings go to `findings.md` per owner: platform, certificates and
-outbound links, wiring, configuration data, test prerequisites.
+outbound links, wiring, configuration data, test prerequisites. A component doctor cannot reach is one finding
+(`url <component>`); the checks that require it skip.
 
 ```bash
 podiumd-tests check-env --env test-dimp   # prints the findings; results/<YYYY-MM>/<run>/findings.md
@@ -141,7 +154,8 @@ podiumd-tests lock break --env <qa-env> # remove a hold a crashed podiumd-tests 
 renews credentials). A test whose step is missing skips and names it.
 
 - Test objects: API clients and tokens, a test catalogus and zaaktype, test forms, test users, the mock server in
-  `infra/`. All named `ptest-bootstrap-*`; credentials in the Secret `podiumd-tests-credentials`.
+  `infra/`. All named `ptest-bootstrap-*`; credentials in the Secret `podiumd-tests-credentials`. Profile setting
+  `mock_server: "false"` leaves the mock server out; the tests that need it skip.
 - Wiring, only with `bootstrap.wiring: true` (minikube, podiumd-infra): DigiD, eHerkenning and eIDAS through a mock,
   Open Inwoner's CMS pages and settings, Open Notificaties and KISS kanalen. Each step stores the old state;
   `unbootstrap` restores it.

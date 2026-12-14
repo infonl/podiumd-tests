@@ -1,6 +1,7 @@
 """Unit tests for the gateways' trust in their register upstreams."""
 
 import json
+import subprocess
 
 from podiumd_tests.kube import Kube
 from podiumd_tests.upstream_trust import API_PROXY
@@ -126,5 +127,20 @@ def test_untrusted_runs_openssl_in_the_gateways_pod(fake_runner):
     )
     fake_runner.answers["s_client"] = (0, f"{CHAIN}Verify return code: 0 (ok)\n")
     assert untrusted(kube, KVK, DEPLOYMENT) == ""
+    fake_runner.calls.clear()
     fake_runner.answers["s_client"] = (1, "connect:errno=2")
-    assert untrusted(kube, KVK, DEPLOYMENT).endswith("connect:errno=2")
+    refused = untrusted(kube, KVK, DEPLOYMENT)
+    assert "no TLS handshake from the gateway's pod in 3 attempts" in refused
+    assert refused.endswith("connect:errno=2")
+    assert len(fake_runner.calls) == 3
+
+
+def test_untrusted_passes_when_a_later_handshake_attempt_connects():
+    answers = iter([(124, ""), (0, f"{CHAIN}Verify return code: 0 (ok)\n")])
+
+    def runner(args, _timeout, _stdin=None):
+        code, out = next(answers)
+        return subprocess.CompletedProcess(list(args), code, out, "")
+
+    assert untrusted(Kube("ctx", "podiumd", runner), KVK, DEPLOYMENT) == ""
+    assert next(answers, None) is None

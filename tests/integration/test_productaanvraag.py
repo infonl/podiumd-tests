@@ -407,12 +407,25 @@ def test_productaanvraag_zaak_takes_the_details_and_documents(
     PRODUCTAANVRAAG_FLOW,
     "Steps 1.1, 1.2, 2.5 and 2.6: Open Formulieren stores the form's PDF and uploads in Open Zaak; ZAC links them.",
 )
+@pytest.mark.source(
+    "ZAC src/e2e/bdd/@zaak/@cmmn/open-formulieren.feature",
+    "A submitted form with a photo becomes a zaak with the PDF of the submission and the photo (journey L1).",
+)
+@pytest.mark.source(
+    "PZW Productaanvraag flow: zaak aanmaken in ZAC vanuit Open Formulieren (Confluence 861995111)",
+    "Step 3: the form's PDF and bijlagen get the organisation's RSIN as bronorganisatie.",
+)
+@pytest.mark.source(
+    "PZW Productaanvraag flow: zaak aanmaken in ZAC vanuit Open Formulieren (Confluence 861995111)",
+    "Step 5.2: the object has the productaanvraag type, bron.naam and the form's data in aanvraaggegevens.",
+)
 @pytest.mark.scenario("""
-    Given a form that registers a productaanvraag for the BPMN test zaaktype
-    And stores the form's PDF and its uploads as documents of that zaaktype
-    When an inwoner submits the form with a bijlage
-    Then the productaanvraag in Objecten names the PDF and the bijlage that Open Formulieren stored in Open Zaak
-    And ZAC links both documents to the zaak it starts
+    Given a form that registers a productaanvraag for the BPMN test zaaktype, its PDF and uploads with the gemeente's RSIN
+    When an inwoner submits the form with a bijlage and a photo
+    Then the productaanvraag in Objecten names its productaanvraagtype, Open Formulieren as bron and the omschrijving
+    And it names the PDF, the bijlage and the photo that Open Formulieren stored in Open Zaak
+    And ZAC links the three documents to the zaak it starts
+    And Open Zaak holds them with the gemeente's RSIN as bronorganisatie, the PDF and the photo with their formaat
 """)
 def test_form_pdf_and_bijlage_become_documents_of_the_zaak(  # fixtures
     podiumd_env: Environment,
@@ -425,7 +438,7 @@ def test_form_pdf_and_bijlage_become_documents_of_the_zaak(  # fixtures
     bpmn_productaanvraagtype: str,
     need_bootstrap: Callable[..., None],
 ) -> None:
-    """Open Formulieren's PDF and upload are the productaanvraag's pdf and bijlagen, and the zaak's two documents."""
+    """The productaanvraag has type, bron, data, PDF and uploads; the zaak's three documents have the form's RSIN."""
     need_bootstrap("openzaak-of-autorisatie")
     base = urls["openformulieren"]
     slug = registry.tagged("formulier-documenten")
@@ -435,14 +448,18 @@ def test_form_pdf_and_bijlage_become_documents_of_the_zaak(  # fixtures
         bpmn_productaanvraagtype,
         documenttype=(names.TEST_CATALOGUS_DOMEIN, names.TEST_CATALOGUS_RSIN, names.BPMN_IOT),
     )
-    formulier.make_form(podiumd_env, registry, slug, [formulier.OMSCHRIJVING, formulier.BIJLAGE], registration)
+    foto = {**formulier.BIJLAGE, "key": "foto", "label": "Foto"}
+    formulier.make_form(podiumd_env, registry, slug, [formulier.OMSCHRIJVING, formulier.BIJLAGE, foto], registration)
     http = podiumd_env.session()
     submission, headers = formulier.start_submission(http, base, slug)
     formulier.forget_submission(podiumd_env, registry, str(submission["id"]))
-    upload = expect_status(
-        formulier.upload_file(http, base, submission, headers, "bijlage.txt", b"bijlage"), HTTPStatus.OK
-    )
-    data = {"omschrijving": slug, "bijlage": [formulier.file_value(base, upload.json())]}
+    data: dict[str, object] = {"omschrijving": slug}
+    for key, name, content, content_type in (
+        ("bijlage", "bijlage.txt", b"bijlage", "text/plain"),
+        ("foto", "foto.jpg", formulier.JPEG, "image/jpeg"),
+    ):
+        upload = formulier.upload_file(http, base, submission, headers, name, content, content_type)
+        data[key] = [formulier.file_value(base, expect_status(upload, HTTPStatus.OK).json(), content_type)]
     status = formulier.complete_submission(
         podiumd_env, http, submission, headers, data, timeout=PRODUCTAANVRAAG_TIMEOUT
     )
@@ -452,8 +469,18 @@ def test_form_pdf_and_bijlage_become_documents_of_the_zaak(  # fixtures
     pdf, bijlagen = str(stored.get("pdf")), strings(stored.get("bijlagen"))
     links = openzaak.list(f"{ZAKEN}/zaakinformatieobjecten", {"zaak": str(zaak["url"])})
     linked = {str(link["informatieobject"]): openzaak.get(str(link["informatieobject"])) for link in links}
-    assert (sorted(linked), len(bijlagen)) == (sorted([pdf, *bijlagen]), 1)
-    assert (linked[pdf]["formaat"], linked[bijlagen[0]]["bestandsnaam"]) == ("application/pdf", "bijlage.txt")
+    assert (sorted(linked), len(bijlagen)) == (sorted([pdf, *bijlagen]), 2)
+    formaten = {str(document["bestandsnaam"]): document["formaat"] for document in linked.values()}
+    assert (formaten.get("foto.jpg"), linked[pdf]["formaat"]) == ("image/jpeg", "application/pdf"), formaten
+    assert "bijlage.txt" in formaten, formaten
+    bronorganisaties = {str(document["bestandsnaam"]): document["bronorganisatie"] for document in linked.values()}
+    assert set(bronorganisaties.values()) == {names.TEST_CATALOGUS_RSIN}, bronorganisaties
+    assert (stored.get("type"), section(stored, "bron")) == (
+        bpmn_productaanvraagtype,
+        {"naam": "Open Formulieren", "kenmerk": kenmerk},
+    )
+    gegevens = section(stored, "aanvraaggegevens")  # per form step
+    assert [section(gegevens, stap).get("omschrijving") for stap in gegevens] == [slug]
 
 
 @pytest.mark.requires("openklant")

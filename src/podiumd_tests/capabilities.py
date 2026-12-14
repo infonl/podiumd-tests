@@ -14,6 +14,8 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 from typing import cast
 
+import pytest
+
 from podiumd_tests.cilium import CILIUM
 from podiumd_tests.cilium import HUBBLE
 from podiumd_tests.components import COMPONENTS
@@ -22,7 +24,8 @@ from podiumd_tests.components import deployed_components
 from podiumd_tests.kube import cluster_service
 
 if TYPE_CHECKING:
-    import pytest
+    from collections.abc import Iterable
+    from collections.abc import Mapping
 
     from podiumd_tests.config import Profile
 
@@ -38,6 +41,32 @@ def required(item: pytest.Item) -> list[str]:
         for marker in item.iter_markers("requires")
         for capability in cast("tuple[object, ...]", marker.args)
     ]
+
+
+def select_components(config: pytest.Config, components: list[str], items: list[pytest.Item]) -> None:
+    """Deselect the tests that require none of the components; none given keeps every test."""
+    if not components:
+        return
+    unknown = sorted(set(components) - COMPONENTS.keys())
+    if unknown:
+        msg = f"--component {', '.join(unknown)}: not a component; one of {', '.join(sorted(COMPONENTS))}"
+        raise pytest.UsageError(msg)
+    kept, others = split_by_component(items, components)
+    config.hook.pytest_deselected(items=others)
+    items.clear()
+    items.extend(kept)
+
+
+def split_by_component(
+    items: Iterable[pytest.Item], components: Iterable[str]
+) -> tuple[list[pytest.Item], list[pytest.Item]]:
+    """Return the tests that require one of the components, and the others."""
+    wanted = set(components)
+    kept: list[pytest.Item] = []
+    others: list[pytest.Item] = []
+    for item in items:
+        (kept if wanted.intersection(required(item)) else others).append(item)
+    return kept, others
 
 
 @dataclass(frozen=True)
@@ -58,6 +87,10 @@ class Capabilities:
             return None
         explained = ", ".join(f"{name} ({self.reasons.get(name, 'not detected')})" for name in absent)
         return f"requires: {explained}"
+
+    def without(self, reasons: Mapping[str, str]) -> Capabilities:
+        """Return these capabilities minus the ones in reasons, each absent for its reason there."""
+        return Capabilities(self.present - reasons.keys(), {**self.reasons, **reasons})
 
 
 def detect(

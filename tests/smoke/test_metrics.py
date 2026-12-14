@@ -318,6 +318,10 @@ KNOWN_ERRORS = (
     KnownError(
         r"Case statuses could not be retrieved from OpenZaak", "OMC gets the notification of a status a test deleted"
     ),
+    KnownError(
+        r'"event": "ignored notification: cannot retrieve zaak"',
+        "Open Inwoner gets the notification of a zaak a test deleted",
+    ),
     KnownError(r"Submission matching query does not exist", "a test deleted its submission before the mail task ran"),
     KnownError(
         r"connect\(\) (to \S+ )?failed \(11[13]: |recv\(\) failed \(104: ",
@@ -515,8 +519,10 @@ KNOWN_ERRORS = (
         "[open-notificaties-2] an abonnement deleted while Open Notificaties delivers to it",
     ),
     KnownError(
-        r'authorizations_applicatie_uuid_key|"(code": 500, "request": "POST|event": "Internal Server Error:) /api/v1/callbacks"',
-        "[open-notificaties-3] two autorisaties notifications of one new applicatie at once",
+        r'authorizations_applicatie_uuid_key|"(code": 500, "request": "POST|event": "Internal Server Error:) /api/v1/callbacks"'
+        # The auth middleware stores the applicatie of a client not cached yet; the 500 names the request's own path.
+        r"|in _save_auth\\n.*on a serializer with invalid data",
+        "[open-notificaties-3] one new applicatie stored twice at once (callback or auth middleware)",
     ),
     KnownError(
         # Only an app without a broker falls back to localhost; with redis-ha the line names redis-ha-master.

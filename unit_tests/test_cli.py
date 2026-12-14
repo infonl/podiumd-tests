@@ -357,6 +357,15 @@ def test_run_stops_on_a_failed_preflight(envs, offline, tmp_path, monkeypatch):
     assert offline.infra == [False]  # a smoke run needs no bootstrapped infra
 
 
+def test_run_goes_on_without_the_components_doctor_could_not_reach(envs, offline, tmp_path, monkeypatch):
+    offline.checks = [Check("url openbao", "fail", "https://openbao.example.test: TLS error")]
+    selections = []
+    monkeypatch.setattr(pytest, "main", lambda args: selections.append(args) or pytest.ExitCode.OK)
+    monkeypatch.setattr(cli, "publish_summary", lambda _summary: None)
+    assert cli.main([*envs(), "run", "--env", "e", "--results-dir", str(tmp_path / "r")]) == cli.EXIT_TESTS_FAILED
+    assert selections[0][0] == "--podiumd-unreachable=openbao=not reachable: https://openbao.example.test: TLS error"
+
+
 JUNIT = (
     '<testsuites><testsuite name="pytest" tests="1" failures="1">'
     '<testcase classname="tests.smoke.test_a" name="test_a"><failure message="token s3cr3t">s3cr3t</failure>'
@@ -403,6 +412,25 @@ def test_run_records_redacted_results_under_the_lock(envs, offline, tmp_path, mo
     assert "s3cr3t" not in junit
 
 
+ON_FINDINGS = "--exit-5-on-findings"
+KNOWN_DEFECT_JUNIT = (
+    '<testsuites><testsuite name="pytest"><testcase classname="tests.smoke.test_up" name="test_known">'
+    '<skipped type="pytest.xfail" message="[x-1] symptom"/></testcase></testsuite></testsuites>'
+)
+
+
+@pytest.mark.usefixtures("offline")
+@pytest.mark.parametrize(("flags", "expected"), [([], cli.EXIT_OK), ([ON_FINDINGS], cli.EXIT_FINDINGS)])
+def test_a_passed_run_with_a_known_defect_is_orange_and_exits_5_only_when_asked(
+    envs, tmp_path, monkeypatch, flags, expected
+):
+    fake_pytest(monkeypatch, KNOWN_DEFECT_JUNIT, pytest.ExitCode.OK)
+    assert cli.main([*envs(), "run", "--env", "e", "--results-dir", str(tmp_path), *flags]) == expected
+    run = json.loads(next(tmp_path.glob("*/*/run.json")).read_text(encoding="utf-8"))
+    assert run["outcome"] == "orange"
+    assert "- Outcome: orange" in next(tmp_path.glob("*/*/summary.md")).read_text(encoding="utf-8")
+
+
 CHECK_ENV_JUNIT = (
     '<testsuites><testsuite name="pytest">'
     '<testcase classname="tests.smoke.test_cluster" name="test_jobs_succeeded"><properties>'
@@ -427,21 +455,32 @@ def test_check_env_runs_on_a_smoke_only_profile_without_lock_and_reports_per_own
     assert text in capsys.readouterr().out
     assert "- Platform, `test_cluster::test_jobs_succeeded`: failed jobs: ***-job; fix: rerun the Job" in text
     assert "- Test prerequisites, `url zac`: HTTP 503; fix: environment down?" in text
+    run = json.loads(next(results.glob("*/*_e_check-env_*/run.json")).read_text(encoding="utf-8"))
+    assert run["selection"][0] == "--podiumd-unreachable=zac=not reachable: HTTP 503"
     assert "- requires: cilium (1)" in text
 
 
+WARNS = Check("zac users", "warn", "no ZAC role")
+
+
 @pytest.mark.parametrize(
-    ("checks", "exit_code", "expected"),
+    ("checks", "exit_code", "flags", "expected", "outcome"),
     [
-        ([], pytest.ExitCode.NO_TESTS_COLLECTED, cli.EXIT_OK),
-        ([Check("zac users", "warn", "no ZAC role")], pytest.ExitCode.OK, cli.EXIT_TESTS_FAILED),
-        ([], pytest.ExitCode.USAGE_ERROR, cli.EXIT_CONFIG),
+        ([], pytest.ExitCode.NO_TESTS_COLLECTED, [], cli.EXIT_OK, "green"),
+        ([WARNS], pytest.ExitCode.OK, [], cli.EXIT_TESTS_FAILED, "orange"),
+        ([WARNS], pytest.ExitCode.OK, [ON_FINDINGS], cli.EXIT_FINDINGS, "orange"),
+        ([Check("url zac", "fail", "HTTP 503")], pytest.ExitCode.OK, [ON_FINDINGS], cli.EXIT_TESTS_FAILED, "red"),
+        ([], pytest.ExitCode.USAGE_ERROR, [ON_FINDINGS], cli.EXIT_CONFIG, "red"),
     ],
 )
-def test_check_env_exits_1_on_any_finding(envs, offline, tmp_path, monkeypatch, checks, exit_code, expected):
+def test_check_env_exits_1_on_any_finding_or_5_on_one_that_does_not_block(
+    envs, offline, tmp_path, monkeypatch, checks, exit_code, flags, expected, outcome
+):
     offline.checks = checks
     fake_pytest(monkeypatch, "<testsuites/>", exit_code)
-    assert cli.main([*envs(), "check-env", "--env", "e", "--results-dir", str(tmp_path)]) == expected
+    assert cli.main([*envs(), "check-env", "--env", "e", "--results-dir", str(tmp_path), *flags]) == expected
+    run = json.loads(next(tmp_path.glob("*/*_e_check-env_*/run.json")).read_text(encoding="utf-8"))
+    assert run["outcome"] == outcome
 
 
 @pytest.mark.parametrize(

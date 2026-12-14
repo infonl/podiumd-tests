@@ -19,6 +19,7 @@ from podiumd_tests.results import known_defects
 from podiumd_tests.results import parse_junit
 from podiumd_tests.results import run_dir
 from podiumd_tests.results import run_tag
+from podiumd_tests.results import runner_details
 from podiumd_tests.results import summary_markdown
 from podiumd_tests.results import write_run
 
@@ -107,6 +108,7 @@ def test_write_run_redacts_secrets(tmp_path):
         exit_code=1,
         selection=["--token=super-secret-token"],
         suite_commit="abc1234",
+        runner={"name": "azure test-agent1", "os": "Linux", "public_ip": "203.0.113.7"},
     )
     counts, details = parse_junit(JUNIT)
     info.counts = counts
@@ -120,6 +122,8 @@ def test_write_run_redacts_secrets(tmp_path):
     assert json.loads(run_json)["counts"]["failed"] == 1
     assert "| 1 | 1 | 1 | 1 | 1 | 1 | 6 |" in summary
     assert "- Component versions: ita 3.3.4" in summary
+    assert "- Runner: name azure test-agent1, os Linux, public_ip 203.0.113.7" in summary
+    assert json.loads(run_json)["runner"]["name"] == "azure test-agent1"
     assert "- Deployed build: command deploy --full; podiumd 4.10.0" in summary
     assert "- TICKET-2 (1): `tests.smoke.test_up::test_fixed`" in summary
     assert "| no report id | **did not show in 1 of 2 tests** | 2 |" in summary
@@ -154,3 +158,16 @@ def test_summary_shows_the_scenarios_of_failed_tests():
     summary = summary_markdown(info, details)
     assert "## Scenarios of the failed tests\n\n`t1`\n\n```gherkin\nGiven a\nWhen b\nThen c\n```\n" in summary
     assert "`t2`\n\n```gherkin" not in summary
+
+
+def test_runner_details_name_the_agent_and_leave_out_addresses_not_found(monkeypatch):
+    monkeypatch.setattr("socket.gethostname", lambda: "laptop")
+    agent = {"TF_BUILD": "True", "AGENT_NAME": "test-agent1"}
+    azure = runner_details("https://127.0.0.1/", agent, lambda: " 203.0.113.7\n")
+    assert azure["name"] == "azure test-agent1"
+    assert (azure["local_ip"], azure["public_ip"]) == ("127.0.0.1", "203.0.113.7")
+    assert azure["python"].startswith("3.")
+    local = runner_details("https://host.invalid/", {}, lambda: "<html>blocked</html>")
+    assert local["name"] == "local laptop"
+    assert "local_ip" not in local
+    assert "public_ip" not in local

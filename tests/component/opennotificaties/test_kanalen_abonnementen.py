@@ -9,6 +9,8 @@ import pytest
 from podiumd_tests.bootstrap.names import KANALEN
 from podiumd_tests.bootstrap.oi_notifications import WEBHOOK
 from podiumd_tests.bootstrap.omc import LISTEN_PATH
+from podiumd_tests.defects import DefectSymptomError
+from podiumd_tests.defects import symptom
 from podiumd_tests.json_data import entries
 from podiumd_tests.json_data import strings
 from podiumd_tests.openinwoner import OI_MANUAL
@@ -44,6 +46,15 @@ SUBSCRIBERS = {
     "openinwoner": (WEBHOOK, ("zaken",)),
     "omc": (LISTEN_PATH, ("zaken",)),
 }
+# Not strict: an estate that configures Open Inwoner's notifications service and its abonnement passes.
+KNOWN_DEFECTS = {
+    "openinwoner": pytest.mark.xfail(
+        strict=False,
+        raises=DefectSymptomError,
+        reason="[podiumd-chart-69] podiumd 4.11.0 configures no notifications service in Open Inwoner, so it has no"
+        " abonnement on kanaal zaken; no fix yet, IN-3843",
+    ),
+}
 # Open Zaak publishes and Open Notificaties delivers through their Celery workers.
 DELIVERY_TIMEOUT = 120
 # Kanalen of OMC's taak, bericht and besluit scenarios, which PodiumD keeps off (helm-charts omc-BASICS.md).
@@ -51,7 +62,10 @@ OMC_KEPT_OFF = ("besluiten", "objecten")
 
 
 @pytest.mark.requires("cluster")
-@pytest.mark.parametrize(("callback", "kanalen"), [requiring(c, *needs) for c, needs in SUBSCRIBERS.items()])
+@pytest.mark.parametrize(
+    ("callback", "kanalen"),
+    [requiring(c, *needs, marks=[KNOWN_DEFECTS[c]] if c in KNOWN_DEFECTS else ()) for c, needs in SUBSCRIBERS.items()],
+)
 @pytest.mark.source(
     "upstream infonl/dimpact-zaakafhandelcomponent src/main/kotlin/nl/info/zac/notification/NotificationReceiver.kt",
     "ZAC indexes zaken and documenten, follows zaaktype changes and starts a zaak from a productaanvraag object.",
@@ -76,7 +90,9 @@ def test_component_is_subscribed_to_the_kanalen_it_acts_on(
     podiumd_env: Environment, callback: str, kanalen: tuple[str, ...]
 ) -> None:
     """Each subscriber has abonnementen on its callback path covering the kanalen it acts on."""
-    assert sorted(set(kanalen) - subscribed_kanalen(abonnementen(podiumd_env), callback)) == []
+    subscribed = subscribed_kanalen(abonnementen(podiumd_env), callback)
+    with symptom():
+        assert sorted(set(kanalen) - subscribed) == []
 
 
 @pytest.mark.requires("cluster", "omc")

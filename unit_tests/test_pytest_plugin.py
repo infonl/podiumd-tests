@@ -81,6 +81,30 @@ def test_requires_skips_before_module_fixtures_run(pytester):
     result.stdout.no_fnmatch_line("*module fixture ran*")
 
 
+REACHABILITY_TEST = """
+
+@pytest.mark.reachability
+@pytest.mark.requires("openzaak")
+def test_answers():
+    pass
+"""
+
+
+def test_unreachable_component_skips_its_tests_except_the_reachability_test(pytester):
+    pytester.makeconftest(INNER_CONFTEST)
+    pytester.makepyfile(INNER_TESTS + REACHABILITY_TEST)
+    result = pytester.runpytest_inprocess(
+        "-rs",
+        "--podiumd-unreachable=openzaak=not reachable: TLS error",
+        "-p",
+        "no:playwright",
+        "-W",
+        "ignore::pytest.PytestUnknownMarkWarning",
+    )
+    result.assert_outcomes(passed=1, skipped=3)
+    result.stdout.fnmatch_lines(["*requires: openzaak (not reachable: TLS error)*"])
+
+
 def test_requiring_builds_a_param_that_requires_its_component():
     param = requiring("kiss", "kiss", "/healthz", test_id="kiss/healthz")
     assert param.values == ("kiss", "/healthz")
@@ -539,11 +563,12 @@ import pytest
 pytestmark = pytest.mark.check_env("platform", "redeploy")
 
 
-@pytest.mark.check_env("wiring", "fix the Service")
+@pytest.mark.check_env("wiring", "fix the Service", blocks=True)
 def test_checked(request):
-    assert [p for p in request.node.user_properties if p[0] in {"check_env", "fix"}] == [
+    assert [p for p in request.node.user_properties if p[0] in {"check_env", "fix", "blocks"}] == [
         ("check_env", "wiring"),
         ("fix", "fix the Service"),
+        ("blocks", "true"),
     ]
 
 
@@ -575,3 +600,19 @@ def test_seeded(need_bootstrap):
             "*test_seeded: check_env test needs bootstrap (fixture need_bootstrap)",
         ]
     )
+
+
+def test_component_option_runs_only_the_tests_requiring_it(pytester):
+    (pytester.path / "envs").mkdir()
+    (pytester.path / "envs" / "x.yaml").write_text(
+        "estate: externals\nallowed_tiers: [smoke]\nkube: {context: c, namespace: podiumd}\nurls: {}\n",
+        encoding="utf-8",
+    )
+    pytester.makeconftest('pytest_plugins = ["podiumd_tests.pytest_plugin"]')
+    pytester.makepyfile(
+        "import pytest\n\n\n@pytest.mark.source('podiumd-tests', 'x')\n"
+        "def test_none():\n    pass\n\n\n@pytest.mark.source('podiumd-tests', 'x')\n"
+        "@pytest.mark.requires('omc')\ndef test_omc():\n    pass\n"
+    )
+    args = (*INNER_ARGS, "--podiumd-env=x", f"--podiumd-envs-dir={pytester.path / 'envs'}", "--collect-only", "-q")
+    pytester.runpytest_inprocess(*args, "--component=omc").stdout.fnmatch_lines(["*::test_omc", "*1 deselected*"])

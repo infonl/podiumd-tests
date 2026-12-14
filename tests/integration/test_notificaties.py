@@ -18,6 +18,7 @@ from podiumd_tests.json_data import section
 from podiumd_tests.kube import MANAGE_PY
 from podiumd_tests.mock_server import cloudevent
 from podiumd_tests.mock_server import notification
+from podiumd_tests.responses import url_host
 from podiumd_tests.seed.objecten import make_object
 from podiumd_tests.seed.objecten import objecttype_url
 from podiumd_tests.seed.openklant import close_internetaak
@@ -373,12 +374,22 @@ CHANGES = ("update", "partial_update")
     "POO Externe Taak POC: JSON Schema en End-to-End Flow Demonstratie",
     "A form updates the task's object; Objecten's notification of the update is what the task's creator acts on.",
 )
+@pytest.mark.source(
+    "upstream maykinmedia/open-object src/objects/tests/v2/test_notifications_send.py",
+    "test_send_notif_delete_object: deleting an object is notified on kanaal objecten.",
+)
+@pytest.mark.source(
+    "Jira DS-7388",
+    "The objectType kenmerk of Objecten's notification names the objecttype at Objecten's own address.",
+)
 @pytest.mark.scenario("""
     Given a subscriber on kanaal objecten in Open Notificaties
     When an object is created in Objecten
-    Then the subscriber gets a notification that names the object's objecttype
+    Then the subscriber gets a notification that names the object's objecttype at Objecten's address
     When the object's data is changed
     Then the subscriber gets a notification of the change of that object
+    When the object is deleted
+    Then the subscriber gets a notification of its deletion
 """)
 def test_object_is_notified_on_kanaal_objecten(
     podiumd_env: Environment,
@@ -387,7 +398,7 @@ def test_object_is_notified_on_kanaal_objecten(
     registry: ResourceRegistry,
     callback: Callback,
 ) -> None:
-    """A new and a changed object reach kanaal objecten, the new one with its objecttype as kenmerk.
+    """A new, a changed and a deleted object reach kanaal objecten, the new one with its objecttype as kenmerk.
 
     Open Formulieren's objects API registration and the productaanvraag chain depend on it.
     """
@@ -397,7 +408,8 @@ def test_object_is_notified_on_kanaal_objecten(
     body = notified(
         callback, notification("objecten", "object", "create", created["url"]), "the object's create notification"
     )
-    assert section(body, "kenmerken").get("objectType") == afdeling
+    kenmerk = str(section(body, "kenmerken").get("objectType"))
+    assert (kenmerk, url_host(kenmerk)) == (afdeling, url_host(podiumd_env.profile.urls["objecten"]))
     record = section(created, "record")
     changed = {
         "typeVersion": record["typeVersion"],
@@ -409,6 +421,10 @@ def test_object_is_notified_on_kanaal_objecten(
         callback,
         lambda entry: any(notification("objecten", "object", actie, created["url"])(entry) for actie in CHANGES),
         "the object's change notification",
+    )
+    objecten.delete(str(created["url"]))
+    notified(
+        callback, notification("objecten", "object", "destroy", created["url"]), "the object's delete notification"
     )
 
 

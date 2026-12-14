@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import re
 import uuid
 
+from html import unescape
 from http import HTTPStatus
 from typing import TYPE_CHECKING
 from typing import cast
@@ -45,6 +47,15 @@ def wait_for_mail(
         return next((message for message in messages if subject in {None, message.get("Subject")}), None)
 
     return wait_until(found, timeout=timeout, interval=1, description=f"mail {query} in Mailpit")
+
+
+def mail_link(html: str, part: str) -> str:
+    """Return the first link of a mail's HTML whose href contains part, unescaped; AssertionError without one."""
+    link = re.search(rf'href="([^"]*{re.escape(part)}[^"]*)"', html)
+    if not link:
+        msg = f"no link with {part!r} in the mail"
+        raise AssertionError(msg)
+    return unescape(link.group(1))
 
 
 def search(mailpit: ApiClient, query: str) -> list[JsonObject]:

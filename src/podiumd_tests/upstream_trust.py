@@ -31,6 +31,8 @@ OUTWAY = "frankgateway-outway"
 # The nginx.conf each gateway runs: the podiumd chart mounts the api-proxy's; APISIX generates the outway's.
 CONFIG_FILES = {API_PROXY: "/etc/nginx/nginx.conf", OUTWAY: "/usr/local/apisix/conf/nginx.conf"}
 HANDSHAKE_TIMEOUT = 10
+# An upstream outside the platform now and then answers no handshake in time (api.kvk.nl: 2 of 3, 2026-12-14).
+HANDSHAKE_ATTEMPTS = 3
 HTTPS_PORT = 443
 LOCATION = re.compile(r"^\s*location\s+(\S+)\s*\{(.*?)^\s*\}", re.MULTILINE | re.DOTALL)
 VERIFY_RESULT = re.compile(r"^\s*Verify return code: (\d+) \((.*)\)$", re.MULTILINE)
@@ -183,15 +185,25 @@ def chain_problem(output: str) -> str:
     return f"{message}; the bundle lacks {issuer[1].strip() if issuer else issuers[-1]}"
 
 
+def _handshake(kube: Kube, gateway: str, command: list[str]) -> tuple[str | None, str]:
+    """Return openssl's output of the first attempt that connects, or None and the last error."""
+    error = ""
+    for _ in range(HANDSHAKE_ATTEMPTS):
+        try:
+            return kube.exec(gateway, *command, timeout=HANDSHAKE_TIMEOUT + 20), ""
+        except KubeError as exc:
+            error = str(exc)
+    return None, error
+
+
 def untrusted(kube: Kube, upstream: Upstream, deployment: JsonObject) -> str:
     """Return why the gateway (its Deployment) does not trust the upstream's certificate chain; "" when it does."""
     command = ["timeout", str(HANDSHAKE_TIMEOUT), "openssl", "s_client", "-connect", f"{upstream.host}:{upstream.port}"]
     command += ["-servername", upstream.host, "-verify_hostname", upstream.host, "-CAfile", upstream.bundle]
     command += upstream.client
-    try:
-        output = kube.exec(upstream.gateway, *command, timeout=HANDSHAKE_TIMEOUT + 20)
-    except KubeError as exc:
-        return f"{upstream.name}: no TLS handshake from the gateway's pod: {exc}"
+    output, error = _handshake(kube, upstream.gateway, command)
+    if output is None:
+        return f"{upstream.name}: no TLS handshake from the gateway's pod in {HANDSHAKE_ATTEMPTS} attempts: {error}"
     problem = chain_problem(output)
     if not problem:
         return ""

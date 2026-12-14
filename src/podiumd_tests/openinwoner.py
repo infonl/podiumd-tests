@@ -8,7 +8,6 @@ import re
 from datetime import UTC
 from datetime import datetime
 from datetime import timedelta
-from html import unescape
 from http import HTTPStatus
 from typing import TYPE_CHECKING
 from typing import cast
@@ -33,6 +32,7 @@ from podiumd_tests.browser import refuse_cookies
 from podiumd_tests.django_snippets import run_snippet
 from podiumd_tests.django_snippets import set_solo_fields
 from podiumd_tests.json_data import entries
+from podiumd_tests.mailpit import mail_link
 from podiumd_tests.oidc import LOGIN_PATHS
 from podiumd_tests.responses import expect_status
 from podiumd_tests.seed.openklant import clean_up_object_klantcontacten
@@ -110,7 +110,7 @@ PORTAAL = regressietestscript("Portaal")
 ADMIN_GROUP = "openinwoner-admin"
 # Open Inwoner's default action_required_deadline_days.
 ACTION_DEADLINE_DAYS = 15
-# Django's Dutch month names, as Open Inwoner's mails write a date: "16 december 2026".
+# Django's Dutch month names.
 MONTHS = (
     "januari",
     "februari",
@@ -443,11 +443,7 @@ def add_page(env: Environment, registry: ResourceRegistry, wanted: Mapping[str, 
 
 def follow_verification_link(page: Page, env: Environment, html: str) -> None:
     """Open the e-mail verification link of Open Inwoner's verification mail (its HTML) in the browser."""
-    link = re.search(r'href="([^"]*/verification/[^"]*)"', html)
-    if not link:
-        msg = "no e-mail verification link in Open Inwoner's mail"
-        raise AssertionError(msg)
-    page.goto(urljoin(env.profile.urls["openinwoner"], unescape(link.group(1))))
+    page.goto(urljoin(env.profile.urls["openinwoner"], mail_link(html, "/verification/")))
 
 
 def sidenav_items(page: Page) -> list[JsonObject]:
@@ -547,7 +543,11 @@ def _apply_zaaktype_config(env: Environment, registry: ResourceRegistry, params:
 
 def action_deadline(now: datetime | None = None) -> str:
     """Return the deadline an Actie nodig mail sent now names; Open Inwoner's workers take the UTC date."""
-    day = (now or datetime.now(tz=UTC)).date() + timedelta(days=ACTION_DEADLINE_DAYS)
+    return dutch_date((now or datetime.now(tz=UTC)) + timedelta(days=ACTION_DEADLINE_DAYS))
+
+
+def dutch_date(day: datetime) -> str:
+    """Return the day as Open Inwoner writes it: "16 december 2026"."""
     return f"{day.day} {MONTHS[day.month - 1]} {day.year}"
 
 

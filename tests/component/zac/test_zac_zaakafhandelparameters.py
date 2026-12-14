@@ -213,6 +213,10 @@ def _uuid(parameters: JsonObject) -> str:
     "ZAC's new cache refresh: the zaakafhandelparameters still work, no regression.",
 )
 @pytest.mark.source(INRICHTING_MANUAL, "Streefdatum waarschuwingsvenster: at most 31 calendar days.")
+@pytest.mark.source(
+    "ZAC src/e2e/bdd/@zaak/@cmmn/zaakafhandelparameters.feature",
+    "The saved zaakafhandelparameters are read back when opened again.",
+)
 @pytest.mark.xfail(
     strict=True,
     raises=DefectSymptomError,
@@ -255,6 +259,9 @@ def _zaak(
 @pytest.mark.tc("FB-015", "FB-016", "FB-017")
 @ZAC_TEAM
 @THROWAWAY
+@pytest.mark.source(
+    "ZAC src/e2e/bdd/@zaak/@cmmn/zaakafhandelparameters.feature", "A changed default groep applies to new zaken."
+)
 @pytest.mark.scenario("""
     Given a zaaktype configured in ZAC with every part of its zaakafhandelparameters filled in, and a zaak of it
     When a new version of the zaaktype is published in Open Zaak, and the old one ends yesterday

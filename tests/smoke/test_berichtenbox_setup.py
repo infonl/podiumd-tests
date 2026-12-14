@@ -10,8 +10,12 @@ from typing import TYPE_CHECKING
 
 import pytest
 
+from podiumd_tests.bootstrap.omc import LISTEN_PATH
 from podiumd_tests.bootstrap.omc import is_reading_openvtb
 from podiumd_tests.responses import url_host
+from podiumd_tests.seed.opennotificaties import abonnementen
+from podiumd_tests.seed.opennotificaties import is_sent_cloudevents
+from podiumd_tests.seed.openvtb import BERICHT_EVENTS
 from podiumd_tests.seed.openvtb import notifications_api_root
 
 if TYPE_CHECKING:
@@ -68,3 +72,24 @@ def test_open_vtb_publishes_to_open_notificaties(berichtenbox_env: Environment) 
     if not berichtenbox_env.variable("openvtb", "NOTIFICATIONS_SOURCE"):
         problems.append("Open VTB's NOTIFICATIONS_SOURCE is empty (openvtb.extraEnvVars)")
     assert not problems, "; ".join(problems)
+
+
+@pytest.mark.requires("opennotificaties")
+@pytest.mark.source(
+    "upstream Dimpact-Samenwerking/helm-charts charts/podiumd/docs/_UPGRADE_PATHS/4.10.3-to-4.11.0-upgrade.md",
+    "Step C4: OMC needs an abonnement on Open VTB's bericht CloudEvents, which carries no kanaal.",
+)
+@pytest.mark.check_env(
+    "wiring", "create OMC's abonnement on the bericht CloudEvents (upgrade guide 4.10.3-to-4.11.0, step C4)"
+)
+@pytest.mark.scenario("""
+    Given OMC reads Open VTB's berichten for the Berichtenbox
+    When Open Notificaties' abonnementen are read
+    Then one sends the CloudEvent of a published bericht to OMC
+""")
+def test_omc_receives_the_cloudevents_of_berichten(berichtenbox_env: Environment) -> None:
+    """An abonnement sends Open VTB's bericht CloudEvents to OMC's callback; without it no bericht reaches OMC."""
+    listed = abonnementen(berichtenbox_env)
+    assert is_sent_cloudevents(listed, LISTEN_PATH, f"{BERICHT_EVENTS}bericht-gepubliceerd"), (
+        f"no abonnement with sendCloudevents and a filter on {BERICHT_EVENTS} has a callback ending in {LISTEN_PATH}"
+    )

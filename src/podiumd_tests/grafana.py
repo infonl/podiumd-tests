@@ -406,6 +406,13 @@ def loki_lines(grafana: Grafana, query: str, start: datetime, end: datetime) -> 
     return streams
 
 
+def logged_lines(grafana: Grafana, namespace: str, workload: str, text: str, start: datetime) -> list[str]:
+    """Return the log lines of the workload's pods since start that contain text."""
+    query = f'{{namespace="{namespace}", pod=~"{workload}-.*"}} |= `{text}`'  # noqa: B907  # LogQL
+    streams = loki_lines(grafana, query, start, datetime.now(tz=UTC))
+    return [line for stream in streams for _, line in cast("list[list[str]]", stream.get("values") or [])]
+
+
 def outside(
     disruptions: Iterable[tuple[datetime, datetime]], start: datetime, end: datetime
 ) -> list[tuple[datetime, datetime]]:

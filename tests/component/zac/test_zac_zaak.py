@@ -39,6 +39,7 @@ from podiumd_tests.zac import INDEX_TIMEOUT
 from podiumd_tests.zac import MANUAL
 from podiumd_tests.zac import assignment
 from podiumd_tests.zac import hervatten
+from podiumd_tests.zac import historie_toelichtingen
 from podiumd_tests.zac import opschorten
 from podiumd_tests.zac import read_zaak
 from podiumd_tests.zac import send_with_person
@@ -340,7 +341,7 @@ def test_suspended_zaak_resumes_and_cannot_be_suspended_again(
     assert _dates(openzaak_productaanvraag, urls, zaak) == before
     resumed = section(openzaak_productaanvraag.get(_zaak_url(urls, zaak)), "opschorting")
     assert (resumed.get("indicatie"), resumed.get("eerdereOpschorting")) == (False, True)
-    historie = {(line.get("attribuutLabel"), line.get("toelichting")) for line in zaak_historie(zac, urls["zac"], zaak)}
+    historie = historie_toelichtingen(zac, urls["zac"], zaak)
     reasons = ("Opschorting: podiumd-tests op", "Hervatting: podiumd-tests her")
     assert {(field, reason) for field in DUE_DATES for reason in reasons} <= historie, historie
     again = opschorten(zac, urls["zac"], zaak, SUSPENSION_DAYS, "nogmaals")
@@ -415,10 +416,15 @@ def test_zaak_suspended_with_a_blank_reden_is_not_suspended_again(
 
 @pytest.mark.tc("ZAC-044")
 @pytest.mark.source("draaiboek ZAC-044", "The streefdatum and fatale datum of a zaak can be extended, once.")
+@pytest.mark.source(
+    "ZAC src/e2e/bdd/@zaak/@cmmn/intake.feature",
+    "The zaak is extended by 10 days with a reden; the historie lists the extension (journey J3).",
+)
 @pytest.mark.scenario("""
     Given a zaak in ZAC of a zaaktype that allows verlenging
     When the behandelaar extends the zaak by 10 days with a reden
     Then its streefdatum and fatale datum are 10 days later, and Open Zaak records the verlenging
+    And the historie shows both dates moved, with the reden of the verlenging
     And ZAC refuses to extend it a second time
 """)
 def test_extension_moves_the_planned_and_final_dates(
@@ -429,7 +435,7 @@ def test_extension_moves_the_planned_and_final_dates(
     zac_parameters: JsonObject,
     zac_zaak: Callable[..., JsonObject],
 ) -> None:
-    """Verlengen moves both dates by its days, is stored in Open Zaak, and is allowed once."""
+    """Verlengen moves both dates by its days, is stored in Open Zaak and in the historie, and is allowed once."""
     zaaktype = openzaak.get(f"{CATALOGI}/zaaktypen/{section(zac_parameters, 'zaaktype')['uuid']}")
     if not zaaktype.get("verlengingMogelijk"):
         pytest.skip(f"zaaktype {zaaktype['identificatie']} allows no verlenging")
@@ -439,6 +445,8 @@ def test_extension_moves_the_planned_and_final_dates(
     assert _dates(openzaak_productaanvraag, urls, zaak) == (planned, final)
     verlenging = section(openzaak_productaanvraag.get(_zaak_url(urls, zaak)), "verlenging")
     assert (verlenging.get("reden"), verlenging.get("duur")) == ("podiumd-tests", "P10D")
+    historie = historie_toelichtingen(zac, urls["zac"], zaak)
+    assert {(field, "Verlenging: podiumd-tests") for field in DUE_DATES} <= historie, historie
     expect_status(verlengen(zac, urls["zac"], zaak, 5), HTTPStatus.FORBIDDEN, HTTPStatus.BAD_REQUEST)
 
 

@@ -214,7 +214,8 @@ def fixture_zac_scherm_zaaktype(
     registry: ResourceRegistry,
     need_bootstrap: Callable[..., None],
 ) -> JsonObject:
-    """ZAC's zaakafhandelparameters of a throwaway zaaktype that ZAC's zaak aanmaken screen offers, with BRP koppeling.
+    """ZAC's zaakafhandelparameters of a throwaway zaaktype that ZAC's zaak aanmaken screen offers, with BRP and KvK
+    koppeling and the test admin as default behandelaar.
 
     The screen offers only valide zaaktypen of ZAC's own catalogus, and an initiator only with a BRP or KvK koppeling.
     """
@@ -228,7 +229,10 @@ def fixture_zac_scherm_zaaktype(
         catalogus=catalogus,
         informatieobjecttypen=(email_informatieobjecttype(openzaak, catalogus),),
         types=VALIDE_TYPES,
-        zaakafhandelparameters={"betrokkeneKoppelingen": {"brpKoppelen": True, "kvkKoppelen": False}},
+        zaakafhandelparameters={
+            "betrokkeneKoppelingen": {"brpKoppelen": True, "kvkKoppelen": True},
+            "defaultBehandelaarId": ADMIN.username,
+        },
     )
     # ZAC lists the zaaktypen of its catalogus from its ZTC cache.
     clear_ztc_cache(zac_as_admin(podiumd_env), podiumd_env.profile.urls["zac"])

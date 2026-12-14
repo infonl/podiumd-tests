@@ -405,5 +405,5 @@ def test_follow_verification_link_opens_the_mails_link(fake_page, env):
     page = fake_page()
     openinwoner.follow_verification_link(page, env, '<a href="/mail/verification/?token=a&amp;b=1">Bevestig</a>')
     assert page.actions == [("goto", f"{PORTAL}/mail/verification/?token=a&b=1")]
-    with pytest.raises(AssertionError, match="no e-mail verification link"):
+    with pytest.raises(AssertionError, match=r"no link with ./verification/."):
         openinwoner.follow_verification_link(page, env, "<p>geen link</p>")
