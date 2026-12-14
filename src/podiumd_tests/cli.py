@@ -75,6 +75,8 @@ EXIT_TESTS_FAILED = 1
 EXIT_CONFIG = 2
 EXIT_NOT_ALLOWED = 3
 EXIT_BUSY = 4
+# With --exit-5-on-findings: the run's outcome is results.ORANGE.
+EXIT_FINDINGS = 5
 # estate-profile check and report: a profile needs an action, or a fact to decide.
 EXIT_ACTION_NEEDED = 1
 # estate-profile apply and restore, a contract with podiumd-infra's Release Gate workflow: 2 is EXIT_CONFIG.
@@ -560,10 +562,26 @@ def _run_tier(args: argparse.Namespace) -> int:
     if doctor.is_run_blocked(checks):
         return EXIT_CONFIG
     unreachable = doctor.unreachable_components(checks)
-    info, _, _ = _pytest_run(env, args, args.tier, unreachable)
+    info, _, _ = _pytest_run(env, args, args.tier, checks)
     code = _exit_code(info.exit_code)
     # A tier without the reachability test (perf, chaos) has no failed test for an unreachable component.
-    return EXIT_TESTS_FAILED if unreachable and code == EXIT_OK else code
+    return _graded(args, EXIT_TESTS_FAILED if unreachable and code == EXIT_OK else code, info.outcome)
+
+
+def _graded(args: argparse.Namespace, code: int, outcome: str) -> int:
+    """Return the run's exit code: EXIT_FINDINGS for an orange run with --exit-5-on-findings, else code."""
+    return EXIT_FINDINGS if args.exit_5_on_findings and outcome == results.ORANGE else code
+
+
+def _outcome(env: Environment, checks: list[doctor.Check], info: results.RunInfo, details: results.Details) -> str:
+    """Return the outcome of a finished run: check-env by its findings, a tier by its exit code."""
+    code = _exit_code(info.exit_code)
+    if info.tier != tiers.CHECK_ENV:
+        is_failed = code != EXIT_OK or bool(doctor.unreachable_components(checks))
+        return results.outcome(is_failed=is_failed, has_findings=bool(details.xfailed))
+    found = check_env.findings(checks, details, wiring=env.profile.wiring)
+    is_failed = code == EXIT_CONFIG or any(finding.blocks for finding in found)
+    return results.outcome(is_failed=is_failed, has_findings=bool(found or details.xfailed))
 
 
 def _exit_code(pytest_code: int) -> int:
@@ -574,11 +592,11 @@ def _exit_code(pytest_code: int) -> int:
 
 
 def _pytest_run(
-    env: Environment, args: argparse.Namespace, tier_name: str, unreachable: dict[str, str] | None = None
+    env: Environment, args: argparse.Namespace, tier_name: str, checks: list[doctor.Check]
 ) -> tuple[results.RunInfo, results.Details, str]:
     """Run pytest on the selection and write its results; return them and the run's directory in the sink.
 
-    unreachable: the reason per component whose tests skip.
+    checks: doctor's checks; the tests of a component they found unreachable skip.
     """
     profile = env.profile
     tier = tiers.SELECTIONS[tier_name]
@@ -601,7 +619,8 @@ def _pytest_run(
     directory = results.run_dir(datetime.fromisoformat(info.started), profile.name, tier_name, info.run_id)
     junit = Path(sink.location(f"{directory}/junit.xml"))
     junit.parent.mkdir(parents=True, exist_ok=True)
-    skips = [f"--podiumd-unreachable={component}={reason}" for component, reason in (unreachable or {}).items()]
+    unreachable = doctor.unreachable_components(checks)
+    skips = [f"--podiumd-unreachable={component}={reason}" for component, reason in unreachable.items()]
     info.selection = [*skips, *pytest_selection(profile, tier_name, info.run_id, junit, args)]
     # Policy drops are recorded by the tests that expect them (tests/component/platform/test_network_policy.py).
     before = _cluster_state(env)
@@ -624,6 +643,7 @@ def _pytest_run(
     after = _cluster_state(env)
     if before and after:
         details.disruptions = [disruption.text for disruption in workloads.disruptions(before, after)]
+    info.outcome = _outcome(env, checks, info, details)
     results.write_run(sink, directory, info, details, env.redactor)
     publish_summary(Path(sink.location(f"{directory}/summary.md")))
     print(f"results: {sink.location(directory)}")
@@ -631,11 +651,11 @@ def _pytest_run(
 
 
 def cmd_check_env(args: argparse.Namespace) -> int:
-    """Run the check-env checks and print their findings per owner; 1 when any."""
+    """Run the check-env checks and print their findings per owner; 1 when any, see _graded."""
     env = _environment(_load(args))
     with group("doctor"):
         checks = doctor.run_checks(env, infra=True)
-    info, details, directory = _pytest_run(env, args, tiers.CHECK_ENV, doctor.unreachable_components(checks))
+    info, details, directory = _pytest_run(env, args, tiers.CHECK_ENV, checks)
     code = _exit_code(info.exit_code)
     if code == EXIT_CONFIG:
         return code
@@ -643,7 +663,7 @@ def cmd_check_env(args: argparse.Namespace) -> int:
     text = env.redactor.redact(check_env.report(env.profile.name, found, details))
     results.LocalDirSink(Path(args.results_dir)).write_text(f"{directory}/findings.md", text)
     print(text, end="")
-    return EXIT_TESTS_FAILED if found else EXIT_OK
+    return _graded(args, EXIT_TESTS_FAILED if found else EXIT_OK, info.outcome)
 
 
 def cmd_release_criteria(args: argparse.Namespace) -> int:
@@ -782,10 +802,19 @@ def _add_run_command(add_parser: _AddParser) -> None:
         "--tier", choices=sorted(tiers.TIERS), default=_from_env("tier", "smoke"), help="tier to run (default: smoke)"
     )
     _add_results_dir(run)
+    _add_exit_on_findings(run)
     run.add_argument("--keep-data", action="store_true", help="skip cleanup of created resources")
     run.add_argument("--skip-doctor", action="store_true")
     run.add_argument("pytest_args", nargs=argparse.REMAINDER, help="extra pytest arguments after --")
     run.set_defaults(func=cmd_run)
+
+
+def _add_exit_on_findings(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument(
+        "--exit-5-on-findings",
+        action="store_true",
+        help="exit 5 when the run passed with findings or known defects (default: 0, check-env 1)",
+    )
 
 
 def _add_results_dir(parser: argparse.ArgumentParser) -> None:
@@ -800,6 +829,7 @@ def _add_check_env_command(add_parser: _AddParser) -> None:
     """Add the check-env subcommand."""
     check = _env_command(add_parser, "check-env", "read-only: is the environment healthy and set up right")
     _add_results_dir(check)
+    _add_exit_on_findings(check)
     check.set_defaults(func=cmd_check_env, keep_data=False, pytest_args=[])
 
 

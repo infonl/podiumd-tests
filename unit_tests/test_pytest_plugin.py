@@ -563,11 +563,12 @@ import pytest
 pytestmark = pytest.mark.check_env("platform", "redeploy")
 
 
-@pytest.mark.check_env("wiring", "fix the Service")
+@pytest.mark.check_env("wiring", "fix the Service", blocks=True)
 def test_checked(request):
-    assert [p for p in request.node.user_properties if p[0] in {"check_env", "fix"}] == [
+    assert [p for p in request.node.user_properties if p[0] in {"check_env", "fix", "blocks"}] == [
         ("check_env", "wiring"),
         ("fix", "fix the Service"),
+        ("blocks", "true"),
     ]
 
 

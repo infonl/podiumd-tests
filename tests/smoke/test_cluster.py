@@ -58,7 +58,9 @@ pytestmark = [pytest.mark.smoke, pytest.mark.cluster, pytest.mark.requires("clus
     When the environment's Deployments and StatefulSets are read
     Then each has all its wanted replicas ready
 """)
-@pytest.mark.check_env("platform", "read the events of the workload's pods (kubectl describe) and fix the cause")
+@pytest.mark.check_env(
+    "platform", "read the events of the workload's pods (kubectl describe) and fix the cause", blocks=True
+)
 def test_workloads_ready(podiumd_env: Environment) -> None:
     """Every Deployment and StatefulSet has all wanted replicas ready."""
     not_ready = unready_workloads(podiumd_env.workloads())
@@ -92,7 +94,9 @@ def test_workloads_have_their_helm_replicas(podiumd_env: Environment) -> None:
     When the environment's long-running pods are read
     Then each pod is Running with all its containers ready
 """)
-@pytest.mark.check_env("platform", "read the pod's events and logs (kubectl describe, kubectl logs) and fix the cause")
+@pytest.mark.check_env(
+    "platform", "read the pod's events and logs (kubectl describe, kubectl logs) and fix the cause", blocks=True
+)
 def test_pods_healthy(podiumd_env: Environment) -> None:
     """Every long-running pod is Running with all containers ready (catches a stuck 1/2 sidecar)."""
     unhealthy = unhealthy_pods(podiumd_env.items("pods"))
@@ -112,7 +116,9 @@ def test_pods_healthy(podiumd_env: Environment) -> None:
     Then no setup Job failed
     And the latest run of each CronJob did not fail
 """)
-@pytest.mark.check_env("platform", "read the Job's logs, fix the cause and rerun the Job with helm upgrade")
+@pytest.mark.check_env(
+    "platform", "read the Job's logs, fix the cause and rerun the Job with helm upgrade", blocks=True
+)
 def test_jobs_succeeded(podiumd_env: Environment) -> None:
     """No setup Job failed, and the latest run of each CronJob did not fail."""
     keycloaks = podiumd_env.items(KEYCLOAKS) if "keycloak-operator" in podiumd_env.deployment_names else []
