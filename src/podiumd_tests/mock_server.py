@@ -175,6 +175,10 @@ class Callback:
         )
 
 
+# Profile setting: "false" where the environment's owner wants no mock server; the tests that need it skip.
+OFF_SETTING = "mock_server"
+
+
 @dataclass(frozen=True)
 class MockServer:
     """Bootstrap step: deploy the mock server; it is present when its Deployment is ready and runs the current code."""
@@ -182,6 +186,12 @@ class MockServer:
     name: str = "infra-mock-server"
     requires: tuple[str, ...] = ("cluster",)
     wiring: bool = False
+
+    def not_allowed(self, ctx: Context) -> str | None:  # noqa: PLR6301  # a Step method
+        """Why the environment gets no mock server (profile setting mock_server is "false"), or None."""
+        profile = ctx.env.profile
+        is_off = profile.settings.get(OFF_SETTING, "").lower() == "false"
+        return f"profile setting {OFF_SETTING} is false for {profile.name}" if is_off else None
 
     def is_present(self, ctx: Context, /) -> bool:  # noqa: PLR6301  # a Step method
         """Return whether the Deployment runs this checkout's infra/mock-server with the current image, and is ready."""
