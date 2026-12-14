@@ -159,6 +159,8 @@ class Details:
     disruptions: list[str] = field(default_factory=list[str])
     # (test id, Markdown) of each junit property "report", which a test records with record_property.
     reports: list[tuple[str, str]] = field(default_factory=list[tuple[str, str]])
+    # (test id, result, first line of its message or reason) of every test, in the order they ran.
+    tests: list[tuple[str, str, str]] = field(default_factory=list[tuple[str, str, str]])
 
 
 @dataclass
@@ -292,14 +294,16 @@ def parse_junit(xml_text: str) -> tuple[Counts, Details]:
     details = Details()
     root = ET.fromstring(xml_text)  # nosec B314  # noqa: S314
     for case in root.iter("testcase"):
-        _count(case, counts, details)
+        test_id = f"{case.get('classname', '')}::{case.get('name', '')}".strip(":")
+        result, message = _count(case, test_id, counts, details)
+        # A "|" would end the cell of summary.md's table "All tests".
+        details.tests.append((test_id, result, message.replace("|", "/")))
     return counts, details
 
 
-def _count(case: ET.Element, counts: Counts, details: Details) -> None:
-    """Count one junit testcase and list it under its outcome."""
+def _count(case: ET.Element, test_id: str, counts: Counts, details: Details) -> tuple[str, str]:
+    """Count one junit testcase and list it under its outcome; return its result and message."""
     counts.total += 1
-    test_id = f"{case.get('classname', '')}::{case.get('name', '')}".strip(":")
     properties = _properties(case)
     found = [value for name, value in properties if name == "source"]
     details.reports += [(test_id, value) for name, value in properties if name == "report"]
@@ -316,23 +320,27 @@ def _count(case: ET.Element, counts: Counts, details: Details) -> None:
         message = _first_line(problem.get("message"))
         blocks = single.get("blocks") == "true"
         details.failures.append(Entry(test_id, message, found, story, group, fix, blocks))
-        return
+        return _RESULTS[problem.tag], message
     skipped = case.find("skipped")
     if skipped is not None:
         reason = _first_line(skipped.get("message")).removeprefix(KNOWN_DEFECT)
         if skipped.get("type") == XFAIL:
             counts.xfailed += 1
             details.xfailed.append(Entry(test_id, reason, found, group=group, fix=fix))
-        else:
-            counts.skipped += 1
-            details.skipped.append(Entry(test_id, reason, group=group, fix=fix))
-        return
+            return "known defect", reason
+        counts.skipped += 1
+        details.skipped.append(Entry(test_id, reason, group=group, fix=fix))
+        return "skipped", reason
     xpass = single.get("xpass")
     if xpass is None:
         counts.passed += 1
-        return
+        return "passed", ""
     counts.xpassed += 1
     details.xpassed.append(Entry(test_id, _first_line(xpass), found))
+    return "known defect did not show", _first_line(xpass)
+
+
+_RESULTS = {"failure": "failed", "error": "error"}
 
 
 def by_message(entries: list[Entry], *, named: bool = True) -> list[str]:
@@ -458,7 +466,15 @@ def _detail_lines(details: Details) -> list[str]:
     if sourced:
         lines += ["", "## Sources of the failed and known-defect tests", ""]
         lines += [f"- `{entry.test_id}`: {'; '.join(entry.sources)}" for entry in sourced]
-    return lines + _scenario_lines(details)
+    return lines + _scenario_lines(details) + _test_lines(details)
+
+
+def _test_lines(details: Details) -> list[str]:
+    """Return the table of every test with its result."""
+    if not details.tests:
+        return []
+    rows = [f"| `{test_id}` | {result} | {message} |" for test_id, result, message in details.tests]
+    return ["", "## All tests", "", "| Test | Result | Reason |", "|---|---|---|", *rows]
 
 
 def _scenario_lines(details: Details) -> list[str]:

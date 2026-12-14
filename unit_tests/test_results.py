@@ -190,3 +190,12 @@ def test_runner_details_name_the_agent_and_leave_out_addresses_not_found(monkeyp
     assert local["name"] == "local laptop"
     assert "local_ip" not in local
     assert "public_ip" not in local
+
+
+def test_summary_ends_with_every_test_and_its_result():
+    _counts, details = parse_junit(JUNIT)
+    lines = summary_markdown(RunInfo("r", "e", "full", "s", "f", 0, [], "c"), details).splitlines()
+    table = lines[lines.index("## All tests") + 4 :]
+    assert len(table) == len(details.tests) == JUNIT.count("<testcase")
+    assert {row.split(" | ")[1] for row in table} >= {"passed", "failed", "skipped", "known defect"}
+    assert all(row.count("|") == 4 for row in table)
