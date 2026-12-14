@@ -326,7 +326,7 @@ class KnownError:
 
     pattern: str
     reason: str
-    # Explains only lines logged during a disruptive booking of the environment, when the env ledger is known.
+    # Explains only lines logged in the disruptions given: disruptive bookings of the env ledger, deploys.
     while_disrupted: bool = False
     # Explains only lines logged while a test marked provokes_errors(<this component>) ran (provoked.windows).
     while_provoked: str = ""

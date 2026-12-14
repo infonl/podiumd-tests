@@ -18,6 +18,7 @@ from contextlib import contextmanager
 from contextlib import suppress
 from dataclasses import dataclass
 from datetime import datetime
+from datetime import timedelta
 from itertools import chain
 from itertools import starmap
 from typing import TYPE_CHECKING
@@ -623,6 +624,27 @@ def _release(secret: Item) -> Item:
     """Return the Helm release in this Secret."""
     data = base64.b64decode(base64.b64decode(str(section(secret, "data").get("release", ""))))
     return section({"release": json.loads(gzip.decompress(data))}, "release")
+
+
+# How long a deploy's pod restarts log start-up errors: measured 2 minutes after the Helm revision.
+ROLLOUT = timedelta(minutes=10)
+
+
+def deploy_windows(env: Environment) -> list[tuple[datetime, datetime]]:
+    """Return (start, start + ROLLOUT) of each Helm revision in the environment's namespaces; [] when unreadable.
+
+    A revision's start is the creation of its Helm Secret.
+    """
+    try:
+        secrets = [
+            secret
+            for namespace in env.namespaces
+            for secret in entries(env.kube.get_json("secrets", "-l", "owner=helm", namespace=namespace).get("items"))
+        ]
+    except KubeError:
+        return []
+    starts = [str(section(secret, "metadata").get("creationTimestamp", "")) for secret in secrets]
+    return sorted((start, start + ROLLOUT) for start in map(datetime.fromisoformat, filter(None, starts)))
 
 
 def helm_releases(env: Environment) -> list[dict[str, object]]:

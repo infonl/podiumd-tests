@@ -39,6 +39,7 @@ from podiumd_tests.kube import metadata_name
 from podiumd_tests.lock import disruptive_windows
 from podiumd_tests.sources import regressietestscript
 from podiumd_tests.workloads import component_variables
+from podiumd_tests.workloads import deploy_windows
 from podiumd_tests.workloads import is_chart_older_than
 from podiumd_tests.workloads import is_otel_on
 
@@ -700,6 +701,7 @@ ERROR_WINDOW = "1h"
     When the lines at level error or worse are read through Grafana
     Then each is a known issue or noise the tests cause
     And errors of a stopped component count as noise only while the environment was booked as disrupted
+    And errors of a restarting component also count as noise in the 10 minutes after a deploy
     And errors a test provokes on purpose count as noise only while that test ran
 """)
 def test_logs_have_no_unexpected_errors(grafana: Grafana, podiumd_env: Environment) -> None:
@@ -708,6 +710,8 @@ def test_logs_have_no_unexpected_errors(grafana: Grafana, podiumd_env: Environme
         pytest.skip("no loki datasource (metrics without logging)")
     # None until env-ledger.py has `status --json`: the while_disrupted errors then explain lines at any time.
     disruptions = disruptive_windows(podiumd_env)
+    if disruptions is not None:
+        disruptions = [*disruptions, *deploy_windows(podiumd_env)]
     windows = provoked.windows(provoked.windows_file(podiumd_env.profile.name), datetime.now(UTC))
     found = unexpected_errors(
         grafana, podiumd_env.namespaces, KNOWN_ERRORS, ERROR_WINDOW, disruptions, provoked=windows

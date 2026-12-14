@@ -5,6 +5,8 @@ import gzip
 import json
 import subprocess
 
+from datetime import UTC
+from datetime import datetime
 from types import SimpleNamespace
 
 import pytest
@@ -642,3 +644,13 @@ def test_wait_for_workloads_returns_those_still_unready(ready, expected):
 )
 def test_otel_is_on_by_the_variable_or_the_jvm_option(variables, on):
     assert workloads.is_otel_on(variables) is on
+
+
+def test_deploy_windows_start_at_each_helm_revision_and_are_empty_when_unreadable(env_factory, fake_runner):
+    items = [{"metadata": {"creationTimestamp": "2026-12-14T19:01:35Z"}}, {"metadata": {}}]
+    fake_runner.answers["get secrets"] = (0, json.dumps({"items": items}))
+    env = env_factory()
+    start = datetime(2026, 12, 14, 19, 1, 35, tzinfo=UTC)
+    assert set(workloads.deploy_windows(env)) == {(start, start + workloads.ROLLOUT)}
+    fake_runner.answers["get secrets"] = (1, "forbidden")
+    assert workloads.deploy_windows(env) == []
