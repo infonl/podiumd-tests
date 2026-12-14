@@ -36,9 +36,10 @@ spec:
           "" "accelerometer=(), camera=(), geolocation=(), gyroscope=(), magnetometer=(), microphone=(), payment=(), usb=()";
           default "";
         }
-        # Frame protection unless the app sent X-Frame-Options or a CSP with frame-ancestors.
+        # Frame protection only when the app sent neither X-Frame-Options nor any CSP: an app with its own CSP
+        # decided about framing (Keycloak frames its login-status and 3p-cookies pages cross-origin on purpose).
         map "$upstream_http_x_frame_options|$upstream_http_content_security_policy" $ptest_frame_options {
-          "~^\|(?!.*frame-ancestors)" "SAMEORIGIN";
+          "|" "SAMEORIGIN";
           default "";
         }
         # A CSP for files only (not HTML pages, whose policy is the app's): no script, no framing.
@@ -55,6 +56,10 @@ spec:
         add_header Content-Security-Policy $ptest_file_csp always;
         proxy_hide_header X-XSS-Protection;
 ```
+
+Agreed with podiumd-minikube (2026-12-14): the ExtensionRefs are attached by hand to 22 routes (not hr-office-addin),
+no `podiumd-minikube deploy` between the two measurements, undo removes the refs and the filter; if kept, it goes
+into gateway.py. podiumd-minikube checks `nginx -T` and curl; podiumd-tests checks 2 and 3 and runs the tests.
 
 To check with it:
 
