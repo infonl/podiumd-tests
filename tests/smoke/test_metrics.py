@@ -342,8 +342,12 @@ KNOWN_ERRORS = (
     KnownError(
         r'"/etc/nginx/html/index\.html" is not found', "the api-proxy has no root page; the root check asks for one"
     ),
+    # ZAC 5.9 logs the same failure as "asynchronous guard", with the 404 in its exception object.
     KnownError(
-        r"Failed to handle signalering event.*HTTP 404 Not Found", "ZAC gets the notification of a zaak a test deleted"
+        r"Failed to handle signalering event.*HTTP 404 Not Found"
+        r'|"loggerName":"net\.atos\.zac\.signalering\.event\.SignaleringEventObserver","level":"SEVERE",'
+        r'"message":"asynchronous guard".*"exceptionType":"jakarta\.ws\.rs\.NotFoundException","message":"HTTP 404 Not Found"',
+        "ZAC gets the notification of a zaak a test deleted",
     ),
     KnownError(
         r"Case statuses could not be retrieved from OpenZaak", "OMC gets the notification of a status a test deleted"
