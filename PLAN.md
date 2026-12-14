@@ -467,7 +467,7 @@ Updated 2026-11-12. The detail lives where it is kept up to date: blocked ports 
 | TA smoke 155, regression 156 | a profile with an `esuite` URL and credentials (eSuite is outside PodiumD) |
 | TA `perf/fg-compare.js` | an environment with both a Frank!Gateway route and a direct route to Open Zaak |
 
-**Findings:** every product defect is a known issue in infonl/podiumd-known-issues (README index, `issues/`, `components/`) with a strict or measured non-strict xfail naming its id; that repo is the list to report upstream, not this file.
+**Findings:** every product defect is a known issue in Dimpact-Samenwerking/PodiumD-Known-Issues (README index, `issues/`, `components/`) with a strict or measured non-strict xfail naming its id; that repo is the list to report upstream, not this file.
 
 **Scenario gaps:** `docs/research/zac-scenario-gaps.md` and `docs/research/kiss-ita-scenario-gaps.md` list each remaining `partial` or `gap` row with what is missing: rows waiting on a known issue's fix, rows that would change the environment owner's ALG catalogus (kept partial, user 2026-11-12), and speed rows that need volume data in the perf tier.
 
