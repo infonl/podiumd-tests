@@ -10,6 +10,7 @@ import requests
 
 from podiumd_tests import doctor
 from podiumd_tests.auth.keycloak import TokenError
+from podiumd_tests.bootstrap import record
 from podiumd_tests.bootstrap import runner
 from podiumd_tests.bootstrap.runner import Outcome
 from podiumd_tests.bootstrap.steps import ADMIN
@@ -451,7 +452,9 @@ def test_a_writing_tier_needs_a_free_lock_and_a_bootstrapped_environment(
 ):
     outcomes = [Outcome(f"step-{number}", action) for number, action in enumerate(actions)]
     monkeypatch.setattr(runner, "check", lambda _env, _steps: outcomes)
+    monkeypatch.setattr(record, "describe", lambda _kube: "RECORD")
     found = doctor.for_writing_tier(env_factory(), checks, ())
+    assert found[-1].detail.endswith("; RECORD") == (found[-1].status in {"ok", "warn"})
     assert statuses(found) == expected
     bootstrap = found[-1]
     assert (bootstrap.status in {"fail", "warn"}) == (bootstrap.hint == "run `podiumd-tests bootstrap --env test-env`")

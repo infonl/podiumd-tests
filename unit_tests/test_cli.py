@@ -51,7 +51,9 @@ def test_profile_errors_exit_with_config_code(tmp_path, capsys):
 
 def test_env_list(capsys):
     assert cli.main(["env", "list"]) == cli.EXIT_OK
-    assert "minikube" in capsys.readouterr().out
+    listed = capsys.readouterr().out
+    assert "minikube" in listed
+    assert "smoke, core, full, chaos; no mock server; wiring off" in listed
 
 
 def test_unknown_bootstrap_step_is_a_profile_error():

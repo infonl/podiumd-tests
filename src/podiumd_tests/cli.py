@@ -120,8 +120,9 @@ def _environment(profile: config.Profile) -> Environment:
 
 def cmd_env_list(args: argparse.Namespace) -> int:
     """List all profiles."""
-    for name, path in config.list_profiles(Path(args.envs_dir)).items():
-        print(f"{name:20} {path.relative_to(Path(args.envs_dir))}")
+    envs_dir = Path(args.envs_dir)
+    for name, path in config.list_profiles(envs_dir).items():
+        print(f"{name:20} {path.relative_to(envs_dir)!s:36} {config.load_profile(name, envs_dir).summary}")
     return EXIT_OK
 
 

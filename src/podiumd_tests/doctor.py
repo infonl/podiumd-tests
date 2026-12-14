@@ -25,6 +25,7 @@ from typing import Literal
 import requests
 
 from podiumd_tests.auth.keycloak import TokenError
+from podiumd_tests.bootstrap import record
 from podiumd_tests.bootstrap import runner
 from podiumd_tests.bootstrap.names import ZAC_BASE_ROLES
 from podiumd_tests.bootstrap.steps import ADMIN
@@ -432,9 +433,10 @@ def for_writing_tier(env: Environment, checks: list[Check], steps: Sequence[runn
     hint = f"run `podiumd-tests bootstrap --env {env.profile.name}`"
     if "present" not in actions.values():
         return [*strict, Check(BOOTSTRAP, "fail", "no step is in place", hint)]
+    since = record.describe(env.kube)
     if missing:
-        return [*strict, Check(BOOTSTRAP, "warn", f"missing: {', '.join(missing)}", hint)]
-    return [*strict, Check(BOOTSTRAP, "ok", f"{len(actions)} steps checked")]
+        return [*strict, Check(BOOTSTRAP, "warn", f"missing: {', '.join(missing)}; {since}", hint)]
+    return [*strict, Check(BOOTSTRAP, "ok", f"{len(actions)} steps checked; {since}")]
 
 
 def has_failure(checks: list[Check]) -> bool:

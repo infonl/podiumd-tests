@@ -14,6 +14,7 @@ from typing import override
 import pytest
 
 from podiumd_tests import cli
+from podiumd_tests import lock
 from podiumd_tests.auth.keycloak_admin import KeycloakAdmin
 from podiumd_tests.bootstrap.keycloak import KeycloakRoles
 from podiumd_tests.bootstrap.keycloak import KeycloakUser
@@ -95,7 +96,9 @@ def test_smoke_only_profiles_are_refused(profile_factory):
     assert refusal(profile_factory(allowed_tiers=["smoke", "full"])) is None
 
 
-def test_bootstrap_applies_missing_steps_and_stores_credentials(env_factory, fake_runner, profile_factory):
+def test_bootstrap_applies_missing_steps_and_stores_credentials(
+    env_factory, fake_runner, profile_factory, bootstrap_record
+):
     env = cluster_env(env_factory, fake_runner, profile_factory)
     # One component: the steps run in order, so the last stdin is the credentials write of a.
     missing, present = FakeStep("a", ("openzaak",)), FakeStep("b", ("openzaak",), present=True)
@@ -103,6 +106,7 @@ def test_bootstrap_applies_missing_steps_and_stores_credentials(env_factory, fak
     assert [(o.step, o.action) for o in outcomes] == [("a", "created"), ("b", "present")]
     assert missing.log == ["apply"]
     assert present.log == []
+    assert bootstrap_record.updates == [(["created a", "present b"], lock.holder(f"bootstrap {env.profile.name}"))]
     assert "t0ken-value" in fake_runner.stdins[-1]
     assert "t0ken-value" not in " ".join(" ".join(c) for c in fake_runner.calls)
 

@@ -21,6 +21,8 @@ from podiumd_tests.tiers import TIERS
 ESTATES = ("minikube", "podiumd-infra", "externals")
 # ExternalsPodiumD environments get wiring only when their owner agrees (bootstrap.wiring: true).
 WIRING_BY_ESTATE = {"minikube": True, "podiumd-infra": True, "externals": False}
+# Profile setting: "false" where the environment gets no mock server.
+MOCK_SERVER_SETTING = "mock_server"
 # Estates whose apps may send mail only to SMTP servers inside the cluster (a sink such as
 # Mailpit), never to a real one: minikube and QA must not mail real people.
 MAIL_STAYS_INTERNAL_BY_ESTATE = {"minikube": True, "podiumd-infra": True, "externals": False}
@@ -132,6 +134,17 @@ class Profile:  # pylint: disable=too-many-instance-attributes  # mirrors the YA
     # May bootstrap apply platform wiring? Default per estate: WIRING_BY_ESTATE.
     wiring: bool = False
     path: Path | None = None
+
+    @property
+    def has_mock_server(self) -> bool:
+        """Whether bootstrap deploys the mock server here; without it the tests that need it skip."""
+        return self.settings.get(MOCK_SERVER_SETTING, "").lower() != "false"
+
+    @property
+    def summary(self) -> str:
+        """What the profile allows, in one line: tiers, mock server, wiring."""
+        mock = "mock server" if self.has_mock_server else "no mock server"
+        return f"{', '.join(self.allowed_tiers)}; {mock}; wiring {'on' if self.wiring else 'off'}"
 
     @property
     def is_smoke_only(self) -> bool:

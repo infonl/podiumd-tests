@@ -47,6 +47,26 @@ def fake_runner():
     return FakeRunner()
 
 
+type RecordUpdate = tuple[list[str], str]
+
+
+class RecordStub:
+    """Stands in for bootstrap.record in the runner: keeps what a bootstrap or unbootstrap would record."""
+
+    def __init__(self):
+        self.updates: list[RecordUpdate] = []
+
+    def update(self, _kube, outcomes, who):
+        self.updates.append(([f"{outcome.action} {outcome.step}" for outcome in outcomes], who))
+
+
+@pytest.fixture(autouse=True)
+def bootstrap_record(monkeypatch):
+    stub = RecordStub()
+    monkeypatch.setattr("podiumd_tests.bootstrap.runner.record", stub)
+    return stub
+
+
 def make_profile(**overrides):
     raw = {
         "estate": "podiumd-infra",

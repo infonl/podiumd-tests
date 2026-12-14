@@ -24,7 +24,7 @@ Or the container image (`docker build -t podiumd-tests .`; the `Dockerfile` show
 ## Quick start
 
 ```bash
-podiumd-tests env list                        # profiles
+podiumd-tests env list                        # profiles: allowed tiers, mock server, wiring
 podiumd-tests doctor --env <name>             # can a run work here?
 podiumd-tests bootstrap --env <name>          # once per install
 podiumd-tests run --env <name> --tier smoke   # results in results/<YYYY-MM>/<run>/
@@ -160,7 +160,9 @@ podiumd-tests lock break --env <qa-env> # remove a hold a crashed podiumd-tests 
 
 ## Bootstrap
 
-`bootstrap` creates what the tests need and an install lacks; steps are idempotent (`--step` runs one, `--rotate`
+`bootstrap` creates what the tests need and an install lacks, and records who ran it, when and with which steps in
+ConfigMap `podiumd-tests-bootstrap` (`kubectl get configmap podiumd-tests-bootstrap -o yaml`; `doctor --tier` prints
+it; `unbootstrap` removes it); steps are idempotent (`--step` runs one, `--rotate`
 renews credentials). A test whose step is missing skips and names it.
 
 - Test objects: API clients and tokens, a test catalogus and zaaktype, test forms, test users, the mock server in

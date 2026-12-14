@@ -29,7 +29,9 @@ from typing import runtime_checkable
 
 import requests
 
+from podiumd_tests import lock
 from podiumd_tests.auth.keycloak import TokenError
+from podiumd_tests.bootstrap import record
 from podiumd_tests.capabilities import CLUSTER
 from podiumd_tests.credential_store import CredentialStore
 from podiumd_tests.credentials import SecretError
@@ -305,7 +307,13 @@ def bootstrap(env: Environment, steps: Sequence[Step], *, rotate: bool = False) 
         stored = ", ".join(sorted(values))
         return Outcome(step.name, "created", "; ".join([stored, *ctx.notes]))
 
-    return _each(env, steps, apply)
+    return _recorded(env, "bootstrap", _each(env, steps, apply))
+
+
+def _recorded(env: Environment, verb: str, outcomes: list[Outcome]) -> list[Outcome]:
+    """Write the outcomes to the environment's bootstrap record and return them."""
+    record.update(env.kube, outcomes, lock.holder(f"{verb} {env.profile.name}"))
+    return outcomes
 
 
 def _apply_missing(ctx: Context, step: Step, statuses: _Statuses, *, rotate: bool) -> dict[str, str] | None:
@@ -332,7 +340,7 @@ def unbootstrap(env: Environment, steps: Sequence[Step]) -> list[Outcome]:
             ctx.env.credentials.forget(*keys)
         return Outcome(step.name, "removed" if present else "absent")
 
-    return _each(env, list(reversed(steps)), remove)
+    return _recorded(env, "unbootstrap", _each(env, list(reversed(steps)), remove))
 
 
 def check(env: Environment, steps: Sequence[Step]) -> list[Outcome]:
