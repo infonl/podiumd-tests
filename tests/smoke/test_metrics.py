@@ -321,6 +321,11 @@ KNOWN_ERRORS = (
         r"^fail: Sentry\.ISentryClient\[0\]$",
         "[omc-13] OMC logs each event its Sentry project refuses over quota (TooManyRequests) as a fail line",
     ),
+    # The refused event's JSON, which OMC logs at debug after "Failed envelope '<id>' has payload:".
+    KnownError(
+        r'^\s+\{"modules":\{"System\.Private\.CoreLib"',
+        "[omc-13] OMC logs the payload of each event its Sentry project refuses over quota",
+    ),
     KnownError(
         r"\[plugins\.taskManager\] Failed to poll for work: Connection closed while reading the body",
         "[kiss-9] KISS's Kibana 8.19.26 task manager loses its Elasticsearch connection now and then and retries",
