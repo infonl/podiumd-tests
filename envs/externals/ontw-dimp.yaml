@@ -11,6 +11,8 @@ kube:
 # Every component's URL comes from the cluster's Ingresses and HTTPRoutes.
 urls: {}
 settings:
+  # No mock server on the externals environments for now (user, 2026-12-14); the tests that need it skip.
+  mock_server: "false"
   # Azure Policy admits only images from acrprodmgmt; its Python mirror (ExternalsPodiumD pipelines/images.yml).
   mock_server_image: acrprodmgmt.azurecr.io/library/python:3.14.7-slim
 secrets:
