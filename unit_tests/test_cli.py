@@ -104,7 +104,7 @@ def test_check_env_selects_the_marked_tests_on_any_profile(tmp_path, profile_fac
     args = argparse.Namespace(keep_data=False, envs_dir="envs", pytest_args=[])
     selection = cli.pytest_selection(profile_factory(), CHECK_ENV, "2610071230a3f1", tmp_path / "j.xml", args)
     assert selection[selection.index("-m") + 1] == "check_env and not destructive"
-    assert selection[selection.index("-n") + 1] == "4"  # a read-only tier, also on a 2-CPU pipeline agent
+    assert selection[selection.index("-n") + 1] == "4"  # a remote cluster, also from a 2-CPU pipeline agent
     assert CHECK_ENV not in TIERS  # no profile's allowed_tiers names it
 
 
@@ -119,6 +119,7 @@ def test_without_check_env_leaves_the_check_env_tests_out_of_a_tier(tmp_path, pr
 @pytest.mark.parametrize(("cpus", "workers"), [(24, 8), (16, 8), (12, 6), (8, 4), (4, 2), (2, 1), (1, 1), (None, 1)])
 def test_default_workers_are_half_the_cpus_at_most_eight(cpus, workers):
     assert cli.default_workers(cpus) == workers
+    assert cli.default_workers(cpus, remote=True) == max(workers, 4)
 
 
 def test_a_path_after_dashes_narrows_the_tier(tmp_path, profile_factory):

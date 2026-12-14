@@ -74,7 +74,8 @@ sources and the check-env fix.
 stops the run, except a URL check of a component other than Keycloak: the tests that require that component skip with
 doctor's reason, its `test_root_answers` fails, and the run exits non-zero. Every tier except
 `smoke` needs `bootstrap`. `smoke`, `core`, `full`, `chaos` and `check-env` run on pytest-xdist workers (half the
-CPUs, at most 8, and at least 4 for the read-only `smoke` and `check-env`; profile setting `pytest_workers`).
+CPUs, at most 8, and at least 4 when the cluster is not on this machine; profile setting `pytest_workers`). `perf`
+runs serially: parallel tests would change the response times it measures.
 
 | Tier | Runs |
 |---|---|

@@ -87,7 +87,8 @@ EXIT_STATE = 4
 # pytest-xdist workers of a parallel tier at most: 8 need Open Zaak at 2 pods (the Maykin chart default) or 3 uWSGI
 # processes; one pod of 2 processes overloads at 8, so such a profile sets pytest_workers 6. 1 runs serially.
 MAX_WORKERS = 8
-READ_ONLY_WORKERS = 4
+# A remote cluster leaves the machine idle while it waits for answers, so a 2-CPU pipeline agent runs this many.
+REMOTE_WORKERS = 4
 # Niceness of a run outside CI: the workstation stays usable while runs of several environments overlap.
 WORKSTATION_NICE = 10
 
@@ -98,13 +99,10 @@ def lower_priority() -> None:
         os.nice(WORKSTATION_NICE)
 
 
-def default_workers(cpus: int | None, *, read_only: bool = False) -> int:
-    """Workers for this machine: half its CPUs, at most MAX_WORKERS; the browsers and a local cluster share them.
-
-    A read-only tier waits for kubectl and HTTP answers, so it gets READ_ONLY_WORKERS on a small machine too.
-    """
+def default_workers(cpus: int | None, *, remote: bool = False) -> int:
+    """Half this machine's CPUs (browsers and a local cluster share them), at most MAX_WORKERS; remote: at least 4."""
     workers = max(1, min(MAX_WORKERS, (cpus or 2) // 2))
-    return max(workers, READ_ONLY_WORKERS) if read_only else workers
+    return max(workers, REMOTE_WORKERS) if remote else workers
 
 
 def _load(args: argparse.Namespace) -> config.Profile:
@@ -425,7 +423,9 @@ def pytest_selection(
     selection += [f"--html={junit.parent / 'report.html'}", "--self-contained-html"]
     if args.keep_data:
         selection.append("--keep-data")
-    workers = int(profile.settings.get("pytest_workers", default_workers(os.cpu_count(), read_only=tier.read_only)))
+    workers = int(
+        profile.settings.get("pytest_workers", default_workers(os.cpu_count(), remote=profile.estate != "minikube"))
+    )
     if tier.parallel and workers > 1:
         selection += ["-n", str(workers)]
     return [*selection, *args.pytest_args]
