@@ -18,6 +18,7 @@ from podiumd_tests import doctor
 from podiumd_tests import estate_profile
 from podiumd_tests import estate_settings
 from podiumd_tests import lock
+from podiumd_tests import workloads
 from podiumd_tests.bootstrap.runner import Outcome
 from podiumd_tests.capabilities import CLUSTER
 from podiumd_tests.capabilities import Capabilities
@@ -101,6 +102,14 @@ def test_check_env_selects_the_marked_tests_serially_on_any_profile(tmp_path, pr
     assert selection[selection.index("-m") + 1] == "check_env and not destructive"
     assert "-n" not in selection
     assert CHECK_ENV not in TIERS  # no profile's allowed_tiers names it
+
+
+def test_without_check_env_leaves_the_check_env_tests_out_of_a_tier(tmp_path, profile_factory):
+    args = argparse.Namespace(keep_data=False, envs_dir="envs", pytest_args=[], without_check_env=True)
+    selection = cli.pytest_selection(profile_factory(), "smoke", "2610071230a3f1", tmp_path / "j.xml", args)
+    marker = selection[selection.index("-m") + 1]
+    assert marker.startswith("(")
+    assert marker.endswith(") and not check_env")
 
 
 @pytest.mark.parametrize(("cpus", "workers"), [(24, 8), (16, 8), (12, 6), (8, 4), (4, 2), (2, 1), (1, 1), (None, 1)])
@@ -429,6 +438,20 @@ def test_a_passed_run_with_a_known_defect_is_orange_and_exits_5_only_when_asked(
     run = json.loads(next(tmp_path.glob("*/*/run.json")).read_text(encoding="utf-8"))
     assert run["outcome"] == "orange"
     assert "- Outcome: orange" in next(tmp_path.glob("*/*/summary.md")).read_text(encoding="utf-8")
+
+
+@pytest.mark.usefixtures("offline")
+def test_a_deploy_during_the_run_makes_it_red_and_exit_1(envs, tmp_path, monkeypatch, capsys):
+    release = {"namespace": "podiumd", "name": "podiumd", "revision": 12, "chart": "podiumd-4.11.0"}
+    seen = iter([[release], [{**release, "revision": 13}]])
+    monkeypatch.setattr(workloads, "helm_releases", lambda _env: next(seen))
+    fake_pytest(monkeypatch, "<testsuites/>", pytest.ExitCode.OK)
+    assert cli.main([*envs(), "run", "--env", "e", "--results-dir", str(tmp_path)]) == cli.EXIT_TESTS_FAILED
+    run = json.loads(next(tmp_path.glob("*/*/run.json")).read_text(encoding="utf-8"))
+    assert (run["outcome"], run["reason"], run["helm_changed_during_run"]) == ("red", "deploy during the run", True)
+    assert [row["revision"] for row in (*run["helm"]["start"], *run["helm"]["end"])] == [12, 13]
+    assert "e smoke: deploy during the run" in capsys.readouterr().err
+    assert "- Outcome: red (deploy during the run)" in next(tmp_path.glob("*/*/summary.md")).read_text("utf-8")
 
 
 CHECK_ENV_JUNIT = (

@@ -6,6 +6,7 @@ from datetime import UTC
 from datetime import datetime
 from datetime import timedelta
 from datetime import timezone
+from xml.etree import ElementTree as ET  # nosec B405
 
 from podiumd_tests.credentials import Redactor
 from podiumd_tests.results import Counts
@@ -13,6 +14,7 @@ from podiumd_tests.results import Details
 from podiumd_tests.results import Entry
 from podiumd_tests.results import LocalDirSink
 from podiumd_tests.results import RunInfo
+from podiumd_tests.results import annotate_junit
 from podiumd_tests.results import defect_outcomes
 from podiumd_tests.results import issue_key
 from podiumd_tests.results import known_defects
@@ -57,6 +59,23 @@ def test_parse_junit_counts_every_outcome():
     assert [e.message for e in details.xfailed + details.skipped] == ["TICKET-1", "requires: oab"]
     assert details.xfailed[0].sources == ["TA regression/1-x.spec.ts: why"]
     assert details.reports == [("tests.smoke.test_up::test_ok", "| a |\n| 1 |")]
+
+
+def test_annotated_junit_names_reason_scenario_source_and_fix_in_system_out_and_parses_the_same():
+    scenario = '<property name="scenario" value="Given x&#10;Then y"/>'
+    annotated = annotate_junit(JUNIT.replace('<property name="check_env"', f'{scenario}<property name="check_env"'))
+    outs = {case.get("name"): case.findtext("system-out") for case in ET.fromstring(annotated).iter("testcase")}  # noqa: S314
+    assert outs == {
+        "test_ok": None,
+        "test_bad": "scenario:\nGiven x\nThen y\ncheck-env: wiring; fix: fix it",
+        "test_err": None,
+        "test_skip": "skipped: requires: oab",
+        "test_known": "known defect: TICKET-1\nsource: TA regression/1-x.spec.ts: why",
+        "test_fixed": "known defect did not show: TICKET-2",
+    }
+    assert 'message="known defect: TICKET-1"' in annotated
+    assert 'message="known defect: known defect' not in annotate_junit(annotated)
+    assert parse_junit(annotated)[1].xfailed == parse_junit(JUNIT)[1].xfailed
 
 
 def test_known_defects_lists_reports_whose_defect_did_not_show_first():
