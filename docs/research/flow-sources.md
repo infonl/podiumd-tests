@@ -423,7 +423,7 @@ for taken and documents (PZ-7875, ZAC #7363, in 5.10.0; PZ-13375, ZAC #7910, in 
 | Completing a taak opened from the zaak, the dashboard or the takenwerkvoorraad returns there | built (#7363) | `zac/test_zac_navigatie.py::test_completing_a_taak_returns_to_where_it_was_opened` |
 | Completing a taak opened from a direct link or search goes to the dashboard | built (#7363) | `zac/test_zac_navigatie.py::test_completing_a_taak_returns_to_where_it_was_opened` |
 | Completing a taak opened from an e-mail goes to the dashboard | ZAC stays on the completed taak (#7363 and the user manual) | `zac/test_zac_navigatie.py::test_completing_a_taak_opened_from_its_mail_stays_on_the_taak` asserts ZAC's behaviour; the page's dashboard is a wish |
-| Saving a taak (opslaan) returns to where it was opened | built (#7910, 5.13.0) | not built: podiumd-tests' BPMN forms have no save button |
+| Saving a taak (opslaan) returns to where it was opened | built (#7910, 5.13.0) | `zac/test_zac_navigatie.py::test_saving_a_taak_returns_to_where_it_was_opened` (CMMN Aanvullende informatie) |
 | Deleting a document opened from Inbox documenten or Inbox productaanvragen returns to that inbox, not to Ontkoppelde documenten | built (#7363) | Inbox documenten: `zac/test_zac_navigatie.py::test_deleting_a_document_from_the_inbox_returns_to_the_inbox` (list: strict xfail zac-69) |
 | Afhandelen of a zaak returns to where the zaak was opened | not built, no story found | not applicable |
 | A zaakafhandelparameters screen has an Annuleren button and leaves after saving | not built, no story found | not applicable |

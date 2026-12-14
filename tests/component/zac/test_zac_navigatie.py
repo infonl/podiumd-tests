@@ -30,6 +30,7 @@ from podiumd_tests.zac_documents import inbox_document
 from podiumd_tests.zac_screens import admin_login
 from podiumd_tests.zac_signaleringen import add_dashboard_card
 from podiumd_tests.zac_signaleringen import signalering_mail
+from podiumd_tests.zac_taken import AANVULLENDE_INFORMATIE
 from podiumd_tests.zac_taken import open_task
 from podiumd_tests.zac_taken import read_taak
 from podiumd_tests.zac_taken import verdelen_taken
@@ -49,6 +50,8 @@ if TYPE_CHECKING:
 
 # ZAC returns to where a taak or document was opened from this release on (ZAC #7363).
 RETURNS_TO_ORIGIN = (5, 10)
+# ZAC also returns after saving a taak from this release on (ZAC #7910).
+RETURNS_AFTER_SAVING = (5, 13)
 
 pytestmark = [
     pytest.mark.component,
@@ -58,8 +61,9 @@ pytestmark = [
         "PZW 1145372675 20260722 - Uitzoeken user flows in ZAC",
         "After completing a taak or deleting a document the user returns to where they opened it.",
     ),
-    # The test admin's dashboard card MIJN_TAKEN is shared by these tests.
-    pytest.mark.xdist_group("zac-dashboard-cards"),
+    # One worker: ZAC answers 500 to parallel adds of the admin's dashboard card, and fixture zac_taken_zaak's
+    # throwaway zaaktype is shared with this group.
+    pytest.mark.xdist_group("zac-taken-zaaktype"),
 ]
 
 
@@ -73,9 +77,9 @@ def fixture_admin_taak(
     return open_task(zac, urls["zac"], str(bpmn_zaak["uuid"]), HARDCODED)
 
 
-def _from_zaak(page: Page, zac_url: str, zaak: JsonObject, _taak: JsonObject) -> str:
+def _from_zaak(page: Page, zac_url: str, zaak: JsonObject, taak: JsonObject) -> str:
     page.goto(f"{zac_url}/zaken/{zaak['identificatie']}")
-    _open_taak_in(page.get_by_role("row").filter(has_text=HARDCODED))
+    _open_taak_in(page.get_by_role("row").filter(has_text=str(taak["naam"])))
     return f"/zaken/{zaak['identificatie']}"
 
 
@@ -86,17 +90,18 @@ def _from_dashboard(page: Page, zac_url: str, zaak: JsonObject, _taak: JsonObjec
     return "/"
 
 
-def _from_werkvoorraad(page: Page, zac_url: str, zaak: JsonObject, _taak: JsonObject) -> str:
+def _from_werkvoorraad(page: Page, zac_url: str, zaak: JsonObject, taak: JsonObject) -> str:
     page.goto(f"{zac_url}/taken/werkvoorraad")
     page.get_by_role("textbox", name="Hoort bij zaak").fill(str(zaak["identificatie"]))
-    _open_taak_in(page.get_by_role("row").filter(has_text=str(zaak["identificatie"])).filter(has_text=HARDCODED))
+    rows = page.get_by_role("row").filter(has_text=str(zaak["identificatie"]))
+    _open_taak_in(rows.filter(has_text=str(taak["naam"])))
     return "/taken/werkvoorraad"
 
 
-def _from_search(page: Page, _zac_url: str, zaak: JsonObject, _taak: JsonObject) -> str:
+def _from_search(page: Page, _zac_url: str, zaak: JsonObject, taak: JsonObject) -> str:
     page.get_by_role("textbox", name="Zoeken").first.fill(str(zaak["omschrijving"]))
     page.get_by_role("button", name="Zoeken").click()
-    page.get_by_role("link", name=HARDCODED, exact=True).click()
+    page.get_by_role("link", name=str(taak["naam"]), exact=True).click()
     return "/"
 
 
@@ -158,6 +163,45 @@ def test_completing_a_taak_returns_to_where_it_was_opened(  # fixtures
     _wait_afgerond(zac, zac_url, admin_taak)
     if origin in LISTS:
         expect(page.locator(f"a[href='/taken/{admin_taak['id']}']")).to_have_count(0)
+
+
+# Starting Aanvullende informatie mails (zac_taken.MAIL_TASKS).
+@pytest.mark.requires("cluster", "mailpit")
+@pytest.mark.parametrize("origin", ORIGINS)
+@pytest.mark.scenario("""
+    Given an open taak Aanvullende informatie assigned to the test admin
+    And the Aan mij toegewezen taken card on the admin's dashboard
+    When the admin opens the taak from the zaak, the dashboard, the takenwerkvoorraad, the search results or a direct link
+    And answers it with a toelichting and chooses Opslaan
+    Then ZAC shows the zaak, the dashboard or the takenwerkvoorraad they came from
+    And after the search results or a direct link, the dashboard
+    And the taak stays open with the toelichting
+""")
+def test_saving_a_taak_returns_to_where_it_was_opened(  # fixtures
+    page: Page,
+    podiumd_env: Environment,
+    zac: requests.Session,
+    urls: dict[str, str],
+    zac_taken_zaak: Callable[[], JsonObject],
+    start_taak: Callable[..., JsonObject],
+    registry: ResourceRegistry,
+    origin: str,
+) -> None:
+    """TakenService.updateTaakdata leaves the taak as complete() does."""
+    skip_older_than(podiumd_env, "zac", RETURNS_AFTER_SAVING, "no return to where a taak was opened after saving")
+    zac_url, toelichting, zaak = urls["zac"], registry.tagged("toelichting"), zac_taken_zaak()
+    taak = start_taak(zaak)
+    add_dashboard_card(zac, zac_url, registry, "MIJN_TAKEN")
+    admin_login(page, podiumd_env)
+    landing = ORIGINS[origin](page, zac_url, zaak, taak)
+    expect(page.get_by_role("heading", name=AANVULLENDE_INFORMATIE, level=1)).to_be_visible()
+    page.get_by_role("radio", name="Niet geleverd").check()
+    page.get_by_role("textbox", name="Toelichting").fill(toelichting)
+    page.get_by_role("button", name="Opslaan", exact=True).click()
+    expect(page).to_have_url(re.compile(f"{re.escape(landing)}$"))
+    saved = read_taak(zac, zac_url, str(taak["id"]))
+    assert saved.get("status") != AFGEROND, saved
+    assert toelichting in str(saved.get("taakdata")), saved
 
 
 def _wait_afgerond(zac: requests.Session, zac_url: str, taak: JsonObject) -> None:
