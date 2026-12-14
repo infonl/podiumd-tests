@@ -200,6 +200,11 @@ class ZacBpmnProcess:
             zaaktype = uuid_of(published_zaaktype(_openzaak(ctx), BPMN_ZAAKTYPE, "openzaak-zaaktype-bpmn")["url"])
         except LookupError:
             return False
+        # PABC first: where only these mappings give the admin its ZAC rights, ZAC refuses the admin without them.
+        pabc, pabc_url = self._pabc(ctx)
+        functional = _are_all_mapped(pabc, pabc_url, ZAC_FUNCTIONAL_ROLES, overall=False)
+        if not (functional and _are_all_mapped(pabc, pabc_url, ZAC_OVERALL_ROLES, overall=True)):
+            return False
         http, zac = self._zac(ctx)
         definitions = entries(expect_status(http.get(zac + DEFINITIONS), HTTPStatus.OK).json())
         keys = {definition.get("key") for definition in definitions}
@@ -207,11 +212,7 @@ class ZacBpmnProcess:
         if PROCESS_KEY not in keys or link is None or link.get("zaakNietOntvankelijkResultaattype"):
             return False
         deployed = deployed_files(http, zac, PROCESS_KEY)
-        if deployed is not None and deployed != process_files():
-            return False
-        pabc, pabc_url = self._pabc(ctx)
-        functional = _are_all_mapped(pabc, pabc_url, ZAC_FUNCTIONAL_ROLES, overall=False)
-        return functional and _are_all_mapped(pabc, pabc_url, ZAC_OVERALL_ROLES, overall=True)
+        return deployed is None or deployed == process_files()
 
     def apply(self, ctx: Context, /) -> dict[str, str]:
         """Map the functional roles in PABC, deploy the process and its forms, and link it to the zaaktype.

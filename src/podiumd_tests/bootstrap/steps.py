@@ -329,7 +329,8 @@ OAB_ROLES = {
 # the Django apps' SSO.
 ADMIN = KeycloakUser(
     "admin",
-    # beheerders: podiumd's pabc-dataset.json maps it to every ZAC role in all domains (ExternalsPodiumD).
+    # beheerders: podiumd's pabc-dataset.json maps it to every ZAC role in all domains (ExternalsPodiumD). Where
+    # PABC holds no such mapping, the own beheerder role lets the admin in to ZAC's process and zaaktype settings.
     realm_roles=(
         "Registreerders",
         "Behandelaar",
@@ -337,6 +338,7 @@ ADMIN = KeycloakUser(
         "Functioneel-beheerder",
         "beheerders",
         names.ZAC_FUNCTIONAL_ROLE,
+        f"{names.ZAC_FUNCTIONAL_ROLE}-beheerder",
     ),
     # zaakbrug_admin: Frank!Framework's IbisTester on ZaakBrug's console (oauthRoleMapping).
     client_roles=(
