@@ -22,6 +22,8 @@ if TYPE_CHECKING:
     from podiumd_tests.seed.registry import ResourceRegistry
 
 SETTINGS = "/rest/signaleringen/instellingen"
+# ZAC's path is spelled this way.
+DASHBOARD_CARDS = "/rest/gebruikersvoorkeuren/dasboardcard"
 
 
 def signalering_settings(http: requests.Session, zac_url: str) -> list[JsonObject]:
@@ -104,3 +106,15 @@ def signalering_mail(
     """Wait for a mail to the user's Keycloak address holding the text (a zaaknummer, a taak link); the full message."""
     query = f"to:{quoted(user_email(username))} {quoted(text)}"
     return full_message(mailpit, received_mails(mailpit, registry, query, timeout=timeout)[0])
+
+
+def add_dashboard_card(http: requests.Session, zac_url: str, registry: ResourceRegistry, card_id: str) -> None:
+    """Put the card (DashboardCardId, e.g. MIJN_TAKEN) on the user's dashboard; cleanup removes it."""
+    body = {"cardId": card_id, "column": 0, "row": 0}
+    cards = entries(expect_status(http.put(zac_url + DASHBOARD_CARDS, json=body), HTTPStatus.OK).json())
+    added = next(card for card in cards if card.get("cardId") == card_id)
+    registry.add(f"ZAC dashboard card {card_id}", lambda: _remove_card(http, zac_url, added))
+
+
+def _remove_card(http: requests.Session, zac_url: str, card: JsonObject) -> None:
+    expect_status(http.delete(zac_url + DASHBOARD_CARDS, json=card), HTTPStatus.OK)
