@@ -389,3 +389,52 @@ None contradicts what a test asserts as a pass; each is an outdated page or a fe
 - Taken: opmerkingen relate to the klantcontact; ITA 3.3.4's logboek relates to the internetaak.
 - Productaanvraag flow: an "Open Zaak-consumer" picks the zaaktype; ZAC does.
 - Foutafhandeling: ZAC logs the object UUID, not the formulierkenmerk, with a failed productaanvraag.
+
+## Open Inwoner Mijn taken: sources that disagree with the decision
+
+The integration team decided on 2026-12-10 that a done externe taak stays in Mijn taken and that the inwoner does
+not see its verloopdatum. Open Inwoner 2.5.1 does both, and
+`integration/test_portaal_taken.py::test_mijn_taken_shows_the_inwoners_externe_taak` asserts both. Two sources
+describe something else:
+
+| Source | Statement | Disagrees on |
+| --- | --- | --- |
+| PvD Werkgroep: refinement externe Taak, <https://platformvoordienstverlening.notion.site/1a178b5f40108010b86bfa36059eaf67> (read 2026-12-10), "Taak uitvoeren via portaal" | "De ontvanger logt in op het portaal (dat de Taken-API bevraagt), ziet de openstaande taak en voert de taak uit" | Only open taken are shown |
+| VNG-Realisatie/mijn-services-documentatie `0df800e5`, `docs/mijn-services/aansluitprofielen/openvtb-taken-api/v0.1/arazzo.yaml` (workflow `openvtbTakenApi.zoekContextTaken`) | Maps `einddatumHandelingsTermijn` to the Mijn Taken field `taak.deadline`, and `uitgevoerd` and `verwerkt` to status `afgerond` | The portal shows a deadline; agrees that done taken are listed, as afgerond |
+
+The PvD data model lists both `verloopdatum` and `deadline_verlengbaar` on the externe taak without saying which the
+portal shows. The VNG profile is a draft (`x-mijnservices-status: ontwerp`) for Open VTB taken, which no PodiumD
+portal reads yet. The PvD text describes the flow, not a requirement on the list.
+
+## ZAC: where ZAC goes after completing a taak or deleting a document
+
+Researched 2026-12-14, read-only, through the Confluence and Jira REST APIs; checked against ZAC `v5.13.0`
+(podiumd 4.11.0).
+
+| Page | Space, id | Version, last modified |
+| --- | --- | --- |
+| 20260722 - Uitzoeken user flows in ZAC (spike PZ-10711) | PZW 1145372675 | v3, 2026-07-22 |
+
+The spike lists where a user expects to land after finishing something, by where the item was opened. ZAC built it
+for taken and documents (PZ-7875, ZAC #7363, in 5.10.0; PZ-13375, ZAC #7910, in 5.13.0), not for zaken:
+
+| Statement | ZAC 5.13.0 | podiumd-tests |
+| --- | --- | --- |
+| Completing a taak opened from the zaak, the dashboard or the takenwerkvoorraad returns there | built (#7363) | gap |
+| Completing a taak opened from a direct link or search goes to the dashboard | built (#7363) | gap |
+| Completing a taak opened from an e-mail goes to the dashboard | ZAC stays on the completed taak (#7363 and the user manual) | gap |
+| Saving a taak (opslaan) returns to where it was opened | built (#7910, 5.13.0) | gap |
+| Deleting a document opened from Inbox documenten or Inbox productaanvragen returns to that inbox, not to Ontkoppelde documenten | built (#7363) | gap |
+| Afhandelen of a zaak returns to where the zaak was opened | not built, no story found | not applicable |
+| A zaakafhandelparameters screen has an Annuleren button and leaves after saving | not built, no story found | not applicable |
+
+ZAC's own tests do not cover this: no feature in `src/e2e/features` and no frontend spec calls `findOrigin`.
+
+### Gaps worth porting
+
+1. One browser test per origin of a taak (zaak, dashboard, takenwerkvoorraad, search, direct link): complete it and
+   assert the page ZAC shows, and that the takenwerkvoorraad no longer lists the taak (PZ-13506: lists refreshed after
+   navigating back). Saving with the same origins needs a ZAC 5.13 gate.
+2. Deleting a document from Inbox documenten returns to Inbox documenten: a new browser test; no test deletes a
+   document through ZAC's screens yet.
+3. The e-mail origin follows ZAC (stays on the taak); the page's "dashboard" is a wish, not a decision.
