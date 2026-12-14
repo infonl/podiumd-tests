@@ -83,6 +83,9 @@ RUN_ID = re.compile(r"(\d{10})([0-9a-f]{4})")
 TAG_PREFIX = "ptest-"
 # Outcome of a run: passed, passed with findings or known defects, failed.
 GREEN, ORANGE, RED = "green", "orange", "red"
+# junit: the type of a skipped element of a known defect that showed, and the start of its message (annotate_junit).
+XFAIL = "pytest.xfail"
+KNOWN_DEFECT = "known defect: "
 # Any run tag in a text; legacy run ids were six hex characters. ptest-bootstrap-* is no run tag.
 RUN_TAG = re.compile(rf"\b{TAG_PREFIX}(\d{{10}}[0-9a-f]{{4}}|[0-9a-f]{{6}})(?![0-9a-z])")
 
@@ -229,6 +232,51 @@ def _first_line(text: str | None) -> str:
     return (text or "").partition("\n")[0][:300]
 
 
+def annotate_junit(xml_text: str) -> str:
+    """Return the junit.xml as a test viewer needs it, which shows no properties and one kind of skip.
+
+    The message of a known defect starts with KNOWN_DEFECT. Each testcase's system-out names why it did not run
+    or what its known defect is, then its scenario, sources and check-env fix.
+    """
+    root = ET.fromstring(xml_text)  # nosec B314  # noqa: S314
+    for case in root.iter("testcase"):
+        skipped = case.find("skipped")
+        if skipped is not None and skipped.get("type") == XFAIL and not _is_known_defect(skipped):
+            skipped.set("message", f"{KNOWN_DEFECT}{skipped.get('message') or ''}")
+        lines = _viewer_lines(case, skipped)
+        if lines:
+            ET.SubElement(case, "system-out").text = "\n".join(lines)
+    return ET.tostring(root, encoding="unicode", xml_declaration=True)
+
+
+def _is_known_defect(skipped: ET.Element) -> bool:
+    return (skipped.get("message") or "").startswith(KNOWN_DEFECT)
+
+
+def _properties(case: ET.Element) -> list[tuple[str | None, str]]:
+    """Return (name, value) of each junit property of the testcase."""
+    elements = case.iter("property")
+    return [(prop.get("name"), prop.get("value") or "") for prop in elements]
+
+
+def _viewer_lines(case: ET.Element, skipped: ET.Element | None) -> list[str]:
+    """Return the lines of a testcase's system-out: the reason first."""
+    properties = _properties(case)
+    single = dict(properties)
+    lines: list[str] = []
+    if skipped is not None:
+        reason = skipped.get("message") or ""
+        lines.append(reason if _is_known_defect(skipped) else f"skipped: {reason}")
+    if "xpass" in single:
+        lines.append(f"known defect did not show: {single['xpass']}")
+    if single.get("scenario"):
+        lines += ["scenario:", single["scenario"]]
+    lines += [f"source: {value}" for name, value in properties if name == "source"]
+    if single.get("check_env"):
+        lines.append(f"check-env: {single['check_env']}; fix: {single.get('fix') or ''}")
+    return lines
+
+
 def parse_junit(xml_text: str) -> tuple[Counts, Details]:
     """Return the counts and the tests per outcome from a pytest junit.xml.
 
@@ -246,8 +294,7 @@ def _count(case: ET.Element, counts: Counts, details: Details) -> None:
     """Count one junit testcase and list it under its outcome."""
     counts.total += 1
     test_id = f"{case.get('classname', '')}::{case.get('name', '')}".strip(":")
-    elements = case.iter("property")
-    properties = [(prop.get("name"), prop.get("value") or "") for prop in elements]
+    properties = _properties(case)
     found = [value for name, value in properties if name == "source"]
     details.reports += [(test_id, value) for name, value in properties if name == "report"]
     single = dict(properties)
@@ -266,8 +313,8 @@ def _count(case: ET.Element, counts: Counts, details: Details) -> None:
         return
     skipped = case.find("skipped")
     if skipped is not None:
-        reason = _first_line(skipped.get("message"))
-        if skipped.get("type") == "pytest.xfail":
+        reason = _first_line(skipped.get("message")).removeprefix(KNOWN_DEFECT)
+        if skipped.get("type") == XFAIL:
             counts.xfailed += 1
             details.xfailed.append(Entry(test_id, reason, found, group=group, fix=fix))
         else:

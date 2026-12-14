@@ -43,6 +43,10 @@ Each run has one outcome, in `run.json` and `summary.md`: green (passed), orange
 check-env findings that do not block) or red (failed; an unreachable component; a check-env finding that blocks: a
 failed doctor check, workloads not ready, unhealthy pods, failed Jobs).
 
+`junit.xml` is written for a test viewer that shows no properties: the message of a known defect starts with
+"known defect: ", and each testcase's `system-out` gives the skip reason or known defect, then the scenario, the
+sources and the check-env fix.
+
 ## Which command answers what
 
 | Command | Question | Writes |

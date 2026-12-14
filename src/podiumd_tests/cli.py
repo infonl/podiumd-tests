@@ -638,6 +638,7 @@ def _pytest_run(
         if written.exists():
             written.write_text(env.redactor.redact(written.read_text(encoding="utf-8")), encoding="utf-8")
     if junit.exists():
+        junit.write_text(results.annotate_junit(junit.read_text(encoding="utf-8")), encoding="utf-8")
         counts, details = results.parse_junit(junit.read_text(encoding="utf-8"))
         info.counts = counts
     after = _cluster_state(env)
