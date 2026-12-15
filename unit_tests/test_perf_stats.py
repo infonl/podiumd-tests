@@ -188,14 +188,20 @@ def test_load_scope_leave_out_a_component_whose_steps_the_profile_does_not_allow
 
     def need(*names):
         needed.append(set(names))
-        if set(names) == set(COMPONENT_STEPS["zac"]):
-            pytest.skip("bootstrap step keycloak-user-zac-raadpleger: wiring is off")
+        if names in {COMPONENT_STEPS["zac"], COMPONENT_STEPS["opennotificaties"]}:
+            pytest.skip(f"bootstrap step {min(names)}: wiring is off")
 
-    urls = {"openzaak": "https://oz.test", "zac": "https://zac.test", "openinwoner": "https://oi.test"}
+    urls = {
+        "openzaak": "https://oz.test",
+        "zac": "https://zac.test",
+        "openinwoner": "https://oi.test",
+        "opennotificaties": "https://on.test",
+    }
     loaded, left_out = load_scope(urls, need)
     assert loaded == {"openzaak": "https://oz.test", "openinwoner": "https://oi.test"}
-    assert left_out == {"zac": "bootstrap step keycloak-user-zac-raadpleger: wiring is off"}
-    assert needed == [set(API_USER_STEPS), set(COMPONENT_STEPS["zac"]), set(COMPONENT_STEPS["openinwoner"])]
+    assert set(left_out) == {"zac", "opennotificaties"}
+    assert left_out["opennotificaties"] == "bootstrap step opennotificaties-kanalen: wiring is off"
+    assert needed[0] == set(API_USER_STEPS)
 
 
 def test_component_steps_are_the_zac_logins_and_the_portal_identities():

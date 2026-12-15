@@ -119,6 +119,8 @@ API_USER_STEPS = ("openzaak-client", "openklant-token", "objecten-token", "openz
 COMPONENT_STEPS = {
     "zac": ("openzaak-client-productaanvraag", *(user.name for user in LOGIN_USERS)),
     "openinwoner": (*(user.name for user in DIGID_IDENTITIES), *MIJN_ZAKEN_WIRING),
+    # The perf kanaal.
+    "opennotificaties": ("opennotificaties-kanalen",),
 }
 
 
