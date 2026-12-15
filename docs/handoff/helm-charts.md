@@ -99,49 +99,6 @@ the Redis restart) no longer lists these four workers.
 
 Tell podiumd-tests the PR; it runs the test on minikube.
 
-## Chart-rendered gateway routes with an admin allowlist (integration team, 2026-12-02)
-
-Every environment now runs NGINX Gateway Fabric (Gateway API) at the edge: the SSC estates, podiumd-infra (QA) (`edge: ngf`;
-Traefik is being phased out) and minikube. Each environment writes its own HTTPRoutes and its own IP allowlist for the
-admin paths (an NGF `SnippetsFilter` with `allow`/`deny`, ExtensionRef'd from an `/admin` rule). A list kept by hand per
-environment misses components; the chart is the only place that knows every component and its admin path.
-
-Proposal (opt-in, for example `gateway.routes.enabled`):
-
-1. The chart renders one HTTPRoute per enabled component: `parentRefs` from values (the environment's Gateway, e.g.
-   `public-gateway` in `ingress-basic`), hostnames from the values the chart already has, backend the component's
-   service (its nginx where it has one), and the `X-Forwarded-*` request headers the environments set today.
-2. Each component's admin path gets its own rule with the allowlist filter; the rest of the host gets none.
-3. The chart renders the `SnippetsFilter` from `gateway.adminAllowlist` (CIDRs; empty means `deny all`), in the routes'
-   namespace (NGF resolves an ExtensionRef in the route's own namespace).
-4. Optional, also from values: a geoblock `SnippetsPolicy` on the Gateway, with exceptions for ACME HTTP-01 and internal
-   ranges, as the SSC estates do.
-5. podiumd-tests checks the result per environment: `test_public_surface.py` reads the HTTPRoutes and fails when a rule
-   that serves an admin path lacks the filter (profile setting `admin_allowlist_filter`).
-
-Admin paths (to confirm per component):
-
-| Component | Admin path |
-| --- | --- |
-| Open Zaak, Open Notificaties, Objecten, Objecttypen, Open Klant, Open Formulieren, Open Inwoner, Open Archiefbeheer, Open Beheer, Referentielijsten, OMC, PABC | `/admin` (Django admin; PABC and OMC: check) |
-| Keycloak | `/admin` on the public host; the whole keycloak-admin host |
-| Grafana | the whole host |
-| ZAC | none (its beheer is in the app behind Keycloak roles) |
-
-Open points:
-
-- Route namespace: the chart's release namespace with the Gateway's `allowedRoutes` opened for it, or render into the
-  edge namespace (needs RBAC there).
-- NGF snippets must be enabled (`nginxGateway.snippetsFilters.enable` or the NGF version's equivalent); minikube may not have it.
-- Source address (integration team, 2026-12-02): today the path is client -> Application Gateway/WAF -> NGF -> component, so NGF
-  sees the Application Gateway's address. The allowlist needs the client address it forwards (`X-Forwarded-For`), trusted
-  only from the Application Gateway subnet (`real_ip_header` with `set_real_ip_from` limited to that subnet). The future
-  path, not 4.11, puts Frank!Gateway between WAF and NGF: then trust only Frank!Gateway, or move the allowlist there.
-- Migration for environments that keep their own routes today: two routes for one hostname conflict; the upgrade guide
-  needs a step that removes the environment's routes when `gateway.routes.enabled` is turned on.
-
-Tell podiumd-tests the PR; it checks the routes on minikube and podiumd-infra (QA) once they deploy it.
-
 ## BRP mock: mask the API key in its request log (integration team, 2026-12-07)
 
 podiumd-tests checks the BRP protocollering headers KISS and ZAC send by reading the BRP mock's log. The mock
