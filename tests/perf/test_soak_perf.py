@@ -16,7 +16,7 @@ from podiumd_tests.perf.availability_report import problems
 from podiumd_tests.perf.availability_report import report
 from podiumd_tests.perf.runs import ENDPOINTS
 from podiumd_tests.perf.runs import SOAK_MIX
-from podiumd_tests.perf.runs import api_user_steps
+from podiumd_tests.perf.runs import load_scope
 from podiumd_tests.perf.runs import locust_command
 from podiumd_tests.perf.runs import mix_arguments
 from podiumd_tests.perf.stats import HISTORY
@@ -62,7 +62,7 @@ def test_soak_memory_levels_off(
     soak = request.config.getoption("--perf-soak")
     if not soak:
         pytest.skip("no soak: pass --perf-soak, e.g. --perf-soak 60m")
-    need_bootstrap(*api_user_steps(podiumd_env))
+    urls = load_scope(urls, need_bootstrap)[0]
     seconds = int(parse_duration(str(soak)).total_seconds())
     users = str(request.config.getoption("--perf-users"))
     prefix = perf_dir / PREFIX

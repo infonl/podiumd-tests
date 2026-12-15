@@ -16,7 +16,7 @@ from podiumd_tests.perf.availability_report import problems
 from podiumd_tests.perf.availability_report import report
 from podiumd_tests.perf.runs import ENDPOINTS
 from podiumd_tests.perf.runs import RAMP_MIX
-from podiumd_tests.perf.runs import api_user_steps
+from podiumd_tests.perf.runs import load_scope
 from podiumd_tests.perf.runs import locust_command
 from podiumd_tests.perf.runs import mix_arguments
 from podiumd_tests.perf.runs import ramp_steps
@@ -65,7 +65,7 @@ def test_ramp_finds_the_knee(
     ramp = request.config.getoption("--perf-ramp")
     if not ramp:
         pytest.skip("no ramp: pass --perf-ramp, e.g. --perf-ramp 2,4,8,16")
-    need_bootstrap(*api_user_steps(podiumd_env))
+    urls = load_scope(urls, need_bootstrap)[0]
     steps = ramp_steps(str(ramp))
     step_s = parse_duration(str(request.config.getoption("--perf-duration"))).total_seconds()
     prefix = perf_dir / PREFIX

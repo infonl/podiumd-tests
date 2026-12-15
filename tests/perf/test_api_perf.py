@@ -25,7 +25,8 @@ from podiumd_tests.perf.availability_report import report
 from podiumd_tests.perf.runs import ENDPOINTS
 from podiumd_tests.perf.runs import KEYCLOAK_PER_VCPU
 from podiumd_tests.perf.runs import PORTAL_CALLS
-from podiumd_tests.perf.runs import api_user_steps
+from podiumd_tests.perf.runs import Loadable
+from podiumd_tests.perf.runs import load_scope
 from podiumd_tests.perf.runs import locust_command
 from podiumd_tests.perf.runs import mix_arguments
 from podiumd_tests.perf.stats import HISTORY
@@ -54,22 +55,27 @@ pytestmark = pytest.mark.perf
 LOCUSTFILE = REPO_ROOT / "src" / "podiumd_tests" / "perf" / "locustfile.py"
 
 
+@pytest.fixture(scope="module", name="loadable")
+def fixture_loadable(urls: dict[str, str], need_bootstrap: Callable[..., None]) -> Loadable:
+    """The urls the load calls, and the components left out with their skip reason (load_scope)."""
+    return load_scope(urls, need_bootstrap)
+
+
 @pytest.fixture(scope="module", name="load")
 def fixture_load(
     request: pytest.FixtureRequest,
     podiumd_env: Environment,
-    urls: dict[str, str],
-    need_bootstrap: Callable[..., None],
+    loadable: Loadable,
     perf_dir: Path,
     run_tag: str,
 ) -> tuple[dict[str, EndpointStats], Watch]:
     """The stats of one Locust run against the environment, and the availability of the components it loads."""
-    need_bootstrap(*api_user_steps(podiumd_env))
+    urls = loadable[0]
     directory = perf_dir
     users = str(request.config.getoption("--perf-users"))
     duration = str(request.config.getoption("--perf-duration"))
     # Runs compare only with runs of the same load, calls and volume data (seed-volume).
-    calls = sorted(e for e, c in ENDPOINTS.items() if c in podiumd_env.profile.urls)
+    calls = sorted(e for e, c in ENDPOINTS.items() if c in urls)
     settings = {"users": users, "duration": duration, "calls": calls, "volume": counts(podiumd_env)}
     (directory / SETTINGS).write_text(f"{json.dumps(settings, sort_keys=True)}\n", encoding="utf-8")
     command = locust_command(LOCUSTFILE, users, duration, directory / "locust", podiumd_env.profile.name, urls=urls)
@@ -148,9 +154,15 @@ def endpoint_params() -> list[ParameterSet]:
     And so does its ratio of failed requests
 """)
 def test_endpoint_meets_its_threshold(
-    load: tuple[dict[str, EndpointStats], Watch], report_property: Callable[[str, object], None], endpoint: str
+    loadable: Loadable,
+    load: tuple[dict[str, EndpointStats], Watch],
+    report_property: Callable[[str, object], None],
+    endpoint: str,
 ) -> None:
     """The endpoint's p95 and failure ratio stay within perf.yaml; Keycloak's against its sizing guide in the report."""
+    left_out = loadable[1].get(ENDPOINTS[endpoint])
+    if left_out:
+        pytest.skip(left_out)
     stats, watch = load
     assert endpoint in stats, f"Locust made no {endpoint} requests"
     if endpoint in KEYCLOAK_PER_VCPU:
