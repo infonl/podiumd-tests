@@ -98,32 +98,43 @@ def test_admitted_addresses_skip_an_unreadable_cluster(profile_factory, fake_run
     assert vpn_routes.admitted_addresses([edge], fake_runner) == []
 
 
-def test_route_commands_skip_addresses_already_through_the_device(fake_runner):
+TARGETS = {"10.0.0.9": "kees00 zac.kees.test", "20.0.0.2": "ontw-x api.x.azmk8s.io"}
+
+
+def _plan(monkeypatch, fake_runner, device, tool=vpn_routes.LINUX):
+    monkeypatch.setattr(vpn_routes, "route_targets", lambda *_: (TARGETS, []))
+    return vpn_routes.plan_routes([], device, fake_runner, tool)
+
+
+def test_route_commands_skip_addresses_already_through_the_device(monkeypatch, fake_runner):
     fake_runner.answers["route get 10.0.0.9"] = (0, "10.0.0.9 dev tun0 src 10.101.33.3 uid 1004\n")
     fake_runner.answers["route get 20.0.0.2"] = (0, "20.0.0.2 via 192.168.1.1 dev eth0 src 192.168.1.5\n")
-    targets = {"10.0.0.9": "kees00 zac.kees.test", "20.0.0.2": "ontw-x api.x.azmk8s.io"}
-    assert vpn_routes.route_commands(targets, "tun0", fake_runner) == [
-        "ip route replace 20.0.0.2/32 dev tun0  # ontw-x api.x.azmk8s.io"
-    ]
+    plan = _plan(monkeypatch, fake_runner, "tun0")
+    assert plan.missing == {"20.0.0.2": "ontw-x api.x.azmk8s.io"}
+    assert plan.commands == ["ip route replace 20.0.0.2/32 dev tun0  # ontw-x api.x.azmk8s.io"]
+
+
+def test_a_plan_without_vpn_only_addresses_needs_no_vpn(monkeypatch, fake_runner):
+    monkeypatch.setattr(vpn_routes, "route_targets", lambda *_: ({}, []))
+    assert vpn_routes.plan_routes([], runner=fake_runner).commands == []
+    assert not fake_runner.calls
 
 
 def test_env_routes_prints_the_commands(monkeypatch, capsys):
-    monkeypatch.setattr(vpn_routes, "route_targets", lambda _profiles: ({"20.0.0.2": "ontw-x api"}, ["e: gone"]))
-    monkeypatch.setattr(
-        vpn_routes, "route_commands", lambda _targets, device, **_: [f"ip route replace 20.0.0.2/32 dev {device}"]
-    )
+    plan = vpn_routes.RoutePlan("tun7", {"20.0.0.2": "ontw-x api"}, {"20.0.0.2": "ontw-x api"}, ["e: gone"])
+    monkeypatch.setattr(vpn_routes, "plan_routes", lambda _profiles, _device: plan)
     assert cli.main(["env", "routes", "--env", "minikube", "--device", "tun7"]) == cli.EXIT_OK
     out, err = capsys.readouterr()
-    assert out == "ip route replace 20.0.0.2/32 dev tun7\n"
+    assert out == "ip route replace 20.0.0.2/32 dev tun7  # ontw-x api\n"
     assert "1 to route, 0 already through tun7" in err
     assert "skipped e: gone" in err
 
 
 def test_env_routes_stops_without_a_vpn(monkeypatch, capsys):
-    def no_tun(**_):
+    def no_tun(*_):
         raise ProcessError(["ip"], "found none")
 
-    monkeypatch.setattr(vpn_routes, "tun_device", no_tun)
+    monkeypatch.setattr(vpn_routes, "plan_routes", no_tun)
     assert cli.main(["env", "routes", "--env", "minikube"]) == cli.EXIT_CONFIG
     assert "found none" in capsys.readouterr().err
 
@@ -147,11 +158,10 @@ def test_macos_device_is_the_utun_with_an_ipv4_address(fake_runner):
     assert vpn_routes.tun_device(fake_runner, vpn_routes.MACOS) == "utun4"
 
 
-def test_macos_route_commands_skip_addresses_already_through_the_device(fake_runner):
+def test_macos_route_commands_skip_addresses_already_through_the_device(monkeypatch, fake_runner):
     fake_runner.answers["get 10.0.0.9"] = (0, "   route to: 10.0.0.9\n  interface: utun4\n")
     fake_runner.answers["get 20.0.0.2"] = (0, "   route to: default\n  interface: en0\n")
-    targets = {"10.0.0.9": "kees00 zac.kees.test", "20.0.0.2": "ontw-x api.x.azmk8s.io"}
-    assert vpn_routes.route_commands(targets, "utun4", fake_runner, vpn_routes.MACOS) == [
+    assert _plan(monkeypatch, fake_runner, "utun4", vpn_routes.MACOS).commands == [
         (
             "route -n add -host 20.0.0.2 -interface utun4 || route -n change -host 20.0.0.2 -interface utun4"
             "  # ontw-x api.x.azmk8s.io"

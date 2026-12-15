@@ -208,12 +208,40 @@ def is_routed(runner: Runner, address: str, device: str, tool: RouteTool = LINUX
     return route_device(runner, address, tool) == device
 
 
-def route_commands(
-    targets: dict[str, str], device: str, runner: Runner = run_process, tool: RouteTool = LINUX
-) -> list[str]:
-    """Route command per address that does not go through the device yet, with its host as comment."""
-    return [
-        f"{tool.add.format(address=address, device=device)}  # {label}"
-        for address, label in targets.items()
-        if not is_routed(runner, address, device, tool)
-    ]
+@dataclass(frozen=True)
+class RoutePlan:
+    """The VPN device, the VPN-only addresses with their hosts, those not through the device yet, and what failed."""
+
+    device: str
+    targets: dict[str, str]
+    missing: dict[str, str]
+    problems: list[str]
+    tool: RouteTool = LINUX
+
+    @property
+    def commands(self) -> list[str]:
+        """Route command per missing address, with its host as comment."""
+        return [
+            f"{self.tool.add.format(address=address, device=self.device)}  # {label}"
+            for address, label in self.missing.items()
+        ]
+
+
+def plan_routes(
+    profiles: list[Profile],
+    device: str = "",
+    runner: Runner = run_process,
+    tool: RouteTool | None = None,
+    resolve: Resolver = ipv4_addresses,
+) -> RoutePlan:
+    """Return the route plan of the profiles; without VPN-only addresses it needs no VPN device.
+
+    Raises ProcessError when the VPN device cannot be determined.
+    """
+    tool = tool or route_tool()
+    targets, problems = route_targets(profiles, runner, resolve)
+    if not targets:
+        return RoutePlan(device, targets, {}, problems, tool)
+    device = device or tun_device(runner, tool, admitted_addresses(profiles, runner))
+    missing = {address: label for address, label in targets.items() if not is_routed(runner, address, device, tool)}
+    return RoutePlan(device, targets, missing, problems, tool)

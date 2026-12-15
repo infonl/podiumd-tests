@@ -24,6 +24,7 @@ from typing import Literal
 
 import requests
 
+from podiumd_tests import vpn_routes
 from podiumd_tests.auth.keycloak import TokenError
 from podiumd_tests.bootstrap import record
 from podiumd_tests.bootstrap import runner
@@ -71,6 +72,7 @@ HTTP_TIMEOUT = (5, 10)  # connect, read
 DOWN_HINT = "environment down or DNS removed? (scheduled shutdown)"
 URL_CHECK = "url "
 LOCK = "lock"
+VPN = "vpn routes"
 BOOTSTRAP = "bootstrap"
 # Nearly every test logs in through Keycloak.
 NEEDED_BY_EVERY_RUN = "keycloak"
@@ -125,6 +127,22 @@ def _cluster(env: Environment) -> list[Check]:
         )
     )
     checks.extend(check for namespace in env.namespaces for check in _namespace(env, namespace))
+    return checks
+
+
+def vpn_check(env: Environment) -> list[Check]:
+    """Whether the addresses the environment admits only from the VPN go through it; no check where there are none."""
+    hint = f"run `podiumd-tests env routes --env {env.profile.name} | sudo sh`"
+    try:
+        plan = vpn_routes.plan_routes([env.profile], runner=env.kube.runner)
+    except ProcessError as exc:
+        return [Check(VPN, "fail", str(exc), "connect the VPN")]
+    checks = [Check(VPN, "warn", problem) for problem in plan.problems]
+    if plan.missing:
+        detail = f"not through {plan.device}: {', '.join(sorted(set(plan.missing.values())))}"
+        return [*checks, Check(VPN, "fail", detail, hint)]
+    if plan.targets:
+        checks.append(Check(VPN, "ok", f"{len(plan.targets)} address(es) through {plan.device}"))
     return checks
 
 
@@ -401,6 +419,7 @@ def run_checks(
     checks.append(_kubectl(which))
     if any(check.status == "fail" and check.name == "tool kubectl" for check in checks):
         return [*checks, Check("cluster", "skip", "kubectl missing")]
+    checks += vpn_check(env)
     cluster = _cluster(env)
     checks += cluster
     cluster_ok = all(check.status == "ok" for check in cluster if check.name in {"kube context", "kube API"})

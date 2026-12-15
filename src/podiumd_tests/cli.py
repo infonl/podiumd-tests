@@ -157,18 +157,16 @@ def cmd_env_routes(args: argparse.Namespace) -> int:
     """Print the route commands that send the profiles' VPN-only addresses through the VPN."""
     envs_dir = Path(args.envs_dir)
     profiles = [config.load_profile(name, envs_dir) for name in args.env or config.list_profiles(envs_dir)]
-    tool = vpn_routes.route_tool()
     try:
-        device = args.device or vpn_routes.tun_device(tool=tool, admitted=vpn_routes.admitted_addresses(profiles))
+        plan = vpn_routes.plan_routes(profiles, args.device)
     except ProcessError as exc:
         print(exc, file=sys.stderr)
         return EXIT_CONFIG
-    targets, problems = vpn_routes.route_targets(profiles)
-    commands = vpn_routes.route_commands(targets, device, tool=tool)
-    print("\n".join(commands) or f"# every address already goes through {device}")
-    already = len(targets) - len(commands)
-    print(f"{len(commands)} to route, {already} already through {device}", file=sys.stderr)
-    print("".join(f"skipped {problem}\n" for problem in problems), end="", file=sys.stderr)
+    device = plan.device or "the VPN"
+    print("\n".join(plan.commands) or f"# every address already goes through {device}")
+    already = len(plan.targets) - len(plan.commands)
+    print(f"{len(plan.commands)} to route, {already} already through {device}", file=sys.stderr)
+    print("".join(f"skipped {problem}\n" for problem in plan.problems), end="", file=sys.stderr)
     return EXIT_OK
 
 

@@ -9,6 +9,7 @@ import pytest
 import requests
 
 from podiumd_tests import doctor
+from podiumd_tests import vpn_routes
 from podiumd_tests.auth.keycloak import TokenError
 from podiumd_tests.bootstrap import record
 from podiumd_tests.bootstrap import runner
@@ -16,6 +17,7 @@ from podiumd_tests.bootstrap.runner import Outcome
 from podiumd_tests.bootstrap.steps import ADMIN
 from podiumd_tests.credentials import env_var_name
 from podiumd_tests.kube import KubeError
+from podiumd_tests.process import ProcessError
 from podiumd_tests.zac import NO_ROLE
 
 
@@ -465,3 +467,31 @@ def test_a_writing_tier_needs_a_free_lock_and_a_bootstrapped_environment(
     assert statuses(found) == expected
     bootstrap = found[-1]
     assert (bootstrap.status == "fail") == (bootstrap.hint == "run `podiumd-tests bootstrap --env test-env`")
+
+
+def _vpn_plan(monkeypatch, plan):
+    monkeypatch.setattr(vpn_routes, "plan_routes", lambda *_args, **_kwargs: plan)
+
+
+def test_vpn_routes_fail_when_an_address_bypasses_the_vpn(monkeypatch, env_factory):
+    targets = {"10.0.0.9": "kees00 zac.kees.test"}
+    _vpn_plan(monkeypatch, vpn_routes.RoutePlan("tun0", targets, targets, []))
+    check = doctor.vpn_check(env_factory())[0]
+    assert (check.status, check.detail) == ("fail", "not through tun0: kees00 zac.kees.test")
+    assert "env routes --env test-env | sudo sh" in check.hint
+
+
+def test_vpn_routes_pass_or_stay_silent(monkeypatch, env_factory):
+    targets = {"10.0.0.9": "kees00 zac.kees.test"}
+    _vpn_plan(monkeypatch, vpn_routes.RoutePlan("tun0", targets, {}, ["kees00: x.test does not resolve"]))
+    assert [check.status for check in doctor.vpn_check(env_factory())] == ["warn", "ok"]
+    _vpn_plan(monkeypatch, vpn_routes.RoutePlan("", {}, {}, []))
+    assert doctor.vpn_check(env_factory()) == []
+
+
+def test_vpn_routes_fail_without_a_vpn(monkeypatch, env_factory):
+    def no_tun(*_args, **_kwargs):
+        raise ProcessError(["ip"], "found none: is the VPN up?")
+
+    monkeypatch.setattr(vpn_routes, "plan_routes", no_tun)
+    assert doctor.vpn_check(env_factory())[0].hint == "connect the VPN"
