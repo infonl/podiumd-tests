@@ -26,6 +26,7 @@ if TYPE_CHECKING:
     from podiumd_tests.perf.availability import Sample
     from podiumd_tests.perf.availability import Series
     from podiumd_tests.perf.availability import Watch
+    from podiumd_tests.perf.server_side import ServerTimes
     from podiumd_tests.perf.stats import EndpointStats
 
 MIB = 1024 * 1024
@@ -314,6 +315,38 @@ def _remarks(watch: Watch) -> list[str]:
     return found + [f"Not measured: {note}." for note in watch.notes]
 
 
+# The server-side tables' headers, after the watch's own rows.
+SERVER_JOBS = (
+    "",
+    "Server-side (http.server.duration in Prometheus):",
+    "",
+    "| Job | Requests | p50 ms | p95 ms |",
+    "|---|---|---|---|",
+)
+SERVER_TARGETS = ("", "| Slowest request | Requests | p95 ms |", "|---|---|---|")
+
+
+def _ms_text(value: float | None) -> str:
+    return "-" if value is None else f"{value:.0f}"
+
+
+def _job_line(times: ServerTimes) -> str:
+    return f"| {times.job} | {times.requests:.0f} | {_ms_text(times.p50_ms)} | {_ms_text(times.p95_ms)} |"
+
+
+def _target_line(times: ServerTimes) -> str:
+    return f"| {times.job} {times.target} | {times.requests:.0f} | {_ms_text(times.p95_ms)} |"
+
+
+def _server_rows(watch: Watch) -> list[str]:
+    """Server-side times: per job, then the slowest request targets."""
+    jobs = [_job_line(row) for row in watch.server if not row.target]
+    targets = [_target_line(row) for row in watch.server if row.target]
+    if not jobs:
+        return []
+    return [*SERVER_JOBS, *jobs, *(SERVER_TARGETS if targets else ()), *targets]
+
+
 def report(watch: Watch, history_csv: str) -> str:
     """Return the Markdown report of the watch: per component, the memory trends, then the timeline and remarks."""
     recovery = "not all Ready again"
@@ -321,6 +354,7 @@ def report(watch: Watch, history_csv: str) -> str:
         recovery = f"Ready again {watch.recovered_s:.0f} s after it"
     load = f"{_clock(watch.started)}-{_clock(watch.ended)}"
     lines = [f"Load {load} UTC; {recovery}.", "", *_component_rows(watch), *_trend_rows(watch)]
+    lines += _server_rows(watch)
     events = timeline(watch, history_csv)
     lines += ["", "| Time (UTC) | Event |", "|---|---|"] if events else ["", QUIET]
     lines += [f"| {_span(event)} | {event.text} |" for event in events]
