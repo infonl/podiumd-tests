@@ -26,3 +26,5 @@ secrets:
     pod_env: {deployment: pabc, var: API_KEY__0}
 bootstrap:
   allowed: true
+  # The user allows wiring here: perf loads Open Inwoner, Open Notificaties and ZAC's logins only with it.
+  wiring: true
