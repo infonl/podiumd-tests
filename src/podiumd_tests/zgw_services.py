@@ -48,6 +48,8 @@ LIST_PATHS = {
 }
 # Gateways in the environment to registers outside it: judged as those registers, by their answer alone.
 GATEWAYS = ("api-proxy", "frankgateway")
+# api-proxy routes only the KvK endpoints below /api/: a GET of /api/ itself is a 404 that nginx logs as an error.
+GATEWAY_PATHS = {"/api/": "v2/zoeken"}
 
 
 @dataclass(frozen=True)
@@ -113,6 +115,14 @@ def list_path(api_root: str) -> str | None:
     return LIST_PATHS.get(name or component_for_host(url.hostname or "") or "")
 
 
+def probe_path(api_root: str) -> str:
+    """Return the path to GET below api_root: its list endpoint, a gateway's routed path, or ""."""
+    url = urlsplit(api_root)
+    if component_for_host(url.hostname or "") in GATEWAYS:
+        return GATEWAY_PATHS.get(url.path, "")
+    return list_path(api_root) or ""
+
+
 def _services(env: Environment, component: str, probes: dict[str, str]) -> list[dict[str, object]]:
     used = [dict(reference.where) for reference in SERVICE_REFERENCES.get(component, ()) if not reference.field]
     found = run_snippet(env.kube, env.deployment_for(component), "zgw_services", {"probes": probes, "used": used})
@@ -126,7 +136,7 @@ def service_problem(service: Mapping[str, object], path: str | None) -> str | No
     LIST_PATHS (a public register, or one behind GATEWAYS) only has to answer its api_root without a server error.
     """
     status, api_root = service["status"], str(service["api_root"])
-    url = f"{api_root}{path or ''}"
+    url = f"{api_root}{probe_path(api_root)}"
     described = f"{service['name']} {url} ({service['auth_type']}): {status}"
     if path is not None:
         ok = isinstance(status, int) and HTTPStatus.OK <= status < HTTPStatus.MULTIPLE_CHOICES
@@ -144,7 +154,8 @@ def service_problems(env: Environment, component: str) -> list[str]:
     """
     referenced = [service for service in _services(env, component, {}) if service["referenced"]]
     paths = {str(service["uuid"]): list_path(str(service["api_root"])) for service in referenced}
-    probed = _services(env, component, {uuid: path or "" for uuid, path in paths.items()})
+    probes = {str(service["uuid"]): probe_path(str(service["api_root"])) for service in referenced}
+    probed = _services(env, component, probes)
     checked = [service for service in probed if str(service["uuid"]) in paths]
     return [problem for service in checked if (problem := service_problem(service, paths[str(service["uuid"])]))]
 
