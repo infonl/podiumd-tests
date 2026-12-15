@@ -752,7 +752,7 @@ def test_logs_have_no_unexpected_errors(grafana: Grafana, podiumd_env: Environme
     disruptions = disruptive_windows(podiumd_env)
     if disruptions is not None:
         disruptions = [*disruptions, *deploy_windows(podiumd_env)]
-    windows = provoked.windows(provoked.windows_file(podiumd_env.profile.name), datetime.now(UTC))
+    windows = provoked.windows(provoked.entries(podiumd_env.kube), datetime.now(UTC))
     found = unexpected_errors(
         grafana, podiumd_env.namespaces, KNOWN_ERRORS, ERROR_WINDOW, disruptions, provoked=windows
     )
