@@ -169,7 +169,8 @@ renews credentials). A test whose step is missing fails and names it; one whose 
 skips.
 
 Bootstrap runs only where the profile sets `bootstrap.allowed: true`; elsewhere it is refused and tests that need it
-skip. Bootstrap and unbootstrap are steps of their own, and every bootstrap is followed by an unbootstrap.
+skip. Bootstrap and unbootstrap are steps of their own, and every bootstrap is followed by an unbootstrap: see
+[docs/test-flow.md](docs/test-flow.md).
 
 - Test objects: API clients and tokens, a test catalogus and zaaktype, test forms, test users, the mock server in
   `infra/`. All named `ptest-bootstrap-*`; credentials in the Secret `podiumd-tests-credentials`. Profile setting
