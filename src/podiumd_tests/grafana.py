@@ -322,7 +322,7 @@ _VARIABLE = re.compile(r"[0-9a-f]{8}-[0-9a-f-]{27}|[0-9a-f]{32,}|\d+")
 
 @dataclass(frozen=True)
 class KnownError:
-    """Error lines that are no finding: a known issue (its id leads the reason) or noise the tests cause."""
+    """Error lines that are no finding: a known issue (its id leads the reason), or noise of tests or requests."""
 
     pattern: str
     reason: str

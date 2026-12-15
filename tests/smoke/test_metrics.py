@@ -358,6 +358,10 @@ KNOWN_ERRORS = (
     ),
     KnownError(r"Submission matching query does not exist", "a test deleted its submission before the mail task ran"),
     KnownError(
+        r'open\(\) "[^"]+" failed \(2: No such file or directory\)',
+        "nginx logs each request for a file that does not exist (a 404), such as a scanner's GET /media/.env",
+    ),
+    KnownError(
         r"connect\(\) (to \S+ )?failed \(11[13]: |recv\(\) failed \(104: ",
         "an nginx proxy whose app restarts or a continuity test stopped",
         while_disrupted=True,
