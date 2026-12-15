@@ -18,6 +18,9 @@ endpoints:
   # Open Inwoner reads the zaak, its statussen, rollen and documenten without cache (no zaken cache in the API group);
   # its own Locust test measured 1.5 to 4.5 s uncached.
   oi_zaak_status: {p95_ms: 3000}
+  # The hot zaak's users link to one zaak at once, so each link waits for the others (user, 2026-12-15); Open Zaak
+  # 1.31.1 kept p95 at 1.8 to 2.2 s over 400 links with 5 users, a link to a zaak of its own 0.9 s.
+  oz_hot_zio_create: {p95_ms: 3000}
 # What a Locust run may do to the components it loads (podiumd_tests.perf.availability): their roots answer
 # without a 5xx in at least min_available of the samples taken every health_interval_s; no container restarts;
 # their pods are Ready again within recovery_s after the run; no container's RSS passes max_memory_ratio of its
