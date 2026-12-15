@@ -47,7 +47,6 @@ if TYPE_CHECKING:
     from podiumd_tests.environment import Environment
 
 # Detail of a check outcome "missing" for a step whose definition changed after its bootstrap.
-OUTDATED = "outdated"
 Action = Literal["created", "present", "removed", "absent", "skipped", "missing", "failed"]
 _STEP_ERRORS = (
     ProcessError,
@@ -139,13 +138,13 @@ def refusal(profile: Profile, *, bootstrapping: bool = False) -> str | None:
     """Why bootstrap (bootstrapping), sweep or estate settings may not change this environment, or None."""
     if profile.is_smoke_only:
         return f"{profile.name} is smoke-only (allowed_tiers: {', '.join(profile.allowed_tiers)}); bootstrap changes it"
-    return mode_off(profile) if bootstrapping else None
+    return not_here(profile) if bootstrapping else None
 
 
-def mode_off(profile: Profile) -> str | None:
-    """Why bootstrap does not apply here (bootstrap.mode off), or None."""
-    if profile.bootstrap_mode == "off":
-        return f"{profile.name} has bootstrap.mode off: set kept or per-run in its profile"
+def not_here(profile: Profile) -> str | None:
+    """Why bootstrap does not apply to this environment (bootstrap.allowed false), or None."""
+    if not profile.bootstrap_allowed:
+        return f"{profile.name} has bootstrap.allowed false"
     return None
 
 
@@ -294,22 +293,16 @@ def has_failure(outcomes: Sequence[Outcome]) -> bool:
     return any(outcome.action == "failed" for outcome in outcomes)
 
 
-def fingerprints(steps: Sequence[Step]) -> dict[str, str]:
-    """Return each step's record.fingerprint."""
-    return {step.name: record.fingerprint(step) for step in steps}
-
-
 def bootstrap(env: Environment, steps: Sequence[Step], *, rotate: bool = False) -> list[Outcome]:
-    """Apply every applicable step that is not in place or is outdated (all of them with rotate)."""
+    """Apply every applicable step that is not in place (all of them with rotate)."""
     statuses = _Statuses(steps)
-    stale = record.outdated(env.kube, fingerprints(steps))
 
     def apply(ctx: Context, step: Step) -> Outcome:
         reason = not_allowed(ctx, step)
         if reason:
             return Outcome(step.name, "skipped", reason)
         try:
-            values = _apply_missing(ctx, step, statuses, rotate=rotate or step.name in stale)
+            values = _apply_missing(ctx, step, statuses, rotate=rotate)
         except _STEP_ERRORS:
             statuses.invalidate()
             raise
@@ -322,13 +315,12 @@ def bootstrap(env: Environment, steps: Sequence[Step], *, rotate: bool = False) 
         stored = ", ".join(sorted(values))
         return Outcome(step.name, "created", "; ".join([stored, *ctx.notes]))
 
-    return _recorded(env, "bootstrap", steps, _each(env, steps, apply))
+    return _recorded(env, "bootstrap", _each(env, steps, apply))
 
 
-def _recorded(env: Environment, verb: str, steps: Sequence[Step], outcomes: list[Outcome]) -> list[Outcome]:
+def _recorded(env: Environment, verb: str, outcomes: list[Outcome]) -> list[Outcome]:
     """Write the outcomes to the environment's bootstrap record and return them."""
-    who = lock.holder(f"{verb} {env.profile.name}")
-    record.update(env.kube, outcomes, who, fingerprints(steps))
+    record.update(env.kube, outcomes, lock.holder(f"{verb} {env.profile.name}"))
     return outcomes
 
 
@@ -356,20 +348,17 @@ def unbootstrap(env: Environment, steps: Sequence[Step]) -> list[Outcome]:
             ctx.env.credentials.forget(*keys)
         return Outcome(step.name, "removed" if present else "absent")
 
-    return _recorded(env, "unbootstrap", steps, _each(env, list(reversed(steps)), remove))
+    return _recorded(env, "unbootstrap", _each(env, list(reversed(steps)), remove))
 
 
 def check(env: Environment, steps: Sequence[Step]) -> list[Outcome]:
-    """Whether every applicable step is in place and current; changes nothing. An outdated step is missing."""
+    """Whether every applicable step is in place; changes nothing."""
     statuses = _Statuses(steps)
-    stale = record.outdated(env.kube, fingerprints(steps))
 
     def present(ctx: Context, step: Step) -> Outcome:
-        reason = mode_off(env.profile) or not_allowed(ctx, step)
+        reason = not_here(env.profile) or not_allowed(ctx, step)
         if reason:
             return Outcome(step.name, "skipped", reason)
-        if step.name in stale:
-            return Outcome(step.name, "missing", OUTDATED)
         found = statuses.is_present(ctx, step)
         if found is None:
             found = step.is_present(ctx)

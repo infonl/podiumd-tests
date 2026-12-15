@@ -55,7 +55,7 @@ def test_env_list(capsys):
     assert cli.main(["env", "list"]) == cli.EXIT_OK
     listed = capsys.readouterr().out
     assert "minikube" in listed
-    assert "smoke, core, full, perf, chaos; no mock server; wiring off; bootstrap kept" in listed
+    assert "smoke, core, full, perf, chaos; no mock server; wiring off; bootstrap allowed" in listed
 
 
 def test_unknown_bootstrap_step_is_a_profile_error():
@@ -170,7 +170,7 @@ def test_env_show_lists_where_each_secret_comes_from_but_no_value(tmp_path, caps
 
 PROFILE = (
     "estate: externals\nallowed_tiers: [{tiers}]\nkube: {{context: c, namespace: podiumd}}\nurls: {{}}\n"
-    'secrets: {{a_password: {{k8s_secret: {{name: s, key: k}}}}}}\nbootstrap: {{mode: "{mode}"}}\n'
+    "secrets: {{a_password: {{k8s_secret: {{name: s, key: k}}}}}}\nbootstrap: {{allowed: {allowed}}}\n"
 )
 
 
@@ -178,8 +178,8 @@ PROFILE = (
 def envs(tmp_path):
     """Writes profile e.yaml with the given allowed tiers; returns the CLI's leading arguments."""
 
-    def write(tiers="smoke, full, perf", mode="kept"):
-        (tmp_path / "e.yaml").write_text(PROFILE.format(tiers=tiers, mode=mode), encoding="utf-8")
+    def write(tiers="smoke, full, perf", allowed="true"):
+        (tmp_path / "e.yaml").write_text(PROFILE.format(tiers=tiers, allowed=allowed), encoding="utf-8")
         return ["--envs-dir", str(tmp_path)]
 
     return write
@@ -290,20 +290,20 @@ def test_standards_prints_or_writes_the_report(envs, fake_runner, tmp_path, caps
 
 
 @pytest.mark.usefixtures("offline")
-def test_bootstrap_refuses_a_smoke_only_environment_and_bootstrap_mode_off(envs, capsys):
+def test_bootstrap_refuses_a_smoke_only_environment_and_one_that_does_not_allow_it(envs, capsys):
     assert cli.main([*envs("smoke"), "bootstrap", "--env", "e"]) == cli.EXIT_NOT_ALLOWED
     assert "refused: e is smoke-only" in capsys.readouterr().err
-    assert cli.main([*envs(mode="off"), "bootstrap", "--env", "e"]) == cli.EXIT_NOT_ALLOWED
-    assert "refused: e has bootstrap.mode off: set kept or per-run in its profile" in capsys.readouterr().err
+    assert cli.main([*envs(allowed="false"), "bootstrap", "--env", "e"]) == cli.EXIT_NOT_ALLOWED
+    assert "refused: e has bootstrap.allowed false" in capsys.readouterr().err
 
 
 def test_env_show_json_prints_what_a_pipeline_reads_without_the_cluster(envs, capsys):
-    assert cli.main([*envs(mode="per-run"), "env", "show", "e", "--json"]) == cli.EXIT_OK
+    assert cli.main([*envs(allowed="true"), "env", "show", "e", "--json"]) == cli.EXIT_OK
     assert json.loads(capsys.readouterr().out) == {
         "name": "e",
         "estate": "externals",
         "allowed_tiers": ["smoke", "full", "perf"],
-        "bootstrap_mode": "per-run",
+        "bootstrap_allowed": True,
         "wiring": False,
     }
 
@@ -633,10 +633,10 @@ def test_estate_profile_check_exits_1_when_an_action_is_needed(tmp_path, capsys,
 @pytest.mark.usefixtures("offline")
 def test_estate_profile_report_writes_each_env_and_a_row_for_a_failing_one(envs, monkeypatch, tmp_path, capsys):
     argv = envs()
-    (tmp_path / "broken.yaml").write_text(PROFILE.format(tiers="smoke", mode="off"), encoding="utf-8")
+    (tmp_path / "broken.yaml").write_text(PROFILE.format(tiers="smoke", allowed="false"), encoding="utf-8")
     (tmp_path / "podiumd-infra").mkdir()
     (tmp_path / "podiumd-infra" / "x.yaml").write_text(
-        PROFILE.format(tiers="smoke", mode="off").replace("externals", "podiumd-infra"), encoding="utf-8"
+        PROFILE.format(tiers="smoke", allowed="false").replace("externals", "podiumd-infra"), encoding="utf-8"
     )
 
     def export(env, _since):
@@ -674,7 +674,7 @@ def test_estate_profile_report_writes_each_env_and_a_row_for_a_failing_one(envs,
 def test_env(tmp_path):
     """Writes profile t.yaml, a podiumd-infra test environment, and a profile file; returns the leading arguments."""
     (tmp_path / "t.yaml").write_text(
-        PROFILE.format(tiers="smoke, full", mode="kept").replace("externals", "podiumd-infra")
+        PROFILE.format(tiers="smoke, full", allowed="true").replace("externals", "podiumd-infra")
     )
     (tmp_path / "profile.yaml").write_text("estate: x\nsource: manual\n", encoding="utf-8")
     return ["--envs-dir", str(tmp_path)]

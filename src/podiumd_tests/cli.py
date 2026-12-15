@@ -77,7 +77,7 @@ EXIT_NOT_ALLOWED = 3
 EXIT_BUSY = 4
 # With --exit-5-on-findings: the run's outcome is results.ORANGE.
 EXIT_FINDINGS = 5
-# doctor --tier: only check "bootstrap" failed; a pipeline bootstraps, then runs doctor again.
+# doctor --tier: only check "bootstrap" failed, as before a bootstrap.
 EXIT_BOOTSTRAP = 6
 # RunInfo.reason of a run during which a Helm release changed: its tests saw two builds.
 DEPLOY_DURING_RUN = "deploy during the run"

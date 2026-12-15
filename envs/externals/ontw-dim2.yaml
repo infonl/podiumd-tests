@@ -21,6 +21,6 @@ secrets:
   keycloak_admin_password:
     k8s_secret: {name: keycloak-podiumd-admin, key: password}
 bootstrap:
-  mode: per-run
+  allowed: true
   # The environment owner agreed to test wiring here (DigiD/eHerkenning mock, OpenKlant2, CMS pages, KISS kanalen).
   wiring: true

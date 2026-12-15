@@ -195,9 +195,9 @@ def _missing(env: Environment, wanted: list[runner.Step]) -> list[runner.Step]:
 
 
 def missing_message(env: Environment, missing: list[runner.Step]) -> str:
-    """Return the failure of a test whose bootstrap steps are missing or outdated."""
+    """Return the failure of a test whose bootstrap steps are missing."""
     name, listed = env.profile.name, ", ".join(step.name for step in missing)
-    return f"bootstrap missing or outdated on {name} ({listed}): run `podiumd-tests bootstrap --env {name}`"
+    return f"bootstrap missing on {name} ({listed}): run `podiumd-tests bootstrap --env {name}`"
 
 
 def _auto_bootstrap(env: Environment, missing: list[runner.Step]) -> None:
@@ -712,7 +712,7 @@ def pytest_runtest_makereport(
 def _secret_verdict(item: pytest.Item, call: pytest.CallInfo[None], report: pytest.TestReport) -> None:
     """Give a test that failed on a missing bootstrap credential the verdict need_bootstrap gives its step.
 
-    A step the profile does not allow skips the test; a missing or outdated one fails it with need_bootstrap's text.
+    A step the profile does not allow skips the test; a missing one fails it with need_bootstrap's text.
     """
     # SecretError.missing: the credential no source holds.
     missing = str(getattr(call.excinfo.value, "missing", "")) if call.excinfo else ""

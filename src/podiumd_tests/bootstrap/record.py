@@ -2,10 +2,6 @@
 
 from __future__ import annotations
 
-import dataclasses
-import hashlib
-import json
-
 from typing import TYPE_CHECKING
 from typing import cast
 
@@ -15,7 +11,6 @@ from podiumd_tests.results import now_iso
 from podiumd_tests.results import suite_commit
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping
     from collections.abc import Sequence
 
     from podiumd_tests.bootstrap.runner import Outcome
@@ -32,38 +27,8 @@ def read(kube: Kube) -> dict[str, str]:
     return cast("dict[str, str]", found.get("data") or {})
 
 
-def fingerprint(step: object) -> str:
-    """Return a hash of the step's definition: its fields, with functions by name; code and comments do not count."""
-    text = json.dumps(step, default=_plain, sort_keys=True)
-    return hashlib.sha256(text.encode()).hexdigest()[:12]
-
-
-def _plain(value: object) -> object:
-    """Return what json.dumps can encode for a value it cannot."""
-    if dataclasses.is_dataclass(value) and not isinstance(value, type):
-        return {field.name: getattr(value, field.name) for field in dataclasses.fields(value)}
-    if isinstance(value, (set, frozenset)):
-        return sorted(map(repr, cast("frozenset[object]", value)))
-    if callable(value):
-        return f"{getattr(value, '__module__', '')}.{getattr(value, '__qualname__', '')}"
-    return repr(value)
-
-
-def _fingerprints(fields: Mapping[str, str]) -> dict[str, str]:
-    return json.loads(fields.get("fingerprints") or "{}")
-
-
-def outdated(kube: Kube, current: Mapping[str, str]) -> set[str]:
-    """Return the steps whose recorded fingerprint differs from current; a step recorded without one is not."""
-    recorded = _fingerprints(read(kube))
-    return {name for name, value in current.items() if recorded.get(name, value) != value}
-
-
-def update(kube: Kube, outcomes: Sequence[Outcome], who: str, current: Mapping[str, str]) -> None:
-    """Record the steps a bootstrap put in place or an unbootstrap removed, with the fingerprints of those in place.
-
-    No steps left removes the record.
-    """
+def update(kube: Kube, outcomes: Sequence[Outcome], who: str) -> None:
+    """Record the steps a bootstrap put in place or an unbootstrap removed; no steps left removes the record."""
     fields = read(kube)
     steps = set(fields.get("steps", "").split())
     steps |= {outcome.step for outcome in outcomes if outcome.action in IN_PLACE}
@@ -71,17 +36,8 @@ def update(kube: Kube, outcomes: Sequence[Outcome], who: str, current: Mapping[s
     if not steps:
         kube.delete("configmap", NAME)
         return
-    prints = _fingerprints(fields)
-    prints |= {outcome.step: current[outcome.step] for outcome in outcomes if outcome.action in IN_PLACE}
-    prints = {name: value for name, value in prints.items() if name in steps}
     names = " ".join(sorted(steps))
-    fields = {
-        "at": now_iso(),
-        "by": who,
-        "suite": suite_commit(REPO_ROOT),
-        "steps": names,
-        "fingerprints": json.dumps(prints, sort_keys=True),
-    }
+    fields = {"at": now_iso(), "by": who, "suite": suite_commit(REPO_ROOT), "steps": names}
     metadata = {"name": NAME, "namespace": kube.namespace, "labels": MANAGED_BY}
     kube.apply({"apiVersion": "v1", "kind": "ConfigMap", "metadata": metadata, "data": fields})
 

@@ -27,6 +27,6 @@ secrets:
   pabc_api_key:
     pod_env: {deployment: pabc, var: API_KEY__0}
 bootstrap:
-  mode: per-run
+  allowed: true
   # The environment owner agreed to test wiring here (2026-11-18); unbootstrap restores the old configuration.
   wiring: true

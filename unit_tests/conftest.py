@@ -19,7 +19,6 @@ from playwright.sync_api import Error as PlaywrightError
 from requests.adapters import HTTPAdapter
 
 from podiumd_tests import zac_api
-from podiumd_tests.bootstrap import record
 from podiumd_tests.config import parse_profile
 from podiumd_tests.environment import Environment
 
@@ -56,18 +55,11 @@ type RecordUpdate = tuple[list[str], str]
 class RecordStub:
     """Stands in for bootstrap.record in the runner: keeps what a bootstrap or unbootstrap would record."""
 
-    fingerprint = staticmethod(record.fingerprint)
-
     def __init__(self):
         self.updates: list[RecordUpdate] = []
-        # Steps the record holds with another fingerprint.
-        self.stale: set[str] = set()
 
-    def update(self, _kube, outcomes, who, _current):
+    def update(self, _kube, outcomes, who):
         self.updates.append(([f"{outcome.action} {outcome.step}" for outcome in outcomes], who))
-
-    def outdated(self, _kube, current):
-        return self.stale & set(current)
 
 
 @pytest.fixture(autouse=True)
@@ -90,7 +82,7 @@ def make_profile(**overrides):
         "kube": {"context": "ctx", "namespace": "podiumd"},
         "urls": {"openzaak": "https://openzaak.example.test", "keycloak-admin": "https://kc-admin.example.test"},
         "secrets": {},
-        "bootstrap": {"mode": "kept"},
+        "bootstrap": {"allowed": True},
     }
     raw.update(overrides)
     return parse_profile(raw, name="test-env")

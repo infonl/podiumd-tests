@@ -113,4 +113,4 @@ settings:
   # Shared bookings of the agents; writing runs book there.
   env_ledger: podiumd-local-review/.claude/skills/env-ledger/env-ledger.py
 bootstrap:
-  mode: kept
+  allowed: true

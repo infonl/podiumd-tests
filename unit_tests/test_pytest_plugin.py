@@ -169,7 +169,7 @@ def test_several_replicas_is_a_no_op_without_replicas_command(pytester):
 APPS = ("openzaak", "openklant", "objecten", "objecttypen", "opennotificaties", "mailpit", "zac", "openvtb", "kiss")
 WRITABLE_CONFTEST = (
     INNER_CONFTEST.replace(
-        '"allowed_tiers": ["smoke"]', '"allowed_tiers": ["smoke", "full"], "bootstrap": {"mode": "kept"}'
+        '"allowed_tiers": ["smoke"]', '"allowed_tiers": ["smoke", "full"], "bootstrap": {"allowed": True}'
     )
     .replace(
         '"urls": {"openzaak": "https://openzaak.example.test"}',
@@ -270,7 +270,7 @@ def test_needs(need_bootstrap):
     ("action", "args", "outcome", "message"),
     [
         ("skipped", (), "skipped", "*bootstrap step openklant-token: wiring off*"),
-        ("missing", (), "failed", "*bootstrap missing or outdated on inner (openklant-token): run `podiumd-tests*"),
+        ("missing", (), "failed", "*bootstrap missing on inner (openklant-token): run `podiumd-tests*"),
         ("missing", ("--auto-bootstrap",), "failed", "*--auto-bootstrap refused: inner is smoke-only*"),
     ],
 )
@@ -293,7 +293,7 @@ def test_reads(podiumd_env):
     ("action", "outcome", "message"),
     [
         ("skipped", "skipped", "*bootstrap step openklant-token: wiring off*"),
-        ("missing", "failed", "*bootstrap missing or outdated on inner (openklant-token): run `podiumd-tests*"),
+        ("missing", "failed", "*bootstrap missing on inner (openklant-token): run `podiumd-tests*"),
     ],
 )
 def test_a_missing_bootstrap_credential_gets_its_steps_verdict(pytester, monkeypatch, action, outcome, message):

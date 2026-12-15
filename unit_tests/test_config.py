@@ -88,11 +88,9 @@ def test_wiring_defaults_per_estate(profile_factory, estate, override, expected)
     assert profile_factory(estate=estate, bootstrap=bootstrap).wiring is expected
 
 
-@pytest.mark.parametrize(
-    ("bootstrap", "expected"), [({}, "off"), ({"mode": False}, "off"), ({"mode": "per-run"}, "per-run")]
-)
-def test_bootstrap_mode_defaults_to_off(profile_factory, bootstrap, expected):
-    assert profile_factory(bootstrap=bootstrap).bootstrap_mode == expected
+@pytest.mark.parametrize(("bootstrap", "expected"), [({}, False), ({"allowed": True}, True)])
+def test_bootstrap_is_not_allowed_by_default(profile_factory, bootstrap, expected):
+    assert profile_factory(bootstrap=bootstrap).bootstrap_allowed is expected
 
 
 def test_access_reads_the_ca_bundle(profile_factory):

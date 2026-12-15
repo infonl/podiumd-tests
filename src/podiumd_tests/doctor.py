@@ -462,6 +462,8 @@ def for_writing_tier(env: Environment, checks: list[Check], steps: Sequence[runn
         if outcome.action == "missing"
     )
     hint = f"run `podiumd-tests bootstrap --env {env.profile.name}`"
+    if set(actions.values()) <= {"skipped"}:
+        return [*strict, Check(BOOTSTRAP, "skip", outcomes[0].detail if outcomes else "no steps")]
     if "present" not in actions.values():
         return [*strict, Check(BOOTSTRAP, "fail", "no step is in place", hint)]
     since = record.describe(env.kube)

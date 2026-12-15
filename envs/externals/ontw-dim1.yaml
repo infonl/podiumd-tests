@@ -25,4 +25,4 @@ secrets:
   pabc_api_key:
     pod_env: {deployment: pabc, var: API_KEY__0}
 bootstrap:
-  mode: per-run
+  allowed: true

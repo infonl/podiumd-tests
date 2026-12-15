@@ -453,8 +453,9 @@ def test_a_writing_tier_fails_on_a_browser_that_does_not_start(monkeypatch, env_
         ([FREE], ["missing", "skipped"], {"lock": "ok", "bootstrap": "fail"}),
         ([FREE], ["present", "missing"], {"lock": "ok", "bootstrap": "fail"}),
         ([FREE], ["present", "skipped"], {"lock": "ok", "bootstrap": "ok"}),
+        ([FREE], ["skipped", "skipped"], {"lock": "ok", "bootstrap": "skip"}),
     ],
-    ids=["lock held", "never bootstrapped", "steps missing", "in place"],
+    ids=["lock held", "never bootstrapped", "steps missing", "in place", "not allowed"],
 )
 def test_a_writing_tier_needs_a_free_lock_and_a_bootstrapped_environment(
     monkeypatch, env_factory, checks, actions, expected

@@ -35,4 +35,4 @@ secrets:
   omc_jwt_secret:
     k8s_secret: {name: omc, key: OMC_AUTH_JWT_SECRET}
 bootstrap:
-  mode: kept
+  allowed: true

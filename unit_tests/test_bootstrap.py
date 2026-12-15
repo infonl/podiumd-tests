@@ -26,7 +26,6 @@ from podiumd_tests.bootstrap.names import ZGW_STORE_KEY
 from podiumd_tests.bootstrap.oidc_mock import KEYCLOAK_STORE_KEY
 from podiumd_tests.bootstrap.oidc_mock import KeycloakOidcMock
 from podiumd_tests.bootstrap.oidc_mock import oidc_params
-from podiumd_tests.bootstrap.runner import OUTDATED
 from podiumd_tests.bootstrap.runner import Context
 from podiumd_tests.bootstrap.runner import Outcome
 from podiumd_tests.bootstrap.runner import bootstrap
@@ -112,20 +111,6 @@ def test_bootstrap_applies_missing_steps_and_stores_credentials(
     assert "t0ken-value" not in " ".join(" ".join(c) for c in fake_runner.calls)
 
 
-def test_an_outdated_step_is_missing_for_check_and_applied_again_by_bootstrap(
-    env_factory, fake_runner, profile_factory, bootstrap_record
-):
-    env = cluster_env(env_factory, fake_runner, profile_factory)
-    current, changed = FakeStep("a", ("openzaak",), present=True), FakeStep("b", ("openzaak",), present=True)
-    bootstrap_record.stale = {"b"}
-    assert [(o.step, o.action, o.detail) for o in check(env, [current, changed])] == [
-        ("a", "present", ""),
-        ("b", "missing", OUTDATED),
-    ]
-    assert [(o.step, o.action) for o in bootstrap(env, [current, changed])] == [("a", "present"), ("b", "created")]
-    assert (current.log, changed.log) == ([], ["apply"])
-
-
 def test_each_outcome_has_the_seconds_its_step_took(env_factory, fake_runner, profile_factory, monkeypatch):
     env = cluster_env(env_factory, fake_runner, profile_factory)
     clock = iter([10.0, 12.5, 20.0, 20.25])
@@ -192,12 +177,12 @@ def test_check_and_bootstrap_skip_a_step_the_profile_does_not_allow(env_factory,
     assert step.log == []
 
 
-def test_check_skips_every_step_where_bootstrap_mode_is_off(env_factory, fake_runner, profile_factory):
-    env = cluster_env(env_factory, fake_runner, profile_factory, bootstrap={"mode": "off"})
+def test_check_skips_every_step_where_bootstrap_is_not_allowed(env_factory, fake_runner, profile_factory):
+    env = cluster_env(env_factory, fake_runner, profile_factory, bootstrap={})
     outcome = check(env, [OptInStep()])[0]
     assert (outcome.action, outcome.detail) == (
         "skipped",
-        "test-env has bootstrap.mode off: set kept or per-run in its profile",
+        "test-env has bootstrap.allowed false",
     )
 
 
