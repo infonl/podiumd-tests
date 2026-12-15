@@ -9,6 +9,7 @@ from collections.abc import Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
 from types import SimpleNamespace
+from typing import final
 from typing import override
 
 import pytest
@@ -51,10 +52,11 @@ def fake_runner():
 type RecordUpdate = tuple[list[str], str]
 
 
+@final
 class RecordStub:
     """Stands in for bootstrap.record in the runner: keeps what a bootstrap or unbootstrap would record."""
 
-    fingerprint: staticmethod[[object], str] = staticmethod(record.fingerprint)
+    fingerprint = staticmethod(record.fingerprint)
 
     def __init__(self):
         self.updates: list[RecordUpdate] = []
