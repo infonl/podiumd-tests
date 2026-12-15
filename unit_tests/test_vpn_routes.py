@@ -17,10 +17,10 @@ def _resolve(host):
 
 
 def test_an_externals_profile_routes_its_api_server(profile_factory, fake_runner):
-    fake_runner.answers["az aks show"] = (0, "api.x.azmk8s.io\n")
+    fake_runner.answers["config view"] = (0, "https://api.x.azmk8s.io:443")
     profile = profile_factory(estate="externals", kube={"context": "c", "namespace": "podiumd", "aks": AKS})
     assert vpn_routes.vpn_hosts(profile, fake_runner) == ["api.x.azmk8s.io"]
-    assert fake_runner.calls[0][-6:] == ["--name", "aks-blue-ontw-x", "--query", "fqdn", "-o", "tsv"]
+    assert fake_runner.calls[0][:6] == ["kubectl", "config", "view", "--minify", "--context", "c"]
 
 
 def test_an_admin_allowlist_routes_the_edge_but_not_in_cluster_urls(profile_factory, fake_runner):
@@ -36,7 +36,7 @@ def test_no_vpn_hosts_without_a_reason(profile_factory, fake_runner, estate):
 
 
 def test_targets_share_an_address_and_report_what_fails(profile_factory, fake_runner):
-    fake_runner.answers["az aks show"] = (1, "ERROR: (ResourceNotFound)")
+    fake_runner.answers["config view"] = (1, "error: context c not found")
     edge = profile_factory(
         urls={"zac": "https://zac.kees.test", "keycloak-admin": "https://kc-admin.kees.test"},
         settings={"admin_allowlist_filter": "f"},
@@ -46,7 +46,7 @@ def test_targets_share_an_address_and_report_what_fails(profile_factory, fake_ru
     targets, problems = vpn_routes.route_targets([edge, gone, unresolved], fake_runner, _resolve)
     assert targets == {"10.0.0.9": "test-env kc-admin.kees.test"}
     assert problems[1] == "test-env: zac.gone.test does not resolve"
-    assert "ResourceNotFound" in problems[0]
+    assert "context c not found" in problems[0]
 
 
 def test_tun_device_is_the_only_tun_with_an_address(fake_runner):

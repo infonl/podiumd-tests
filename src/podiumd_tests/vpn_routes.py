@@ -31,7 +31,7 @@ if TYPE_CHECKING:
     from podiumd_tests.config import Profile
     from podiumd_tests.process import Runner
 
-AZ_TIMEOUT = 60
+KUBECONFIG_TIMEOUT = 30
 type Resolver = Callable[[str], list[str]]
 
 
@@ -45,12 +45,15 @@ def ipv4_addresses(host: str) -> list[str]:
 
 
 def _api_server(profile: Profile, runner: Runner) -> set[str]:
-    """Return the AKS API server of an ExternalsPodiumD profile; none for other estates."""
-    aks = profile.kube.aks
-    if profile.estate != "externals" or aks is None:
+    """Return the AKS API server of an ExternalsPodiumD profile, from its kubeconfig context; none for other estates.
+
+    The kubeconfig, not `az aks show`: a pipeline agent has the context but no az login.
+    """
+    if profile.estate != "externals" or profile.kube.aks is None:
         return set()
-    cluster = ["--subscription", aks.subscription, "--resource-group", aks.resource_group, "--name", aks.name]
-    return {run_checked(runner, ["az", "aks", "show", *cluster, "--query", "fqdn", "-o", "tsv"], AZ_TIMEOUT).strip()}
+    command = ["kubectl", "config", "view", "--minify", "--context", profile.kube.context]
+    server = run_checked(runner, [*command, "-o", "jsonpath={.clusters[0].cluster.server}"], KUBECONFIG_TIMEOUT)
+    return {urlsplit(server.strip()).hostname or ""}
 
 
 def _edge(profile: Profile) -> set[str]:
