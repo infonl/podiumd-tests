@@ -39,7 +39,7 @@ if TYPE_CHECKING:
 
 OUT = REPO_ROOT / "docs" / "test-overview.md"
 FLOWS_OUT = REPO_ROOT / "docs" / "flows.md"
-TIER_ORDER = ("smoke", "component", "integration", "perf", "chaos")
+TIER_ORDER = ("smoke", "component", "integration", "perf", "cve-scenarios", "chaos")
 # tests/<tier>/<area>/<module>; a module straight under the tier is its own area.
 AREA_DEPTH = 4
 KNOWN_ISSUE = re.compile(r"^\[([a-z0-9-]+)\]")

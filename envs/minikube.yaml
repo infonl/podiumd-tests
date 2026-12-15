@@ -2,7 +2,7 @@
 # podiumd-minikube (infonl/podiumd-minikube): *.local hosts through the NGINX Gateway Fabric
 # LoadBalancer IP (`minikube tunnel`), as ExternalsPodiumD's edge; no /etc/hosts edits needed.
 estate: minikube
-allowed_tiers: [smoke, core, full, perf, chaos]
+allowed_tiers: [smoke, core, full, perf, cve, chaos]
 kube:
   context: minikube
   namespace: podiumd

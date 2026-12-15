@@ -15,9 +15,10 @@ component and integration, without and with the destructive tests; the test suit
 | component | 1052 | 614 | 79 |
 | integration | 270 | 158 | 38 |
 | perf | 80 | 9 | 0 |
+| cve-scenarios | 1 | 1 | 0 |
 | **full tier** | **1454** | **754** | **96** |
 | **chaos tier** | **115** | **63** | **33** |
-| **test suite** | **1649** | **826** | **129** |
+| **test suite** | **1650** | **827** | **129** |
 
 Unit tests (`unit_tests/`, functions): 1134. Perf endpoints (`perf/runs.py`): 32.
 
@@ -103,6 +104,7 @@ Unit tests (`unit_tests/`, functions): 1134. Perf endpoints (`perf/runs.py`): 32
 | perf | hot_zaak_perf | 3 | 3 |
 | perf | ramp_perf | 1 | 1 |
 | perf | soak_perf | 1 | 1 |
+| cve-scenarios | 556 | 1 | 1 |
 
 ## Per source
 
@@ -124,6 +126,7 @@ The origin of each test's first source marker (`sources.ORIGINS`).
 | draaiboek | 85 |
 | external | 216 |
 | hosting | 40 |
+| image-scanner | 1 |
 | podiumd-tests | 536 |
 | upstream | 273 |
 
