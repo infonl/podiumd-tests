@@ -490,6 +490,12 @@ def test_vpn_routes_pass_or_stay_silent(monkeypatch, env_factory):
     assert doctor.vpn_check(env_factory()) == []
 
 
+def test_vpn_routes_skip_on_an_azure_devops_agent(monkeypatch, env_factory):
+    _vpn_plan(monkeypatch, None)
+    check = doctor.vpn_check(env_factory(), {"TF_BUILD": "True"})[0]
+    assert (check.status, check.detail) == ("skip", "the Azure DevOps agent runs inside the network: no VPN")
+
+
 def test_vpn_routes_fail_without_a_vpn(monkeypatch, env_factory):
     def no_tun(*_args, **_kwargs):
         raise ProcessError(["ip"], "found none: is the VPN up?")

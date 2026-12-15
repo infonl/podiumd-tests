@@ -130,8 +130,11 @@ def _cluster(env: Environment) -> list[Check]:
     return checks
 
 
-def vpn_check(env: Environment) -> list[Check]:
+def vpn_check(env: Environment, environ: dict[str, str] | None = None) -> list[Check]:
     """Whether the addresses the environment admits only from the VPN go through it; no check where there are none."""
+    inside = vpn_routes.inside_network(environ)
+    if inside:
+        return [Check(VPN, "skip", inside)]
     hint = f"run `podiumd-tests env routes --env {env.profile.name} | sudo sh`"
     try:
         plan = vpn_routes.plan_routes([env.profile], runner=env.kube.runner)

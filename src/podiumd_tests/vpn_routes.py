@@ -16,6 +16,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 from urllib.parse import urlsplit
 
+from podiumd_tests import ci
 from podiumd_tests.json_data import entries
 from podiumd_tests.json_data import section
 from podiumd_tests.kube import Kube
@@ -62,6 +63,11 @@ def _edge(profile: Profile) -> set[str]:
         return set()
     public = [url for url in profile.urls.values() if not cluster_service(url)]
     return {urlsplit(url).hostname or "" for url in public}
+
+
+def inside_network(environ: dict[str, str] | None = None) -> str:
+    """Return why this machine needs no VPN: the Azure DevOps agent runs inside the network; "" elsewhere."""
+    return "the Azure DevOps agent runs inside the network: no VPN" if ci.runner(environ) == "azure" else ""
 
 
 def vpn_hosts(profile: Profile, runner: Runner) -> list[str]:
