@@ -227,8 +227,9 @@ Request:
    until the frontend sends `frame-ancestors` with the Office hosts (zgw-office-addin-7). A SAMEORIGIN default
    would break it inside Word.
 3. Drop the subcharts' own `X-XSS-Protection` lines (podiumd-chart-73), or rely on `proxy_hide_header`.
-4. Name the `--snippets` requirement of NGF in the upgrade notes. Minikube, podiumd-infra (QA) and the SSC estates
-   already have it for the admin allowlist.
+4. Name the `--snippets` requirement of NGF in the upgrade notes. Minikube and podiumd-infra (QA) have it; of the
+   SSC estates, only those with an admin allowlist filter show it in their gateway file (Haven pipeline parameter
+   `enableSnippetsFilter`).
 
 Still to check by hand: a PDF under `/media/` opens in Chromium's and Firefox's viewer with the file CSP.
 
