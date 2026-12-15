@@ -47,6 +47,7 @@ from podiumd_tests.bootstrap.steps import productaanvraag_zaaktypen
 from podiumd_tests.capabilities import Capabilities
 from podiumd_tests.components import COMPONENTS
 from podiumd_tests.credential_store import CredentialStore
+from podiumd_tests.credentials import SecretError
 from podiumd_tests.credentials import env_var_name
 from podiumd_tests.django_snippets import snippet_source
 from podiumd_tests.json_data import section
@@ -150,6 +151,25 @@ def test_unbootstrap_removes_in_reverse_order(env_factory, fake_runner, profile_
     first, second = FakeStep("first", present=True), FakeStep("second")
     outcomes = unbootstrap(env, [first, second])
     assert [(o.step, o.action) for o in outcomes] == [("second", "absent"), ("first", "removed")]
+
+
+@dataclass
+class LoginGoneStep(FakeStep):
+    """A FakeStep whose removal needs a login an earlier unbootstrap removed."""
+
+    @override
+    def remove(self, _ctx):  # overrides FakeStep.remove
+        error = SecretError("admin_password missing")
+        error.missing = "admin_password"
+        raise error
+
+
+@pytest.mark.parametrize(("present", "action"), [(False, "absent"), (True, "failed")])
+def test_unbootstrap_reads_a_missing_login_as_absent_only_for_an_absent_step(
+    env_factory, fake_runner, profile_factory, present, action
+):
+    env = cluster_env(env_factory, fake_runner, profile_factory)
+    assert [o.action for o in unbootstrap(env, [LoginGoneStep(present=present)])] == [action]
 
 
 def test_check_changes_nothing(env_factory, fake_runner, profile_factory):

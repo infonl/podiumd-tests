@@ -337,12 +337,22 @@ def _apply_missing(ctx: Context, step: Step, statuses: _Statuses, *, rotate: boo
     return step.apply(ctx)
 
 
+def _login_gone(step: Step, error: SecretError, *, present: bool) -> Outcome:
+    """Absent for an absent step whose login an earlier unbootstrap removed: nothing is left to remove."""
+    if present:
+        raise error
+    return Outcome(step.name, "absent", f"not removable: {error.missing or error}")
+
+
 def unbootstrap(env: Environment, steps: Sequence[Step]) -> list[Outcome]:
     """Remove every applicable step, in reverse order."""
 
     def remove(ctx: Context, step: Step) -> Outcome:
         present = step.is_present(ctx)
-        keys = step.remove(ctx)
+        try:
+            keys = step.remove(ctx)
+        except SecretError as exc:
+            return _login_gone(step, exc, present=present)
         if keys:
             ctx.store.remove(*keys)
             ctx.env.credentials.forget(*keys)
