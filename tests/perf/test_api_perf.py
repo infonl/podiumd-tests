@@ -3,7 +3,8 @@
 One Locust run (src/podiumd_tests/perf/locustfile.py, headless, --perf-users users for
 --perf-duration) serves every test; each endpoint must meet its p95 and failure-ratio threshold
 from perf.yaml, and may not have slowed down (stats.slowdown_limit) against the environment's
-earlier runs with the same settings (users, duration, calls, volume data). The components it loads
+earlier runs with the same settings (users, duration, calls, volume data). --component limits the calls to
+those components' endpoints. The components it loads
 must stay available (podiumd_tests.perf.availability). Locust's stats and the
 settings go to the run's perf/ directory; without a run directory (plain pytest) there is no history.
 """
@@ -13,6 +14,7 @@ from __future__ import annotations
 import json
 
 from typing import TYPE_CHECKING
+from typing import cast
 
 import pytest
 
@@ -26,6 +28,7 @@ from podiumd_tests.perf.runs import ENDPOINTS
 from podiumd_tests.perf.runs import KEYCLOAK_PER_VCPU
 from podiumd_tests.perf.runs import PORTAL_CALLS
 from podiumd_tests.perf.runs import Loadable
+from podiumd_tests.perf.runs import api_calls
 from podiumd_tests.perf.runs import load_scope
 from podiumd_tests.perf.runs import locust_command
 from podiumd_tests.perf.runs import mix_arguments
@@ -75,7 +78,7 @@ def fixture_load(
     users = str(request.config.getoption("--perf-users"))
     duration = str(request.config.getoption("--perf-duration"))
     # Runs compare only with runs of the same load, calls and volume data (seed-volume).
-    calls = sorted(e for e, c in ENDPOINTS.items() if c in urls)
+    calls = api_calls(urls, cast("list[str]", request.config.getoption("--component")))
     settings = {"users": users, "duration": duration, "calls": calls, "volume": counts(podiumd_env)}
     (directory / SETTINGS).write_text(f"{json.dumps(settings, sort_keys=True)}\n", encoding="utf-8")
     command = locust_command(LOCUSTFILE, users, duration, directory / "locust", podiumd_env.profile.name, urls=urls)

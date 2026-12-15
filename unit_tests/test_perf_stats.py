@@ -7,8 +7,10 @@ from podiumd_tests.openinwoner import MIJN_ZAKEN_WIRING
 from podiumd_tests.perf import runs
 from podiumd_tests.perf.runs import API_USER_STEPS
 from podiumd_tests.perf.runs import COMPONENT_STEPS
+from podiumd_tests.perf.runs import ENDPOINTS
 from podiumd_tests.perf.runs import HOT_ZAAK
 from podiumd_tests.perf.runs import LOGIN_USERS
+from podiumd_tests.perf.runs import api_calls
 from podiumd_tests.perf.runs import hot_zaak_label
 from podiumd_tests.perf.runs import load_scope
 from podiumd_tests.perf.runs import locust_command
@@ -207,3 +209,11 @@ def test_load_scope_leave_out_a_component_whose_steps_the_profile_does_not_allow
 def test_component_steps_are_the_zac_logins_and_the_portal_identities():
     assert set(COMPONENT_STEPS["zac"]) == {"openzaak-client-productaanvraag", *(user.name for user in LOGIN_USERS)}
     assert set(COMPONENT_STEPS["openinwoner"]) == {*(user.name for user in DIGID_IDENTITIES), *MIJN_ZAKEN_WIRING}
+
+
+def test_api_calls_only_of_the_chosen_components_that_are_loaded():
+    urls = {"openzaak": "https://oz", "openklant": "https://ok"}
+    chosen = api_calls(urls, ["openklant", "zac"])
+    assert chosen
+    assert {ENDPOINTS[call] for call in chosen} == {"openklant"}
+    assert {ENDPOINTS[call] for call in api_calls(urls, [])} == {"openzaak", "openklant"}

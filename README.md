@@ -98,7 +98,7 @@ podiumd-tests run --env minikube --tier perf -- --perf-ramp 2,4,8             # 
 
 `--component` (repeatable) selects by the tests' `requires` markers, in every test directory: OMC's own tests in
 `tests/component/omc/` are 2 scenarios, the chains through OMC in `tests/integration/` and `tests/smoke/` many more.
-`docs/test-overview.md` counts them per component.
+`docs/test-overview.md` counts them per component. In the perf tier it also limits the API load to those components' endpoints.
 
 ### check-env
 

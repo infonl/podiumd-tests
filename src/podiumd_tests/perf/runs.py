@@ -172,6 +172,12 @@ SOAK_MIX = (
 )
 
 
+def api_calls(urls: Mapping[str, str], components: Sequence[str]) -> list[str]:
+    """Return the endpoints of the loaded components, only those of components when given (--component)."""
+    chosen = set(components or urls).intersection(urls)
+    return sorted(endpoint for endpoint, component in ENDPOINTS.items() if component in chosen)
+
+
 def mix_arguments(mix: Sequence[str], urls: Mapping[str, str], run_tag: str) -> list[str]:
     """Return the locustfile's arguments for ApiUser to make the calls of the mix whose component is at urls.
 
