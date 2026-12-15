@@ -94,3 +94,5 @@ settings:
   admin_allowlist_filter: keycloak-admin-allowlist
   # NGF trusts X-Forwarded-For from the pod CIDR; an NL address, not on the allowlist.
   admin_probe_address: 145.100.0.1
+bootstrap:
+  mode: kept

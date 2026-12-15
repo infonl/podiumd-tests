@@ -168,7 +168,9 @@ def test_several_replicas_is_a_no_op_without_replicas_command(pytester):
 
 APPS = ("openzaak", "openklant", "objecten", "objecttypen", "opennotificaties", "mailpit", "zac", "openvtb", "kiss")
 WRITABLE_CONFTEST = (
-    INNER_CONFTEST.replace('"allowed_tiers": ["smoke"]', '"allowed_tiers": ["smoke", "full"]')
+    INNER_CONFTEST.replace(
+        '"allowed_tiers": ["smoke"]', '"allowed_tiers": ["smoke", "full"], "bootstrap": {"mode": "kept"}'
+    )
     .replace(
         '"urls": {"openzaak": "https://openzaak.example.test"}',
         '"urls": {'

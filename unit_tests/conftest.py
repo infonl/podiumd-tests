@@ -88,6 +88,7 @@ def make_profile(**overrides):
         "kube": {"context": "ctx", "namespace": "podiumd"},
         "urls": {"openzaak": "https://openzaak.example.test", "keycloak-admin": "https://kc-admin.example.test"},
         "secrets": {},
+        "bootstrap": {"mode": "kept"},
     }
     raw.update(overrides)
     return parse_profile(raw, name="test-env")

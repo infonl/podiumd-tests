@@ -34,3 +34,5 @@ secrets:
   # Signs the OMC token; read from OMC's own Secret (as on johnb00).
   omc_jwt_secret:
     k8s_secret: {name: omc, key: OMC_AUTH_JWT_SECRET}
+bootstrap:
+  mode: kept

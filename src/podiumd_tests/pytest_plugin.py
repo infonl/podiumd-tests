@@ -202,7 +202,7 @@ def missing_message(env: Environment, missing: list[runner.Step]) -> str:
 
 def _auto_bootstrap(env: Environment, missing: list[runner.Step]) -> None:
     """Apply the missing steps (--auto-bootstrap); fails the test when bootstrap is refused or a step fails."""
-    reason = runner.refusal(env.profile)
+    reason = runner.refusal(env.profile, bootstrapping=True)
     if reason:
         pytest.fail(f"--auto-bootstrap refused: {reason}")
     failed_steps = [outcome for outcome in runner.bootstrap(env, missing) if outcome.action != "created"]

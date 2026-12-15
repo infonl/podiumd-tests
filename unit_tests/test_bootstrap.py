@@ -192,6 +192,15 @@ def test_check_and_bootstrap_skip_a_step_the_profile_does_not_allow(env_factory,
     assert step.log == []
 
 
+def test_check_skips_every_step_where_bootstrap_mode_is_off(env_factory, fake_runner, profile_factory):
+    env = cluster_env(env_factory, fake_runner, profile_factory, bootstrap={"mode": "off"})
+    outcome = check(env, [OptInStep()])[0]
+    assert (outcome.action, outcome.detail) == (
+        "skipped",
+        "test-env has bootstrap.mode off: set kept or per-run in its profile",
+    )
+
+
 def test_unbootstrap_still_removes_a_step_the_profile_no_longer_allows(env_factory, fake_runner, profile_factory):
     env = cluster_env(env_factory, fake_runner, profile_factory)
     step = OptInStep()

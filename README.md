@@ -36,7 +36,7 @@ Extra pytest arguments go after `--`: `podiumd-tests run --env <name> --tier ful
 Each run writes `summary.md`, `report.html`, `junit.xml` and `run.json`; outcomes: [results/README.md](results/README.md).
 
 Exit codes: 0 pass, 1 test failures (check-env: a finding; release-criteria: not met), 2 configuration or preflight
-error, 3 tier not allowed, 4 environment locked. `run` and `check-env` with `--exit-5-on-findings` exit 5 when the
+error, 3 tier not allowed, 4 environment locked, 6 (`doctor`) only bootstrap missing or outdated. `run` and `check-env` with `--exit-5-on-findings` exit 5 when the
 outcome is orange.
 
 Each run has one outcome, in `run.json` and `summary.md`: green (passed, also with known defects that have a report id; `summary.md`
@@ -168,6 +168,14 @@ it; `unbootstrap` removes it); steps are idempotent (`--step` runs one, `--rotat
 renews credentials). The record holds a fingerprint of each step's definition: a step whose definition changed since
 is outdated, `doctor --tier` reports it, `bootstrap` applies it again and a test that needs it fails until then. A test
 whose step is missing or outdated fails and names it; one whose step the profile does not allow skips.
+
+`bootstrap.mode` in the profile says how a pipeline handles bootstrap:
+
+- `off` (default): `bootstrap` is refused; tests that need it skip. `unbootstrap` and `sweep` still run.
+- `kept`: the bootstrap stays between runs; a pipeline bootstraps only when `doctor --tier` exits 6.
+- `per-run`: a pipeline bootstraps before its writing tier and always unbootstraps after it.
+
+A pipeline reads the mode, tiers and wiring with `podiumd-tests env show <env> --json`, which needs no cluster.
 
 - Test objects: API clients and tokens, a test catalogus and zaaktype, test forms, test users, the mock server in
   `infra/`. All named `ptest-bootstrap-*`; credentials in the Secret `podiumd-tests-credentials`. Profile setting

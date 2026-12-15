@@ -135,10 +135,17 @@ class Outcome:
     seconds: float = 0
 
 
-def refusal(profile: Profile) -> str | None:
-    """Why bootstrap may not run on this environment, or None: smoke-only environments stay untouched."""
+def refusal(profile: Profile, *, bootstrapping: bool = False) -> str | None:
+    """Why bootstrap (bootstrapping), sweep or estate settings may not change this environment, or None."""
     if profile.is_smoke_only:
         return f"{profile.name} is smoke-only (allowed_tiers: {', '.join(profile.allowed_tiers)}); bootstrap changes it"
+    return mode_off(profile) if bootstrapping else None
+
+
+def mode_off(profile: Profile) -> str | None:
+    """Why bootstrap does not apply here (bootstrap.mode off), or None."""
+    if profile.bootstrap_mode == "off":
+        return f"{profile.name} has bootstrap.mode off: set kept or per-run in its profile"
     return None
 
 
@@ -358,7 +365,7 @@ def check(env: Environment, steps: Sequence[Step]) -> list[Outcome]:
     stale = record.outdated(env.kube, fingerprints(steps))
 
     def present(ctx: Context, step: Step) -> Outcome:
-        reason = not_allowed(ctx, step)
+        reason = mode_off(env.profile) or not_allowed(ctx, step)
         if reason:
             return Outcome(step.name, "skipped", reason)
         if step.name in stale:

@@ -59,3 +59,5 @@ secrets:
     k8s_secret: {name: monitoring-logging-grafana, key: admin-user, namespace: monitoring}
   grafana_password:
     k8s_secret: {name: monitoring-logging-grafana, key: admin-password, namespace: monitoring}
+bootstrap:
+  mode: kept
