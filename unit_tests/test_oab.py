@@ -106,12 +106,16 @@ def test_list_goes_from_new_to_destroyed(fake_http, page_env):
     )
     env = page_env(oab)
     http = requests.Session()
-    registry = SimpleNamespace(tagged=lambda name: f"run-{name}")
-    lijst = oab.ready_to_delete(lambda _role: http, API, {"url": "z-1"}, registry)  # pyright: ignore[reportArgumentType]
+    registry = SimpleNamespace(tagged=lambda name: f"ptest-2612151200abcd-{name}", add_snippet=lambda *_args: None)
+    lijst = oab.ready_to_delete(env, lambda _role: http, API, {"url": "z-1"}, registry)  # pyright: ignore[reportArgumentType]
     assert oab.run_destruction(env, lambda _role: http, API, lijst) == "failed"
     assert oab.list_status(lambda _role: http, API, lijst) == "ready_to_delete"
     created = _bodies(sent, "/destruction-lists/")[0]
-    assert (created["add"], created["reviewer"], created["name"].startswith("run-vernietigingslijst-")) == (
+    assert (
+        created["add"],
+        created["reviewer"],
+        created["name"].startswith("ptest-2612151200abcd-vernietigingslijst-"),
+    ) == (
         [{"zaak": "z-1"}],
         {"user": 7},
         True,
@@ -121,13 +125,19 @@ def test_list_goes_from_new_to_destroyed(fake_http, page_env):
     assert env.snippets == [("openarchiefbeheer", "oab_destroy_now", {"uuid": "l-1"})]
 
 
-def test_new_list_stays_new_unless_ready(fake_http):
+def test_new_list_stays_new_unless_ready_and_goes_at_cleanup(fake_http, page_env):
     sent = fake_http({"/api/v1/users/": (200, USERS), "POST /api/v1/destruction-lists/": (201, {"uuid": "l-2"})})
     http = requests.Session()
-    registry = SimpleNamespace(tagged=lambda name: name)
+    cleanup = []
+    registry = SimpleNamespace(
+        tagged=lambda name: f"ptest-2612151200abcd-{name}", add_snippet=lambda *args: cleanup.append(args)
+    )
     zaken = [{"url": "z-1"}, {"url": "z-2"}]
-    assert oab.new_list(lambda _role: http, API, zaken, registry, ready=False) == "l-2"  # pyright: ignore[reportArgumentType]
+    env = page_env(oab)
+    assert oab.new_list(env, lambda _role: http, API, zaken, registry, ready=False) == "l-2"  # pyright: ignore[reportArgumentType]
     assert all(not request.url.endswith("/mark_ready_review/") for request in sent)
+    name = _bodies(sent, "/destruction-lists/")[0]["name"]
+    assert [(args[3], args[4]) for args in cleanup] == [("oab_destruction_lists", {"action": "delete", "name": name})]
     assert oab.user_pk(lambda _role: http, API, "archivist") == 9
 
 

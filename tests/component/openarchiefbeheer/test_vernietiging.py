@@ -98,7 +98,7 @@ def test_destruction_waits_and_can_be_aborted(
     podiumd_env: Environment,
 ) -> None:
     """Started destruction is planned after the waiting period, and aborting returns the list (TA reg-170 ABC-034)."""
-    lijst = ready_to_delete(oab, api, zaak, registry)
+    lijst = ready_to_delete(podiumd_env, oab, api, zaak, registry)
     planned = oab_app.queue(oab, api, lijst).get("plannedDestructionDate")
     assert planned
     if waiting_period_days(podiumd_env) > 0:
@@ -171,7 +171,7 @@ def test_destruction_deletes_the_zaak_and_leaves_a_report(
     """
     config = report_config(parts)
     oab_config("ArchiveConfig", **config)
-    lijst = ready_to_delete(oab, api, zaak, registry)
+    lijst = ready_to_delete(podiumd_env, oab, api, zaak, registry)
     with symptom():
         report = destroy(podiumd_env, oab, api, lijst, openzaak=openzaak, parts=parts, registry=registry)
     openzaak.request("GET", str(zaak["url"]), HTTPStatus.NOT_FOUND)
@@ -235,7 +235,7 @@ def test_destruction_deletes_the_productaanvraag_of_the_zaak(
     zaakobject = openzaak.post(f"{ZAKEN}/zaakobjecten", link)
     registry.add("zaakobject", lambda: openzaak.delete(str(zaakobject["url"])))
     # The list itself may fail on the zaak (open-archiefbeheer-4); the objects go first.
-    run_destruction(podiumd_env, oab, api, ready_to_delete(oab, api, zaak, registry))
+    run_destruction(podiumd_env, oab, api, ready_to_delete(podiumd_env, oab, api, zaak, registry))
     objecten.request("GET", str(aanvraag["url"]), HTTPStatus.NOT_FOUND)
 
 
@@ -281,7 +281,7 @@ def test_destruction_keeps_the_klantcontact_about_the_zaak(
     """Open Archiefbeheer deletes the zaak and its onderwerpobject, and leaves the klantcontact in Open Klant."""
     klantcontact = klanten.make_klantcontact(openklant, registry)
     onderwerpobject = klanten.make_onderwerpobject(openklant, registry, klantcontact, str(zaak["uuid"]))
-    run_destruction(podiumd_env, oab, api, ready_to_delete(oab, api, zaak, registry))
+    run_destruction(podiumd_env, oab, api, ready_to_delete(podiumd_env, oab, api, zaak, registry))
     assert (_is_in(openzaak, str(zaak["url"])), _is_in(openklant, str(klantcontact["url"]))) == (False, True)
     with symptom():
         assert not _is_in(openklant, str(onderwerpobject["url"]))
@@ -309,7 +309,7 @@ def test_zaak_not_yet_due_is_not_destroyed(
 ) -> None:
     """OAB refuses to plan, or fails to destroy, a zaak whose archiefactiedatum has not passed."""
     zaak = closed_zaak(archiefactiedatum=due_date(days=1))
-    lijst = ready_to_delete(oab, api, zaak, registry)
+    lijst = ready_to_delete(podiumd_env, oab, api, zaak, registry)
     if waiting_period_days(podiumd_env) > 0:
         assert run_destruction(podiumd_env, oab, api, lijst) == "failed"
     else:
@@ -343,7 +343,7 @@ def test_destruction_deletes_the_besluit_and_its_document(
     document = make_document(openzaak, registry, parts.informatieobjecttype)
     link = link_besluit_document(openzaak, registry, besluit, document)
     # The list itself may fail on the zaak (open-archiefbeheer-4); the besluiten go first.
-    run_destruction(podiumd_env, oab, api, ready_to_delete(oab, api, zaak, registry))
+    run_destruction(podiumd_env, oab, api, ready_to_delete(podiumd_env, oab, api, zaak, registry))
     left = [url for url in (besluit["url"], link["url"], document["url"]) if _is_in(openzaak, str(url))]
     assert left == []
 
@@ -394,6 +394,7 @@ def test_beheerder_sets_the_short_procedure_zaaktypen(
     And the list stays ready to delete
 """)
 def test_short_procedure_list_cannot_go_to_the_archivist(
+    podiumd_env,
     oab: Callable[[str], requests.Session],
     api: str,
     zaak: JsonObject,
@@ -402,7 +403,7 @@ def test_short_procedure_list_cannot_go_to_the_archivist(
 ) -> None:
     """With the short procedure, the reviewer's acceptance makes the list ready to delete; the archivist cannot review it."""
     oab_config("ArchiveConfig", zaaktypes_short_process=[TEST_ZAAKTYPE])
-    lijst = new_list(oab, api, zaak, registry)
+    lijst = new_list(podiumd_env, oab, api, zaak, registry)
     review(oab, api, "reviewer", lijst, decision="accepted")
     assert list_status(oab, api, lijst) == "ready_to_delete"
     body = {"destructionList": lijst, "listFeedback": "podiumd-tests", "decision": "accepted"}
@@ -438,7 +439,7 @@ def test_short_procedure_destruction_leaves_a_report(
 ) -> None:
     """After a short-procedure destruction the report lists the zaak with its metadata columns."""
     oab_config("ArchiveConfig", zaaktypes_short_process=[TEST_ZAAKTYPE], **report_config(parts))
-    lijst = new_list(oab, api, zaak, registry)
+    lijst = new_list(podiumd_env, oab, api, zaak, registry)
     review(oab, api, "reviewer", lijst, decision="accepted")
     with symptom():
         report = destroy(podiumd_env, oab, api, lijst, openzaak=openzaak, parts=parts, registry=registry)
@@ -488,7 +489,7 @@ def fixture_zac_zaak_on_list(
             f"zaak {zaak.get('identificatie')} has archiefnominatie {zaak.get('archiefnominatie')!r}, not vernietigen"
         )
     cache_for_test(podiumd_env, registry, [url])
-    lijst = ready_to_delete(oab, api, zaak, registry)
+    lijst = ready_to_delete(podiumd_env, oab, api, zaak, registry)
     return zaak, openzaak.url(f"{DOCUMENTEN}/enkelvoudiginformatieobjecten/{document['uuid']}"), lijst
 
 
@@ -576,7 +577,8 @@ MAIL_TIMEOUT = 60
     When the reviewer rejects the list
     Then the record manager gets the mail naming the list
 """)
-def test_reviewer_and_record_manager_get_their_mails(  # OAB, its config and Mailpit
+def test_reviewer_and_record_manager_get_their_mails(
+    podiumd_env,  # OAB, its config and Mailpit
     oab: Callable[[str], requests.Session],
     api: str,
     zaak: JsonObject,
@@ -596,7 +598,7 @@ def test_reviewer_and_record_manager_get_their_mails(  # OAB, its config and Mai
         )
     }
     oab_config("EmailConfig", **fields)
-    lijst = new_list(oab, api, zaak, registry)
+    lijst = new_list(podiumd_env, oab, api, zaak, registry)
     naam = str(list_detail(oab, api, lijst)["name"])
     proposals = [{"zaakUrl": zaak["url"], "feedback": "bewaren"}]
     for event, role in MAILS:

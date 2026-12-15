@@ -207,10 +207,10 @@ def test_role_permissions(oab: Callable[[str], requests.Session], api: str, role
     Then the list is ready to delete
 """)
 def test_list_goes_through_both_reviews(
-    oab: Callable[[str], requests.Session], api: str, zaak: JsonObject, registry: ResourceRegistry
+    podiumd_env, oab: Callable[[str], requests.Session], api: str, zaak: JsonObject, registry: ResourceRegistry
 ) -> None:
     """Reviewer and archivist accept the list of the test's zaak, which then waits for destruction (TA 142, 143, 168)."""
-    lijst = new_list(oab, api, zaak, registry)
+    lijst = new_list(podiumd_env, oab, api, zaak, registry)
     assert zaken_on(oab, api, lijst) == [zaak["url"]]
     review(oab, api, "reviewer", lijst, decision="accepted")
     assert list_status(oab, api, lijst) == "internally_reviewed"
@@ -238,10 +238,10 @@ def test_list_goes_through_both_reviews(
     And the record manager cannot hand it to the archivist
 """)
 def test_rejected_list_goes_back_to_the_record_manager(
-    oab: Callable[[str], requests.Session], api: str, zaak: JsonObject, registry: ResourceRegistry
+    podiumd_env, oab: Callable[[str], requests.Session], api: str, zaak: JsonObject, registry: ResourceRegistry
 ) -> None:
     """Only a rejection with zaak exceptions asks the record manager for changes; such a list cannot be made final."""
-    lijst = new_list(oab, api, zaak, registry)
+    lijst = new_list(podiumd_env, oab, api, zaak, registry)
     exceptions = [{"zaakUrl": zaak["url"], "feedback": "bewaren"}]
     for decision, zaken in (("accepted", exceptions), ("rejected", [])):
         body = {"destructionList": lijst, "listFeedback": "podiumd-tests", "decision": decision, "zakenReviews": zaken}
@@ -291,7 +291,7 @@ def test_record_manager_response_sends_the_list_back_to_review(
     podiumd_env: Environment,
 ) -> None:
     """The record manager declines the reviewer's proposal: the list goes back to the reviewer unchanged (TA 168, 169)."""
-    lijst = new_list(oab, api, zaak, registry)
+    lijst = new_list(podiumd_env, oab, api, zaak, registry)
     respond(
         oab,
         api,
@@ -390,7 +390,7 @@ def test_record_manager_takes_the_proposals_over(  # fixtures and parameters
         before = other_selectielijstklasse(oab("recordmanager"), api, str(stays["url"]), klasse)
         proposed = [closed_zaak(of=archief, selectielijstklasse=before) for _ in range(2)]
         zaak_change |= {"selectielijstklasse": klasse, "resultaattype": resultaattype}
-    lijst = new_list(oab, api, [*proposed, stays], registry)
+    lijst = new_list(podiumd_env, oab, api, [*proposed, stays], registry)
     taken = proposed if agreed == "all" else proposed[:1]
     # OAB has no action type for the selectielijstklasse alone: its UI sends it without an archiefactiedatum.
     action = "selectielijstklasse_and_bewaartermijn" if change == "selectielijstklasse" else change
@@ -452,7 +452,7 @@ def test_keeping_forever_empties_the_archiefactiedatum(
 ) -> None:
     """Agreeing to keep a zaak forever leaves its archiefactiedatum empty in Open Zaak."""
     forever, stays = closed_zaak(), closed_zaak()
-    lijst = new_list(oab, api, [forever, stays], registry)
+    lijst = new_list(podiumd_env, oab, api, [forever, stays], registry)
     forever_action = {**TAKE_OVER, "actionZaak": {"archiefactiedatum": None}}
     respond(
         oab,
@@ -486,7 +486,7 @@ def test_archivist_rejection_goes_back_and_returns_to_the_archivist(
     podiumd_env: Environment,
 ) -> None:
     """The archivist's rejection goes back to the record manager; declined, the list returns to the archivist unchanged."""
-    lijst = new_list(oab, api, zaak, registry)
+    lijst = new_list(podiumd_env, oab, api, zaak, registry)
     review(oab, api, "reviewer", lijst, decision="accepted")
     expect_status(make_final(oab, api, lijst), HTTPStatus.CREATED, HTTPStatus.OK)
     rejection = reject(oab, api, "archivist", lijst, [zaak])
@@ -522,7 +522,7 @@ def test_record_manager_takes_archivist_proposals_over(  # OAB, its zaken and th
 ) -> None:
     """Agreeing to one or both of the archivist's two proposals: those zaken leave, the list returns to the archivist."""
     taken, declined, stays = closed_zaak(), closed_zaak(), closed_zaak()
-    lijst = new_list(oab, api, [taken, declined, stays], registry)
+    lijst = new_list(podiumd_env, oab, api, [taken, declined, stays], registry)
     review(oab, api, "reviewer", lijst, decision="accepted")
     expect_status(make_final(oab, api, lijst), HTTPStatus.CREATED, HTTPStatus.OK)
     rejection = reject(oab, api, "archivist", lijst, [taken, declined])
@@ -571,11 +571,15 @@ def test_record_manager_takes_archivist_proposals_over(  # OAB, its zaken and th
     Then Open Archiefbeheer refuses a change to the list
 """)
 def test_record_manager_adds_zaken_before_review(
-    oab: Callable[[str], requests.Session], api: str, closed_zaak: Callable[..., JsonObject], registry: ResourceRegistry
+    podiumd_env,
+    oab: Callable[[str], requests.Session],
+    api: str,
+    closed_zaak: Callable[..., JsonObject],
+    registry: ResourceRegistry,
 ) -> None:
     """Only a new list can be changed, before review and after an aborted review; never with a zaak without archiefactiedatum."""
     first, second, undated = closed_zaak(), closed_zaak(), closed_zaak(archiefactiedatum=None)
-    lijst = new_list(oab, api, first, registry, ready=False)
+    lijst = new_list(podiumd_env, oab, api, first, registry, ready=False)
     url = f"{api}/destruction-lists/{lijst}/"
     expect_status(oab("recordmanager").patch(url, json={"add": [{"zaak": undated["url"]}]}), HTTPStatus.BAD_REQUEST)
     add = {"add": [{"zaak": second["url"]}]}
@@ -600,13 +604,18 @@ def test_record_manager_adds_zaken_before_review(
     Then Open Archiefbeheer refuses the change
 """)
 def test_only_the_record_manager_changes_the_list(
-    oab: Callable[[str], requests.Session], api: str, zaak: JsonObject, registry: ResourceRegistry, role: str
+    podiumd_env,
+    oab: Callable[[str], requests.Session],
+    api: str,
+    zaak: JsonObject,
+    registry: ResourceRegistry,
+    role: str,
 ) -> None:
     """Reviewers, co-reviewers and the archivist cannot rename the list; that is the record manager's work.
 
     OAB answers 404 to a user who may not see the list, 403 to one who may see it.
     """
-    lijst = new_list(oab, api, zaak, registry)
+    lijst = new_list(podiumd_env, oab, api, zaak, registry)
     changed = oab(role).patch(f"{api}/destruction-lists/{lijst}/", json={"name": registry.tagged("hernoemd")})
     expect_status(changed, *REFUSED, HTTPStatus.NOT_FOUND)
 
@@ -647,10 +656,10 @@ def reviewer_of(extra: JsonObject) -> object:
 """)
 @pytest.mark.usefixtures("audit_log_lags")
 def test_record_manager_assigns_another_reviewer(
-    oab: Callable[[str], requests.Session], api: str, zaak: JsonObject, registry: ResourceRegistry
+    podiumd_env, oab: Callable[[str], requests.Session], api: str, zaak: JsonObject, registry: ResourceRegistry
 ) -> None:
     """The record manager hands a list to another reviewer, which its audit log records, and back later."""
-    lijst = new_list(oab, api, zaak, registry)
+    lijst = new_list(podiumd_env, oab, api, zaak, registry)
     reason = registry.tagged("andere-beoordelaar")
 
     def assign(user: str) -> None:
@@ -701,13 +710,17 @@ def test_record_manager_assigns_another_reviewer(
     And that list stays ready for review
 """)
 def test_only_a_new_list_can_be_deleted(
-    oab: Callable[[str], requests.Session], api: str, closed_zaak: Callable[[], JsonObject], registry: ResourceRegistry
+    podiumd_env,
+    oab: Callable[[str], requests.Session],
+    api: str,
+    closed_zaak: Callable[[], JsonObject],
+    registry: ResourceRegistry,
 ) -> None:
     """The record manager deletes a list that is still new; a list ready to review is refused."""
-    new = new_list(oab, api, closed_zaak(), registry, ready=False)
+    new = new_list(podiumd_env, oab, api, closed_zaak(), registry, ready=False)
     expect_status(oab("recordmanager").delete(f"{api}/destruction-lists/{new}/"), HTTPStatus.NO_CONTENT)
     expect_status(oab("recordmanager").get(f"{api}/destruction-lists/{new}/"), HTTPStatus.NOT_FOUND)
-    ready = new_list(oab, api, closed_zaak(), registry)
+    ready = new_list(podiumd_env, oab, api, closed_zaak(), registry)
     expect_status(oab("recordmanager").delete(f"{api}/destruction-lists/{ready}/"), *REFUSED)
     assert list_status(oab, api, ready) == "ready_to_review"
 
@@ -742,7 +755,7 @@ def test_review_is_processed_after_a_zaak_was_deleted_elsewhere(
     OAB keeps the list item with the zaak's URL and zaak empty; the list must still go back to review.
     """
     gone, stays = closed_zaak(), closed_zaak()
-    lijst = new_list(oab, api, [gone, stays], registry)
+    lijst = new_list(podiumd_env, oab, api, [gone, stays], registry)
     review_pk = reject(oab, api, "reviewer", lijst, [gone, stays])
     delete_zaak(openzaak, str(gone["url"]))
     forget_zaken(podiumd_env, [str(gone["url"])])
@@ -768,10 +781,10 @@ def test_review_is_processed_after_a_zaak_was_deleted_elsewhere(
     Then the list is internally reviewed
 """)
 def test_reviewer_forwards_without_the_coreviewer(
-    oab: Callable[[str], requests.Session], api: str, zaak: JsonObject, registry: ResourceRegistry
+    podiumd_env, oab: Callable[[str], requests.Session], api: str, zaak: JsonObject, registry: ResourceRegistry
 ) -> None:
     """With a co-reviewer assigned who has not reacted, the reviewer can still accept the list."""
-    lijst = new_list(oab, api, zaak, registry)
+    lijst = new_list(podiumd_env, oab, api, zaak, registry)
     assign_coreviewer(oab, api, lijst)
     review(oab, api, "reviewer", lijst, decision="accepted")
     assert list_status(oab, api, lijst) == "internally_reviewed"
@@ -862,7 +875,7 @@ def test_record_manager_sees_the_proposals_in_the_ui(
     registry: ResourceRegistry,
 ) -> None:
     """After a rejection, the list's page shows the record manager the reviewer's proposal for the zaak (TA 143 ABC-011)."""
-    lijst = new_list(oab, api, zaak, registry)
+    lijst = new_list(podiumd_env, oab, api, zaak, registry)
     feedback = registry.tagged("voorstel")
     review(
         oab, api, "reviewer", lijst, decision="rejected", zakenReviews=[{"zaakUrl": zaak["url"], "feedback": feedback}]
@@ -891,7 +904,7 @@ def test_reviewer_finds_the_assigned_list_in_the_ui(
     registry: ResourceRegistry,
 ) -> None:
     """The reviewer the list is assigned to sees it after logging in on OAB's own site."""
-    lijst = new_list(oab, api, zaak, registry)
+    lijst = new_list(podiumd_env, oab, api, zaak, registry)
     naam = str(list_detail(oab, api, lijst)["name"])
     ui_login(page, podiumd_env, "reviewer")
     expect(page.get_by_text(naam)).to_be_visible()
@@ -913,10 +926,10 @@ def test_reviewer_finds_the_assigned_list_in_the_ui(
     And the list is still ready for review
 """)
 def test_coreviewer_feedback_reaches_the_reviewer(
-    oab: Callable[[str], requests.Session], api: str, zaak: JsonObject, registry: ResourceRegistry
+    podiumd_env, oab: Callable[[str], requests.Session], api: str, zaak: JsonObject, registry: ResourceRegistry
 ) -> None:
     """The reviewer's co-reviewer gives feedback that the reviewer sees, but cannot decide on the list (TA reg-166)."""
-    lijst = new_list(oab, api, zaak, registry)
+    lijst = new_list(podiumd_env, oab, api, zaak, registry)
     assign_coreviewer(oab, api, lijst, "reviewer")
     feedback = registry.tagged("medebeoordeling")
     co_review = {"destructionList": lijst, "listFeedback": feedback}
