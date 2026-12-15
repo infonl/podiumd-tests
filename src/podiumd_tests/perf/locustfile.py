@@ -81,7 +81,8 @@ def _on_init(environment: LocustEnvironment, **_kwargs: object) -> None:
     ApiUser.identificaties = set()
     HotZaakUser.run_tag = options.podiumd_run_tag
     HotZaakUser.env_under_test = ApiUser.env_under_test
-    if "zac" in ApiUser.env_under_test.profile.urls:
+    # A hot-zaak run (--podiumd-zaak) logs nobody in; its environment may lack the login accounts' bootstrap.
+    if "zac" in ApiUser.env_under_test.profile.urls and not options.podiumd_zaak:
         ApiUser.accounts = login_accounts(ApiUser.env_under_test)
     if options.podiumd_calls:
         ApiUser.selected = frozenset(options.podiumd_calls.split(","))
