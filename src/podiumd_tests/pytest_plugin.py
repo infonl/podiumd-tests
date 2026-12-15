@@ -194,6 +194,12 @@ def _missing(env: Environment, wanted: list[runner.Step]) -> list[runner.Step]:
     return [step for step, outcome in zip(wanted, outcomes, strict=True) if outcome.action != "present"]
 
 
+def missing_message(env: Environment, missing: list[runner.Step]) -> str:
+    """Return the failure of a test whose bootstrap steps are missing or outdated."""
+    name, listed = env.profile.name, ", ".join(step.name for step in missing)
+    return f"bootstrap missing or outdated on {name} ({listed}): run `podiumd-tests bootstrap --env {name}`"
+
+
 def _auto_bootstrap(env: Environment, missing: list[runner.Step]) -> None:
     """Apply the missing steps (--auto-bootstrap); fails the test when bootstrap is refused or a step fails."""
     reason = runner.refusal(env.profile)
@@ -230,12 +236,8 @@ def fixture_need_bootstrap(
     def check(named: list[runner.Step]) -> None:
         wanted = [step for step in named if not (present / step.name).exists()]
         missing = _missing(podiumd_env, wanted)
-        name = podiumd_env.profile.name
         if missing and not auto:
-            missing_names = ", ".join(step.name for step in missing)
-            pytest.fail(
-                f"bootstrap missing or outdated on {name} ({missing_names}): run `podiumd-tests bootstrap --env {name}`"
-            )
+            pytest.fail(missing_message(podiumd_env, missing))
         if missing:
             _auto_bootstrap(podiumd_env, missing)
         for step in wanted:
@@ -689,6 +691,7 @@ def pytest_runtest_makereport(
 ) -> Generator[None, pytest.TestReport, pytest.TestReport]:
     """Record a non-strict xpass and its reason as junit property "xpass", and show the scenario in report.html."""
     report = yield
+    _secret_verdict(item, call, report)
     if call.when == "call" and report.passed and hasattr(report, "wasxfail"):
         # junit writes the properties of the teardown report, which copies the item's.
         item.user_properties.append(("xpass", str(report.wasxfail)))
@@ -704,6 +707,29 @@ def pytest_runtest_makereport(
         }
         vars(report)["extras"] = [*vars(report).get("extras", []), extra]
     return report
+
+
+def _secret_verdict(item: pytest.Item, call: pytest.CallInfo[None], report: pytest.TestReport) -> None:
+    """Give a test that failed on a missing bootstrap credential the verdict need_bootstrap gives its step.
+
+    A step the profile does not allow skips the test; a missing or outdated one fails it with need_bootstrap's text.
+    """
+    # SecretError.missing: the credential no source holds.
+    missing = str(getattr(call.excinfo.value, "missing", "")) if call.excinfo else ""
+    step = steps.SECRET_STEPS.get(missing)
+    if step is None or not report.failed:
+        return
+    env = _environment(item.config)
+    verdict = runner.check(env, [step])[0]
+    if verdict.action == "skipped":
+        report.outcome = "skipped"
+        vars(report)["longrepr"] = (
+            str(item.path),
+            item.location[1] or 0,
+            f"Skipped: bootstrap step {step.name}: {verdict.detail}",
+        )
+    elif verdict.action == "missing":
+        vars(report)["longrepr"] = missing_message(env, [step])
 
 
 def pytest_configure(config: pytest.Config) -> None:

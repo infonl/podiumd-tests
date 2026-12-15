@@ -281,6 +281,28 @@ def test_need_bootstrap_skips_or_fails_on_absent_steps(pytester, monkeypatch, ac
     result.stdout.fnmatch_lines([message])
 
 
+READS_A_STORED_VALUE = """
+def test_reads(podiumd_env):
+    podiumd_env.credentials.get("ptest_bootstrap_openklant_token")
+"""
+
+
+@pytest.mark.parametrize(
+    ("action", "outcome", "message"),
+    [
+        ("skipped", "skipped", "*bootstrap step openklant-token: wiring off*"),
+        ("missing", "failed", "*bootstrap missing or outdated on inner (openklant-token): run `podiumd-tests*"),
+    ],
+)
+def test_a_missing_bootstrap_credential_gets_its_steps_verdict(pytester, monkeypatch, action, outcome, message):
+    monkeypatch.setattr(runner, "check", _check_all(action))
+    pytester.makeconftest(INNER_CONFTEST)
+    pytester.makepyfile(READS_A_STORED_VALUE)
+    result = pytester.runpytest_inprocess(*INNER_ARGS, "-rsf")
+    result.assert_outcomes(**{outcome: 1})
+    result.stdout.fnmatch_lines([message])
+
+
 @pytest.mark.parametrize(("created", "outcome"), [("created", "passed"), ("failed", "failed")])
 def test_auto_bootstrap_applies_the_missing_steps(pytester, monkeypatch, created, outcome):
     monkeypatch.setattr(runner, "check", _check_all("missing"))

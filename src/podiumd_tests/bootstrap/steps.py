@@ -976,3 +976,13 @@ STEPS: tuple[Step, ...] = (
     # KISS's contactmoment kanalen, where the profile allows it (draaiboek KI-032).
     KissKanalen(ADMIN),
 )
+
+
+# The step that stores each credential: a test that reads one without need_bootstrap still gets its verdict.
+def _stored_key(step: Step) -> str:
+    """Return the credential the step stores under its store_key (no Step protocol member), or ""."""
+    found = getattr(step, "store_key", None)
+    return found if isinstance(found, str) else ""
+
+
+SECRET_STEPS = {_stored_key(step): step for step in STEPS if _stored_key(step)}
