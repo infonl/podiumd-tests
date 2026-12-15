@@ -27,6 +27,7 @@ from podiumd_tests.bootstrap.names import ZAC_OVERALL_ROLES
 from podiumd_tests.bootstrap.names import ZGW_CLIENT_ID
 from podiumd_tests.bootstrap.names import ZGW_STORE_KEY
 from podiumd_tests.clients.platform import openzaak_client
+from podiumd_tests.credentials import SecretError
 from podiumd_tests.json_data import entries
 from podiumd_tests.json_data import section
 from podiumd_tests.pabc import add_entity_type
@@ -197,7 +198,7 @@ class ZacBpmnProcess:
         A changed process or form makes apply deploy a new version; zaken started before keep the old one.
         """
         try:
-            zaaktype = uuid_of(published_zaaktype(_openzaak(ctx), BPMN_ZAAKTYPE, "openzaak-zaaktype-bpmn")["url"])
+            zaaktype = uuid_of(_bpmn_zaaktype(ctx)["url"])
         except LookupError:
             return False
         # PABC first: where only these mappings give the admin its ZAC rights, ZAC refuses the admin without them.
@@ -219,7 +220,7 @@ class ZacBpmnProcess:
 
         A link the zaaktype has keeps its other fields: step zac-bpmn-productaanvraag's productaanvraagtype.
         """
-        zaaktype = published_zaaktype(_openzaak(ctx), BPMN_ZAAKTYPE, "openzaak-zaaktype-bpmn")
+        zaaktype = _bpmn_zaaktype(ctx)
         self._map_roles(ctx, str(zaaktype["omschrijving"]))
         http, zac = self._zac(ctx)
         deploy_process(http, zac, PROCESS_KEY, process_files())
@@ -333,7 +334,7 @@ class ZacBpmnProductaanvraag:
 
     def _link(self, ctx: Context) -> JsonObject | None:
         try:
-            zaaktype = uuid_of(published_zaaktype(_openzaak(ctx), BPMN_ZAAKTYPE, "openzaak-zaaktype-bpmn")["url"])
+            zaaktype = uuid_of(_bpmn_zaaktype(ctx)["url"])
         except LookupError:
             return None
         http, zac = _zac_login(ctx, self.admin)
@@ -359,3 +360,13 @@ def _zac_login(ctx: Context, admin: KeycloakUser) -> tuple[requests.Session, str
 
 def _openzaak(ctx: Context) -> ApiClient:
     return openzaak_client(ctx.env, ZGW_CLIENT_ID, ZGW_STORE_KEY, PREFIX)
+
+
+def _bpmn_zaaktype(ctx: Context) -> JsonObject:
+    """Return the BPMN zaaktype; LookupError also once unbootstrap removed the client that reads it."""
+    try:
+        openzaak = _openzaak(ctx)
+    except SecretError as exc:
+        msg = f"zaaktype {BPMN_ZAAKTYPE} unreadable: {exc}"
+        raise LookupError(msg) from exc
+    return published_zaaktype(openzaak, BPMN_ZAAKTYPE, "openzaak-zaaktype-bpmn")
