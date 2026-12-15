@@ -57,7 +57,7 @@ def test_env_list(capsys):
     assert cli.main(["env", "list"]) == cli.EXIT_OK
     listed = capsys.readouterr().out
     assert "minikube" in listed
-    assert "smoke, core, full, perf, chaos; no mock server; wiring off; bootstrap allowed" in listed
+    assert "smoke, core, full, perf, chaos; mock server; wiring on; bootstrap allowed" in listed
 
 
 def test_unknown_bootstrap_step_is_a_profile_error():
