@@ -422,3 +422,38 @@ class FakeMaster:
 def fake_master():
     """A FakeMaster, by default with Keycloak's built-in direct grant flow."""
     return FakeMaster
+
+
+@final
+class ConfigMapKube:
+    """Keeps one ConfigMap's data and applies merge patches like the API server."""
+
+    namespace: str = "podiumd"
+
+    def __init__(self) -> None:
+        self.data: dict[str, str] | None = None
+        self.applied: int = 0
+
+    def get_optional(self, _kind, _name):
+        return None if self.data is None else {"data": dict(self.data)}
+
+    def apply(self, _manifest):
+        self.applied += 1
+        self.data = self.data or {}
+
+    def run(self, *args):
+        assert args[:2] == ("patch", "configmap")
+        assert args[3:5] == ("--type", "merge")
+        assert self.data is not None
+        for key, value in json.loads(args[-1])["data"].items():
+            if value is None:
+                self.data.pop(key, None)
+            else:
+                self.data[key] = value
+
+
+@pytest.fixture
+def configmap_kube():
+    """A ConfigMapKube and the same object typed as Kube."""
+    fake = ConfigMapKube()
+    return fake, fake

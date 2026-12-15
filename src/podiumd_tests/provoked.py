@@ -7,7 +7,6 @@ the environment, so a later run from another machine, such as a pipeline agent, 
 from __future__ import annotations
 
 import hashlib
-import json
 
 from datetime import UTC
 from datetime import datetime
@@ -17,7 +16,7 @@ from typing import cast
 
 import pytest
 
-from podiumd_tests.credential_store import MANAGED_BY
+from podiumd_tests import cluster_records
 
 if TYPE_CHECKING:
     from collections.abc import Generator
@@ -35,45 +34,37 @@ KEEP = timedelta(days=1)
 
 type Window = tuple[datetime, datetime]
 type Windows = dict[str, list[Window]]
-type Entry = dict[str, object]
 
 
-def _stored(kube: Kube) -> dict[str, Entry]:
-    found = kube.get_optional("configmap", NAME) or {}
-    data = cast("dict[str, str]", found.get("data") or {})
-    return {key: cast("Entry", json.loads(value)) for key, value in data.items()}
-
-
-def entries(kube: Kube) -> list[Entry]:
+def entries(kube: Kube) -> list[cluster_records.Entry]:
     """Return the recorded windows of the environment: test, components, start and end (None while it runs)."""
-    return list(_stored(kube).values())
+    return list(cluster_records.read(kube, NAME).values())
 
 
 def record(kube: Kube, test: str, components: list[str], start: datetime, end: datetime | None = None) -> None:
-    """Write a test's window as one key of the ConfigMap; at its start, also drop the windows older than KEEP.
-
-    A merge patch of one key, so xdist workers that record at the same time never overwrite each other.
-    """
-    stored = _stored(kube)
-    if not stored and kube.get_optional("configmap", NAME) is None:
-        metadata = {"name": NAME, "namespace": kube.namespace, "labels": MANAGED_BY}
-        kube.apply({"apiVersion": "v1", "kind": "ConfigMap", "metadata": metadata})
-    entry = {"test": test, "components": components, "start": start.isoformat(), "end": end and end.isoformat()}
-    data: dict[str, str | None] = {_key(test, start): json.dumps(entry)}
+    """Write a test's window as one key of the ConfigMap; at its start, also drop the windows older than KEEP."""
+    entry: cluster_records.Entry = {
+        "test": test,
+        "components": components,
+        "start": start.isoformat(),
+        "end": end and end.isoformat(),
+    }
+    data: dict[str, cluster_records.Entry | None] = {_key(test, start): entry}
     if end is None:
+        stored = cluster_records.read(kube, NAME)
         data |= {key: None for key, old in stored.items() if _start(old) < start - KEEP}
-    kube.run("patch", "configmap", NAME, "--type", "merge", "--patch", json.dumps({"data": data}))
+    cluster_records.write(kube, NAME, data)
 
 
 def _key(test: str, start: datetime) -> str:
     return hashlib.sha256(f"{test} {start.isoformat()}".encode()).hexdigest()[:20]
 
 
-def _start(entry: Entry) -> datetime:
+def _start(entry: cluster_records.Entry) -> datetime:
     return datetime.fromisoformat(str(entry["start"]))
 
 
-def windows(recorded: Iterable[Entry], now: datetime) -> Windows:
+def windows(recorded: Iterable[cluster_records.Entry], now: datetime) -> Windows:
     """Return per component the windows, with their margins; a test still running ends now."""
     found: Windows = {}
     for entry in recorded:

@@ -40,13 +40,10 @@ from podiumd_tests import release_rules
 from podiumd_tests import results
 from podiumd_tests import selection
 from podiumd_tests import tiers
+from podiumd_tests import valid_results
 from podiumd_tests import vpn_routes
 from podiumd_tests import workloads
-from podiumd_tests.bootstrap.runner import bootstrap
-from podiumd_tests.bootstrap.runner import has_failure
-from podiumd_tests.bootstrap.runner import outcome_report
-from podiumd_tests.bootstrap.runner import refusal
-from podiumd_tests.bootstrap.runner import unbootstrap
+from podiumd_tests.bootstrap import runner
 from podiumd_tests.bootstrap.steps import STEPS
 from podiumd_tests.capabilities import CLUSTER
 from podiumd_tests.ci import group
@@ -63,10 +60,9 @@ if TYPE_CHECKING:
     from collections.abc import Callable
     from collections.abc import Sequence
 
-    from podiumd_tests.bootstrap.runner import Outcome
-    from podiumd_tests.bootstrap.runner import Step
 
 type _AddParser = Callable[..., argparse.ArgumentParser]
+type _StepAction = Callable[[Environment, Sequence[runner.Step]], list[runner.Outcome]]
 
 # Options a pipeline sets in the environment: PODIUMD_TESTS_<OPTION> (secrets have their own prefix).
 ENV_OPTION_PREFIX = "PODIUMD_TESTS_"
@@ -388,21 +384,19 @@ def _bootstrap_env(args: argparse.Namespace) -> Environment | int:
 
 def cmd_bootstrap(args: argparse.Namespace) -> int:
     """Create the test-only credentials and wiring."""
-    reason = refusal(_load(args), bootstrapping=True)
+    reason = runner.refusal(_load(args), bootstrapping=True)
     if reason:
         print(f"refused: {reason}", file=sys.stderr)
         return EXIT_NOT_ALLOWED
-    return _apply_steps(args, "bootstrap", lambda env, steps: bootstrap(env, steps, rotate=args.rotate))
+    return _apply_steps(args, "bootstrap", lambda env, steps: runner.bootstrap(env, steps, rotate=args.rotate))
 
 
 def cmd_unbootstrap(args: argparse.Namespace) -> int:
     """Remove everything bootstrap created."""
-    return _apply_steps(args, "unbootstrap", unbootstrap)
+    return _apply_steps(args, "unbootstrap", runner.unbootstrap)
 
 
-def _apply_steps(
-    args: argparse.Namespace, verb: str, action: Callable[[Environment, Sequence[Step]], list[Outcome]]
-) -> int:
+def _apply_steps(args: argparse.Namespace, verb: str, action: _StepAction) -> int:
     """Run action on the selected steps while holding the environment's lock."""
     env = _bootstrap_env(args)
     if isinstance(env, int):
@@ -410,8 +404,8 @@ def _apply_steps(
     steps = selected_steps(args.step)
     with lock.held(env, f"{verb} {env.profile.name}"), env.kube.shells_kept():
         outcomes = action(env, steps)
-    print(outcome_report(outcomes))
-    return EXIT_CONFIG if has_failure(outcomes) else EXIT_OK
+    print(runner.outcome_report(outcomes))
+    return EXIT_CONFIG if runner.has_failure(outcomes) else EXIT_OK
 
 
 def cmd_sweep(args: argparse.Namespace) -> int:
@@ -419,7 +413,7 @@ def cmd_sweep(args: argparse.Namespace) -> int:
     if not _is_duration(args.older_than, "--older-than"):
         return EXIT_CONFIG
     cutoff = datetime.now(UTC) - parse_duration(args.older_than)
-    reason = refusal(_load(args))
+    reason = runner.refusal(_load(args))
     if reason:
         print(f"refused: {reason}", file=sys.stderr)
         return EXIT_NOT_ALLOWED
@@ -468,7 +462,7 @@ def cmd_unseed_volume(args: argparse.Namespace) -> int:
     return EXIT_OK
 
 
-def selected_steps(names: list[str] | None) -> tuple[Step, ...]:
+def selected_steps(names: list[str] | None) -> tuple[runner.Step, ...]:
     """All steps, or only the named ones; ProfileError for an unknown name."""
     if not names:
         return STEPS
@@ -555,6 +549,14 @@ def _exit_code(pytest_code: int) -> int:
     return EXIT_TESTS_FAILED if pytest_code == pytest.ExitCode.TESTS_FAILED else EXIT_CONFIG
 
 
+def _write_run(
+    env: Environment, sink: results.ResultsSink, directory: str, info: results.RunInfo, details: results.Details
+) -> None:
+    """Write the run's results, and keep it in the environment as its tier's latest run."""
+    results.write_run(sink, directory, info, details, env.redactor)
+    valid_results.record(env.kube, info)
+
+
 def _pytest_run(
     env: Environment, args: argparse.Namespace, tier_name: str, checks: list[doctor.Check]
 ) -> tuple[results.RunInfo, results.Details, str]:
@@ -613,7 +615,7 @@ def _pytest_run(
     if before and after:
         details.disruptions = [disruption.text for disruption in workloads.disruptions(before, after)]
     info.outcome = _outcome(env, checks, info, details)
-    results.write_run(sink, directory, info, details, env.redactor)
+    _write_run(env, sink, directory, info, details)
     publish_summary(Path(sink.location(f"{directory}/summary.md")))
     print(f"results: {sink.location(directory)}")
     return info, details, directory
@@ -813,6 +815,22 @@ def _add_check_env_command(add_parser: _AddParser) -> None:
     check.set_defaults(func=cmd_check_env, keep_data=False, pytest_args=[])
 
 
+def cmd_valid(args: argparse.Namespace) -> int:
+    """Exit 0 when the tier's latest run still counts (valid_results.VALID_FOR), 1 when the tier must run."""
+    env = _environment(_load(args))
+    current = valid_results.deployment(workloads.helm_releases(env))
+    reason = valid_results.invalid_reason(env.kube, args.tier, current, datetime.now(UTC))
+    print(f"run {args.tier}: {reason}" if reason else f"{args.tier}: the latest run counts")
+    return EXIT_ACTION_NEEDED if reason else EXIT_OK
+
+
+def _add_valid_command(add_parser: _AddParser) -> None:
+    """Add the valid subcommand."""
+    valid = _env_command(add_parser, "valid", "read-only: does the tier's latest green run still count; 1: run it")
+    valid.add_argument("--tier", required=True, choices=list(tiers.TIERS), help="tier")
+    valid.set_defaults(func=cmd_valid)
+
+
 def _add_release_criteria_command(add_parser: _AddParser) -> None:
     """Add the release-criteria subcommand."""
     criteria = add_parser("release-criteria", help="do runs of a release candidate meet the Mastertestplan criteria")
@@ -898,6 +916,7 @@ def build_parser() -> argparse.ArgumentParser:
         _add_sweep_command,
         _add_run_command,
         _add_check_env_command,
+        _add_valid_command,
         _add_release_criteria_command,
         _add_estate_profile_commands,
     ):

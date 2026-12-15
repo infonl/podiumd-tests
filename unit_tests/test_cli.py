@@ -18,7 +18,9 @@ from podiumd_tests import doctor
 from podiumd_tests import estate_profile
 from podiumd_tests import estate_settings
 from podiumd_tests import lock
+from podiumd_tests import valid_results
 from podiumd_tests import workloads
+from podiumd_tests.bootstrap import runner
 from podiumd_tests.bootstrap.runner import Outcome
 from podiumd_tests.capabilities import CLUSTER
 from podiumd_tests.capabilities import Capabilities
@@ -297,6 +299,16 @@ def test_bootstrap_refuses_a_smoke_only_environment_and_one_that_does_not_allow_
     assert "refused: e has bootstrap.allowed false" in capsys.readouterr().err
 
 
+@pytest.mark.parametrize(
+    ("reason", "code", "line"), [("", 0, "smoke: the latest run counts"), ("is red", 1, "run smoke: is red")]
+)
+def test_valid_exits_1_when_the_tier_must_run(envs, monkeypatch, capsys, reason, code, line):
+    monkeypatch.setattr(workloads, "helm_releases", lambda _env: [])
+    monkeypatch.setattr(valid_results, "invalid_reason", lambda _kube, _tier, _current, _now: reason)
+    assert cli.main([*envs(), "valid", "--env", "e", "--tier", "smoke"]) == code
+    assert capsys.readouterr().out == f"{line}\n"
+
+
 def test_env_show_json_prints_what_a_pipeline_reads_without_the_cluster(envs, capsys):
     assert cli.main([*envs(allowed="true"), "env", "show", "e", "--json"]) == cli.EXIT_OK
     assert json.loads(capsys.readouterr().out) == {
@@ -326,7 +338,7 @@ def test_bootstrap_runs_the_selected_steps_under_the_lock(envs, offline, monkeyp
         calls.append(([s.name for s in steps], rotate))
         return [Outcome("openklant-token", "created")]
 
-    monkeypatch.setattr(cli, "bootstrap", fake_bootstrap)
+    monkeypatch.setattr(runner, "bootstrap", fake_bootstrap)
     argv = [*envs(), "bootstrap", "--env", "e", "--step", "openklant-token", "--rotate"]
     assert cli.main(argv) == cli.EXIT_OK
     assert calls == [(["openklant-token"], True)]
@@ -336,7 +348,7 @@ def test_bootstrap_runs_the_selected_steps_under_the_lock(envs, offline, monkeyp
 
 def test_unbootstrap_exits_with_config_code_when_a_step_fails(envs, offline, monkeypatch):
     offline.present = frozenset((CLUSTER,))
-    monkeypatch.setattr(cli, "unbootstrap", lambda _env, _steps: [Outcome("openklant-token", "failed", "403")])
+    monkeypatch.setattr(runner, "unbootstrap", lambda _env, _steps: [Outcome("openklant-token", "failed", "403")])
     assert cli.main([*envs(), "unbootstrap", "--env", "e"]) == cli.EXIT_CONFIG
     assert offline.locks == ["unbootstrap e"]
 
