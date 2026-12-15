@@ -46,6 +46,8 @@ if TYPE_CHECKING:
     from podiumd_tests.django_snippets import SnippetCall
     from podiumd_tests.environment import Environment
 
+# Detail of a check outcome "missing" for a step whose definition changed after its bootstrap.
+OUTDATED = "outdated"
 Action = Literal["created", "present", "removed", "absent", "skipped", "missing", "failed"]
 _STEP_ERRORS = (
     ProcessError,
@@ -285,16 +287,22 @@ def has_failure(outcomes: Sequence[Outcome]) -> bool:
     return any(outcome.action == "failed" for outcome in outcomes)
 
 
+def fingerprints(steps: Sequence[Step]) -> dict[str, str]:
+    """Return each step's record.fingerprint."""
+    return {step.name: record.fingerprint(step) for step in steps}
+
+
 def bootstrap(env: Environment, steps: Sequence[Step], *, rotate: bool = False) -> list[Outcome]:
-    """Apply every applicable step that is not in place (all of them with rotate)."""
+    """Apply every applicable step that is not in place or is outdated (all of them with rotate)."""
     statuses = _Statuses(steps)
+    stale = record.outdated(env.kube, fingerprints(steps))
 
     def apply(ctx: Context, step: Step) -> Outcome:
         reason = not_allowed(ctx, step)
         if reason:
             return Outcome(step.name, "skipped", reason)
         try:
-            values = _apply_missing(ctx, step, statuses, rotate=rotate)
+            values = _apply_missing(ctx, step, statuses, rotate=rotate or step.name in stale)
         except _STEP_ERRORS:
             statuses.invalidate()
             raise
@@ -307,12 +315,13 @@ def bootstrap(env: Environment, steps: Sequence[Step], *, rotate: bool = False) 
         stored = ", ".join(sorted(values))
         return Outcome(step.name, "created", "; ".join([stored, *ctx.notes]))
 
-    return _recorded(env, "bootstrap", _each(env, steps, apply))
+    return _recorded(env, "bootstrap", steps, _each(env, steps, apply))
 
 
-def _recorded(env: Environment, verb: str, outcomes: list[Outcome]) -> list[Outcome]:
+def _recorded(env: Environment, verb: str, steps: Sequence[Step], outcomes: list[Outcome]) -> list[Outcome]:
     """Write the outcomes to the environment's bootstrap record and return them."""
-    record.update(env.kube, outcomes, lock.holder(f"{verb} {env.profile.name}"))
+    who = lock.holder(f"{verb} {env.profile.name}")
+    record.update(env.kube, outcomes, who, fingerprints(steps))
     return outcomes
 
 
@@ -340,17 +349,20 @@ def unbootstrap(env: Environment, steps: Sequence[Step]) -> list[Outcome]:
             ctx.env.credentials.forget(*keys)
         return Outcome(step.name, "removed" if present else "absent")
 
-    return _recorded(env, "unbootstrap", _each(env, list(reversed(steps)), remove))
+    return _recorded(env, "unbootstrap", steps, _each(env, list(reversed(steps)), remove))
 
 
 def check(env: Environment, steps: Sequence[Step]) -> list[Outcome]:
-    """Whether every applicable step is in place; changes nothing."""
+    """Whether every applicable step is in place and current; changes nothing. An outdated step is missing."""
     statuses = _Statuses(steps)
+    stale = record.outdated(env.kube, fingerprints(steps))
 
     def present(ctx: Context, step: Step) -> Outcome:
         reason = not_allowed(ctx, step)
         if reason:
             return Outcome(step.name, "skipped", reason)
+        if step.name in stale:
+            return Outcome(step.name, "missing", OUTDATED)
         found = statuses.is_present(ctx, step)
         if found is None:
             found = step.is_present(ctx)

@@ -435,8 +435,13 @@ def for_writing_tier(env: Environment, checks: list[Check], steps: Sequence[runn
         strict.append(Check("browser start", "fail", problem, hint))
     if has_failure(strict):
         return [*strict, Check(BOOTSTRAP, "skip", "after the failed checks")]
-    actions = {outcome.step: outcome.action for outcome in runner.check(env, steps)}
-    missing = sorted(step for step, action in actions.items() if action == "missing")
+    outcomes = runner.check(env, steps)
+    actions = {outcome.step: outcome.action for outcome in outcomes}
+    missing = sorted(
+        f"{outcome.step} ({outcome.detail})" if outcome.detail else outcome.step
+        for outcome in outcomes
+        if outcome.action == "missing"
+    )
     hint = f"run `podiumd-tests bootstrap --env {env.profile.name}`"
     if "present" not in actions.values():
         return [*strict, Check(BOOTSTRAP, "fail", "no step is in place", hint)]

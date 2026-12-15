@@ -26,6 +26,7 @@ from podiumd_tests.bootstrap.names import ZGW_STORE_KEY
 from podiumd_tests.bootstrap.oidc_mock import KEYCLOAK_STORE_KEY
 from podiumd_tests.bootstrap.oidc_mock import KeycloakOidcMock
 from podiumd_tests.bootstrap.oidc_mock import oidc_params
+from podiumd_tests.bootstrap.runner import OUTDATED
 from podiumd_tests.bootstrap.runner import Context
 from podiumd_tests.bootstrap.runner import Outcome
 from podiumd_tests.bootstrap.runner import bootstrap
@@ -109,6 +110,20 @@ def test_bootstrap_applies_missing_steps_and_stores_credentials(
     assert bootstrap_record.updates == [(["created a", "present b"], lock.holder(f"bootstrap {env.profile.name}"))]
     assert "t0ken-value" in fake_runner.stdins[-1]
     assert "t0ken-value" not in " ".join(" ".join(c) for c in fake_runner.calls)
+
+
+def test_an_outdated_step_is_missing_for_check_and_applied_again_by_bootstrap(
+    env_factory, fake_runner, profile_factory, bootstrap_record
+):
+    env = cluster_env(env_factory, fake_runner, profile_factory)
+    current, changed = FakeStep("a", ("openzaak",), present=True), FakeStep("b", ("openzaak",), present=True)
+    bootstrap_record.stale = {"b"}
+    assert [(o.step, o.action, o.detail) for o in check(env, [current, changed])] == [
+        ("a", "present", ""),
+        ("b", "missing", OUTDATED),
+    ]
+    assert [(o.step, o.action) for o in bootstrap(env, [current, changed])] == [("a", "present"), ("b", "created")]
+    assert (current.log, changed.log) == ([], ["apply"])
 
 
 def test_each_outcome_has_the_seconds_its_step_took(env_factory, fake_runner, profile_factory, monkeypatch):

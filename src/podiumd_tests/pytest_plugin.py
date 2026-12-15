@@ -233,7 +233,9 @@ def fixture_need_bootstrap(
         name = podiumd_env.profile.name
         if missing and not auto:
             missing_names = ", ".join(step.name for step in missing)
-            pytest.fail(f"bootstrap missing on {name} ({missing_names}): run `podiumd-tests bootstrap --env {name}`")
+            pytest.fail(
+                f"bootstrap missing or outdated on {name} ({missing_names}): run `podiumd-tests bootstrap --env {name}`"
+            )
         if missing:
             _auto_bootstrap(podiumd_env, missing)
         for step in wanted:

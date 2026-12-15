@@ -165,7 +165,9 @@ podiumd-tests lock break --env <qa-env> # remove a hold a crashed podiumd-tests 
 `bootstrap` creates what the tests need and an install lacks, and records who ran it, when and with which steps in
 ConfigMap `podiumd-tests-bootstrap` (`kubectl get configmap podiumd-tests-bootstrap -o yaml`; `doctor --tier` prints
 it; `unbootstrap` removes it); steps are idempotent (`--step` runs one, `--rotate`
-renews credentials). A test whose step is missing skips and names it.
+renews credentials). The record holds a fingerprint of each step's definition: a step whose definition changed since
+is outdated, `doctor --tier` reports it, `bootstrap` applies it again and a test that needs it fails until then. A test
+whose step is missing or outdated fails and names it; one whose step the profile does not allow skips.
 
 - Test objects: API clients and tokens, a test catalogus and zaaktype, test forms, test users, the mock server in
   `infra/`. All named `ptest-bootstrap-*`; credentials in the Secret `podiumd-tests-credentials`. Profile setting

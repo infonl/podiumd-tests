@@ -268,7 +268,7 @@ def test_needs(need_bootstrap):
     ("action", "args", "outcome", "message"),
     [
         ("skipped", (), "skipped", "*bootstrap step openklant-token: wiring off*"),
-        ("missing", (), "failed", "*bootstrap missing on inner (openklant-token): run `podiumd-tests*"),
+        ("missing", (), "failed", "*bootstrap missing or outdated on inner (openklant-token): run `podiumd-tests*"),
         ("missing", ("--auto-bootstrap",), "failed", "*--auto-bootstrap refused: inner is smoke-only*"),
     ],
 )
