@@ -4,6 +4,7 @@ import pytest
 import requests
 
 from podiumd_tests.wait import WaitTimeoutError
+from podiumd_tests.zac_websocket import OPEN_TIMEOUT
 from podiumd_tests.zac_websocket import listen
 from podiumd_tests.zac_websocket import pushed
 from podiumd_tests.zac_websocket import subscription
@@ -32,7 +33,8 @@ def test_listen_opens_the_socket_on_zacs_origin_with_the_sessions_cookies(fake_p
     listen(page, http, ZAC, ["job-1", "zaak-1"])
     assert [cookie["name"] for cookie in added] == ["JSESSIONID"]
     assert page.actions[0] == ("goto", f"{ZAC}/rest/identity/loggedInUser")
-    _, _, (url, subscriptions) = page.actions[1]
+    _, _, (url, subscriptions, timeout_ms) = page.actions[1]
+    assert timeout_ms == OPEN_TIMEOUT * 1000
     assert url == "wss://zac.example.test/websocket"
     assert subscriptions == [subscription("job-1"), subscription("zaak-1")]
     assert subscriptions[0]["event"] == {"opcode": "ANY", "objectType": "ANY", "objectId": {"resource": "job-1"}}

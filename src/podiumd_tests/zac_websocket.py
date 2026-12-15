@@ -19,12 +19,19 @@ if TYPE_CHECKING:
     from podiumd_tests.json_data import JsonObject
 
 WEBSOCKET_PATH = "/websocket"
+# Seconds the socket may take to open; page.evaluate itself waits without a limit.
+OPEN_TIMEOUT = 30
 # Opens the socket, sends the subscriptions once it is open, and keeps what arrives and the close code on window.
-_OPEN = """([url, subscriptions]) => new Promise((resolve, reject) => {
+_OPEN = """([url, subscriptions, timeoutMs]) => new Promise((resolve, reject) => {
   const socket = new WebSocket(url);
+  const timer = setTimeout(() => {
+    socket.close();
+    reject(new Error(`ZAC's websocket did not open within ${timeoutMs / 1000} s`));
+  }, timeoutMs);
   window.zacScreenEvents = [];
   socket.onmessage = (message) => window.zacScreenEvents.push(JSON.parse(message.data));
   socket.onopen = () => {
+    clearTimeout(timer);
     subscriptions.forEach((subscription) => socket.send(JSON.stringify(subscription)));
     resolve();
   };
@@ -56,7 +63,8 @@ def listen(page: Page, http: requests.Session, zac_url: str, resources: list[str
     """
     share_cookies(http, page)
     page.goto(zac_url + LOGGED_IN_USER)
-    page.evaluate(_OPEN, [websocket_url(zac_url), [subscription(resource) for resource in resources]])
+    subscriptions = [subscription(resource) for resource in resources]
+    page.evaluate(_OPEN, [websocket_url(zac_url), subscriptions, OPEN_TIMEOUT * 1000])
 
 
 def pushed(page: Page) -> list[JsonObject]:
