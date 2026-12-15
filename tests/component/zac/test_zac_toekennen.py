@@ -150,6 +150,7 @@ def test_zaak_is_assigned_to_a_group_and_behandelaar(
     "Bob assigns selected zaken from the werkvoorraad to a group and user, and releases them.",
 )
 @pytest.mark.source(zac_app.MANUAL, "Werk verdelen and vrijgeven: the reden is the toelichting in the zaak's historie.")
+@pytest.mark.browser_context_args(**zac_websocket.BYPASS_CSP)
 @pytest.mark.scenario("""
     Given two zaken in ZAC, and the behandelaar's browser listening to what ZAC pushes
     When the behandelaar assigns both from the werkvoorraad to a group and a behandelaar, with a reden
