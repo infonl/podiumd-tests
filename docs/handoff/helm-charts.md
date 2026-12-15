@@ -159,3 +159,77 @@ inside `request.headers`): with `SensitiveProperties__0=X-API-KEY` the line show
 
 Tell podiumd-tests the PR; until it is deployed, the test compares only the protocollering headers and never prints
 the others.
+
+## Security header defaults at NGF (podiumd-chart-70 to -73, pabc-1; integration team, 2026-12-15)
+
+Hardening. `test_security_headers` finds pages and files without Content-Security-Policy, X-Frame-Options,
+Referrer-Policy or Permissions-Policy, and apps that still send X-XSS-Protection. The worst cases are files under
+`/static/` and `/media/`, which each app's nginx serves without the app's middleware. Details are in
+podiumd-known-issues (podiumd-chart-70 to -73, pabc-1). #618's `ResponseHeaderModifier` cannot help here: it
+overwrites headers, so it would replace the headers apps set on purpose. Examples: Open Inwoner's CSP and
+Permissions-Policy, and Keycloak's framing of its own login-status iframe. A `SnippetsFilter` can add a header only
+where the upstream sent none, with an nginx `map` on `$upstream_http_*`.
+
+Prototype on minikube since 2026-12-14, ExtensionRef'd from 24 of its 25 HTTPRoutes:
+
+```yaml
+apiVersion: gateway.nginx.org/v1alpha1
+kind: SnippetsFilter
+metadata:
+  name: security-header-defaults
+  namespace: ingress-basic
+spec:
+  snippets:
+    - context: http
+      value: |
+        # A default only where the app sent none ("" = the upstream header is absent).
+        map $upstream_http_referrer_policy $ptest_referrer_policy {
+          "" "strict-origin-when-cross-origin";
+          default "";
+        }
+        map $upstream_http_permissions_policy $ptest_permissions_policy {
+          "" "accelerometer=(), camera=(), geolocation=(), gyroscope=(), magnetometer=(), microphone=(), payment=(), usb=()";
+          default "";
+        }
+        # Frame protection only when the app sent neither X-Frame-Options nor any CSP: an app with its own CSP
+        # decided about framing (Keycloak frames its login-status and 3p-cookies pages cross-origin on purpose).
+        map "$upstream_http_x_frame_options|$upstream_http_content_security_policy" $ptest_frame_options {
+          "|" "SAMEORIGIN";
+          default "";
+        }
+        # A CSP for files only (not HTML pages, whose policy is the app's): no script, no framing.
+        map "$upstream_http_content_security_policy|$upstream_http_content_type" $ptest_file_csp {
+          "~^\|text/html" "";
+          "~^\|" "default-src 'none'; frame-ancestors 'none'";
+          default "";
+        }
+    - context: http.server.location
+      value: |
+        add_header Referrer-Policy $ptest_referrer_policy always;
+        add_header Permissions-Policy $ptest_permissions_policy always;
+        add_header X-Frame-Options $ptest_frame_options always;
+        add_header Content-Security-Policy $ptest_file_csp always;
+        proxy_hide_header X-XSS-Protection;
+```
+
+Measured on minikube (`test_security_headers`): before, 96 passed and 50 xfailed (gap shows); after, 96 passed and 5
+xfailed. The 5 left are PABC's page CSP (an app fix) and the Office add-in's task pane (zgw-office-addin-7). The
+login, SSO and Open Inwoner policy tests stay green (54 passed). The routes' own HSTS and nosniff modifiers stay.
+
+Request:
+
+1. Ship the filter with the chart for every estate. Two routes exist today:
+   - Option B of "Chart-rendered gateway routes with an admin allowlist" (podiumd-chart-60) renders it next to the
+     allowlist.
+   - The migration script of #618 and docs. SSC applies them on the estates that keep their own routes.
+   Your call; the variable names (`ptest_`) are yours to change.
+2. Leave the Office add-in's route without the filter. Its task pane must stay frameable by Office on the web
+   until the frontend sends `frame-ancestors` with the Office hosts (zgw-office-addin-7). A SAMEORIGIN default
+   would break it inside Word.
+3. Drop the subcharts' own `X-XSS-Protection` lines (podiumd-chart-73), or rely on `proxy_hide_header`.
+4. Name the `--snippets` requirement of NGF in the upgrade notes. Minikube, podiumd-infra (QA) and the SSC estates
+   already have it for the admin allowlist.
+
+Still to check by hand: a PDF under `/media/` opens in Chromium's and Firefox's viewer with the file CSP.
+
+Tell podiumd-tests the PR; it runs `test_security_headers` on minikube and podiumd-infra (QA) once they deploy it.
