@@ -44,6 +44,9 @@ PASSWORD_CLASSES = {
 # A certificate that expires sooner needs renewing now.
 MIN_CERT_DAYS = 14
 SESSION_COOKIE = re.compile(r"session|auth|token", re.IGNORECASE)
+# A Django app's own session cookie, which also needs SameSite Lax or Strict; Keycloak's login cookies need None.
+APP_SESSION_COOKIE = re.compile(r"sessionid$", re.IGNORECASE)
+SAME_SITE_FLAGS = frozenset(("samesite=lax", "samesite=strict"))
 # A frontend reads the CSRF cookie (Django's CSRF_COOKIE_HTTPONLY is off), so it needs only Secure.
 CSRF_COOKIE = re.compile(r"csrf", re.IGNORECASE)
 # http.cookiejar keeps the HttpOnly attribute in the case the server sent.
@@ -239,6 +242,9 @@ def insecure_jar_cookies(jar: RequestsCookieJar) -> list[str]:
         flags: set[str] = {"secure"} if cookie.secure else set()
         if any(cookie.has_nonstandard_attr(spelling) for spelling in HTTPONLY_SPELLINGS):
             flags.add("httponly")
+        same_site = cookie.get_nonstandard_attr("SameSite")
+        if same_site:
+            flags.add(f"samesite={same_site}".lower())
         if _is_insecure(cookie.name, flags):
             found.append(cookie.name)
     return found
@@ -248,6 +254,8 @@ def _is_insecure(name: str, flags: set[str]) -> bool:
     """Return whether a cookie with lower-case flags lacks the ones its name needs."""
     if CSRF_COOKIE.search(name):
         return "secure" not in flags
+    if APP_SESSION_COOKIE.search(name) and not flags & SAME_SITE_FLAGS:
+        return True
     return bool(SESSION_COOKIE.search(name)) and not {"secure", "httponly"} <= flags
 
 
@@ -284,3 +292,88 @@ def tls_below_ncsc(agreed: Callable[[ssl.TLSVersion, str], str | None]) -> list[
 def has_api_version(response: requests.Response) -> bool:
     """Return whether the response's API-Version header holds an unprefixed SemVer version (ADR API-57)."""
     return SEMVER.fullmatch(response.headers.get("API-Version", "")) is not None
+
+
+# What a response header may not tell: a product version (nginx/1.30.6) or the framework behind the app.
+VERSION_IN_SERVER = re.compile(r"\d+\.\d+")
+FRAMEWORK_HEADERS = ("X-Powered-By", "X-AspNet-Version", "X-AspNetMvc-Version")
+# Text that shows an app's internals in an error page.
+INTERNAL_DETAILS = (
+    "Traceback (most recent call last)",
+    "DEBUG = True",
+    "/site-packages/",
+    "django.db.utils",
+    ".svc.cluster.local",
+)
+# An RFC 1918 address: the inside of a cluster or network.
+PRIVATE_ADDRESS = re.compile(
+    r"(?<![\d.])"
+    r"(10(?:\.\d{1,3}){3}|172\.(?:1[6-9]|2\d|3[01])(?:\.\d{1,3}){2}|192\.168(?:\.\d{1,3}){2})"
+    r"(?![\d.])"
+)
+DIRECTORY_INDEX = re.compile(r"<title>\s*(Index of|Directory listing for)\b", re.IGNORECASE)
+
+
+def version_disclosures(response: requests.Response) -> list[str]:
+    """Return the headers of the response that name a product version or the framework behind the app."""
+    found = [f"{name}: {response.headers[name]}" for name in FRAMEWORK_HEADERS if name in response.headers]
+    server = response.headers.get("Server", "")
+    if VERSION_IN_SERVER.search(server):
+        found.insert(0, f"Server: {server}")
+    return found
+
+
+def internal_details(text: str) -> list[str]:
+    """Return the INTERNAL_DETAILS and the private network addresses the body shows."""
+    return [detail for detail in INTERNAL_DETAILS if detail in text] + sorted(set(PRIVATE_ADDRESS.findall(text)))
+
+
+def is_directory_index(text: str) -> bool:
+    """Return whether the body is a web server's generated directory index."""
+    return DIRECTORY_INDEX.search(text) is not None
+
+
+def csp_directives(policy: str) -> dict[str, list[str]]:
+    """Return the directives of a Content-Security-Policy with their sources, names in lower case."""
+    directives: dict[str, list[str]] = {}
+    for part in policy.split(";"):
+        words = part.split()
+        if words:
+            directives.setdefault(words[0].lower(), words[1:])
+    return directives
+
+
+def csp_problems(policy: str) -> list[str]:
+    """Where a page's Content-Security-Policy falls short of the baseline; empty when it does not.
+
+    The baseline: default-src 'self' or 'none'; frame-ancestors 'self' or 'none'; scripts without 'unsafe-eval', and
+    'unsafe-inline' only next to a nonce or hash (browsers then ignore it); no source over plain http.
+    """
+    directives = csp_directives(policy)
+    problems: list[str] = []
+    if directives.get("default-src") not in (["'self'"], ["'none'"]):
+        problems.append(f"default-src {directives.get('default-src')}")
+    if directives.get("frame-ancestors") not in (["'self'"], ["'none'"]):
+        problems.append(f"frame-ancestors {directives.get('frame-ancestors')}")
+    scripts = directives.get("script-src", directives.get("default-src", []))
+    if "'unsafe-eval'" in scripts:
+        problems.append("script-src allows 'unsafe-eval'")
+    has_nonce = any(source.startswith(("'nonce-", "'sha")) for source in scripts)
+    if "'unsafe-inline'" in scripts and not has_nonce:
+        problems.append("script-src allows 'unsafe-inline' without a nonce or hash")
+    problems.extend(
+        f"{name} loads over http: {source}"
+        for name, sources in directives.items()
+        for source in sources
+        if source.lower().startswith("http://")
+    )
+    return problems
+
+
+def script_blocking_problem(response: requests.Response) -> str:
+    """Why a served file could run scripts when opened; "" when a download or its CSP prevents that."""
+    if response.headers.get("Content-Disposition", "").lower().startswith("attachment"):
+        return ""
+    directives = csp_directives(response.headers.get("Content-Security-Policy", ""))
+    scripts = directives.get("script-src", directives.get("default-src"))
+    return "" if scripts == ["'none'"] else f"neither an attachment nor script-src 'none' ({scripts})"

@@ -13,17 +13,22 @@ from urllib3 import HTTPResponse
 from podiumd_tests.security import DEPRECATED_HEADERS
 from podiumd_tests.security import PENTEST_HEADERS
 from podiumd_tests.security import conforming_password
+from podiumd_tests.security import csp_problems
 from podiumd_tests.security import days_valid
 from podiumd_tests.security import has_api_version
 from podiumd_tests.security import header_problem
 from podiumd_tests.security import insecure_jar_cookies
 from podiumd_tests.security import insecure_session_cookies
+from podiumd_tests.security import internal_details
+from podiumd_tests.security import is_directory_index
 from podiumd_tests.security import is_foreign_origin_allowed
 from podiumd_tests.security import office_frame_problem
 from podiumd_tests.security import page_and_files
 from podiumd_tests.security import policy_breaking_passwords
 from podiumd_tests.security import realm_policy_gaps
+from podiumd_tests.security import script_blocking_problem
 from podiumd_tests.security import tls_below_ncsc
+from podiumd_tests.security import version_disclosures
 
 PODIUMD_REALM = {
     "bruteForceProtected": True,
@@ -117,7 +122,8 @@ def test_only_session_cookies_need_secure_and_httponly(response_factory):
     response = response_factory()
     headers = HTTPHeaderDict()
     for cookie in (
-        "sessionid=a; Path=/; Secure; HttpOnly",
+        "sessionid=a; Path=/; Secure; HttpOnly; SameSite=Lax",
+        "open_inwoner_sessionid=f; Path=/; Secure; HttpOnly",
         "csrftoken=b; Path=/; Secure",
         "django_language=nl; Path=/",
         "AUTH_SESSION_ID=c; Path=/; secure; httponly",
@@ -126,16 +132,18 @@ def test_only_session_cookies_need_secure_and_httponly(response_factory):
     ):
         headers.add("Set-Cookie", cookie)
     response.raw = HTTPResponse(headers=headers)
-    assert insecure_session_cookies(response) == ["auth_token", "XSRF-TOKEN"]
+    # A Django session cookie also needs SameSite Lax or Strict.
+    assert insecure_session_cookies(response) == ["open_inwoner_sessionid", "auth_token", "XSRF-TOKEN"]
 
 
 def test_jar_cookies_need_the_same_flags():
     jar = RequestsCookieJar()
-    jar.set("app_sessionid", "a", secure=True, rest={"HttpOnly": None})
+    jar.set("app_sessionid", "a", secure=True, rest={"HttpOnly": None, "SameSite": "Strict"})
+    jar.set("lax_sessionid", "e", secure=True, rest={"HttpOnly": None})
     jar.set("csrftoken", "b", secure=True, rest={})
     jar.set("other_session", "c", secure=True, rest={})
     jar.set("csrf_plain", "d", rest={})
-    assert insecure_jar_cookies(jar) == ["other_session", "csrf_plain"]
+    assert insecure_jar_cookies(jar) == ["lax_sessionid", "other_session", "csrf_plain"]
 
 
 @pytest.mark.parametrize(
@@ -248,3 +256,63 @@ def test_office_must_be_able_to_frame_the_add_in(response_factory):
     assert office_frame_problem(response) == ""
     response.headers["X-Frame-Options"] = "SAMEORIGIN"
     assert office_frame_problem(response).startswith("sends X-Frame-Options: SAMEORIGIN")
+
+
+def test_version_disclosures_name_versioned_servers_and_frameworks(response_factory):
+    response = response_factory()
+    response.headers.update({"Server": "nginx/1.30.6", "X-Powered-By": "Express"})
+    assert version_disclosures(response) == ["Server: nginx/1.30.6", "X-Powered-By: Express"]
+    quiet = response_factory()
+    quiet.headers["Server"] = "nginx"
+    assert version_disclosures(quiet) == []
+
+
+def test_internal_details_and_directory_index():
+    assert internal_details("x Traceback (most recent call last) y http://oz.podiumd.svc.cluster.local/") == [
+        "Traceback (most recent call last)",
+        ".svc.cluster.local",
+    ]
+    assert internal_details("<h1>Pagina niet gevonden</h1> versie 2.10.3.4 of 1.192.168.1.1") == []
+    assert internal_details("upstream 10.244.0.17:8000 and 172.20.1.2, 192.168.49.2") == [
+        "10.244.0.17",
+        "172.20.1.2",
+        "192.168.49.2",
+    ]
+    assert is_directory_index("<html><head><title>Index of /static/</title>")
+    assert not is_directory_index("<title>Open Inwoner</title>")
+
+
+@pytest.mark.parametrize(
+    ("policy", "problems"),
+    [
+        ("default-src 'self'; frame-ancestors 'self'; script-src 'self' 'nonce-abc' 'unsafe-inline'", []),
+        ("default-src 'none'; frame-ancestors 'none'", []),
+        (
+            "default-src *; script-src 'self' 'unsafe-eval' 'unsafe-inline'; connect-src http://matomo.test/",
+            [
+                "default-src ['*']",
+                "frame-ancestors None",
+                "script-src allows 'unsafe-eval'",
+                "script-src allows 'unsafe-inline' without a nonce or hash",
+                "connect-src loads over http: http://matomo.test/",
+            ],
+        ),
+    ],
+)
+def test_csp_problems(policy, problems):
+    assert csp_problems(policy) == problems
+
+
+@pytest.mark.parametrize(
+    ("headers", "problem"),
+    [
+        ({"Content-Security-Policy": "default-src 'none'; frame-ancestors 'none'"}, ""),
+        ({"Content-Disposition": "attachment; filename=a.svg"}, ""),
+        ({"Content-Security-Policy": "default-src 'none'; script-src 'self'"}, "neither"),
+        ({}, "neither"),
+    ],
+)
+def test_script_blocking_problem(response_factory, headers, problem):
+    response = response_factory()
+    response.headers.update(headers)
+    assert script_blocking_problem(response).startswith(problem)
