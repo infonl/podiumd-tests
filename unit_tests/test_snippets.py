@@ -81,9 +81,11 @@ class _Config:
     def __init__(self, **fields: object) -> None:
         self.__dict__.update(fields)
         self.saved = 0
+        self.saved_fields: list[list[str] | None] = []
 
-    def save(self) -> None:
+    def save(self, update_fields: list[str] | None = None) -> None:
         self.saved += 1
+        self.saved_fields.append(update_fields)
 
 
 def _services(**pks: int) -> types.SimpleNamespace:
@@ -152,6 +154,16 @@ def test_solo_config_restores_a_record_without_applied_values_unconditionally(so
     config.level = "geheim"
     run({"action": "remove", "configs": {"fake.models.Config": {"level": "intern"}}, "record": {"level": "openbaar"}})
     assert config.level == "openbaar"
+
+
+def test_solo_config_writes_only_the_fields_it_changes(solo_config):
+    run, config = solo_config
+    only_flag = {"fake.models.Config": {"flag": True}}
+    record = run({"action": "apply", "configs": only_flag})["record"]
+    run({"action": "apply", "configs": only_flag, "record": record})  # nothing left to change: no save
+    run({"action": "remove", "configs": only_flag, "record": record})
+    assert config.saved_fields == [["flag"], ["flag"]]
+    assert config.flag is False
 
 
 def test_solo_config_reads_fields_and_notes_a_missing_service(solo_config):
