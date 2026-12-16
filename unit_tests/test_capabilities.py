@@ -57,3 +57,12 @@ def test_split_by_component_keeps_the_tests_that_require_one_of_them():
 def test_select_components_refuses_an_unknown_component():
     with pytest.raises(pytest.UsageError, match="--component nope: not a component; one of api-proxy"):
         select_components(cast("pytest.Config", None), ["nope"], [])
+
+
+@pytest.mark.parametrize(("estate", "present"), [("podiumd-infra", True), ("minikube", True), ("externals", False)])
+def test_mailpit_counts_only_where_the_estate_keeps_mail_in_the_cluster(profile_factory, estate, present):
+    profile = profile_factory(estate=estate, urls={"mailpit": "http://mailpit.podiumd.svc.cluster.local:8025"})
+    caps = detect(profile, ["mailpit"])
+    assert ("mailpit" in caps.present) is present
+    if not present:
+        assert caps.skip_reason("mailpit") == "requires: mailpit (estate externals sends mail to real SMTP servers)"

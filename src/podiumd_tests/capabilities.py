@@ -22,6 +22,7 @@ from podiumd_tests.components import COMPONENTS
 from podiumd_tests.components import HOSTED
 from podiumd_tests.components import deployed_components
 from podiumd_tests.kube import cluster_service
+from podiumd_tests.mail_routes import is_mail_internal
 
 if TYPE_CHECKING:
     from collections.abc import Iterable
@@ -93,6 +94,9 @@ class Capabilities:
         return Capabilities(self.present - reasons.keys(), {**self.reasons, **reasons})
 
 
+MAILPIT = "mailpit"
+
+
 def detect(
     profile: Profile,
     deployment_names: list[str] | None,
@@ -102,6 +106,18 @@ def detect(
 
     network: the cluster's network capabilities and the reasons for the absent ones (cilium.detect_network).
     """
+    caps = _detected(profile, deployment_names, network)
+    # A deployed Mailpit does not stop the apps' mail on an estate whose mail goes to real SMTP servers.
+    if MAILPIT in caps.present and not is_mail_internal(profile):
+        return caps.without({MAILPIT: f"estate {profile.estate} sends mail to real SMTP servers"})
+    return caps
+
+
+def _detected(
+    profile: Profile,
+    deployment_names: list[str] | None,
+    network: tuple[frozenset[str], dict[str, str]] | None,
+) -> Capabilities:
     configured = set(profile.urls)
     reasons = dict.fromkeys(set(HOSTED) - configured, "no URL in profile")
     if deployment_names is None:
