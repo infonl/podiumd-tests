@@ -409,6 +409,29 @@ def test_portal_login_hands_the_registration_form_over_first(fake_page, env):
     assert seen == [f"{PORTAL}/register/necessary/"]
 
 
+def test_a_login_on_the_verification_page_marks_the_address_verified_and_goes_on(fake_page, env):
+    user, method = LOGINS["bedrijf"]
+    verification = f"{PORTAL}/mijn-profiel{openinwoner.EMAIL_VERIFICATION}?next=/zaken"
+    page = fake_page(landings=[verification])
+    portal_login(page, env, method, user, "/zaken")
+    account = {"email": user_email(user.username)}  # an eHerkenning identity has no BSN
+    assert env.snippets == [("openinwoner", "oi_account", {"verify": account})]
+    assert page.actions[-1] == ("goto", f"{PORTAL}/zaken")
+
+
+def test_an_inwoners_account_is_found_by_bsn():
+    user, _ = LOGINS["inwoner"]
+    assert openinwoner.account_lookup(user) == {"bsn": user.attributes["bsn"][0]}
+
+
+def test_a_login_that_tests_the_verification_stays_on_its_page(fake_page, env):
+    user, method = LOGINS["inwoner"]
+    page = fake_page(landings=[f"{PORTAL}/mijn-profiel{openinwoner.EMAIL_VERIFICATION}"])
+    portal_login(page, env, method, user, "/zaken", verify_email=False)
+    assert not env.snippets
+    assert openinwoner.EMAIL_VERIFICATION in page.url
+
+
 def test_follow_verification_link_opens_the_mails_link(fake_page, env):
     page = fake_page()
     openinwoner.follow_verification_link(page, env, '<a href="/mail/verification/?token=a&amp;b=1">Bevestig</a>')

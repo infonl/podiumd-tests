@@ -36,6 +36,7 @@ from podiumd_tests.openinwoner import count_accounts
 from podiumd_tests.openinwoner import delete_account
 from podiumd_tests.openinwoner import follow_verification_link
 from podiumd_tests.openinwoner import forget_inwoner
+from podiumd_tests.openinwoner import pass_email_verification
 from podiumd_tests.openinwoner import portal_login
 from podiumd_tests.openinwoner import portal_login_url
 from podiumd_tests.openinwoner import portal_logout
@@ -151,7 +152,9 @@ def test_login_without_bsn_or_kvk_gets_no_mijn_zaken(
     """A Keycloak admin login, without BSN or KvK number, gets Open Inwoner's 403 message in Mijn zaken."""
     need_bootstrap(ADMIN.name, "openinwoner-cms-pages")
     admin_login(page, podiumd_env)
-    page.goto(podiumd_env.profile.urls["openinwoner"] + MIJN_ZAKEN)
+    mijn_zaken = podiumd_env.profile.urls["openinwoner"] + MIJN_ZAKEN
+    page.goto(mijn_zaken)
+    pass_email_verification(page, podiumd_env, {"email": user_email(ADMIN.username)}, mijn_zaken)
     # Staff may open the page itself; its list, loaded after the page, refuses.
     expect(page.get_by_text("geen toegang tot deze pagina (403)")).to_be_visible(timeout=LIST_TIMEOUT_MS)
 
@@ -264,7 +267,7 @@ def test_new_inwoner_verifies_email_and_chooses_notifications(
         # The radio button is styled away; its label takes the click.
         form.locator(choice).dispatch_event("click")
 
-    portal_login(page, podiumd_env, "digid", INWONER2, NOTIFICATIES, registration=register)
+    portal_login(page, podiumd_env, "digid", INWONER2, NOTIFICATIES, registration=register, verify_email=False)
     expect(page).to_have_url(re.compile(r"verif"))
     assert not sidenav_items(page)
     mail = received_message(mailpit, registry, timeout=60, to=user_email(INWONER2.username))
