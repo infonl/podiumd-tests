@@ -36,6 +36,7 @@ from podiumd_tests.zac import LOGGED_IN_USER
 from podiumd_tests.zac import MANUAL
 from podiumd_tests.zac import ZAAK_RECHTEN
 from podiumd_tests.zac import afsluiten
+from podiumd_tests.zac_documents import DOCUMENTTYPEN
 from podiumd_tests.zac_documents import FILES
 from podiumd_tests.zac_documents import convert_to_pdf
 from podiumd_tests.zac_documents import document_historie
@@ -469,7 +470,9 @@ def _expect_defaults(page: Page, titel: str, auteur: str) -> None:
 
 def _open_with_file(page: Page, zaak_url: str, directory: Path, titel: str) -> None:
     page.goto(zaak_url)
-    page.get_by_role("button", name="Document toevoegen").click()
+    # Under load the documenttypen arrive late; an empty Documenttype select does not open.
+    with page.expect_response(lambda response: DOCUMENTTYPEN in response.url):
+        page.get_by_role("button", name="Document toevoegen").click()
     _choose_file(page, directory, titel)
 
 
