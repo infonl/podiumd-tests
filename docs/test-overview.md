@@ -12,12 +12,12 @@ component and integration, without and with the destructive tests; the test suit
 | Tier | Tests | Scenarios | Expected failures |
 | --- | --- | --- | --- |
 | smoke | 657 | 59 | 5 |
-| component | 1246 | 690 | 118 |
-| integration | 324 | 175 | 59 |
+| component | 1248 | 692 | 118 |
+| integration | 325 | 176 | 59 |
 | perf | 80 | 9 | 0 |
-| **full tier** | **2100** | **853** | **139** |
+| **full tier** | **2103** | **856** | **139** |
 | **chaos tier** | **127** | **71** | **43** |
-| **test suite** | **2307** | **933** | **182** |
+| **test suite** | **2310** | **936** | **182** |
 
 Unit tests (`unit_tests/`, functions): 1369. Perf endpoints (`perf/runs.py`): 32.
 
@@ -46,7 +46,7 @@ Unit tests (`unit_tests/`, functions): 1369. Perf endpoints (`perf/runs.py`): 32
 | component | omc | 3 | 2 |
 | component | openarchiefbeheer | 44 | 34 |
 | component | openbeheer | 13 | 13 |
-| component | openformulieren | 14 | 11 |
+| component | openformulieren | 16 | 13 |
 | component | openinwoner | 59 | 43 |
 | component | openklant | 15 | 11 |
 | component | opennotificaties | 13 | 9 |
@@ -76,7 +76,7 @@ Unit tests (`unit_tests/`, functions): 1369. Perf endpoints (`perf/runs.py`): 32
 | integration | formulier_prefill | 5 | 2 |
 | integration | formulier_referentielijsten | 1 | 1 |
 | integration | formulier_wijzigen | 1 | 1 |
-| integration | formulier_zaak | 6 | 4 |
+| integration | formulier_zaak | 7 | 5 |
 | integration | formulier_zaaktype_versie | 1 | 1 |
 | integration | kiss_contactverzoek | 9 | 4 |
 | integration | kiss_kennis | 9 | 4 |
@@ -126,12 +126,12 @@ Tests that require the component (`@pytest.mark.requires`), in every test direct
 | openarchiefbeheer | 24 | 52 | 5 | 0 | 81 | 60 |
 | openbao | 22 | 7 | 0 | 0 | 29 | 14 |
 | openbeheer | 40 | 18 | 2 | 0 | 60 | 33 |
-| openformulieren | 31 | 30 | 73 | 0 | 134 | 82 |
+| openformulieren | 31 | 32 | 74 | 0 | 137 | 85 |
 | openinwoner | 35 | 70 | 77 | 6 | 188 | 118 |
 | openklant | 27 | 79 | 77 | 8 | 191 | 133 |
 | opennotificaties | 28 | 64 | 96 | 2 | 190 | 151 |
 | openvtb | 33 | 51 | 18 | 0 | 102 | 50 |
-| openzaak | 36 | 669 | 197 | 27 | 929 | 590 |
+| openzaak | 36 | 669 | 198 | 27 | 930 | 591 |
 | pabc | 26 | 234 | 13 | 0 | 273 | 181 |
 | referentielijsten | 24 | 8 | 5 | 0 | 37 | 26 |
 | zaakbrug | 24 | 16 | 2 | 2 | 44 | 29 |
@@ -160,7 +160,7 @@ The origin of each test's first source marker (`sources.ORIGINS`).
 | draaiboek | 68 |
 | external | 241 |
 | hosting | 40 |
-| podiumd-tests | 894 |
+| podiumd-tests | 897 |
 | upstream | 342 |
 
 ## Expected failures per known issue

@@ -48,7 +48,8 @@ def run(params):
         configuration={"display": "form", "components": params["components"]},
     )
     payment_fields = _payment(params, slug)
-    form = Form.objects.create(slug=slug, name=slug, active=True, **params["settings"], **payment_fields)
+    settings = {"active": True, **params["settings"]}
+    form = Form.objects.create(slug=slug, name=slug, **settings, **payment_fields)
     FormStep.objects.create(form=form, form_definition=definition, order=0, slug="stap")
     _add_variables(form, params.get("variables", []))
     _add_registration(form, params["registration"])

@@ -11,7 +11,7 @@ Scenarios: test functions; Tests: the runs pytest collects.
 | --- | --- | --- | --- |
 | Inwoner or company logs in with DigiD or eHerkenning | `inwoner-login` | 9 | 15 |
 | Medewerker single sign-on through Keycloak | `medewerker-sso` | 3 | 19 |
-| A form submission becomes a zaak in Open Zaak | `formulier-zaak` | 8 | 10 |
+| A form submission becomes a zaak in Open Zaak | `formulier-zaak` | 9 | 11 |
 | A form with a payment | `formulier-betaling` | 7 | 22 |
 | Open Formulieren mails a submission and asks a co-signer | `formulier-mail` | 3 | 4 |
 | Open Formulieren prefills a form from the BRP, KvK or Objecten | `formulier-prefill` | 3 | 6 |
@@ -127,6 +127,7 @@ Steps, the scenario of `tests/integration/test_formulier_zaak.py::test_submissio
 | [test_formulier_referentielijsten.py::test_select_options_come_from_referentielijsten](../tests/integration/test_formulier_referentielijsten.py) | The keuzelijst offers the tabel's valid items, refuses another value and registers the chosen item's code. | full |  |
 | [test_formulier_wijzigen.py::test_changed_form_registers_the_new_field](../tests/integration/test_formulier_wijzigen.py) | After the editor adds a field mapped to a zaak eigenschap, a new submission's zaak has that value. | full |  |
 | [test_formulier_zaak.py::test_file_field_takes_files_up_to_its_maximum](../tests/integration/test_formulier_zaak.py) | A file within fileMaxSize becomes a document of the zaak; above it Open Formulieren answers 413. | full |  |
+| [test_formulier_zaak.py::test_markup_stays_text_on_the_confirmation_page_and_in_the_pdf](../tests/integration/test_formulier_zaak.py) | The confirmation page HTML-encodes the omschrijving; the PDF report's text holds it with its tags. | full |  |
 | [test_formulier_zaak.py::test_repeating_group_rows_are_added_edited_and_submitted](../tests/integration/test_formulier_zaak.py) | Open Formulieren saves, changes and checks the rows of a repeating group, and registers the submission. | full |  |
 | [test_formulier_zaak.py::test_submission_creates_a_zaak_with_the_form_pdf](../tests/integration/test_formulier_zaak.py) | An anonymous submission gives a zaak of the test zaaktype with the PDF and the filled-in name as initiator. | core |  |
 | [test_formulier_zaak.py::test_submission_report_passes_verapdf](../tests/integration/test_formulier_zaak.py) | veraPDF finds the submission's PDF report compliant with the PDF/UA-1 it claims. | full |  |

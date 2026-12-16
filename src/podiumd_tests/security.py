@@ -297,6 +297,8 @@ def has_api_version(response: requests.Response) -> bool:
 # What a response header may not tell: a product version (nginx/1.30.6) or the framework behind the app.
 VERSION_IN_SERVER = re.compile(r"\d+\.\d+")
 FRAMEWORK_HEADERS = ("X-Powered-By", "X-AspNet-Version", "X-AspNetMvc-Version")
+# Input that a page showing it unencoded would run: HTML, a script, quotes and an SQL fragment.
+MARKUP = "<script>alert(1)</script><b>ptest</b><img src=x onerror=alert(1)>'\"&-- ' OR '1'='1"
 # Text that shows an app's internals in an error page.
 INTERNAL_DETAILS = (
     "Traceback (most recent call last)",

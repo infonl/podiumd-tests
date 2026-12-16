@@ -19,6 +19,7 @@ from podiumd_tests.json_data import section
 from podiumd_tests.openformulieren import BIJLAGE
 from podiumd_tests.openformulieren import COMPLETE
 from podiumd_tests.openformulieren import KLACHT_STEPS
+from podiumd_tests.openformulieren import OMSCHRIJVING
 from podiumd_tests.openformulieren import complete_submission
 from podiumd_tests.openformulieren import download_report
 from podiumd_tests.openformulieren import file_value
@@ -36,6 +37,7 @@ from podiumd_tests.openformulieren import upload_file
 from podiumd_tests.pdf import pdf_text
 from podiumd_tests.pdf import verapdf_report
 from podiumd_tests.responses import expect_status
+from podiumd_tests.security import MARKUP
 from podiumd_tests.seed.openzaak import ZAKEN
 from podiumd_tests.sources import regressietestscript
 
@@ -140,6 +142,40 @@ def test_submission_report_passes_verapdf(
     """veraPDF finds the submission's PDF report compliant with the PDF/UA-1 it claims."""
     session, status, _ = _anonymous_submission(podiumd_env, openzaak, registry, need_bootstrap)
     assert verapdf_report(download_report(podiumd_env, session, status)) == {"ua1": []}
+
+
+@pytest.mark.requires("cluster")
+@pytest.mark.source("podiumd-tests", "Hardening baseline of a portal citizens log in to with DigiD.")
+@pytest.mark.scenario("""
+    Given a form whose confirmation page repeats the visitor's omschrijving
+    When a visitor submits markup, a script and an SQL fragment as omschrijving
+    Then the confirmation page shows them as text, not as HTML
+    And the PDF of the submission shows the markup as typed
+""")
+def test_markup_stays_text_on_the_confirmation_page_and_in_the_pdf(
+    http: requests.Session,
+    podiumd_env: Environment,
+    urls: dict[str, str],
+    openzaak: ApiClient,
+    registry: ResourceRegistry,
+    need_bootstrap: Callable[..., None],
+) -> None:
+    """The confirmation page HTML-encodes the omschrijving; the PDF report's text holds it with its tags."""
+    need_bootstrap(*KLACHT_STEPS)
+    slug = registry.tagged("markup")
+    template = "<p>{{ omschrijving }}</p>"
+    make_form(
+        podiumd_env, registry, slug, [*NAW, OMSCHRIJVING], ZGW_REGISTRATION, submission_confirmation_template=template
+    )
+    submission, headers = start_submission(http, urls["openformulieren"], slug)
+    status = complete_submission(
+        podiumd_env, http, submission, headers, {**NAW_DATA, "omschrijving": MARKUP}, timeout=REGISTRATION_TIMEOUT
+    )
+    registered_zaak(podiumd_env, openzaak, registry, status)
+    confirmation = str(status["confirmationPageContent"])
+    assert "&lt;script&gt;" in confirmation, confirmation
+    assert "<script>" not in confirmation, confirmation
+    assert "<b>ptest</b>" in pdf_text(download_report(podiumd_env, http, status))
 
 
 # A repeating group (Form.io editgrid) of at most three rows, each with a required naam.

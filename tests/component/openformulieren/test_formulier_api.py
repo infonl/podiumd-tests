@@ -23,11 +23,16 @@ from podiumd_tests.django_snippets import run_snippet
 from podiumd_tests.json_data import entries
 from podiumd_tests.openformulieren import forget_submission
 from podiumd_tests.openformulieren import is_virus_scan_enabled
+from podiumd_tests.openformulieren import make_form
 from podiumd_tests.openformulieren import need_opt_in
+from podiumd_tests.openformulieren import new_submission
+from podiumd_tests.openformulieren import save_step
 from podiumd_tests.openformulieren import start_submission
+from podiumd_tests.openformulieren import submission_summary
 from podiumd_tests.openformulieren import upload_file
 from podiumd_tests.responses import describe
 from podiumd_tests.responses import expect_status
+from podiumd_tests.security import MARKUP
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -45,6 +50,17 @@ EICAR = rb"X5O!P%@AP[4\PZX54(P^)7CC)7}$EICAR-STANDARD-ANTIVIRUS-TEST-FILE!$H+H*"
 REFUSED_TO_OTHERS = frozenset((HTTPStatus.FORBIDDEN, HTTPStatus.NOT_FOUND))
 # A public address PDOK knows.
 PDOK_ADDRESS = "Keizersgracht 117 Amsterdam"
+# A text field with a maximum length and an e-mail field, as a form designer configures them.
+MAX_LENGTH = 100
+TEXT = {
+    "type": "textfield",
+    "key": "tekst",
+    "label": "Tekst",
+    "showInSummary": True,
+    "validate": {"maxLength": MAX_LENGTH},
+}
+EMAIL = {"type": "email", "key": "email", "label": "E-mail", "showInSummary": True}
+VALID = {"tekst": "ptest", "email": "ptest@example.invalid"}
 
 
 @pytest.fixture(name="form")
@@ -307,3 +323,56 @@ def test_postcode_and_huisnummer_complete_the_address_from_the_bag(
     autocomplete = f"{urls['openformulieren']}/api/v2/geo/address-autocomplete"
     adres = expect_status(http.get(autocomplete, params=BAG_DAM_ADRES, headers=headers), HTTPStatus.OK).json()
     assert (adres.get("streetName"), adres.get("city")) == ("Dam", "Amsterdam"), adres
+
+
+def _invalid_params(response: requests.Response) -> list[str]:
+    """Return the names of the fields a 400 of Open Formulieren names as invalid."""
+    return [
+        str(param["name"]) for param in entries(expect_status(response, HTTPStatus.BAD_REQUEST).json()["invalidParams"])
+    ]
+
+
+@pytest.mark.requires("cluster")
+@pytest.mark.source("podiumd-tests", "Hardening baseline of a portal citizens log in to with DigiD.")
+@pytest.mark.scenario("""
+    Given a form with a text field of at most 100 characters and an e-mail field
+    When a visitor saves the step through the API with markup and an SQL fragment in the text field
+    Then Open Formulieren keeps the text as it was typed, and the overview gives it back unchanged
+    When the visitor saves 10000 characters in the text field, or a malformed e-mail address
+    Then Open Formulieren refuses the step and names that field
+""")
+def test_step_data_is_checked_and_kept_as_typed(
+    http: requests.Session, podiumd_env: Environment, urls: dict[str, str], registry: ResourceRegistry
+) -> None:
+    """Markup is stored as text; a too-long text and a malformed e-mail address are refused with 400 per field."""
+    slug = registry.tagged("invoer")
+    make_form(podiumd_env, registry, slug, [TEXT, EMAIL], {})
+    submission, headers = start_submission(http, urls["openformulieren"], slug)
+    expect_status(save_step(http, submission, headers, {**VALID, "tekst": MARKUP}), HTTPStatus.CREATED, HTTPStatus.OK)
+    assert ("Tekst", MARKUP) in submission_summary(http, submission, headers)
+    too_long = save_step(http, submission, headers, {**VALID, "tekst": "x" * 10_000})
+    assert _invalid_params(too_long) == ["data.tekst"]
+    malformed = save_step(http, submission, headers, {**VALID, "email": "geen-e-mailadres"})
+    assert _invalid_params(malformed) == ["data.email"]
+
+
+@pytest.mark.requires("cluster")
+@pytest.mark.source("podiumd-tests", "Hardening baseline of a portal citizens log in to with DigiD.")
+@pytest.mark.scenario("""
+    Given a form that is switched off, and a form in maintenance
+    When a visitor opens either form or starts a submission of it through the API
+    Then the switched-off form does not exist for the visitor
+    And the form in maintenance refuses the submission
+""")
+def test_inactive_or_maintenance_form_takes_no_submission(
+    http: requests.Session, podiumd_env: Environment, urls: dict[str, str], registry: ResourceRegistry
+) -> None:
+    """An inactive form answers 404 on its page and API; a form in maintenance refuses a new submission with 400."""
+    base = urls["openformulieren"]
+    inactive, maintenance = registry.tagged("inactief"), registry.tagged("onderhoud")
+    make_form(podiumd_env, registry, inactive, [TEXT], {}, active=False)
+    make_form(podiumd_env, registry, maintenance, [TEXT], {}, maintenance_mode=True)
+    for url in (f"{base}/api/v2/forms/{inactive}", f"{base}/{inactive}/"):
+        expect_status(http.get(url), HTTPStatus.NOT_FOUND)
+    response, _ = new_submission(http, base, maintenance)
+    expect_status(response, HTTPStatus.BAD_REQUEST)
