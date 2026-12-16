@@ -199,7 +199,7 @@ def test_runner_details_name_the_agent_and_leave_out_addresses_not_found(monkeyp
     assert azure["name"] == "azure test-agent1"
     assert (azure["local_ip"], azure["public_ip"]) == ("127.0.0.1", "203.0.113.7")
     assert azure["python"].startswith("3.")
-    local = runner_details("https://host.invalid/", {}, lambda: "<html>blocked</html>")
+    local = runner_details("https://host.invalid./", {}, lambda: "<html>blocked</html>")
     assert local["name"] == "local laptop"
     assert "local_ip" not in local
     assert "public_ip" not in local
