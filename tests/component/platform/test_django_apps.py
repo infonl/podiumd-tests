@@ -17,6 +17,7 @@ from podiumd_tests.auth.django_admin import is_logged_in
 from podiumd_tests.auth.django_admin import superuser_login
 from podiumd_tests.components import DJANGO_APPS
 from podiumd_tests.components import ZGW_CONSUMER_APPS
+from podiumd_tests.defects import expect_environment_issue
 from podiumd_tests.defects import symptom
 from podiumd_tests.django_snippets import run_snippet
 from podiumd_tests.pytest_plugin import requiring
@@ -97,7 +98,12 @@ def test_zgw_services_authenticate(request: pytest.FixtureRequest, podiumd_env: 
             reason="[open-zaak-20] Open Zaak 1.31.0 and later: vng-api-common authorizations migration 0016 leaves "
             "Service authorization-api-service at autorisaties-api.vng.cloud with dummy credentials; not reported",
         )
-    assert [problem for problem in problems if problem not in leftover] == []
+    elif problems:
+        expect_environment_issue(
+            request, podiumd_env, "externalspodiumd-7", "a Service the app cannot authenticate with"
+        )
+    with symptom():
+        assert [problem for problem in problems if problem not in leftover] == []
     with symptom():
         assert leftover == []
 
@@ -135,9 +141,13 @@ def test_zgw_service_certificates(podiumd_env: Environment, component: str) -> N
     Then every configuration field PodiumD sets references an existing service
 """)
 @pytest.mark.check_env("wiring", "select a Service for the named configuration field in the app's admin")
-def test_config_references_services(podiumd_env: Environment, component: str) -> None:
+def test_config_references_services(request: pytest.FixtureRequest, podiumd_env: Environment, component: str) -> None:
     """The app's config fields that PodiumD sets reference a Service in every row."""
-    assert reference_problems(podiumd_env, component) == []
+    problems = reference_problems(podiumd_env, component)
+    if problems:
+        expect_environment_issue(request, podiumd_env, "externalspodiumd-7", "config fields without a Service")
+    with symptom():
+        assert problems == []
 
 
 @pytest.mark.source("MK test_django_admin_login.py", "The superuser logs in to the Django admin of each Maykin app.")

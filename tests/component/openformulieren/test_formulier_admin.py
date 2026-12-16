@@ -11,6 +11,8 @@ from playwright.sync_api import expect
 
 from podiumd_tests.auth.django_admin import superuser_login
 from podiumd_tests.browser import share_cookies
+from podiumd_tests.defects import expect_environment_issue
+from podiumd_tests.defects import symptom
 from podiumd_tests.django_snippets import run_snippet
 
 if TYPE_CHECKING:
@@ -61,7 +63,7 @@ def test_admin_page_renders_its_javascript_bundle(
 """)
 @pytest.mark.check_env("configuration", "repair the named form definitions or logic in the Open Formulieren admin")
 def test_open_formulieren_finds_no_broken_forms(
-    podiumd_env: Environment, report_property: Callable[[str, object], None]
+    request: pytest.FixtureRequest, podiumd_env: Environment, report_property: Callable[[str, object], None]
 ) -> None:
     """Open Formulieren's bin/report_*.py checks find no broken live form; their upgrade reviews go to the report."""
     results = cast(
@@ -70,4 +72,6 @@ def test_open_formulieren_finds_no_broken_forms(
     )
     for name, output in results["review"].items():
         report_property("report", f"Review before an upgrade of Open Formulieren ({name}):\n\n```\n{output}\n```")
-    assert not results["defects"], results["defects"]
+    expect_environment_issue(request, podiumd_env, "externalspodiumd-7", "a form definition with a blank radio option")
+    with symptom():
+        assert not results["defects"], results["defects"]

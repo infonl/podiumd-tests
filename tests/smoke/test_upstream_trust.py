@@ -9,6 +9,8 @@ from typing import TYPE_CHECKING
 
 import pytest
 
+from podiumd_tests.defects import expect_environment_issue
+from podiumd_tests.defects import symptom
 from podiumd_tests.upstream_trust import API_PROXY
 from podiumd_tests.upstream_trust import OUTWAY
 from podiumd_tests.upstream_trust import NoHandshakeError
@@ -16,6 +18,7 @@ from podiumd_tests.upstream_trust import gateway_upstreams
 from podiumd_tests.upstream_trust import untrusted
 
 if TYPE_CHECKING:
+    from podiumd_tests.environment import Environment
     from podiumd_tests.kube import Kube
 
 pytestmark = [
@@ -37,7 +40,9 @@ pytestmark = [
     Then it trusts the register's certificate chain
     And a register that answers no connection in two minutes is reported apart from a trust problem
 """)
-def test_gateway_trusts_its_register_upstreams(kube: Kube, gateway: str) -> None:
+def test_gateway_trusts_its_register_upstreams(
+    request: pytest.FixtureRequest, podiumd_env: Environment, kube: Kube, gateway: str
+) -> None:
     """Each https upstream the gateway verifies has a certificate chain its CA bundle trusts."""
     deployment = kube.get_optional("deployment", gateway)
     if deployment is None:
@@ -52,6 +57,11 @@ def test_gateway_trusts_its_register_upstreams(kube: Kube, gateway: str) -> None
             problems.append(untrusted(kube, upstream, deployment))
         except NoHandshakeError as exc:
             silent.append(str(exc))
-    assert not any(problems), "; ".join(filter(None, problems))
+    if gateway == API_PROXY:
+        expect_environment_issue(
+            request, podiumd_env, "externalspodiumd-8", "the api-proxy CA bundle lacks DigiCert Global Root G2"
+        )
+    with symptom():
+        assert not any(problems), "; ".join(filter(None, problems))
     if silent:
         pytest.xfail(f"certificate chain not checked, the register did not answer: {'; '.join(silent)}")

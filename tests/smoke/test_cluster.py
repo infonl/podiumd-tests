@@ -10,6 +10,7 @@ import pytest
 
 from podiumd_tests.components import deployed_components
 from podiumd_tests.defects import DefectSymptomError
+from podiumd_tests.defects import expect_environment_issue
 from podiumd_tests.defects import symptom
 from podiumd_tests.hygiene import baseline_violations
 from podiumd_tests.hygiene import hosting_scope
@@ -164,10 +165,12 @@ def test_images_are_pinned(podiumd_env: Environment) -> None:
     Then each requests CPU and memory
 """)
 @pytest.mark.check_env("platform", "set resources.requests of the container in the release's values")
-def test_containers_request_cpu_and_memory(podiumd_env: Environment) -> None:
+def test_containers_request_cpu_and_memory(request: pytest.FixtureRequest, podiumd_env: Environment) -> None:
     """Every container requests CPU and memory, so the scheduler places it by size."""
     found = [m for w in podiumd_env.workloads() for m in missing_requests(w)]
-    assert not found, sorted(set(found))
+    expect_environment_issue(request, podiumd_env, "externalspodiumd-7", "OpenTelemetry collector without requests")
+    with symptom():
+        assert not found, sorted(set(found))
 
 
 @pytest.mark.source(
