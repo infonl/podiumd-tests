@@ -30,6 +30,7 @@ from podiumd_tests.json_data import json_lines
 from podiumd_tests.json_data import section
 from podiumd_tests.mailpit import received_message
 from podiumd_tests.responses import expect_status
+from podiumd_tests.security import MARKUP
 from podiumd_tests.seed import catalogi
 from podiumd_tests.seed import openklant as klanten
 from podiumd_tests.seed.openzaak import ZAKEN
@@ -76,6 +77,8 @@ pytestmark = [
 # The EICAR anti-virus test file: every virus scanner reports it, it is no malware.
 EICAR = rb"X5O!P%@AP[4\PZX54(P^)7CC)7}$EICAR-STANDARD-ANTIVIRUS-TEST-FILE!$H+H*"
 MAIL_TIMEOUT = 60
+# Answers that give a document away to no one.
+REFUSED = frozenset((HTTPStatus.FORBIDDEN, HTTPStatus.NOT_FOUND))
 # An accepted upload reaches the zaak in Open Zaak within this time.
 UPLOAD_TIMEOUT = 30
 # The Documenten API's maximum length of an informatieobject's titel.
@@ -434,6 +437,7 @@ def test_zaak_shows_its_current_status(
     Then the zaak shows the definitief document
     And it downloads with its content
     And the zaak shows neither other document, and the portal refuses to download them
+    And neither a document of another inwoner's zaak, nor that zaak, gives its content through the download link
 """)
 def test_zaak_document_can_be_downloaded(  # fixtures and a parameter
     page: Page,
@@ -474,6 +478,30 @@ def test_zaak_document_can_be_downloaded(  # fixtures and a parameter
     for other in hidden:
         refused = portal.get(download_url.replace(document_uuid, str(other["url"]).rsplit("/", 1)[-1]))
         assert refused.status_code == HTTPStatus.FORBIDDEN, f"{other['titel']}: {refused.status_code}"
+    _foreign_document_is_refused(openzaak, registry, parts, portal, (download_url, zaak, document_uuid))
+
+
+def _foreign_document_is_refused(
+    openzaak: ApiClient,
+    registry: ResourceRegistry,
+    parts: ZaaktypeParts,
+    portal: requests.Session,
+    own: tuple[str, JsonObject, str],
+) -> None:
+    """A definitief openbaar document of another inwoner's zaak downloads neither via the own zaak nor via its own.
+
+    own: the download URL of the own zaak's document, that zaak and that document's uuid.
+    """
+    download_url, zaak, document_uuid = own
+    other_zaak = oi.portal_zaak(openzaak, registry, parts, steps.INWONER2)
+    inhoud = registry.tagged("vreemd")
+    foreign = make_document(openzaak, registry, parts.informatieobjecttype, inhoud, status="definitief")
+    link_document(openzaak, registry, other_zaak, foreign)
+    via_own = download_url.replace(document_uuid, str(foreign["url"]).rsplit("/", 1)[-1])
+    for url in (via_own, via_own.replace(str(zaak["uuid"]), str(other_zaak["uuid"]))):
+        response = portal.get(url)
+        assert response.status_code in REFUSED, f"{url}: {response.status_code}"
+        assert inhoud not in response.text, url
 
 
 @pytest.mark.tc("OI-009", "OI-063")
@@ -783,7 +811,10 @@ def test_question_about_a_zaak_reaches_open_klant(  # fixtures and a parameter
     identity = oi.LOGINS[who][0]
     need_bootstrap(identity.name, *oi.MIJN_ZAKEN_WIRING, "openinwoner-zaaktype-config", "openinwoner-openklant")
     zaak = oi.portal_zaak(openzaak, registry, parts, identity)
-    vraag = registry.tagged("zaakvraag")
+    # Markup in the question: Mijn vragen and the zaak must show it as text.
+    vraag = f"{registry.tagged('zaakvraag')} {MARKUP}"
+    dialogs: list[str] = []
+    page.on("dialog", lambda dialog: dialogs.append(dialog.message))
     found = oi.ask_on_zaak(page, podiumd_env, openklant, registry, zaak, vraag, who)
     assert len(found) == 1, f"{len(found)} klantcontacten about zaak {zaak['uuid']}"
     asked = openklant.get(found[0])
@@ -797,6 +828,7 @@ def test_question_about_a_zaak_reaches_open_klant(  # fixtures and a parameter
     page.reload()
     expect(questions.filter(has_text=vraag)).to_have_count(1, timeout=oi.LIST_TIMEOUT_MS)
     expect(questions.filter(has_text=antwoord)).to_have_count(0)
+    assert dialogs == [], dialogs
 
 
 def _follow_question_to_its_zaak(page: Page, podiumd_env: Environment, vraag: str, zaak: JsonObject) -> Locator:
