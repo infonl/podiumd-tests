@@ -3,6 +3,7 @@
 import platform
 
 from contextlib import nullcontext
+from inspect import unwrap
 
 import pytest
 import requests
@@ -11,6 +12,7 @@ from playwright.sync_api import Error as PlaywrightError
 
 from podiumd_tests import accessibility
 from podiumd_tests import browser
+from podiumd_tests import browser_fixtures
 from podiumd_tests import openbeheer
 from podiumd_tests.accessibility import violation_line
 from podiumd_tests.accessibility import wcag_violations
@@ -53,6 +55,19 @@ def test_launch_args_map_every_profile_host_to_the_ingress_ip(page_env):
     launched = launch_args(env)
     assert len(launched) == 1
     assert launched[0].startswith("--host-resolver-rules=MAP ita.example.test 10.0.0.1,MAP kiss.example.test 10.0.0.1")
+
+
+def test_suite_fixtures_extend_pytest_playwrights_settings(page_env, fake_page):
+    env = page_env()
+    env.ingress_ip = lambda: "10.0.0.1"
+    launched = unwrap(browser_fixtures.fixture_launch_args)({"args": ["--own"]}, env)
+    assert launched["args"][0] == "--own"
+    assert launched["args"][-1].startswith("--host-resolver-rules=")
+    context = unwrap(browser_fixtures.fixture_context_args)({"viewport": None}, env)
+    assert context == {"viewport": None, **context_args(env), "locale": "nl-NL"}
+    page = unwrap(browser_fixtures.fixture_navigation_guard)(fake_page())
+    page.goto("https://x.test/")
+    assert page.url == "https://x.test/"
 
 
 @pytest.mark.parametrize(
