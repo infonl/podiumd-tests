@@ -12,12 +12,16 @@ import pytest
 from podiumd_tests.bootstrap.steps import INWONER
 from podiumd_tests.mailpit import own_address
 from podiumd_tests.mailpit import quoted
+from podiumd_tests.mailpit import received_message
 from podiumd_tests.mailpit import search
+from podiumd_tests.openinwoner import make_account
 from podiumd_tests.openinwoner import portal_session
 from podiumd_tests.responses import describe
 from podiumd_tests.responses import expect_status
 from podiumd_tests.security import internal_details
+from podiumd_tests.seed.openklant import random_bsn
 from podiumd_tests.wait import is_never
+from podiumd_tests.wait import wait_until
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -46,6 +50,9 @@ ACTIVE_FILES = (
 NOT_SERVED = frozenset((HTTPStatus.FORBIDDEN, HTTPStatus.NOT_FOUND, HTTPStatus.METHOD_NOT_ALLOWED))
 CSRF_TOKEN = re.compile(r'name="csrfmiddlewaretoken" value="([^"]+)"')
 MAIL_TIMEOUT = 20
+# The message of Open Inwoner's contact throttle, and how long to wait it out.
+THROTTLED = "te veel verzoeken"
+CONTACT_THROTTLE = 75
 
 
 @pytest.fixture(name="inwoner_portal")
@@ -111,6 +118,45 @@ def test_contact_needs_a_registered_user(
     assert "Alleen geregistreerde gebruikers" in response.text, describe(response)
     assert address not in inwoner_portal.get(url.removesuffix("create/")).text
     assert is_never(lambda: search(mailpit, f"to:{quoted(address)}"), timeout=MAIL_TIMEOUT, description="a mail")
+
+
+@pytest.mark.requires("cluster", "mailpit")
+@pytest.mark.scenario("""
+    Given an inwoner logged in with DigiD, and another registered user
+    When the inwoner adds that user as a contact
+    Then Open Inwoner lists the contact and mails the user once for approval
+    When the inwoner adds the same user again
+    Then Open Inwoner says the address is already among the contacts, and sends no second mail
+""")
+def test_same_contact_is_not_added_twice(
+    inwoner_portal: requests.Session,
+    podiumd_env: Environment,
+    urls: dict[str, str],
+    mailpit: ApiClient,
+    registry: ResourceRegistry,
+) -> None:
+    """A second add of a contact is refused with a message; the contact gets one approval mail."""
+    url = f"{urls['openinwoner']}{CONTACTS_CREATE}"
+    address = own_address(registry)
+    make_account(podiumd_env, registry, random_bsn(), address)
+    data = {"first_name": "Ptest", "last_name": "Contact", "email": address}
+
+    def add() -> requests.Response | None:
+        response = inwoner_portal.post(
+            url, data={**data, "csrfmiddlewaretoken": csrf_token(inwoner_portal, url)}, headers={"Referer": url}
+        )
+        # Open Inwoner allows one new contact per user a minute (ContactCreateForm.throttle_period).
+        return None if THROTTLED in response.text else response
+
+    added = wait_until(add, timeout=CONTACT_THROTTLE, interval=5, description="a contact add not throttled")
+    assert f"{address} is toegevoegd" in added.text, describe(added)
+    received_message(mailpit, registry, timeout=MAIL_TIMEOUT, to=address)
+    again = add()
+    assert again is not None, "the second add was throttled before the duplicate check"
+    assert "komt al voor in uw contactpersonen" in again.text, describe(again)
+    assert is_never(
+        lambda: len(search(mailpit, f"to:{quoted(address)}")) > 1, timeout=MAIL_TIMEOUT, description="a second mail"
+    )
 
 
 @pytest.mark.parametrize(("name", "content", "content_type"), ACTIVE_FILES, ids=["svg", "html"])

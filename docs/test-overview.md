@@ -12,12 +12,12 @@ component and integration, without and with the destructive tests; the test suit
 | Tier | Tests | Scenarios | Expected failures |
 | --- | --- | --- | --- |
 | smoke | 657 | 59 | 5 |
-| component | 1248 | 692 | 118 |
+| component | 1249 | 693 | 118 |
 | integration | 325 | 176 | 59 |
 | perf | 80 | 9 | 0 |
-| **full tier** | **2103** | **856** | **139** |
+| **full tier** | **2104** | **857** | **139** |
 | **chaos tier** | **127** | **71** | **43** |
-| **test suite** | **2310** | **936** | **182** |
+| **test suite** | **2311** | **937** | **182** |
 
 Unit tests (`unit_tests/`, functions): 1369. Perf endpoints (`perf/runs.py`): 32.
 
@@ -47,7 +47,7 @@ Unit tests (`unit_tests/`, functions): 1369. Perf endpoints (`perf/runs.py`): 32
 | component | openarchiefbeheer | 44 | 34 |
 | component | openbeheer | 13 | 13 |
 | component | openformulieren | 16 | 13 |
-| component | openinwoner | 59 | 43 |
+| component | openinwoner | 60 | 44 |
 | component | openklant | 15 | 11 |
 | component | opennotificaties | 13 | 9 |
 | component | openvtb | 47 | 15 |
@@ -119,7 +119,7 @@ Tests that require the component (`@pytest.mark.requires`), in every test direct
 | keycloak | 44 | 530 | 134 | 2 | 710 | 430 |
 | keycloak-admin | 22 | 6 | 0 | 0 | 28 | 17 |
 | kiss | 25 | 74 | 35 | 10 | 144 | 67 |
-| mailpit | 1 | 104 | 38 | 0 | 143 | 110 |
+| mailpit | 1 | 105 | 38 | 0 | 144 | 111 |
 | objecten | 26 | 51 | 67 | 6 | 150 | 111 |
 | objecttypen | 27 | 26 | 5 | 0 | 58 | 37 |
 | omc | 33 | 5 | 43 | 0 | 81 | 54 |
@@ -127,7 +127,7 @@ Tests that require the component (`@pytest.mark.requires`), in every test direct
 | openbao | 22 | 7 | 0 | 0 | 29 | 14 |
 | openbeheer | 40 | 18 | 2 | 0 | 60 | 33 |
 | openformulieren | 31 | 32 | 74 | 0 | 137 | 85 |
-| openinwoner | 35 | 70 | 77 | 6 | 188 | 118 |
+| openinwoner | 35 | 71 | 77 | 6 | 189 | 119 |
 | openklant | 27 | 79 | 77 | 8 | 191 | 133 |
 | opennotificaties | 28 | 64 | 96 | 2 | 190 | 151 |
 | openvtb | 33 | 51 | 18 | 0 | 102 | 50 |
@@ -160,7 +160,7 @@ The origin of each test's first source marker (`sources.ORIGINS`).
 | draaiboek | 68 |
 | external | 241 |
 | hosting | 40 |
-| podiumd-tests | 897 |
+| podiumd-tests | 898 |
 | upstream | 342 |
 
 ## Expected failures per known issue
