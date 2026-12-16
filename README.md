@@ -94,7 +94,11 @@ podiumd-tests run --env <qa-env> --tier full -- tests/integration/test_sso.py # 
 podiumd-tests run --env <qa-env> --tier full -- -k admin_logout               # tests by name
 podiumd-tests run --env <qa-env> --tier full -- --component omc              # every test that needs OMC
 podiumd-tests run --env minikube --tier perf -- --perf-ramp 2,4,8             # load ramp
+podiumd-tests run --env minikube --tier full --extra-tests <dir>              # plus the tier's tests in <dir>
 ```
+
+`--extra-tests` (repeatable) runs test files kept outside this repository with the suite's fixtures and markers;
+give them file names no test here uses.
 
 `--component` (repeatable) selects by the tests' `requires` markers, in every test directory: OMC's own tests in
 `tests/component/omc/` are 2 scenarios, the chains through OMC in `tests/integration/` and `tests/smoke/` many more.

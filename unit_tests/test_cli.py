@@ -152,6 +152,20 @@ def test_an_unknown_node_id_is_refused(tmp_path, profile_factory, node):
         pytest_selection(profile_factory(), "full", "2610071230a3f1", tmp_path / "j.xml", args)
 
 
+def test_extra_tests_run_with_the_tier_and_this_repository_configuration(tmp_path, profile_factory):
+    args = cli.build_parser().parse_args(["run", "--env", "x", "--extra-tests", str(tmp_path)])
+    selection = pytest_selection(profile_factory(), "smoke", "2610071230a3f1", tmp_path / "j.xml", args)
+    assert str(tmp_path) in selection
+    assert any(a.endswith("tests/smoke") for a in selection)
+    assert selection[selection.index("-c") + 1].endswith("pyproject.toml")
+
+
+def test_missing_extra_tests_directory_is_refused(tmp_path, profile_factory):
+    args = cli.build_parser().parse_args(["run", "--env", "x", "--extra-tests", str(tmp_path / "nope")])
+    with pytest.raises(ProfileError, match=r"--extra-tests: no such directory: .*nope"):
+        pytest_selection(profile_factory(), "smoke", "2610071230a3f1", tmp_path / "j.xml", args)
+
+
 def test_a_path_outside_the_tier_is_refused(tmp_path, profile_factory):
     args = argparse.Namespace(keep_data=False, envs_dir="envs", pytest_args=["tests/integration/test_sso.py"])
     with pytest.raises(ProfileError, match=r"not in tier smoke: tests/integration/test_sso\.py"):

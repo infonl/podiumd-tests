@@ -787,8 +787,19 @@ def _add_run_command(add_parser: _AddParser) -> None:
     )
     run.add_argument("--keep-data", action="store_true", help="skip cleanup of created resources")
     run.add_argument("--skip-doctor", action="store_true")
-    run.add_argument("pytest_args", nargs=argparse.REMAINDER, help="extra pytest arguments after --")
+    _add_test_selection(run)
     run.set_defaults(func=cmd_run)
+
+
+def _add_test_selection(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument(
+        "--extra-tests",
+        action="append",
+        default=[],
+        metavar="DIR",
+        help="also run the tier's tests in DIR, outside this repository (repeatable; default: none)",
+    )
+    parser.add_argument("pytest_args", nargs=argparse.REMAINDER, help="extra pytest arguments after --")
 
 
 def _add_exit_on_findings(parser: argparse.ArgumentParser) -> None:

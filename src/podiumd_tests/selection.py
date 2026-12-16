@@ -65,9 +65,17 @@ def pytest_selection(
             f"no such test: {', '.join(unknown)} (a node id names a test function, without the report's @group suffix)"
         )
         raise config.ProfileError(msg)
+    extra = [str(Path(path).resolve()) for path in getattr(args, "extra_tests", [])]
+    missing = [path for path in extra if not Path(path).is_dir()]
+    if missing:
+        msg = f"--extra-tests: no such directory: {', '.join(missing)}"
+        raise config.ProfileError(msg)
     # Paths after -- narrow the tier; pytest would otherwise run them and the tier's paths.
     selection = [
         *([] if given else paths),
+        *extra,
+        # Outside the repository pytest would find no configuration: keep this repository's.
+        *(["-c", str(config.REPO_ROOT / "pyproject.toml")] if extra else []),
         "-m",
         _markers(tier, args),
         f"--podiumd-env={profile.name}",
