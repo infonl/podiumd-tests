@@ -16,6 +16,7 @@ import pytest
 from podiumd_tests.bootstrap.bpmn import ZacBpmnProcess
 from podiumd_tests.bootstrap.bpmn import uuid_of
 from podiumd_tests.bootstrap.steps import ADMIN
+from podiumd_tests.defects import symptom
 from podiumd_tests.json_data import entries
 from podiumd_tests.json_data import section
 from podiumd_tests.json_data import strings
@@ -24,6 +25,7 @@ from podiumd_tests.seed.openzaak import today
 from podiumd_tests.seed.zac_zaaktype import ZAC_TYPES
 from podiumd_tests.seed.zac_zaaktype import publish_zac_zaaktype
 from podiumd_tests.wait import wait_until
+from podiumd_tests.workloads import expect_defect
 from podiumd_tests.workloads import is_older_than
 from podiumd_tests.workloads import skip_older_than
 from podiumd_tests.zac import clear_ztc_cache
@@ -68,6 +70,10 @@ def _listed(zac: requests.Session, zac_url: str, zaaktype: JsonObject) -> JsonOb
     return next((item for item in found if section(item, "zaaktype").get("uuid") == uuid_of(zaaktype["url"])), None)
 
 
+# ZAC's one zaakafhandelparameters resource, which reads no resultaattypen for its list (#7476, zac-9).
+ONE_PARAMETERS_RESOURCE = (5, 11, 0)
+
+
 @pytest.mark.tc("FB-011")
 @pytest.mark.source(
     "podiumd-tests",
@@ -85,7 +91,8 @@ def _listed(zac: requests.Session, zac_url: str, zaaktype: JsonObject) -> JsonOb
     Then the list still shows the zaaktype with that creatiedatum
     And its zaakafhandelparameters open without a niet-ontvankelijk resultaattype
 """)
-def test_new_zaaktype_in_zacs_catalogus_is_listed(
+def test_new_zaaktype_in_zacs_catalogus_is_listed(  # fixtures
+    request: pytest.FixtureRequest,
     podiumd_env: Environment,
     zac: requests.Session,
     urls: dict[str, str],
@@ -98,6 +105,14 @@ def test_new_zaaktype_in_zacs_catalogus_is_listed(
 ) -> None:
     """GET zaakafhandelparameters lists a zaaktype published in ZAC's catalogus, without a cache clear, also once its
     niet-ontvankelijk resultaattype is gone."""
+    expect_defect(
+        request,
+        podiumd_env,
+        "zac",
+        lambda version: version < ONE_PARAMETERS_RESOURCE,
+        reason="[zac-9] ZAC before 5.11.0 answers 404 for a zaaktype whose niet-ontvankelijk resultaattype is gone;"
+        " fixed in ZAC 5.11.0 (#7476)",
+    )
     types = dataclasses.replace(ZAC_TYPES, archiefactietermijn=archiefactietermijn)
     zaaktype = publish_zac_zaaktype(
         podiumd_env, openzaak, registry, test_zaaktype, types=types, catalogus=eigen_catalogus["url"]
@@ -116,8 +131,9 @@ def test_new_zaaktype_in_zacs_catalogus_is_listed(
     resultaattype = str(section(saved, "zaakNietOntvankelijkResultaattype")["naam"])
     CATALOGUS_TYPES.remove(podiumd_env, str(zaaktype["identificatie"]), resultaattype=resultaattype)
     clear_ztc_cache(zac, zac_url)
-    assert (_listed(zac, zac_url, zaaktype) or {}).get("creatiedatum") == configured["creatiedatum"]
-    assert read_zaakafhandelparameters(zac, zac_url, uuid).get("zaakNietOntvankelijkResultaattype") is None
+    with symptom():
+        assert (_listed(zac, zac_url, zaaktype) or {}).get("creatiedatum") == configured["creatiedatum"]
+        assert read_zaakafhandelparameters(zac, zac_url, uuid).get("zaakNietOntvankelijkResultaattype") is None
 
 
 # From this release ZAC lists the zaakafhandelparameters in pages, with filters (#7972).

@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 
+from podiumd_tests import workloads
 from podiumd_tests import zac as zac_app
 from podiumd_tests import zac_websocket
 from podiumd_tests.bootstrap.bpmn import INTAKE
@@ -24,7 +25,6 @@ from podiumd_tests.seed.zac_zaaktype import make_other_domain_group
 from podiumd_tests.seed.zac_zaaktype import make_role_group
 from podiumd_tests.sources import regressietestscript
 from podiumd_tests.wait import wait_until
-from podiumd_tests.workloads import expect_defect
 from podiumd_tests.zac import LIST_TIMEOUT
 from podiumd_tests.zac import afhandelen
 from podiumd_tests.zac import afronden_intake
@@ -67,6 +67,8 @@ pytestmark = [pytest.mark.component, pytest.mark.requires("zac", "openzaak", "ke
 
 # ZAC releases the behandelaar Zaak bewerken leaves out from this release on (zac-46).
 RELEASES_IN_ZAAK_BEWERKEN = (5, 11, 0)
+# The ZAC release whose Zaak bewerken requires a reden (RestZaakEditMetRedenGegevens.reden @NotBlank).
+REQUIRES_REDEN = (5, 11, 0)
 # More zaken than one page of ZAC's werklijsten (WERKLIJST_ROWS), at the lower end of the ZAC team's 40-100.
 BULK = 40
 WERKLIJST_ROWS = 25
@@ -98,7 +100,7 @@ def test_zaak_bewerken_without_a_behandelaar_releases_it(  # fixtures
     zac_group: str,
 ) -> None:
     """Zaak bewerken without groep changes no assignment; with the groep alone it releases the behandelaar (ZAC #7536)."""
-    expect_defect(
+    workloads.expect_defect(
         request,
         podiumd_env,
         "zac",
@@ -126,15 +128,20 @@ def test_zaak_bewerken_without_a_behandelaar_releases_it(  # fixtures
     When the behandelaar assigns the zaak to a group and a behandelaar
     Then the zaak has that group and behandelaar
 """)
-def test_zaak_is_assigned_to_a_group_and_behandelaar(
-    zac: requests.Session, urls: dict[str, str], zac_zaak: Callable[..., JsonObject], zac_group: str
+def test_zaak_is_assigned_to_a_group_and_behandelaar(  # fixtures
+    podiumd_env: Environment,
+    zac: requests.Session,
+    urls: dict[str, str],
+    zac_zaak: Callable[..., JsonObject],
+    zac_group: str,
 ) -> None:
     """Zaak bewerken refuses an assignment without reden; toekennen gives the zaak the chosen group and behandelaar."""
     zaak = zac_zaak()
-    before = assignment(zaak)
-    wanted = {"groep": {"id": zac_group, "naam": zac_group}, "behandelaar": {"id": ADMIN.username}}
-    expect_status(zac_app.wijzig_zaak(zac, urls["zac"], zaak, reden="", **wanted), HTTPStatus.BAD_REQUEST)
-    assert assignment(read_zaak(zac, urls["zac"], str(zaak["uuid"]))) == before
+    if not workloads.is_older_than(podiumd_env, "zac", REQUIRES_REDEN):
+        before = assignment(zaak)
+        wanted = {"groep": {"id": zac_group, "naam": zac_group}, "behandelaar": {"id": ADMIN.username}}
+        expect_status(zac_app.wijzig_zaak(zac, urls["zac"], zaak, reden="", **wanted), HTTPStatus.BAD_REQUEST)
+        assert assignment(read_zaak(zac, urls["zac"], str(zaak["uuid"]))) == before
     assigned = expect_status(toekennen(zac, urls["zac"], zaak, zac_group, ADMIN.username), HTTPStatus.OK).json()
     assert assignment(assigned) == (zac_group, ADMIN.username)
 
