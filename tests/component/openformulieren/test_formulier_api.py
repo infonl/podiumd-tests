@@ -22,8 +22,11 @@ from podiumd_tests.defects import symptom
 from podiumd_tests.django_snippets import run_snippet
 from podiumd_tests.json_data import entries
 from podiumd_tests.openformulieren import forget_submission
+from podiumd_tests.openformulieren import is_virus_scan_enabled
 from podiumd_tests.openformulieren import need_opt_in
 from podiumd_tests.openformulieren import start_submission
+from podiumd_tests.openformulieren import upload_file
+from podiumd_tests.responses import describe
 from podiumd_tests.responses import expect_status
 
 if TYPE_CHECKING:
@@ -36,6 +39,10 @@ if TYPE_CHECKING:
     from podiumd_tests.seed.registry import ResourceRegistry
 
 pytestmark = [pytest.mark.component, pytest.mark.requires("openformulieren")]
+# The EICAR anti-virus test file: every virus scanner reports it, it is no malware.
+EICAR = rb"X5O!P%@AP[4\PZX54(P^)7CC)7}$EICAR-STANDARD-ANTIVIRUS-TEST-FILE!$H+H*"
+# Answers that keep a submission or file from another session.
+REFUSED_TO_OTHERS = frozenset((HTTPStatus.FORBIDDEN, HTTPStatus.NOT_FOUND))
 # A public address PDOK knows.
 PDOK_ADDRESS = "Keizersgracht 117 Amsterdam"
 
@@ -195,6 +202,57 @@ def test_objects_api_groups_and_registrations_work(podiumd_env: Environment, req
         )
     with symptom():
         assert unknown_types == [], "; ".join(f"form {b['form']}/{b['backend']}: {b['errors']}" for b in unknown_types)
+
+
+@pytest.mark.source("podiumd-tests", "Hardening baseline of a portal citizens log in to with DigiD.")
+@pytest.mark.scenario("""
+    Given a visitor who started the test form and uploaded a file for it
+    When another visitor's session or a client without a session asks for that submission or that file
+    Then Open Formulieren gives neither of them
+""")
+def test_submission_and_its_files_stay_with_its_session(
+    podiumd_env: Environment, urls: dict[str, str], registry: ResourceRegistry, need_bootstrap: Callable[..., None]
+) -> None:
+    """Another session and an anonymous client get 403 or 404 for a submission and its uploaded file."""
+    need_bootstrap("openformulieren-form")
+    base = urls["openformulieren"]
+    owner = podiumd_env.session()
+    submission, headers = start_submission(owner, base, TEST_FORM)
+    forget_submission(podiumd_env, registry, str(submission["id"]))
+    upload = expect_status(upload_file(owner, base, submission, headers, "ptest.txt", b"ptest"), HTTPStatus.OK)
+    other = podiumd_env.session()
+    start_submission(other, base, TEST_FORM)
+    for url in (str(submission["url"]), str(upload.json()["url"])):
+        for stranger in (other, podiumd_env.session()):
+            response = stranger.get(url)
+            assert response.status_code in REFUSED_TO_OTHERS, describe(response)
+
+
+@pytest.mark.requires("cluster")
+@pytest.mark.source("podiumd-tests", "Hardening baseline of a portal citizens log in to with DigiD.")
+@pytest.mark.scenario("""
+    Given Open Formulieren scans uploads for viruses
+    When a visitor uploads the EICAR anti-virus test file for the test form
+    Then Open Formulieren refuses the file and names the virus
+""")
+def test_upload_with_a_virus_is_refused(
+    http: requests.Session,
+    podiumd_env: Environment,
+    urls: dict[str, str],
+    registry: ResourceRegistry,
+    need_bootstrap: Callable[..., None],
+) -> None:
+    """With ClamAV on, the EICAR test file is refused with 400 and a virus message."""
+    if not is_virus_scan_enabled(podiumd_env):
+        pytest.skip("Open Formulieren scans no uploads: enable_virus_scan is off in its configuration")
+    need_bootstrap("openformulieren-form")
+    submission, headers = start_submission(http, urls["openformulieren"], TEST_FORM)
+    forget_submission(podiumd_env, registry, str(submission["id"]))
+    response = upload_file(
+        http, urls["openformulieren"], submission, headers, "ptest.com", EICAR, "application/x-msdownload"
+    )
+    expect_status(response, HTTPStatus.BAD_REQUEST)
+    assert "virus" in response.text.lower(), response.text[:300]
 
 
 @pytest.mark.tc("INT-003")
