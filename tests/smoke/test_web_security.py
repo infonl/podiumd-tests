@@ -19,6 +19,8 @@ import requests
 
 from podiumd_tests.bootstrap.openinwoner import oi_media_url
 from podiumd_tests.components import HOSTED
+from podiumd_tests.defects import expect_environment_issue
+from podiumd_tests.defects import symptom
 from podiumd_tests.office_addin import TASKPANE
 from podiumd_tests.pytest_plugin import public_url
 from podiumd_tests.pytest_plugin import requiring
@@ -403,9 +405,15 @@ def test_portal_serves_no_management_routes(
     When a file uploaded to Open Inwoner is opened from its /media/ address
     Then it is offered as a download, or its Content-Security-Policy runs no script in it
 """)
-def test_media_files_run_no_scripts(http: requests.Session, podiumd_env: Environment, urls: dict[str, str]) -> None:
+def test_media_files_run_no_scripts(
+    request: pytest.FixtureRequest, http: requests.Session, podiumd_env: Environment, urls: dict[str, str]
+) -> None:
     """Open Inwoner's /media/ test file is an attachment or has script-src 'none'."""
     media = _responses(http, podiumd_env, public_url(podiumd_env, urls, "openinwoner"), "openinwoner").get("media")
     if media is None:
         pytest.skip("no Open Inwoner /media/ test file: run bootstrap")
-    assert not script_blocking_problem(media), script_blocking_problem(media)
+    expect_environment_issue(
+        request, podiumd_env, "podiumd-chart-70", "Open Inwoner's nginx serves /media/ files without a CSP"
+    )
+    with symptom():
+        assert not script_blocking_problem(media), script_blocking_problem(media)
