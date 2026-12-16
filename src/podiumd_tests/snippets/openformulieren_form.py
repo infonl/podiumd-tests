@@ -103,12 +103,22 @@ GROUPS = {
 
 
 def _group(option, api_root):
-    """Return the identifier of the option's API group whose service has the API root, None when there is none."""
+    """Return the identifier of the option's API group whose service has the API root, None when there is none.
+
+    Of several Objects API groups, the one whose catalogi is a ZGW API group's: another may point at an eSuite.
+    """
     from importlib import import_module
 
+    from django.db.models import Case
+    from django.db.models import When
+    from openforms.registrations.contrib.zgw_apis.models import ZGWApiGroupConfig
+
     module, model, field = GROUPS[option]
-    service_filter = {f"{field}__api_root": api_root}
-    group = getattr(import_module(module), model).objects.filter(**service_filter).first()
+    groups = getattr(import_module(module), model).objects.filter(**{f"{field}__api_root": api_root})
+    if option == "objects_api_group":
+        zgw_catalogi = ZGWApiGroupConfig.objects.values("ztc_service")
+        groups = groups.order_by(Case(When(catalogi_service__in=zgw_catalogi, then=0), default=1), "identifier")
+    group = groups.first()
     return group.identifier if group else None
 
 
