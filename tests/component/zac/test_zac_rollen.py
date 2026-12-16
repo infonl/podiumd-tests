@@ -197,7 +197,11 @@ def test_logged_in_user_shows_the_role_per_zaaktype(
 """)
 @pytest.mark.parametrize("role", ZAC_BASE_ROLES)
 def test_rights_follow_the_role(
-    zac_as: Callable[[str], requests.Session], urls: dict[str, str], bpmn_zaak: JsonObject, role: str
+    podiumd_env: Environment,
+    zac_as: Callable[[str], requests.Session],
+    urls: dict[str, str],
+    bpmn_zaak: JsonObject,
+    role: str,
 ) -> None:
     """The user's policy read-outs and the open zaak's rechten match ZAC 5.9.1's least role per right."""
     http = zac_as(role)
@@ -208,8 +212,9 @@ def test_rights_follow_the_role(
         actual |= {f"{endpoint}.{right}": body.get(right) for right in rights}
         expected |= {f"{endpoint}.{right}": has for right, has in rights_of(role, rights).items()}
     zaak = expect_status(http.get(f"{urls['zac']}/rest/zaken/zaak/{bpmn_zaak['uuid']}"), HTTPStatus.OK).json()
-    actual |= {f"zaak.{right}": section(zaak, "rechten").get(right) for right in ZAAK}
-    expected |= {f"zaak.{right}": has for right, has in rights_of(role, ZAAK).items()}
+    rights = rights_of(role, ZAAK, podiumd_env)
+    actual |= {f"zaak.{right}": section(zaak, "rechten").get(right) for right in rights}
+    expected |= {f"zaak.{right}": has for right, has in rights.items()}
     assert actual == expected
 
 

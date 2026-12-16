@@ -164,14 +164,18 @@ def test_raadpleger_gets_no_zaakdata(
     And no role may send mail from it or add a document to it
 """)
 def test_closed_zaak_rights_follow_the_role(
-    zac_as: Callable[[str], requests.Session], urls: dict[str, str], closed_bpmn_zaak: JsonObject
+    podiumd_env: Environment,
+    zac_as: Callable[[str], requests.Session],
+    urls: dict[str, str],
+    closed_bpmn_zaak: JsonObject,
 ) -> None:
     """The closed zaak's rechten per base role match ZAC 5.9.1's least role per right on a closed zaak."""
+    expected = {role: rights_of(role, CLOSED_ZAAK, podiumd_env) for role in ZAC_BASE_ROLES}
     actual = {}
     for role in ZAC_BASE_ROLES:
         rechten = section(read_zaak(zac_as(role), urls["zac"], str(closed_bpmn_zaak["uuid"])), "rechten")
-        actual[role] = {right: rechten.get(right) for right in CLOSED_ZAAK}
-    assert actual == {role: rights_of(role, CLOSED_ZAAK) for role in ZAC_BASE_ROLES}
+        actual[role] = {right: rechten.get(right) for right in expected[role]}
+    assert actual == expected
 
 
 @pytest.mark.requires("pabc")
