@@ -46,8 +46,8 @@ from podiumd_tests.omc import only_partij
 from podiumd_tests.omc import publish_berichtenbox_bericht
 from podiumd_tests.omc import setting_skip
 from podiumd_tests.seed.openvtb import BERICHTENBOX_TYPE
+from podiumd_tests.seed.openvtb import expect_celery
 from podiumd_tests.seed.openvtb import make_bericht
-from podiumd_tests.seed.openvtb import missing_celery
 from podiumd_tests.sources import BERICHTEN
 from podiumd_tests.sources import CENTRAAL_VERZENDEN
 from podiumd_tests.workloads import expect_defect
@@ -201,9 +201,7 @@ def chain(  # the chain's clients
     if reason:
         pytest.skip(reason)
     # OMC reads Open VTB, so Open VTB must send its events: a missing worker or beat fails (IN-3501).
-    failure = missing_celery(podiumd_env)
-    if failure:
-        pytest.fail(failure)
+    expect_celery(podiumd_env)
     expect_omc_5(request, podiumd_env)
     return BerichtenboxChain(podiumd_env, openvtb_berichten, openklant, openzaak, registry, parts)
 

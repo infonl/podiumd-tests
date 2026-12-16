@@ -8,12 +8,15 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 from typing import cast
 
+import pytest
+
 from podiumd_tests.django_snippets import run_snippet
 from podiumd_tests.kube import DJANGO_VALUE_MARKER
 from podiumd_tests.kube import django_values
 from podiumd_tests.lock import file_lock
 from podiumd_tests.seed.openzaak import after_period
 from podiumd_tests.seed.openzaak import today
+from podiumd_tests.workloads import is_chart_older_than
 
 if TYPE_CHECKING:
     from podiumd_tests.clients.api import ApiClient
@@ -209,6 +212,19 @@ PAGES = (
     "/taken/",
     "/berichten/api/v1/openapi.yaml",
 )
+
+
+# The first podiumd chart that runs Open VTB's worker and beat (helm-charts #746).
+CELERY_CHART = (4, 11, 0)
+
+
+def expect_celery(env: Environment) -> None:
+    """Skip below CELERY_CHART; fail where a chart from it runs Open VTB without its worker or beat."""
+    if is_chart_older_than(env, CELERY_CHART):
+        pytest.skip("podiumd chart before 4.11.0: Open VTB has no worker or beat (helm-charts #746)")
+    failure = missing_celery(env)
+    if failure:
+        pytest.fail(failure)
 
 
 def missing_celery(env: Environment) -> str | None:
