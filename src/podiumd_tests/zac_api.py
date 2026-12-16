@@ -11,6 +11,8 @@ from typing import TYPE_CHECKING
 from typing import cast
 from urllib.parse import urlsplit
 
+from podiumd_tests.responses import expect_status
+
 if TYPE_CHECKING:
     from collections.abc import Callable
     from collections.abc import Mapping
@@ -28,7 +30,15 @@ _process_definitions: dict[str, bool] = {}
 def has_process_definitions(http: requests.Session, zac_url: str) -> bool:
     """Return whether ZAC configures zaaktypen with a processDefinition (ZAC 5.12 and later); asked once per URL."""
     if zac_url not in _process_definitions:
-        _process_definitions[zac_url] = http.get(zac_url + PROCESS_DEFINITIONS).status_code == HTTPStatus.OK
+        # 5.9 lacks the endpoint (404); 401 or 403 for a user without ZAC rights still proves it exists.
+        response = expect_status(
+            http.get(zac_url + PROCESS_DEFINITIONS),
+            HTTPStatus.OK,
+            HTTPStatus.UNAUTHORIZED,
+            HTTPStatus.FORBIDDEN,
+            HTTPStatus.NOT_FOUND,
+        )
+        _process_definitions[zac_url] = response.status_code != HTTPStatus.NOT_FOUND
     return _process_definitions[zac_url]
 
 
