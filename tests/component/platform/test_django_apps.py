@@ -123,9 +123,13 @@ def test_zgw_services_authenticate(request: pytest.FixtureRequest, podiumd_env: 
     And each server certificate alone verifies its service's host
 """)
 @pytest.mark.check_env("certificates", "fix the Service's client or server certificate in the app's admin (Services)")
-def test_zgw_service_certificates(podiumd_env: Environment, component: str) -> None:
+def test_zgw_service_certificates(request: pytest.FixtureRequest, podiumd_env: Environment, component: str) -> None:
     """The mTLS certificates of the app's referenced Services are set up right; none set passes."""
-    assert certificate_problems(podiumd_env, component) == []
+    problems = certificate_problems(podiumd_env, component)
+    if problems:
+        expect_environment_issue(request, podiumd_env, "externalspodiumd-7", "a Service whose mTLS check fails")
+    with symptom():
+        assert problems == []
 
 
 @pytest.mark.source(
