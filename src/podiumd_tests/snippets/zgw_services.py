@@ -40,10 +40,16 @@ def _described(certificate):
         public = pem.read().decode()
     return {
         "label": certificate.label,
-        "notAfter": certificate.expiry_date.strftime("%b %d %H:%M:%S %Y GMT"),
+        "notAfter": _not_after(certificate).strftime("%b %d %H:%M:%S %Y GMT"),
         "key_pair": certificate.is_valid_key_pair(),
         "pem": public,
     }
+
+
+def _not_after(certificate):
+    # django-simple-certmanager replaced expiry_date with not_valid_after (Open Formulieren 4.0.10 has the latter).
+    expiry = getattr(certificate, "expiry_date", None)
+    return certificate.not_valid_after if expiry is None else expiry
 
 
 def _referenced(params):

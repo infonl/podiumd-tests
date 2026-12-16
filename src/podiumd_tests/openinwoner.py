@@ -67,6 +67,8 @@ LOGINS = {
     "bedrijf": (steps.BEDRIJF, "eherkenning"),
     "bedrijf-kvk": (steps.BEDRIJF_KVK, "eherkenning"),
 }
+# Open Inwoner's OIDC client per portal login method.
+LOGIN_CLIENTS = {"digid": "oidc-digid", "eherkenning": "oidc-eherkenning"}
 # The kinds of user of a test that opens a zaak's detail or searches Mijn zaken.
 WHO = [
     "inwoner",
@@ -399,6 +401,14 @@ def upload_document(page: Page, name: str, content: bytes) -> None:
     button = choose_document(page, name, content)
     with page.expect_response(lambda response: response.request.method == "POST" and "/document-form/" in response.url):
         button.click()
+
+
+def enabled_logins(env: Environment) -> set[str]:
+    """Return the portal login methods whose OIDC client Open Inwoner has enabled with a provider."""
+    clients: dict[str, object] = {client: {} for client in LOGIN_CLIENTS.values()}
+    params: dict[str, object] = {"action": "enabled", "clients": clients}
+    found = cast("dict[str, bool]", run_snippet(env.kube, env.deployment_for("openinwoner"), "oidc_mock", params))
+    return {method for method, client in LOGIN_CLIENTS.items() if found.get(client)}
 
 
 def solo_config(env: Environment, action: str, model: str, fields: dict[str, object]) -> dict[str, object]:

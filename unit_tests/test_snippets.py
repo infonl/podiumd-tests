@@ -1,6 +1,7 @@
 """Unit tests for the Django snippets and how they are run."""
 
 import ast
+import datetime as dt
 import json
 import sys
 import types
@@ -307,3 +308,26 @@ def test_oidc_mock_client_is_present_only_with_the_wanted_provider_scopes_and_op
     params = {"endpoint": OIDC_ENDPOINT, "client_id": "openinwoner"}
     wanted = changes.pop("wanted", OIDC_WANTED)
     assert oidc_mock["_client_present"](params, _oidc_client(**changes), wanted) is present
+
+
+def test_oidc_mock_counts_a_client_enabled_only_with_a_provider(oidc_mock):
+    clients = {
+        "oidc-digid": types.SimpleNamespace(enabled=True, oidc_provider=types.SimpleNamespace()),
+        "oidc-eherkenning": types.SimpleNamespace(enabled=True, oidc_provider=None),
+        "oidc-eidas": types.SimpleNamespace(enabled=False, oidc_provider=types.SimpleNamespace()),
+    }
+    assert oidc_mock["_enabled"](clients) == {"oidc-digid": True, "oidc-eherkenning": False, "oidc-eidas": False}
+
+
+@pytest.fixture(name="zgw_services_snippet")
+def fixture_zgw_services_snippet():
+    """Snippet zgw_services' namespace."""
+    namespace: dict[str, object] = {}
+    exec(compile(snippet_source("zgw_services"), "zgw_services", "exec"), namespace)  # noqa: S102  # pylint: disable=exec-used  # as the Django shell runs it
+    return namespace
+
+
+@pytest.mark.parametrize("field", ["expiry_date", "not_valid_after"])
+def test_zgw_services_reads_a_certificate_end_of_either_certmanager_version(zgw_services_snippet, field):
+    end = dt.datetime(2027, 1, 2, tzinfo=dt.UTC)
+    assert zgw_services_snippet["_not_after"](types.SimpleNamespace(**{field: end})) == end

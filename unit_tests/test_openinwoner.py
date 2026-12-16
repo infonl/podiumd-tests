@@ -25,6 +25,7 @@ from podiumd_tests.openinwoner import ask_on_zaak
 from podiumd_tests.openinwoner import begeleider_login
 from podiumd_tests.openinwoner import configure_zaaktype
 from podiumd_tests.openinwoner import count_accounts
+from podiumd_tests.openinwoner import enabled_logins
 from podiumd_tests.openinwoner import is_virus_scan_enabled
 from podiumd_tests.openinwoner import kvk_api_root
 from podiumd_tests.openinwoner import make_account
@@ -207,6 +208,13 @@ def test_snippet_helpers_pass_their_parameters(env):
     assert env.snippets[1][2] == {"bsn": "999", "fields": {"phonenumber": "06"}}
     assert env.snippets[2][2] == {"action": "apply", "configs": {SITE_CONFIGURATION: {"name": "x"}}}
     assert env.snippets[3][2] == {"action": "read", "tag": "ptest", "products": []}
+
+
+def test_enabled_logins_are_the_methods_whose_client_is_enabled(env):
+    env.snippet_result = {"oidc-digid": False, "oidc-eherkenning": True}
+    assert enabled_logins(env) == {"eherkenning"}
+    assert env.snippets[0][:2] == ("openinwoner", "oidc_mock")
+    assert env.snippets[0][2]["action"] == "enabled"
 
 
 PREPARED = {"bsn": "999", "email": "a@example.invalid", "first": "PodiumD", "last": "a"}

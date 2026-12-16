@@ -1,6 +1,6 @@
 """Wiring W1 in Open Inwoner or Open Formulieren: DigiD, eHerkenning and eIDAS login through Keycloak's mock.
 
-Actions: status, apply, remove. Params: action, endpoint (Keycloak's openid-connect base as the
+Actions: status, apply, remove, enabled ({identifier: enabled with a provider}). Params: action, endpoint (Keycloak's openid-connect base as the
 app calls it), client_id, secret (apply only), clients ({identifier: {provider, scopes, options,
 enabled (default true)}}), and app extras: eherkenning_site (Open Inwoner SiteConfiguration.eherkenning_enabled), identities
 (the test identities' numbers [{bsn} or {kvk}]), accounts (Open Inwoner accounts to prepare
@@ -29,6 +29,8 @@ def run(params):
     }
     if params["action"] == "status":
         return {"present": _present(params, clients)}
+    if params["action"] == "enabled":
+        return _enabled(clients)
     record = params.get("record") or {}
     if params["action"] == "remove":
         _remove(record, clients)
@@ -44,6 +46,10 @@ def run(params):
         record.setdefault("accounts_before", list(_accounts(params["identities"]).values_list("pk", flat=True)))
         create_prepared_accounts(params.get("accounts") or [])
     return {"present": True, "record": record}
+
+
+def _enabled(clients):
+    return {identifier: bool(client.enabled and client.oidc_provider) for identifier, client in clients.items()}
 
 
 def _clients(params, clients, record):
