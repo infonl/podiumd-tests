@@ -164,15 +164,27 @@ def test_solo_config_reads_fields_and_notes_a_missing_service(solo_config):
     assert config.service_id is None
 
 
+CMS_AUTHOR = "ptest-bootstrap-cms@example.invalid"
+
+
 @final
 class _Page:
-    """A CMS page: its tree position and whether its contents are in the navigation."""
+    """A CMS page: its tree position, whether its contents are in the navigation, and their author."""
 
-    def __init__(self, pk: int, parent_id: int | None, *, is_home: bool = False, in_navigation: bool = True) -> None:
+    def __init__(
+        self,
+        pk: int,
+        parent_id: int | None,
+        *,
+        is_home: bool = False,
+        in_navigation: bool = True,
+        created_by: str = CMS_AUTHOR,
+    ) -> None:
         self.pk = pk
         self.parent_id = parent_id
         self.is_home = is_home
         self.in_navigation = in_navigation
+        self.created_by = created_by
 
     def move_page(self, target: "_Page", position: str) -> None:
         assert position == "last-child"
@@ -186,15 +198,15 @@ class _Page:
 class _Contents:
     """PageContent.admin_manager.filter(page=...): the page's contents, all in or all out of the navigation."""
 
-    def __init__(self, page: _Page, **lookups: bool) -> None:
+    def __init__(self, page: _Page, **lookups: object) -> None:
         self._page = page
         self._lookups = lookups
 
-    def filter(self, **lookups: bool) -> "_Contents":
-        return _Contents(self._page, **lookups)
+    def filter(self, **lookups: object) -> "_Contents":
+        return _Contents(self._page, **{**self._lookups, **lookups})
 
     def exists(self) -> bool:  # noqa: FNE005  # Django QuerySet method
-        return self._lookups.get("in_navigation", self._page.in_navigation) == self._page.in_navigation
+        return all(getattr(self._page, field) == value for field, value in self._lookups.items() if field != "page")
 
     def update(self, **fields: bool) -> None:
         self._page.in_navigation = fields["in_navigation"]
@@ -220,13 +232,23 @@ def test_cms_pages_at_the_root_or_out_of_the_navigation_are_not_in_place_and_app
     zaken = _Page(2, None)
     existing = {"home": home, "zaken": zaken}
     in_place = cms_pages["_in_place"]
-    assert not in_place(HOME_PAGE, home, home)
-    assert not in_place(ZAKEN_PAGE, zaken, home)
+    assert not in_place(HOME_PAGE, home, home, CMS_AUTHOR)
+    assert not in_place(ZAKEN_PAGE, zaken, home, CMS_AUTHOR)
     config = types.SimpleNamespace(register_contact_email="kcc@example.invalid")
-    cms_pages["_apply"]({"pages": [HOME_PAGE, ZAKEN_PAGE]}, existing, [], config, {})
+    cms_pages["_apply"]({"pages": [HOME_PAGE, ZAKEN_PAGE], "author": CMS_AUTHOR}, existing, [], config, {})
     assert (home.in_navigation, zaken.parent_id, zaken.in_navigation) == (True, 1, True)
-    assert in_place(HOME_PAGE, home, home)
-    assert in_place(ZAKEN_PAGE, zaken, home)
+    assert in_place(HOME_PAGE, home, home, CMS_AUTHOR)
+    assert in_place(ZAKEN_PAGE, zaken, home, CMS_AUTHOR)
+
+
+def test_cms_pages_of_the_environment_are_in_place_and_apply_leaves_them_as_they_are(cms_pages):
+    home = _Page(1, None, is_home=True, created_by="owner")
+    zaken = _Page(2, None, in_navigation=False, created_by="owner")
+    assert cms_pages["_in_place"](ZAKEN_PAGE, zaken, home, CMS_AUTHOR)
+    config = types.SimpleNamespace(register_contact_email="kcc@example.invalid")
+    params = {"pages": [HOME_PAGE, ZAKEN_PAGE], "author": CMS_AUTHOR}
+    cms_pages["_apply"](params, {"home": home, "zaken": zaken}, [], config, {})
+    assert (zaken.parent_id, zaken.in_navigation) == (None, False)
 
 
 @pytest.fixture(name="oidc_mock")

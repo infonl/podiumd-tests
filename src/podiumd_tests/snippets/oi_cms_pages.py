@@ -6,8 +6,9 @@ namespace exists. A redirect page (redirect: a URL name, reverse_id) is a side n
 a view of another page's apphook, as Open Inwoner's setup_configuration makes it. Actions: status,
 apply, remove. Params: action, pages ([{slug, title, apphook, namespace, template, home, plugin ({slot, type,
 fields}), redirect, reverse_id}]; the home page first, the others its children, all in the navigation; apply moves a page
-found elsewhere), author (email of the inactive user that creates the pages; Version.created_by needs a user and a
-fresh Open Inwoner has none; remove deletes the pages it authored), contact_email
+of its author found elsewhere and leaves the environment's own pages as they are), author (email of the inactive user
+that creates the pages; Version.created_by needs a user and a fresh Open Inwoner has none; remove deletes the pages it
+authored), contact_email
 (KlantenSysteemConfig.register_contact_email when empty), record ({"app_configs": [[apphook, config pk]],
 "contact_email": old value}), which remove undoes.
 """
@@ -33,7 +34,8 @@ def _run(params):
     missing_configs = [wanted for wanted in params["pages"] if _missing_app_config(wanted)]
     if params["action"] == "status":
         home = _home(params, existing)
-        pages = all(_in_place(wanted, page, home) for wanted, page in _pairs(params, existing))
+        author = params["author"]
+        pages = all(_in_place(wanted, page, home, author) for wanted, page in _pairs(params, existing))
         present = pages and not missing_configs and bool(config.register_contact_email)
         return {"present": present}
     record = params.get("record") or {}
@@ -51,13 +53,10 @@ def _apply(params, existing, missing_configs, config, record):
     home = None
     for wanted, found in _pairs(params, existing):
         page = _create(wanted, _author(params), home) if found is None else found
+        if _authored(page, params["author"]):
+            _place(wanted, page, home)
         if wanted.get("home"):
-            if not page.is_home:
-                page.set_as_homepage()
             home = page
-        else:
-            _put_under(page, home)
-        _show_in_navigation(page)
     record.setdefault("app_configs", [])
     for wanted in missing_configs:
         app_config = _app_config_model(wanted).objects.create(namespace=wanted["namespace"])
@@ -68,15 +67,29 @@ def _apply(params, existing, missing_configs, config, record):
         config.save()
 
 
-def _in_place(wanted, page, home):
+def _place(wanted, page, home):
+    if not wanted.get("home"):
+        _put_under(page, home)
+    elif not page.is_home:
+        page.set_as_homepage()
+    _show_in_navigation(page)
+
+
+def _in_place(wanted, page, home, author):
     if page is None:
         return False
+    if not _authored(page, author):
+        return True
     placed = page.is_home if wanted.get("home") else home is not None and page.parent_id == home.pk
     return placed and not _contents(page).filter(in_navigation=False).exists()
 
 
 def _home(params, existing):
     return next((existing[wanted["slug"]] for wanted in params["pages"] if wanted.get("home")), None)
+
+
+def _authored(page, author):
+    return _contents(page).filter(created_by=author).exists()
 
 
 def _contents(page):
@@ -103,11 +116,10 @@ def _pairs(params, existing):
 
 
 def _find(page_model, wanted):
-    if wanted.get("apphook"):
-        return page_model.objects.filter(application_urls=wanted["apphook"]).first()
-    found = page_model.objects.filter(urls__slug=wanted["slug"]).first()
+    found = page_model.objects.filter(application_urls=wanted["apphook"]).first() if wanted.get("apphook") else None
+    # The environment's own page with this slug or reverse_id: a second page with either is refused.
+    found = found or page_model.objects.filter(urls__slug=wanted["slug"]).first()
     if found is None and _reverse_id(wanted):
-        # The environment's own page under another slug: a second page with this reverse_id is refused.
         return page_model.objects.filter(reverse_id=_reverse_id(wanted)).first()
     return found
 
