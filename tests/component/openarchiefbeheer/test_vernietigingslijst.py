@@ -49,6 +49,7 @@ from podiumd_tests.seed.openzaak import delete_zaak
 from podiumd_tests.sources import regressietestscript
 from podiumd_tests.wait import WaitTimeoutError
 from podiumd_tests.wait import wait_until
+from podiumd_tests.workloads import is_older_than
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -91,6 +92,8 @@ REG_169 = pytest.mark.source(
 )
 UPSTREAM_E2E = "upstream maykinmedia/open-archiefbeheer backend/src/openarchiefbeheer/destruction/tests/e2e"
 MANUAL = "upstream maykinmedia/open-archiefbeheer backend/docs/manual"
+# The Open Archiefbeheer release that refuses a zaak without archiefactiedatum on a list (CHANGELOG 2.1.0 #1032).
+REFUSES_UNDATED = (2, 1, 0)
 
 
 # What each role may do (whoami role flags).
@@ -578,10 +581,12 @@ def test_record_manager_adds_zaken_before_review(
     registry: ResourceRegistry,
 ) -> None:
     """Only a new list can be changed, before review and after an aborted review; never with a zaak without archiefactiedatum."""
-    first, second, undated = closed_zaak(), closed_zaak(), closed_zaak(archiefactiedatum=None)
+    first, second = closed_zaak(), closed_zaak()
     lijst = new_list(podiumd_env, oab, api, first, registry, ready=False)
     url = f"{api}/destruction-lists/{lijst}/"
-    expect_status(oab("recordmanager").patch(url, json={"add": [{"zaak": undated["url"]}]}), HTTPStatus.BAD_REQUEST)
+    if not is_older_than(podiumd_env, "openarchiefbeheer", REFUSES_UNDATED):
+        undated = closed_zaak(archiefactiedatum=None)
+        expect_status(oab("recordmanager").patch(url, json={"add": [{"zaak": undated["url"]}]}), HTTPStatus.BAD_REQUEST)
     add = {"add": [{"zaak": second["url"]}]}
     expect_status(oab("recordmanager").patch(url, json=add), HTTPStatus.OK)
     assert sorted(map(str, zaken_on(oab, api, lijst))) == sorted([str(first["url"]), str(second["url"])])
