@@ -62,7 +62,7 @@ def test_soak_memory_levels_off(
     soak = request.config.getoption("--perf-soak")
     if not soak:
         pytest.skip("no soak: pass --perf-soak, e.g. --perf-soak 60m")
-    urls = load_scope(urls, need_bootstrap)[0]
+    urls = load_scope(urls, need_bootstrap, podiumd_env.profile.settings)[0]
     seconds = int(parse_duration(str(soak)).total_seconds())
     users = str(request.config.getoption("--perf-users"))
     prefix = perf_dir / PREFIX

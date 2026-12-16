@@ -122,14 +122,19 @@ COMPONENT_STEPS = {
     # The perf kanaal.
     "opennotificaties": ("opennotificaties-kanalen",),
 }
+# Profile settings a component's calls need: ZAC creates its zaken of this zaaktype.
+COMPONENT_SETTINGS = {"zac": "productaanvraag_zaaktype"}
 
 
 # The urls the load calls, and the components left out with the reason.
 type Loadable = tuple[dict[str, str], dict[str, str]]
 
 
-def load_scope(urls: Mapping[str, str], need: Callable[..., None]) -> Loadable:
-    """Return the urls whose ApiUser calls have their bootstrap (need), and the components left out."""
+type Need = Callable[..., None]
+
+
+def load_scope(urls: Mapping[str, str], need: Need, settings: Mapping[str, str]) -> Loadable:
+    """Return the urls whose ApiUser calls have their bootstrap (need) and settings, and the components left out."""
     need(*API_USER_STEPS)
     left_out: dict[str, str] = {}
     for component, names in COMPONENT_STEPS.items():
@@ -138,6 +143,10 @@ def load_scope(urls: Mapping[str, str], need: Callable[..., None]) -> Loadable:
                 need(*names)
             except pytest.skip.Exception as skipped:
                 left_out[component] = str(skipped.msg)
+    for component, setting in COMPONENT_SETTINGS.items():
+        missing = not settings.get(setting)
+        if missing and component in urls:
+            left_out.setdefault(component, f"no profile setting {setting}")
     loaded = {component: url for component, url in urls.items() if component not in left_out}
     return loaded, left_out
 

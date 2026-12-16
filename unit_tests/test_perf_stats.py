@@ -199,11 +199,20 @@ def test_load_scope_leave_out_a_component_whose_steps_the_profile_does_not_allow
         "openinwoner": "https://oi.test",
         "opennotificaties": "https://on.test",
     }
-    loaded, left_out = load_scope(urls, need)
+    loaded, left_out = load_scope(urls, need, {})
     assert loaded == {"openzaak": "https://oz.test", "openinwoner": "https://oi.test"}
     assert set(left_out) == {"zac", "opennotificaties"}
     assert left_out["opennotificaties"] == "bootstrap step opennotificaties-kanalen: wiring is off"
     assert needed[0] == set(API_USER_STEPS)
+
+
+def test_load_scope_leaves_out_zac_without_the_productaanvraag_zaaktype():
+    urls = {"openzaak": "https://oz.test", "zac": "https://zac.test"}
+    assert load_scope(urls, lambda *_names: None, {}) == (
+        {"openzaak": "https://oz.test"},
+        {"zac": "no profile setting productaanvraag_zaaktype"},
+    )
+    assert load_scope(urls, lambda *_names: None, {"productaanvraag_zaaktype": "zt"})[0] == urls
 
 
 def test_component_steps_are_the_zac_logins_and_the_portal_identities():

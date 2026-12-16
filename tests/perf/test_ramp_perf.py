@@ -65,7 +65,7 @@ def test_ramp_finds_the_knee(
     ramp = request.config.getoption("--perf-ramp")
     if not ramp:
         pytest.skip("no ramp: pass --perf-ramp, e.g. --perf-ramp 2,4,8,16")
-    urls = load_scope(urls, need_bootstrap)[0]
+    urls = load_scope(urls, need_bootstrap, podiumd_env.profile.settings)[0]
     steps = ramp_steps(str(ramp))
     step_s = parse_duration(str(request.config.getoption("--perf-duration"))).total_seconds()
     prefix = perf_dir / PREFIX

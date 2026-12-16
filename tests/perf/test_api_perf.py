@@ -59,9 +59,9 @@ LOCUSTFILE = REPO_ROOT / "src" / "podiumd_tests" / "perf" / "locustfile.py"
 
 
 @pytest.fixture(scope="module", name="loadable")
-def fixture_loadable(urls: dict[str, str], need_bootstrap: Callable[..., None]) -> Loadable:
+def fixture_loadable(urls: dict[str, str], need_bootstrap: Callable[..., None], podiumd_env: Environment) -> Loadable:
     """The urls the load calls, and the components left out with their skip reason (load_scope)."""
-    return load_scope(urls, need_bootstrap)
+    return load_scope(urls, need_bootstrap, podiumd_env.profile.settings)
 
 
 @pytest.fixture(scope="module", name="load")
