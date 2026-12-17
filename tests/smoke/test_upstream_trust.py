@@ -29,7 +29,7 @@ pytestmark = [
         "podiumd-tests",
         "test-dimp's api-proxy answered 502 to KvK: its CA bundle lacked the root of KvK's certificate.",
     ),
-    pytest.mark.check_env("certificates", "add the register's root CA to the gateway's CA bundle"),
+    pytest.mark.check_env("security", "add the register's root CA to the gateway's CA bundle"),
 ]
 
 

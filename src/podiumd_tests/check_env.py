@@ -27,7 +27,7 @@ class Group:
 
 GROUPS = {
     "platform": Group("Platform", "hosting/platform"),
-    "certificates": Group("Certificates and outbound links", "hosting/platform"),
+    "security": Group("Security and outbound links", "hosting/platform"),
     "wiring": Group("Wiring", "functioneel beheer / platform"),
     "configuration": Group("Configuration data", "functioneel beheer"),
     "prerequisites": Group("Test prerequisites", "podiumd-tests setup"),

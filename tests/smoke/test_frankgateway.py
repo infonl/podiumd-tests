@@ -19,7 +19,7 @@ from podiumd_tests.responses import expect_status
 pytestmark = [
     pytest.mark.smoke,
     pytest.mark.requires("frankgateway"),
-    pytest.mark.check_env("certificates", "fix the outway's route or upstream credentials in the Frank!Gateway values"),
+    pytest.mark.check_env("security", "fix the outway's route or upstream credentials in the Frank!Gateway values"),
 ]
 
 # The KvK basisprofiel route is checked with its answer by test_outway_key_is_accepted_by_the_kvk_upstream.

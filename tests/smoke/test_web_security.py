@@ -177,7 +177,7 @@ def _responses(
     And the Office add-in's task pane lets Office frame it with frame-ancestors, without X-Frame-Options
     And none sends the deprecated X-XSS-Protection
 """)
-@pytest.mark.check_env("certificates", "send the named headers from the ingress or the app")
+@pytest.mark.check_env("security", "send the named headers from the ingress or the app")
 def test_security_headers(  # fixtures
     request: pytest.FixtureRequest,
     http: requests.Session,
@@ -213,7 +213,7 @@ def _problem(component: str, header: str, kind: str, response: requests.Response
     When the root of each public host is opened
     Then every session, auth or token cookie it sets is Secure and HttpOnly
 """)
-@pytest.mark.check_env("certificates", "make the app set Secure and HttpOnly on its session cookies")
+@pytest.mark.check_env("security", "make the app set Secure and HttpOnly on its session cookies")
 def test_session_cookies_are_secure(
     http: requests.Session, podiumd_env: Environment, urls: dict[str, str], component: str
 ) -> None:
@@ -228,7 +228,7 @@ def test_session_cookies_are_secure(
     When it sends a CORS preflight and a GET to the root of each public host
     Then the host allows neither to be read by that origin
 """)
-@pytest.mark.check_env("certificates", "allow only the environment's own origins in the app's CORS settings")
+@pytest.mark.check_env("security", "allow only the environment's own origins in the app's CORS settings")
 def test_foreign_origin_gets_no_cors_access(
     http: requests.Session, podiumd_env: Environment, urls: dict[str, str], component: str
 ) -> None:
@@ -253,7 +253,7 @@ def https_url(podiumd_env: Environment, urls: dict[str, str], component: str) ->
     When the TLS certificate of each public host is read
     Then it is valid for at least the minimum number of days ahead
 """)
-@pytest.mark.check_env("certificates", "renew the host's certificate")
+@pytest.mark.check_env("security", "renew the host's certificate")
 def test_certificate_is_valid_long_enough(podiumd_env: Environment, urls: dict[str, str], component: str) -> None:
     """The host's certificate is valid for it and for at least MIN_CERT_DAYS more days."""
     days = days_valid(podiumd_env.peer_certificate(https_url(podiumd_env, urls, component)), time.time())
@@ -267,7 +267,7 @@ def test_certificate_is_valid_long_enough(podiumd_env: Environment, urls: dict[s
     And TLS 1.2 with only cipher suites NCSC rates below sufficient
     Then the host refuses each of them
 """)
-@pytest.mark.check_env("certificates", "set the ingress's TLS versions and ciphers to NCSC's guidelines")
+@pytest.mark.check_env("security", "set the ingress's TLS versions and ciphers to NCSC's guidelines")
 def test_tls_meets_ncsc_guidelines(podiumd_env: Environment, urls: dict[str, str], component: str) -> None:
     """The host refuses TLS 1.0 and 1.1, and every TLS 1.2 cipher suite NCSC rates neither good nor sufficient."""
     url = https_url(podiumd_env, urls, component)

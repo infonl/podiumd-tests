@@ -122,7 +122,7 @@ def test_zgw_services_authenticate(request: pytest.FixtureRequest, podiumd_env: 
     And every certificate stays valid for at least the minimum number of days ahead
     And each server certificate alone verifies its service's host
 """)
-@pytest.mark.check_env("certificates", "fix the Service's client or server certificate in the app's admin (Services)")
+@pytest.mark.check_env("security", "fix the Service's client or server certificate in the app's admin (Services)")
 def test_zgw_service_certificates(request: pytest.FixtureRequest, podiumd_env: Environment, component: str) -> None:
     """The mTLS certificates of the app's referenced Services are set up right; none set passes."""
     problems = certificate_problems(podiumd_env, component)
