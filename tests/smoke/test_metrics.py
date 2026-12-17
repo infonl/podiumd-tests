@@ -740,6 +740,7 @@ ERROR_WINDOW = "1h"
 
 
 @pytest.mark.source(INTEGRATIETEAM, "PodiumD logging: er staan geen onverwachte errors/warnings")
+@pytest.mark.check_env("platform", "fix the cause of each line, or register it as a known issue")
 @pytest.mark.scenario("""
     Given the log lines of the last hour in Loki, of the application and the monitoring namespace
     When the lines at level error or worse are read through Grafana
