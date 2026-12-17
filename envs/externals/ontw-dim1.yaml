@@ -16,6 +16,8 @@ settings:
   # No mock server on the externals environments for now (user, 2026-12-14); the tests that need it skip.
   mock_server: "false"
   deployed_build: podiumd/podiumd-deployed-build
+  # ExternalsPodiumD's admin IP allowlist (NGF SnippetsFilter, ssl-gateway.yml): admits the VPN.
+  admin_allowlist_filter: keycloak-admin-allowlist
   # Open Inwoner's /media/ files without a CSP, xfailed here (user, 2026-12-16).
   environment_issues: podiumd-chart-70
 secrets:
