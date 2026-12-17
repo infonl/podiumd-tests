@@ -5,6 +5,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
+from podiumd_tests.auth.keycloak import TokenError
+from podiumd_tests.credentials import SecretError
 from podiumd_tests.results import by_message
 
 if TYPE_CHECKING:
@@ -12,6 +14,7 @@ if TYPE_CHECKING:
 
     from podiumd_tests.doctor import Check
     from podiumd_tests.results import Details
+    from podiumd_tests.results import Entry
 
 
 @dataclass(frozen=True)
@@ -39,6 +42,9 @@ BOOTSTRAP = "bootstrap "
 # @pytest.mark.check_env(group, fix, blocks=True): the names of its junit properties; blocks only when set.
 PROPERTIES = ("check_env", "fix")
 BLOCKS = "blocks"
+# junit messages of a test that could not log in or read a secret: the check did not run, so the marker's fix
+# does not apply.
+NOT_RUN = tuple(f"{error.__module__}.{error.__qualname__}: " for error in (TokenError, SecretError))
 
 
 def marker_problems(item: pytest.Item) -> list[str]:
@@ -89,8 +95,9 @@ def _check_name(test_id: str) -> str:
 def findings(checks: list[Check], details: Details, *, wiring: bool) -> list[Finding]:
     """Return the doctor checks that warn or fail as test prerequisites, then the failed and errored tests.
 
-    A test without the marker (an error at collection) counts as a test prerequisite. A failed doctor check, a
-    test without the marker and a test whose marker sets blocks give a finding that blocks.
+    A test without the marker (an error at collection), or one that could not log in or read a secret, counts as a
+    test prerequisite. A failed doctor check, a test without the marker and a test whose marker sets blocks give a
+    finding that blocks.
     """
     ignored = NOT_PREREQUISITES if wiring else (*NOT_PREREQUISITES, BOOTSTRAP)
     found = [
@@ -98,17 +105,16 @@ def findings(checks: list[Check], details: Details, *, wiring: bool) -> list[Fin
         for check in checks
         if check.status in {"warn", "fail"} and not check.name.startswith(ignored)
     ]
-    found += [
-        Finding(
-            entry.group or PREREQUISITES,
-            _check_name(entry.test_id),
-            entry.message.removeprefix("AssertionError: "),
-            entry.fix,
-            blocks=entry.blocks or not entry.group,
-        )
-        for entry in details.failures
-    ]
+    found += [_test_finding(entry) for entry in details.failures]
     return found
+
+
+def _test_finding(entry: Entry) -> Finding:
+    check = _check_name(entry.test_id)
+    if entry.message.startswith(NOT_RUN):
+        return Finding(PREREQUISITES, check, entry.message, "", blocks=entry.blocks)
+    fact = entry.message.removeprefix("AssertionError: ")
+    return Finding(entry.group or PREREQUISITES, check, fact, entry.fix, blocks=entry.blocks or not entry.group)
 
 
 def report(env: str, found: list[Finding], details: Details) -> str:

@@ -28,6 +28,12 @@ def test_findings_are_the_failing_prerequisites_and_the_failed_tests():
             ),
             Entry("tests.smoke.test_tls::test_certificate[zac]", "9 days left", group="certificates", fix="renew"),
             Entry("tests.component.test_x::test_y[a.b]", "ImportError: no module"),
+            Entry(
+                "tests.component.keycloak.test_realm::test_z",
+                "podiumd_tests.auth.keycloak.TokenError: token request for 'admin' failed: HTTP 403",
+                group="certificates",
+                fix="disable the account console",
+            ),
         ]
     )
     assert findings(checks, details, wiring=True) == [
@@ -36,6 +42,12 @@ def test_findings_are_the_failing_prerequisites_and_the_failed_tests():
         Finding("platform", "test_cluster::test_pods_healthy", "unhealthy pods: zac", "read its logs", blocks=True),
         Finding("certificates", "test_tls::test_certificate[zac]", "9 days left", "renew"),
         Finding("prerequisites", "test_x::test_y[a.b]", "ImportError: no module", "", blocks=True),
+        Finding(
+            "prerequisites",
+            "test_realm::test_z",
+            "podiumd_tests.auth.keycloak.TokenError: token request for 'admin' failed: HTTP 403",
+            "",
+        ),
     ]
 
 
