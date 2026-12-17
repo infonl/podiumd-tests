@@ -126,7 +126,7 @@ def test_env_routes_prints_the_commands(monkeypatch, capsys):
     assert cli.main(["env", "routes", "--env", "minikube", "--device", "tun7"]) == cli.EXIT_OK
     out, err = capsys.readouterr()
     assert out == "ip route replace 20.0.0.2/32 dev tun7  # ontw-x api\n"
-    assert "1 to route, 0 already through tun7" in err
+    assert "1 missing, 0 already through tun7; nothing changed yet: pipe this output to `sudo sh`" in err
     assert "skipped e: gone" in err
 
 

@@ -161,7 +161,8 @@ def cmd_env_routes(args: argparse.Namespace) -> int:
     device = plan.device or "the VPN"
     print("\n".join(plan.commands) or f"# every address already goes through {device}")
     already = len(plan.targets) - len(plan.commands)
-    print(f"{len(plan.commands)} to route, {already} already through {device}", file=sys.stderr)
+    add = "; nothing changed yet: pipe this output to `sudo sh`" if plan.commands else ""
+    print(f"{len(plan.commands)} missing, {already} already through {device}{add}", file=sys.stderr)
     print("".join(f"skipped {problem}\n" for problem in plan.problems), end="", file=sys.stderr)
     return EXIT_OK
 
