@@ -107,7 +107,7 @@ give them file names no test here uses.
 ### check-env
 
 Runs the tests marked `@pytest.mark.check_env(group, fix)` and doctor's checks in about five minutes, without
-bootstrap or lock, so also on smoke-only estates. Findings go to `findings.md` per owner: platform, certificates and
+bootstrap or lock, so also on smoke-only estates. Findings go to `findings.md` per owner: platform, security and
 outbound links, wiring, configuration data, test prerequisites. A component doctor cannot reach is one finding
 (`url <component>`); the checks that require it skip.
 
