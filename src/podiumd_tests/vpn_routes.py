@@ -273,9 +273,9 @@ def route_device(runner: Runner, address: str, tool: RouteTool = LINUX) -> str:
 
 
 def tun_device(runner: Runner = run_process, tool: RouteTool = LINUX, admitted: list[str] | None = None) -> str:
-    """Return the VPN's device: the tun device with an IPv4 address; of several, the one routing the admitted addresses.
+    """Return the VPN's device: the tun device with an IPv4 address; of several, the one routing the given addresses.
 
-    The allowlists admit the VPN's egress, and a VPN pushes the routes to its own networks.
+    The allowlists admit the VPN's egress, and a VPN pushes the routes to its own networks (the AKS API servers).
     """
     command = list(tool.addresses)
     names = tool.devices(run_checked(runner, command, 10))
@@ -329,6 +329,7 @@ def plan_routes(
     targets, problems = route_targets(profiles, runner, resolve)
     if not targets:
         return RoutePlan(device, targets, {}, problems, tool)
-    device = device or tun_device(runner, tool, admitted_addresses(profiles, runner))
+    # Of several VPN devices, the one routing the allowlist's addresses, else the one routing a target already.
+    device = device or tun_device(runner, tool, admitted_addresses(profiles, runner) or list(targets))
     missing = {address: label for address, label in targets.items() if not is_routed(runner, address, device, tool)}
     return RoutePlan(device, targets, missing, problems, tool)

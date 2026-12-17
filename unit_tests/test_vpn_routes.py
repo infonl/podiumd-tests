@@ -149,6 +149,16 @@ def _plan(monkeypatch, fake_runner, device, tool=vpn_routes.LINUX):
     return vpn_routes.plan_routes([], device, fake_runner, tool)
 
 
+def test_of_several_vpn_devices_the_one_routing_a_target_is_chosen(monkeypatch, fake_runner):
+    monkeypatch.setattr(vpn_routes, "admitted_addresses", lambda *_: [])
+    fake_runner.answers["addr show"] = (0, TWO_TUNS)
+    fake_runner.answers["route get 10.0.0.9"] = (0, "10.0.0.9 via 192.168.0.1 dev wlp1s0 src 192.168.0.143\n")
+    fake_runner.answers["route get 20.0.0.2"] = (0, "20.0.0.2 dev tun0 src 172.28.10.66 uid 1004\n")
+    plan = _plan(monkeypatch, fake_runner, "")
+    assert plan.device == "tun0"
+    assert plan.missing == {"10.0.0.9": "kees00 zac.kees.test"}
+
+
 def test_route_commands_skip_addresses_already_through_the_device(monkeypatch, fake_runner):
     fake_runner.answers["route get 10.0.0.9"] = (0, "10.0.0.9 dev tun0 src 10.101.33.3 uid 1004\n")
     fake_runner.answers["route get 20.0.0.2"] = (0, "20.0.0.2 via 192.168.1.1 dev eth0 src 192.168.1.5\n")
