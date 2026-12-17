@@ -380,7 +380,10 @@ def test_portal_csp_meets_the_baseline(
     http: requests.Session, podiumd_env: Environment, urls: dict[str, str], component: str
 ) -> None:
     """The portal root's CSP has no security.csp_problems."""
-    response = http.get(f"{public_url(podiumd_env, urls, component)}/")
+    root = f"{public_url(podiumd_env, urls, component)}/"
+    response = http.get(root)
+    if url_host(response.url) != url_host(root):
+        pytest.skip(f"{component}'s root sends the visitor to {response.url}, off the portal: no portal page to check")
     policy = response.headers.get("Content-Security-Policy")
     assert policy, f"{describe(response)}: no Content-Security-Policy"
     assert not csp_problems(policy), csp_problems(policy)
