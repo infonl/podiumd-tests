@@ -1,6 +1,8 @@
 """Unit tests for the routes through the VPN."""
 
 import json
+import platform
+import socket
 
 import pytest
 
@@ -90,6 +92,47 @@ def test_admitted_addresses_are_the_public_ipv4_networks_of_the_allowlist(profil
     local = profile_factory(estate="minikube", settings={"admin_allowlist_filter": "keycloak-admin-allowlist"})
     assert vpn_routes.admitted_addresses([edge, local, profile_factory()], fake_runner) == ["80.0.0.7"]
     assert len(fake_runner.calls) == 1
+
+
+V6_ALLOWLIST = {
+    "metadata": {"name": "f"},
+    "spec": {"snippets": [{"value": "allow 80.0.0.7/32;\nallow 2a02:1d8:0:103b::1001/128;\ndeny all;\n"}]},
+}
+
+
+@pytest.mark.parametrize(
+    ("source", "refused"),
+    [("2a02:1d8:0:103a::1000", "2a02:1d8:0:103a::1000"), ("2a02:1d8:0:103b::1001", "")],
+)
+def test_an_ipv6_source_off_the_allowlist_is_refused(profile_factory, fake_runner, monkeypatch, source, refused):
+    monkeypatch.setattr(platform, "system", lambda: "Linux")
+    fake_runner.answers["get snippetsfilters"] = (0, json.dumps({"items": [V6_ALLOWLIST]}))
+    fake_runner.answers["route get 2603::1"] = (0, f"2603::1 from :: dev tun0 proto static src {source} metric 50\n")
+    edge = profile_factory(urls={"zac": "https://zac.x.test"}, settings={"admin_allowlist_filter": "f"})
+    assert vpn_routes.refused_ipv6_source(edge, fake_runner, lambda _host: ["2603::1"]) == refused
+
+
+def test_no_ipv6_source_without_an_ipv6_route_or_allowlist(profile_factory, fake_runner, monkeypatch):
+    monkeypatch.setattr(platform, "system", lambda: "Linux")
+    edge = profile_factory(urls={"zac": "https://zac.x.test"}, settings={"admin_allowlist_filter": "f"})
+    assert vpn_routes.refused_ipv6_source(edge, fake_runner, lambda _host: []) == ""
+    fake_runner.answers["route get 2603::1"] = (2, "RTNETLINK answers: Network is unreachable")
+    assert vpn_routes.refused_ipv6_source(edge, fake_runner, lambda _host: ["2603::1"]) == ""
+    assert vpn_routes.refused_ipv6_source(profile_factory(), fake_runner, lambda _host: ["2603::1"]) == ""
+
+
+def test_switch_to_ipv4_resolves_unspecified_families_to_ipv4(monkeypatch):
+    calls = []
+    monkeypatch.setattr(vpn_routes, "_GETADDRINFO", lambda *args: calls.append(args[2]) or [])
+    monkeypatch.setattr(socket, "getaddrinfo", socket.getaddrinfo)
+    vpn_routes.use_ipv4({})
+    assert socket.getaddrinfo is not vpn_routes.ipv4_getaddrinfo
+    environ = {}
+    vpn_routes.switch_to_ipv4(environ)
+    assert environ == {vpn_routes.IPV4_ONLY: "1"}
+    socket.getaddrinfo("x.test", 443)
+    socket.getaddrinfo("x.test", 443, socket.AF_INET6)
+    assert calls == [socket.AF_INET, socket.AF_INET6]
 
 
 def test_admitted_addresses_skip_an_unreadable_cluster(profile_factory, fake_runner):

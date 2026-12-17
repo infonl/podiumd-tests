@@ -11,7 +11,8 @@ Needs Python 3.12+, `kubectl` with a context for the environment, and for AKS `a
 ExternalsPodiumD and admin pages behind an IP allowlist need the VPN. `podiumd-tests env routes` prints the route
 commands for those addresses of every profile (`--env <name>` for one, `--device` when the VPN is not the tun device
 that routes the admin allowlist); pipe them to `sudo sh` (Linux, macOS), again after each VPN reconnect or rebuilt
-environment. The veraPDF tests need `verapdf` or Docker, else they skip.
+environment. When the allowlist does not admit the VPN's IPv6 source, doctor warns and the run uses IPv4
+(Linux; `PODIUMD_TESTS_IPV4_ONLY=1` forces it). The veraPDF tests need `verapdf` or Docker, else they skip.
 
 ```bash
 python3 -m venv .venv

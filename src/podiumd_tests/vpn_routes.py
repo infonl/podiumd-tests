@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import ipaddress
 import itertools
+import os
 import platform
 import socket
 
@@ -28,21 +29,35 @@ from podiumd_tests.process import run_process
 
 if TYPE_CHECKING:
     from collections.abc import Callable
+    from collections.abc import Mapping
+    from collections.abc import MutableMapping
 
     from podiumd_tests.config import Profile
     from podiumd_tests.process import Runner
 
 KUBECONFIG_TIMEOUT = 30
+# Set when the edge refuses this machine's IPv6 source; the run's processes (xdist workers, Chromium) then use IPv4.
+IPV4_ONLY = "PODIUMD_TESTS_IPV4_ONLY"
 type Resolver = Callable[[str], list[str]]
+type Network = ipaddress.IPv4Network | ipaddress.IPv6Network
+
+
+def _addresses(host: str, family: socket.AddressFamily) -> list[str]:
+    try:
+        infos = socket.getaddrinfo(host, None, family)
+    except OSError:
+        return []
+    return sorted({str(info[4][0]) for info in infos})
 
 
 def ipv4_addresses(host: str) -> list[str]:
     """IPv4 addresses of a host; none when it does not resolve."""
-    try:
-        infos = socket.getaddrinfo(host, None, socket.AF_INET)
-    except OSError:
-        return []
-    return sorted({str(info[4][0]) for info in infos})
+    return _addresses(host, socket.AF_INET)
+
+
+def ipv6_addresses(host: str) -> list[str]:
+    """IPv6 addresses of a host; none when it does not resolve."""
+    return _addresses(host, socket.AF_INET6)
 
 
 def _api_server(profile: Profile, runner: Runner) -> set[str]:
@@ -102,13 +117,13 @@ def route_targets(
     return {address: targets[address] for address in ordered}, problems
 
 
-def _allowed_networks(filter_object: dict[str, object]) -> list[ipaddress.IPv4Network]:
-    """Return the public IPv4 networks of the `allow` lines of an NGF SnippetsFilter."""
+def _allowed_networks(filter_object: dict[str, object]) -> list[Network]:
+    """Return the public networks of the `allow` lines of an NGF SnippetsFilter."""
     snippets = entries(section(filter_object, "spec").get("snippets"))
     lines = [line.split() for snippet in snippets for line in str(snippet.get("value", "")).splitlines()]
     allowed = [row[1].rstrip(";") for row in lines if row[:1] == ["allow"]]
     networks = [ipaddress.ip_network(network, strict=False) for network in allowed]
-    return [network for network in networks if isinstance(network, ipaddress.IPv4Network) and network.is_global]
+    return [network for network in networks if network.is_global]
 
 
 def _snippets_filters(profile: Profile, runner: Runner) -> list[dict[str, object]]:
@@ -121,16 +136,79 @@ def _snippets_filters(profile: Profile, runner: Runner) -> list[dict[str, object
         return []
 
 
+def _allowlist(profile: Profile, runner: Runner) -> list[Network]:
+    """Return the public networks of the profile's admin IP allowlist; none where it has none or it is unreadable."""
+    name = profile.settings.get("admin_allowlist_filter")
+    if profile.estate == "minikube" or not name:
+        return []
+    found = [each for each in _snippets_filters(profile, runner) if section(each, "metadata").get("name") == name]
+    return [network for each in found for network in _allowed_networks(each)]
+
+
 def admitted_addresses(profiles: list[Profile], runner: Runner = run_process) -> list[str]:
     """Return one IPv4 address per public network on the profiles' admin IP allowlists; none where unreadable."""
-    networks: set[ipaddress.IPv4Network] = set()
-    for profile in profiles:
-        name = profile.settings.get("admin_allowlist_filter")
-        if profile.estate == "minikube" or not name:
-            continue
-        found = [each for each in _snippets_filters(profile, runner) if section(each, "metadata").get("name") == name]
-        networks.update(network for each in found for network in _allowed_networks(each))
+    networks = {
+        network
+        for profile in profiles
+        for network in _allowlist(profile, runner)
+        if isinstance(network, ipaddress.IPv4Network)
+    }
     return [str(network.network_address) for network in sorted(networks)]
+
+
+def refused_ipv6_source(profile: Profile, runner: Runner = run_process, resolve: Resolver = ipv6_addresses) -> str:
+    """Return this machine's IPv6 source to the edge when the admin IP allowlist does not admit it; "" otherwise.
+
+    Linux only (`ip -6 route get`). Clients try IPv6 first, so the edge would refuse the admin pages.
+    """
+    edge = sorted(_edge(profile))
+    address = next((each for host in edge for each in resolve(host)), "")
+    if not address or platform.system() != "Linux":
+        return ""
+    try:
+        route = run_checked(runner, ["ip", "-6", "route", "get", address], 10).split()
+    except ProcessError:
+        return ""
+    networks = _allowlist(profile, runner)
+    if "src" not in route[:-1] or not networks:
+        return ""
+    source = ipaddress.ip_address(route[route.index("src") + 1])
+    return "" if any(source in network for network in networks) else str(source)
+
+
+_GETADDRINFO = socket.getaddrinfo
+type AddressInfo = tuple[socket.AddressFamily, socket.SocketKind, int, str, tuple[str, int] | tuple[str, int, int, int]]  # pylint: disable=no-member
+
+
+def ipv4_getaddrinfo(  # noqa: PLR0913, PLR0917  # socket.getaddrinfo's signature
+    host: bytes | str | None,
+    port: bytes | str | int | None,
+    family: int = 0,
+    type: int = 0,  # noqa: A002  # pylint: disable=redefined-builtin
+    proto: int = 0,
+    flags: int = 0,
+) -> list[AddressInfo]:
+    """socket.getaddrinfo, IPv4 only when no family is given."""
+    return _GETADDRINFO(host, port, family or socket.AF_INET, type, proto, flags)  # pyright: ignore[reportReturnType]
+
+
+def is_ipv4_only(environ: Mapping[str, str] | None = None) -> bool:
+    """Whether the run uses IPv4 only (IPV4_ONLY in the environment)."""
+    values = os.environ if environ is None else environ
+    return bool(values.get(IPV4_ONLY))
+
+
+def use_ipv4(environ: Mapping[str, str] | None = None) -> None:
+    """Resolve hosts to IPv4 only in this process when the run uses IPv4 only."""
+    if is_ipv4_only(environ):
+        socket.getaddrinfo = ipv4_getaddrinfo
+
+
+def switch_to_ipv4(environ: MutableMapping[str, str] | None = None) -> None:
+    """Make this run IPv4 only: this process, and the processes it starts (xdist workers, Chromium)."""
+    values = os.environ if environ is None else environ
+    values[IPV4_ONLY] = "1"
+    use_ipv4(values)
 
 
 def _linux_devices(output: str) -> list[str]:

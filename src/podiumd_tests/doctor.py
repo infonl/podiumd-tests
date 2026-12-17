@@ -73,6 +73,7 @@ DOWN_HINT = "environment down or DNS removed? (scheduled shutdown)"
 URL_CHECK = "url "
 LOCK = "lock"
 VPN = "vpn routes"
+IPV6 = "vpn ipv6"
 BOOTSTRAP = "bootstrap"
 # Nearly every test logs in through Keycloak.
 NEEDED_BY_EVERY_RUN = "keycloak"
@@ -146,7 +147,17 @@ def vpn_check(env: Environment, environ: dict[str, str] | None = None) -> list[C
         return [*checks, Check(VPN, "fail", detail, hint)]
     if plan.targets:
         checks.append(Check(VPN, "ok", f"{len(plan.targets)} address(es) through {plan.device}"))
-    return checks
+    return [*checks, *_ipv6_check(env, environ)]
+
+
+def _ipv6_check(env: Environment, environ: dict[str, str] | None) -> list[Check]:
+    """Switch the run to IPv4 when the admin IP allowlist refuses this machine's IPv6 source."""
+    source = vpn_routes.refused_ipv6_source(env.profile, env.kube.runner)
+    if not source:
+        return []
+    vpn_routes.switch_to_ipv4(environ)
+    detail = f"source {source} is not on the admin IP allowlist: this run uses IPv4"
+    return [Check(IPV6, "warn", detail, "add the VPN's IPv6 network to the allowlist")]
 
 
 def _namespace(env: Environment, namespace: str) -> list[Check]:

@@ -14,6 +14,7 @@ from podiumd_tests import accessibility
 from podiumd_tests import browser
 from podiumd_tests import browser_fixtures
 from podiumd_tests import openbeheer
+from podiumd_tests import vpn_routes
 from podiumd_tests.accessibility import violation_line
 from podiumd_tests.accessibility import wcag_violations
 from podiumd_tests.auth.django_admin import AdminLoginError
@@ -55,6 +56,15 @@ def test_launch_args_map_every_profile_host_to_the_ingress_ip(page_env):
     launched = launch_args(env)
     assert len(launched) == 1
     assert launched[0].startswith("--host-resolver-rules=MAP ita.example.test 10.0.0.1,MAP kiss.example.test 10.0.0.1")
+
+
+def test_launch_args_map_every_profile_host_to_its_ipv4_address_in_an_ipv4_run(page_env, monkeypatch):
+    monkeypatch.setattr(vpn_routes, "ipv4_addresses", lambda host: [] if host.startswith("pabc") else ["80.0.0.7"])
+    env = page_env()
+    assert launch_args(env, {}) == []
+    launched = launch_args(env, {vpn_routes.IPV4_ONLY: "1"})
+    assert launched[0].startswith("--host-resolver-rules=MAP ita.example.test 80.0.0.7,MAP kiss.example.test 80.0.0.7")
+    assert "pabc" not in launched[0]
 
 
 def test_suite_fixtures_extend_pytest_playwrights_settings(page_env, fake_page):

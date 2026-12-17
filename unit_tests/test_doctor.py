@@ -490,6 +490,19 @@ def test_vpn_routes_pass_or_stay_silent(monkeypatch, env_factory):
     assert doctor.vpn_check(env_factory()) == []
 
 
+def test_a_refused_ipv6_source_switches_the_run_to_ipv4(monkeypatch, env_factory):
+    targets = {"10.0.0.9": "ontw-x zac.x.test"}
+    _vpn_plan(monkeypatch, vpn_routes.RoutePlan("tun0", targets, {}, []))
+    monkeypatch.setattr(vpn_routes, "refused_ipv6_source", lambda *_: "2a02:1d8:0:103a::1000")
+    monkeypatch.setattr(socket, "getaddrinfo", socket.getaddrinfo)
+    environ = {}
+    check = doctor.vpn_check(env_factory(), environ)[-1]
+    assert (check.name, check.status) == ("vpn ipv6", "warn")
+    assert check.detail == "source 2a02:1d8:0:103a::1000 is not on the admin IP allowlist: this run uses IPv4"
+    assert environ == {vpn_routes.IPV4_ONLY: "1"}
+    assert socket.getaddrinfo is vpn_routes.ipv4_getaddrinfo
+
+
 def test_vpn_routes_skip_on_an_azure_devops_agent(monkeypatch, env_factory):
     _vpn_plan(monkeypatch, None)
     check = doctor.vpn_check(env_factory(), {"TF_BUILD": "True"})[0]
