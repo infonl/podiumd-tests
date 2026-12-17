@@ -133,7 +133,7 @@ def test_realm_meets_the_security_policy(podiumd_env: Environment, which: str) -
     ],
 )
 @pytest.mark.source("podiumd-tests", "Security baseline: no realm offers the Keycloak account console.")
-@pytest.mark.check_env("certificates", "disable clients account and account-console of the realm")
+@pytest.mark.check_env("platform", "disable clients account and account-console of the realm")
 @pytest.mark.scenario("""
     Given the Keycloak realm the applications log in to, or the realm master
     When an anonymous user opens the realm's account console
@@ -162,7 +162,7 @@ def test_realm_has_no_account_console(
 @pytest.mark.source(
     "podiumd-tests", "Security baseline: Keycloak runs without the features no PodiumD client uses (podiumd-chart-57)."
 )
-@pytest.mark.check_env("certificates", "set keycloak.features.disabled to impersonation, device-flow and ciba")
+@pytest.mark.check_env("platform", "set keycloak.features.disabled to impersonation, device-flow and ciba")
 @pytest.mark.scenario("""
     When Keycloak's server info is read
     Then the features impersonation, device flow and CIBA are off
