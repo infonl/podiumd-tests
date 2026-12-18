@@ -184,6 +184,16 @@ def test_env_show_lists_where_each_secret_comes_from_but_no_value(tmp_path, caps
     assert "b_password                   keyvault name=n vault=v\n" in out
 
 
+def test_env_show_prints_the_urls_as_json(tmp_path, capsys):
+    (tmp_path / "x.yaml").write_text(
+        "estate: minikube\nallowed_tiers: [smoke]\nkube: {context: no-such-context, namespace: podiumd}\n"
+        "urls: {openzaak: https://openzaak.local}\nsecrets: {}\n",
+        encoding="utf-8",
+    )
+    assert cli.main(["--envs-dir", str(tmp_path), "env", "show", "x", "--urls-json"]) == 0
+    assert json.loads(capsys.readouterr().out) == {"openzaak": "https://openzaak.local"}
+
+
 PROFILE = (
     "estate: externals\nallowed_tiers: [{tiers}]\nkube: {{context: c, namespace: podiumd}}\nurls: {{}}\n"
     "secrets: {{a_password: {{k8s_secret: {{name: s, key: k}}}}}}\nbootstrap: {{allowed: {allowed}}}\n"

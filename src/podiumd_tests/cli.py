@@ -118,6 +118,9 @@ def cmd_env_show(args: argparse.Namespace) -> int:
         return EXIT_OK
     env = _environment(_load(args))
     profile = env.profile
+    if args.urls_json:
+        print(json.dumps(profile.urls, indent=2, sort_keys=True))
+        return EXIT_OK
     print(f"{profile.name} ({profile.estate}) context={profile.kube.context} namespace={profile.kube.namespace}")
     print(f"allowed tiers: {', '.join(profile.allowed_tiers)}")
     print("urls (cluster: found in the cluster's Ingresses and HTTPRoutes):")
@@ -678,10 +681,7 @@ def _add_profile_commands(add_parser: _AddParser) -> None:
     """Add the env list, show, init and routes subcommands."""
     env = add_parser("env", help="environment profiles").add_subparsers(dest="env_command", required=True)
     env.add_parser("list", help="list profiles").set_defaults(func=cmd_env_list)
-    show = env.add_parser("show", help="show one profile")
-    show.add_argument("env", help="profile name")
-    show.add_argument("--json", action="store_true", help="print what a pipeline reads as JSON; needs no cluster")
-    show.set_defaults(func=cmd_env_show)
+    _add_env_show_command(env.add_parser)
     _add_env_init_command(env.add_parser)
     routes = env.add_parser(
         "routes", help="print the route commands (Linux, macOS) for the VPN-only addresses; pipe to sudo sh"
@@ -692,6 +692,15 @@ def _add_profile_commands(add_parser: _AddParser) -> None:
         help="VPN device (default: the tun or utun device with an IPv4 address that routes the admin allowlist)",
     )
     routes.set_defaults(func=cmd_env_routes)
+
+
+def _add_env_show_command(add_parser: _AddParser) -> None:
+    """Add the env show subcommand."""
+    show = add_parser("show", help="show one profile")
+    show.add_argument("env", help="profile name")
+    show.add_argument("--json", action="store_true", help="print what a pipeline reads as JSON; needs no cluster")
+    show.add_argument("--urls-json", action="store_true", help="print only the URLs as JSON, for PODIUMD_TESTS_URLS")
+    show.set_defaults(func=cmd_env_show)
 
 
 def _add_env_init_command(add_parser: _AddParser) -> None:
