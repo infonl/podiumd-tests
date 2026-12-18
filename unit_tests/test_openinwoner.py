@@ -210,9 +210,10 @@ def test_snippet_helpers_pass_their_parameters(env):
     assert env.snippets[3][2] == {"action": "read", "tag": "ptest", "products": []}
 
 
-def test_enabled_logins_are_the_methods_whose_client_is_enabled(env):
-    env.snippet_result = {"oidc-digid": False, "oidc-eherkenning": True}
-    assert enabled_logins(env) == {"eherkenning"}
+@pytest.mark.parametrize(("site", "logins"), [(True, {"eherkenning": "https://b/auth"}), (False, {})])
+def test_enabled_logins_are_the_methods_whose_client_is_enabled(env, site, logins):
+    env.snippet_result = {"clients": {"oidc-digid": "", "oidc-eherkenning": "https://b/auth"}, "eherkenning_site": site}
+    assert enabled_logins(env) == logins
     assert env.snippets[0][:2] == ("openinwoner", "oidc_mock")
     assert env.snippets[0][2]["action"] == "enabled"
 

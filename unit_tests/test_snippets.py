@@ -324,11 +324,13 @@ def test_oidc_mock_client_is_present_only_with_the_wanted_provider_scopes_and_op
 
 def test_oidc_mock_counts_a_client_enabled_only_with_a_provider(oidc_mock):
     clients = {
-        "oidc-digid": types.SimpleNamespace(enabled=True, oidc_provider=types.SimpleNamespace()),
+        "oidc-digid": types.SimpleNamespace(
+            enabled=True, oidc_provider=types.SimpleNamespace(oidc_op_authorization_endpoint="https://b/auth")
+        ),
         "oidc-eherkenning": types.SimpleNamespace(enabled=True, oidc_provider=None),
         "oidc-eidas": types.SimpleNamespace(enabled=False, oidc_provider=types.SimpleNamespace()),
     }
-    assert oidc_mock["_enabled"](clients) == {"oidc-digid": True, "oidc-eherkenning": False, "oidc-eidas": False}
+    assert oidc_mock["_enabled"](clients) == {"oidc-digid": "https://b/auth", "oidc-eherkenning": "", "oidc-eidas": ""}
 
 
 @pytest.fixture(name="zgw_services_snippet")

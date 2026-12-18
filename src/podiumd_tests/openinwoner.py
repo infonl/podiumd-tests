@@ -438,12 +438,19 @@ def upload_document(page: Page, name: str, content: bytes) -> None:
         button.click()
 
 
-def enabled_logins(env: Environment) -> set[str]:
-    """Return the portal login methods whose OIDC client Open Inwoner has enabled with a provider."""
+def enabled_logins(env: Environment) -> dict[str, str]:
+    """Return the portal login methods Open Inwoner offers, with their provider's authorization endpoint.
+
+    eHerkenning also needs Open Inwoner's site switch.
+    """
     clients: dict[str, object] = {client: {} for client in LOGIN_CLIENTS.values()}
     params: dict[str, object] = {"action": "enabled", "clients": clients}
-    found = cast("dict[str, bool]", run_snippet(env.kube, env.deployment_for("openinwoner"), "oidc_mock", params))
-    return {method for method, client in LOGIN_CLIENTS.items() if found.get(client)}
+    found = cast("dict[str, object]", run_snippet(env.kube, env.deployment_for("openinwoner"), "oidc_mock", params))
+    endpoints = cast("dict[str, str]", found["clients"])
+    offered = {method: endpoints.get(client, "") for method, client in LOGIN_CLIENTS.items()}
+    if not found.get("eherkenning_site"):
+        offered["eherkenning"] = ""
+    return {method: endpoint for method, endpoint in offered.items() if endpoint}
 
 
 def solo_config(env: Environment, action: str, model: str, fields: dict[str, object]) -> dict[str, object]:

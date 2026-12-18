@@ -29,6 +29,7 @@ from podiumd_tests.openinwoner import enabled_logins
 from podiumd_tests.pytest_plugin import public_url
 from podiumd_tests.pytest_plugin import requiring
 from podiumd_tests.responses import expect_status
+from podiumd_tests.responses import url_host
 
 if TYPE_CHECKING:
     import requests
@@ -126,10 +127,10 @@ def test_admin_login_on_the_objecttypen_host_ends_on_the_keycloak_form(
 
 
 @pytest.fixture(scope="module", name="portal_logins")
-def fixture_portal_logins(podiumd_env: Environment) -> set[str]:
-    """Return the login methods Open Inwoner has switched on; all of them where the cluster cannot be read."""
+def fixture_portal_logins(podiumd_env: Environment) -> dict[str, str]:
+    """Return Open Inwoner's login methods and endpoints; all, endpoint unknown, where the cluster cannot be read."""
     if "cluster" not in podiumd_env.capabilities.present:
-        return set(LOGIN_CLIENTS)
+        return dict.fromkeys(LOGIN_CLIENTS, "")
     return enabled_logins(podiumd_env)
 
 
@@ -166,7 +167,7 @@ def fixture_portal_logins(podiumd_env: Environment) -> set[str]:
     And it offers an eHerkenning login where Open Inwoner has eHerkenning switched on
 """)
 def test_portaal_login_page_offers_digid_and_eherkenning(
-    http: requests.Session, urls: dict[str, str], portal_logins: set[str]
+    http: requests.Session, urls: dict[str, str], portal_logins: dict[str, str]
 ) -> None:
     """The Open Inwoner login page has the theme and the login options switched on (82, 05a, 99)."""
     response = expect_status(http.get(f"{urls['openinwoner']}/accounts/login/"), HTTPStatus.OK)
@@ -211,9 +212,14 @@ def test_portaal_login_page_offers_digid_and_eherkenning(
     Then the user ends on Keycloak's login form
 """)
 def test_portaal_login_redirects_to_keycloak(
-    http: requests.Session, urls: dict[str, str], portal_logins: set[str], method: str
+    http: requests.Session, urls: dict[str, str], portal_logins: dict[str, str], method: str
 ) -> None:
     """Starting a DigiD or eHerkenning login ends on the Keycloak login form (82 test 4, 05b and 99 first leg)."""
     if method not in portal_logins:
-        pytest.skip(f"Open Inwoner has {method} switched off (OIDC client {LOGIN_CLIENTS[method]})")
+        pytest.skip(
+            f"Open Inwoner does not offer {method}: OIDC client {LOGIN_CLIENTS[method]} or the site switch is off"
+        )
+    broker = url_host(portal_logins[method])
+    if broker and broker not in keycloak_hosts(urls):
+        pytest.skip(f"Open Inwoner's {method} login goes to the broker {broker}, not to Keycloak")
     keycloak_login_realm(http.get(f"{urls['openinwoner']}/{method}-oidc/authenticate/?next=/"), urls["keycloak"])
