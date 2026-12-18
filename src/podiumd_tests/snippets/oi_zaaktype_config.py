@@ -4,12 +4,14 @@ Only the suite's own zaaktype, instead of TA's zgw_import_data of every catalogu
 come from the Catalogi API of the API group (wiring W4). Every other API group whose Catalogi
 API has the same catalogus gets the same configuration: Mijn zaken lists a zaak once per group,
 so a group without it shows the zaak without contact form or upload. Actions: status, apply, remove.
-Params: action, group (ZGWApiGroupConfig name), domein, rsin, identificatie, iot_omschrijving,
+Params: action, group (name of the suite's API group), zaken_url, domein, rsin, identificatie, iot_omschrijving,
 record ({"created": [[model, pk]], "changed": [[model, pk, {field: old value}]]}), which remove
 undoes. Optional, apply only: notify, the portal's mail on each status and on a document of the
 informatieobjecttype, on or off, which also configures each statustype; fields ({"zaaktype", "iot" or
 "statustype": {field: value}}), fields of those configurations (statustype only with notify).
 """
+
+# include: _oi_group
 
 import contextlib
 
@@ -25,7 +27,7 @@ def run(params):
     if params["action"] == "remove":
         _remove(models, record)
         return {"present": False}
-    group = ZGWApiGroupConfig.objects.filter(name=params["group"]).first()
+    group = suite_group(params)
     if group is None:
         return _without_group(params)
     targets = [(group, _types(build_client(group.ztc_service), params))]
@@ -57,7 +59,7 @@ def _without_group(params):
     # Without the suite's API group (step openinwoner-zgw-group) nothing of this step can be in place.
     if params["action"] == "status":
         return {"present": False}
-    msg = f"no API group {params['group']}: run bootstrap step openinwoner-zgw-group first"
+    msg = f"no API group on {params['zaken_url']}: run bootstrap step openinwoner-zgw-group first"
     raise LookupError(msg)
 
 

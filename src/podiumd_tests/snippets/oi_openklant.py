@@ -4,12 +4,14 @@ TA seed-oi-openklant2.sh and seed-oi-contactflow.sh. Actions: status, apply, rem
 fields: OpenKlant2Config field names, dotted for a related object's such as service.auth_type; their values as
 text). Params:
 action, api_root, token (apply only), config (OpenKlant2Config fields: mijn_vragen_kanaal,
-mijn_vragen_actor, ...), subjects (ContactFormSubject names), group (the suite's
-ZGWApiGroupConfig, whose klant_backend takes a question about a zaak), record ({"service":
+mijn_vragen_actor, ...), subjects (ContactFormSubject names), group and zaken_url (the API
+group of the test zaken, whose klant_backend takes a question about a zaak), record ({"service":
 created pk, "config": old field values or null when created, "subjects": [created pks],
 "klanten": old KlantenSysteemConfig values, "group": [pk, old klant_backend]}), which remove
 restores exactly. An environment that already has a Service for api_root keeps it, with its own token.
 """
+
+# include: _oi_group
 
 SLUG = "ptest-bootstrap-openklant2"
 KLANTEN = {"primary_backend": "openklant2", "register_contact_via_api": True}
@@ -19,11 +21,10 @@ BACKEND = "openklant2"
 def run(params):
     from open_inwoner.openklant.models import KlantenSysteemConfig
     from open_inwoner.openklant.models import OpenKlant2Config
-    from open_inwoner.openzaak.models import ZGWApiGroupConfig
 
     config = OpenKlant2Config.objects.first()
     klanten = KlantenSysteemConfig.get_solo()
-    group = ZGWApiGroupConfig.objects.filter(name=params.get("group")).first()
+    group = suite_group(params)
     if params["action"] == "read":
         return {field: str(_attribute(config, field)) for field in params["fields"]}
     if params["action"] == "status":
