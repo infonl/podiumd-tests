@@ -18,6 +18,7 @@ import pytest
 from podiumd_tests import provoked
 from podiumd_tests.components import COMPONENTS
 from podiumd_tests.components import deployed_components
+from podiumd_tests.defects import ENVIRONMENT_ISSUES
 from podiumd_tests.grafana import LOKI_LAG
 from podiumd_tests.grafana import MONITOR_POOLS
 from podiumd_tests.grafana import RED_METRICS
@@ -193,8 +194,11 @@ def test_every_monitor_has_scrape_targets(grafana: Grafana, podiumd_env: Environ
     if not monitors:
         pytest.skip("no ServiceMonitor or PodMonitor in the environment's namespaces")
     missing = monitors_without_targets(monitors, grafana.proxy("prometheus", "/api/v1/targets"))
-    known = {reason for m in missing for suffix, reason in EMPTY_MONITORS.items() if m.endswith(suffix)}
-    unknown = [m for m in missing if not any(m.endswith(suffix) for suffix in EMPTY_MONITORS)]
+    empty = dict(EMPTY_MONITORS)
+    if "externalspodiumd-10" in podiumd_env.profile.setting_list(ENVIRONMENT_ISSUES):
+        empty["/podiumd-openbao"] = "[externalspodiumd-10] the environment's OpenBao is sealed and not initialized"
+    known = {reason for m in missing for suffix, reason in empty.items() if m.endswith(suffix)}
+    unknown = [m for m in missing if not any(m.endswith(suffix) for suffix in empty)]
     assert not unknown, f"monitors without scrape targets: {unknown}"
     if known:
         pytest.xfail("; ".join(sorted(known)))

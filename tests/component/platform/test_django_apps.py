@@ -39,6 +39,8 @@ pytestmark = pytest.mark.component
 SPATIAL = frozenset(("openzaak", "objecten"))
 # The Service Open Zaak's authorizations migration 0016 makes from the old default api_root (open-zaak-20).
 VNG_AUTORISATIES = "authorization-api-service https://autorisaties-api.vng.cloud/api/v1 "
+# The Services of an eSuite, which an environment may provision without the apps reaching it.
+ESUITE = "esuite-"
 OPEN_ZAAK_20_FROM = (1, 31, 0)
 
 
@@ -102,10 +104,15 @@ def test_zgw_services_authenticate(request: pytest.FixtureRequest, podiumd_env: 
         expect_environment_issue(
             request, podiumd_env, "externalspodiumd-7", "a Service the app cannot authenticate with"
         )
+    esuite = [problem for problem in problems if problem.startswith(ESUITE)]
     with symptom():
-        assert [problem for problem in problems if problem not in leftover] == []
+        assert [problem for problem in problems if problem not in leftover and problem not in esuite] == []
     with symptom():
         assert leftover == []
+    if esuite:
+        expect_environment_issue(request, podiumd_env, "externalspodiumd-9", "eSuite Services the app cannot reach")
+    with symptom():
+        assert esuite == []
 
 
 @pytest.mark.source(

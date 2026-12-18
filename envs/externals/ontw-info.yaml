@@ -17,6 +17,8 @@ settings:
   # No mock server on the externals environments for now (user, 2026-12-14); the tests that need it skip.
   mock_server: "false"
   deployed_build: podiumd/podiumd-deployed-build
+  # Its eSuite Services are deliberate; the apps cannot reach them (user, 2026-12-18).
+  environment_issues: externalspodiumd-9
 secrets:
   # keycloak-operator's master admin (Secret seen on ontw-info 2026-12-10).
   keycloak_admin_username:

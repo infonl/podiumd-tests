@@ -12,7 +12,8 @@ kube:
 urls: {}
 settings:
   # Known issues of the environment's own content: its Open Inwoner theme and its forms' objecttypes (user, 2026-12-14).
-  environment_issues: open-inwoner-13, open-formulieren-11
+  # externalspodiumd-9: its eSuite Services; -10: its sealed OpenBao (user, 2026-12-18).
+  environment_issues: open-inwoner-13, open-formulieren-11, externalspodiumd-9, externalspodiumd-10
   # No mock server on the externals environments for now (user, 2026-12-14); the tests that need it skip.
   mock_server: "false"
   deployed_build: podiumd/podiumd-deployed-build
