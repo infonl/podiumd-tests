@@ -41,12 +41,12 @@ def title(html: str) -> str:
 @pytest.mark.scenario("""
     Given a visitor who is not logged in
     When the visitor opens the homepage of Open Inwoner
-    Then the portal's themed welkom page is shown
+    Then the portal's themed homepage is shown: its own or the welkom page
 """)
 def test_homepage_is_the_portal(
     http: requests.Session, urls: dict[str, str], need_bootstrap: Callable[..., None]
 ) -> None:
-    """The homepage is the themed portal's welkom page (TA reg-83)."""
+    """The homepage is the themed portal's home page, the environment's own or the welkom page (TA reg-83)."""
     need_bootstrap("openinwoner-cms-pages")
     html = expect_status(http.get(f"{urls['openinwoner']}/"), HTTPStatus.OK).text
     assert "openinwoner-theme" in html
