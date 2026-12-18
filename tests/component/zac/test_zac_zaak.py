@@ -629,14 +629,14 @@ def test_word_document_is_converted_to_pdf(  # the zaak, Open Zaak and the suffi
 ) -> None:
     """A definitief Office document converted in ZAC becomes a PDF/A-2b, PDF/UA with embedded fonts, as ZAC requests."""
     if suffix == "large-word":
-        expect_defect(
-            request,
-            podiumd_env,
-            "zac",
-            lambda version: version >= NATIVE_PDFA,
-            reason="[zac-44] ZAC 5.12.0 sends the converted PDF inline; Gotenberg 9's 2.9 MB PDF of this document exceeds"
-            " Open Zaak 1.31.1's 2.5 MiB request limit (RequestDataTooBig); not yet reported upstream",
+        reason = (
+            "[zac-44] ZAC sends the converted PDF inline; a PDF of this document above about 1.9 MB exceeds Open Zaak"
+            " 1.31.1's 2.5 MiB request limit (RequestDataTooBig); not yet reported upstream"
         )
+        expect_defect(request, podiumd_env, "zac", lambda version: version >= NATIVE_PDFA, reason=reason)
+        # Below 5.12 ZAC asks for a plain PDF; its size depends on the converter: Gotenberg 8.38.1 crossed the
+        # limit on ontw-dimp (ZAC 5.9.1), an older Gotenberg 8 on QA did not.
+        expect_defect(request, podiumd_env, "zac", lambda version: version < NATIVE_PDFA, reason=reason, strict=False)
     zaak = zac_zaak()
     document = zac_documents.uploaded_document(zac, urls["zac"], zaak, registry, suffix=suffix)
     documents = zac_documents.document_url(urls["zac"], document)
