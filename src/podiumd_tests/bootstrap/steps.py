@@ -194,14 +194,6 @@ def openformulieren_params(ctx: Context) -> dict[str, object]:
     }
 
 
-OI_GROUP = f"{names.PREFIX}-openzaak"
-
-
-def oi_zaken_url(ctx: Context) -> dict[str, object]:
-    """Open Zaak's zaken API root as Open Inwoner calls it, which finds the API group of the test zaken."""
-    return {"zaken_url": f"{ctx.env.profile.urls['openzaak']}/zaken/api/v1/"}
-
-
 def openinwoner_openklant_params(ctx: Context) -> dict[str, object]:
     """Open Klant's API as Open Inwoner calls it, its token, and the contact flow's settings.
 
@@ -213,7 +205,6 @@ def openinwoner_openklant_params(ctx: Context) -> dict[str, object]:
         msg = "no Open Klant actor for the KCC test user: run bootstrap step openklant-actor-kcc first"
         raise LookupError(msg)
     return {
-        **oi_zaken_url(ctx),
         "api_root": f"{ctx.env.profile.urls['openklant']}/klantinteracties/api/v1/",
         "token": ctx.store.read().get(names.OPENKLANT_OI_STORE_KEY, ""),
         "config": {
@@ -407,7 +398,7 @@ OI_ZAAKTYPE_CONFIG = SnippetStep(
     "oi_zaaktype_config",
     "ptest_bootstrap_openinwoner_zaaktype_config_record",
     {
-        "group": OI_GROUP,
+        "group": f"{names.PREFIX}-openzaak",
         "domein": names.TEST_CATALOGUS_DOMEIN,
         "rsin": names.TEST_CATALOGUS_RSIN,
         "identificatie": names.TEST_ZAAKTYPE,
@@ -415,7 +406,6 @@ OI_ZAAKTYPE_CONFIG = SnippetStep(
     },
     record=True,
     wiring=True,
-    context_params=oi_zaken_url,
 )
 # A local superuser in each Maykin app, for the admin tests: estates log their own admins in through Keycloak.
 # Its key names the app: Objecten and Objecttypen can share one database (Open Object).
@@ -948,10 +938,10 @@ STEPS: tuple[Step, ...] = (
         ("openinwoner", "openzaak"),
         "oi_zgw_group",
         "ptest_bootstrap_openinwoner_zgw_group_record",
-        {"group": OI_GROUP},
+        {"name": f"{names.PREFIX}-openzaak"},
         record=True,
         wiring=True,
-        context_params=oi_zaken_url,
+        context_params=lambda ctx: {"zaken_url": f"{ctx.env.profile.urls['openzaak']}/zaken/api/v1/"},
     ),
     OI_VIRUS_SCAN,
     OI_ZAAKTYPE_CONFIG,
@@ -971,7 +961,7 @@ STEPS: tuple[Step, ...] = (
         ("openinwoner", "openklant"),
         "oi_openklant",
         "ptest_bootstrap_openinwoner_openklant_record",
-        {"subjects": ["Algemene vraag", "Vraag over zaak"], "group": OI_GROUP},
+        {"subjects": ["Algemene vraag", "Vraag over zaak"], "group": f"{names.PREFIX}-openzaak"},
         record=True,
         wiring=True,
         context_params=openinwoner_openklant_params,

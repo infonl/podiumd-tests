@@ -584,7 +584,7 @@ def test_openformulieren_params_prefer_the_internal_open_zaak_url(env_factory, f
 def test_openinwoner_openklant_params_send_questions_to_the_kcc_actor(
     env_factory, fake_runner, profile_factory, fake_http, actoren
 ):
-    env = cluster_env(env_factory, fake_runner, profile_factory, urls={"openklant": OK, "openzaak": "https://oz"})
+    env = cluster_env(env_factory, fake_runner, profile_factory, urls={"openklant": OK})
     values = {OPENKLANT_STORE_KEY: "tok", OPENKLANT_OI_STORE_KEY: "oi-tok"}
     fake_runner.answers["get secret podiumd-tests-credentials --ignore-not-found"] = (0, stored(values))
     fake_http({f"GET {ACTOREN}": (200, actoren)})
@@ -596,7 +596,6 @@ def test_openinwoner_openklant_params_send_questions_to_the_kcc_actor(
     params = openinwoner_openklant_params(ctx)
     assert (params["api_root"], params["token"]) == (f"{OK}/klantinteracties/api/v1/", "oi-tok")
     assert section(params, "config")["mijn_vragen_actor"] == "a1"
-    assert params["zaken_url"] == "https://oz/zaken/api/v1/"
 
 
 def test_wiring_steps_skip_unless_the_profile_allows_wiring(env_factory, fake_runner, profile_factory):

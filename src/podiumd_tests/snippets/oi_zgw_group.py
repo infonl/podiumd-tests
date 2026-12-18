@@ -1,30 +1,23 @@
 """Wiring W4 in Open Inwoner: an API group over the environment's Open Zaak services, so zaken show.
 
-TA seed-oi-bedrading.sh. An environment's own group on that Open Zaak is used as it is; otherwise the suite
-creates one. Actions: status, apply, remove. Params: action, group (name of the suite's group), zaken_url
-(Open Zaak's zaken API root as Open Inwoner calls it), record ({"group": pk of a created group}).
+TA seed-oi-bedrading.sh. The services (and Open Inwoner's own client) are the environment's;
+the group is the suite's. Actions: status, apply, remove. Params: action, name, zaken_url
+(Open Zaak's zaken API root as Open Inwoner calls it), record ({"group": pk}).
 """
-
-# include: _oi_group
 
 
 def run(params):
     from open_inwoner.openzaak.models import ZGWApiGroupConfig
 
+    groups = ZGWApiGroupConfig.objects.filter(name=params["name"])
     if params["action"] == "status":
-        return {"present": suite_group(params) is not None}
+        return {"present": groups.exists()}
     record = params.get("record") or {}
     if params["action"] == "remove":
         ZGWApiGroupConfig.objects.filter(pk=record.get("group")).delete()
         return {"present": False}
-    group = suite_group(params)
-    if group is None:
-        record = {"group": _create(params).pk}
-    elif group.name != params["group"]:
-        # A group this step created before the environment had its own.
-        ZGWApiGroupConfig.objects.filter(pk=record.get("group")).delete()
-        record = {}
-    return {"present": True, "record": record}
+    group = groups.first() or _create(params)
+    return {"present": True, "record": {"group": group.pk}}
 
 
 def _create(params):
@@ -35,7 +28,7 @@ def _create(params):
     zaken = Service.objects.get(api_root=params["zaken_url"])
     root = params["zaken_url"].removesuffix("zaken/api/v1/")
     return ZGWApiGroupConfig.objects.create(
-        name=params["group"],
+        name=params["name"],
         open_zaak_config=OpenZaakConfig.get_solo(),
         zrc_service=zaken,
         drc_service=Service.objects.get(api_root=f"{root}documenten/api/v1/"),
