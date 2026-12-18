@@ -12,8 +12,9 @@ kube:
 urls: {}
 settings:
   # Known issues of the environment's own content: its Open Inwoner theme and its forms' objecttypes (user, 2026-12-14);
-  # and of its chart: Open Inwoner's /media/ files without a CSP, xfailed here only (user, 2026-12-16).
-  environment_issues: open-inwoner-13, open-formulieren-11, podiumd-chart-70
+  # and of its chart: Open Inwoner's /media/ files without a CSP, xfailed here only (user, 2026-12-16);
+  # Open Inwoner's eSuite Services, made by hand, whose client the eSuite refuses (user, 2026-12-18).
+  environment_issues: open-inwoner-13, open-formulieren-11, podiumd-chart-70, externalspodiumd-12
   # No mock server on the externals environments for now (user, 2026-12-14); the tests that need it skip.
   mock_server: "false"
   # Azure Policy admits only images from acrprodmgmt; its Python mirror (ExternalsPodiumD pipelines/images.yml).

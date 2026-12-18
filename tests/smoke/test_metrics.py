@@ -585,6 +585,18 @@ KNOWN_ERRORS = (
         r"failed to update index to guarantee strong consistency",
         "[grafana-1] Grafana 12.3.0's search index sometimes fails a dashboard provisioning run",
     ),
+    KnownError(
+        r'"event": "Error fetching (raw zaken for group|and pre-processing formulieren)".*401 Client Error: '
+        r"Unauthorized for url: https://[^/]+/(zgw-apis-provider|formulieren-provider)/",
+        "[externalspodiumd-12] the eSuite refuses Open Inwoner's client",
+        environment_issue="externalspodiumd-12",
+    ),
+    # The line has no status code: on such an environment any failure of the eSuite's questions is excused.
+    KnownError(
+        r'"service_type": "esuite", "event": "Error fetching questions for service"',
+        "[externalspodiumd-12] the eSuite refuses Open Inwoner's client",
+        environment_issue="externalspodiumd-12",
+    ),
     KnownError(r"name=frankgateway-alerts .*level=error", "[podiumd-chart-61] Grafana provider without its dashboard"),
     KnownError(
         r'msg="Failed to read response" err="read tcp \S+:3310: i/o timeout"',
@@ -771,7 +783,7 @@ def test_logs_have_no_unexpected_errors(grafana: Grafana, podiumd_env: Environme
     if disruptions is not None:
         disruptions = [*disruptions, *deploy_windows(podiumd_env)]
     windows = provoked.windows(provoked.entries(podiumd_env.kube), datetime.now(UTC))
-    found = unexpected_errors(
-        grafana, podiumd_env.namespaces, KNOWN_ERRORS, ERROR_WINDOW, disruptions, provoked=windows
-    )
+    issues = podiumd_env.profile.setting_list(ENVIRONMENT_ISSUES)
+    known = [error for error in KNOWN_ERRORS if error.is_known_on(issues)]
+    found = unexpected_errors(grafana, podiumd_env.namespaces, known, ERROR_WINDOW, disruptions, provoked=windows)
     assert not found, "\n".join([f"unexpected error lines in Loki, last {ERROR_WINDOW}:", *found])
