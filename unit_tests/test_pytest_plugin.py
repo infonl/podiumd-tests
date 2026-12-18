@@ -168,7 +168,9 @@ def test_several_replicas_is_a_no_op_without_replicas_command(pytester):
 
 APPS = ("openzaak", "openklant", "objecten", "objecttypen", "opennotificaties", "mailpit", "zac", "openvtb", "kiss")
 WRITABLE_CONFTEST = (
-    INNER_CONFTEST.replace('"allowed_tiers": ["smoke"]', '"allowed_tiers": ["smoke", "full"]')
+    INNER_CONFTEST.replace(
+        '"allowed_tiers": ["smoke"]', '"allowed_tiers": ["smoke", "full"], "bootstrap": {"allowed": True}'
+    )
     .replace(
         '"urls": {"openzaak": "https://openzaak.example.test"}',
         '"urls": {'
@@ -277,6 +279,28 @@ def test_need_bootstrap_skips_or_fails_on_absent_steps(pytester, monkeypatch, ac
     pytester.makeconftest(INNER_CONFTEST)
     pytester.makepyfile(NEEDS_A_STEP)
     result = pytester.runpytest_inprocess(*INNER_ARGS, "-rsf", *args)
+    result.assert_outcomes(**{outcome: 1})
+    result.stdout.fnmatch_lines([message])
+
+
+READS_A_STORED_VALUE = """
+def test_reads(podiumd_env):
+    podiumd_env.credentials.get("ptest_bootstrap_openklant_token")
+"""
+
+
+@pytest.mark.parametrize(
+    ("action", "outcome", "message"),
+    [
+        ("skipped", "skipped", "*bootstrap step openklant-token: wiring off*"),
+        ("missing", "failed", "*bootstrap missing on inner (openklant-token): run `podiumd-tests*"),
+    ],
+)
+def test_a_missing_bootstrap_credential_gets_its_steps_verdict(pytester, monkeypatch, action, outcome, message):
+    monkeypatch.setattr(runner, "check", _check_all(action))
+    pytester.makeconftest(INNER_CONFTEST)
+    pytester.makepyfile(READS_A_STORED_VALUE)
+    result = pytester.runpytest_inprocess(*INNER_ARGS, "-rsf")
     result.assert_outcomes(**{outcome: 1})
     result.stdout.fnmatch_lines([message])
 
@@ -616,3 +640,22 @@ def test_component_option_runs_only_the_tests_requiring_it(pytester):
     )
     args = (*INNER_ARGS, "--podiumd-env=x", f"--podiumd-envs-dir={pytester.path / 'envs'}", "--collect-only", "-q")
     pytester.runpytest_inprocess(*args, "--component=omc").stdout.fnmatch_lines(["*::test_omc", "*1 deselected*"])
+
+
+def test_report_property_lands_in_the_junit_report_without_a_warning(pytester):
+    (pytester.path / "envs").mkdir()
+    (pytester.path / "envs" / "x.yaml").write_text(
+        "estate: externals\nallowed_tiers: [smoke]\nkube: {context: c, namespace: podiumd}\nurls: {}\n",
+        encoding="utf-8",
+    )
+    pytester.makeconftest('pytest_plugins = ["podiumd_tests.pytest_plugin"]')
+    pytester.makepyfile(
+        "import pytest\n\n\n@pytest.mark.source('podiumd-tests', 'x')\n"
+        "def test_x(report_property):\n    report_property('report', 'hello')\n"
+    )
+    junit = pytester.path / "junit.xml"
+    envs = ("--podiumd-env=x", f"--podiumd-envs-dir={pytester.path / 'envs'}")
+    result = pytester.runpytest_inprocess(*INNER_ARGS, *envs, f"--junitxml={junit}")
+    result.assert_outcomes(passed=1)
+    assert "incompatible with junit_family" not in result.stdout.str()
+    assert '<property name="report" value="hello"' in junit.read_text(encoding="utf-8")

@@ -13,7 +13,6 @@ from __future__ import annotations
 import argparse
 import json
 import os
-import re
 import sys
 
 from contextlib import nullcontext
@@ -39,14 +38,12 @@ from podiumd_tests import lock
 from podiumd_tests import release_criteria
 from podiumd_tests import release_rules
 from podiumd_tests import results
+from podiumd_tests import selection
 from podiumd_tests import tiers
+from podiumd_tests import valid_results
 from podiumd_tests import vpn_routes
 from podiumd_tests import workloads
-from podiumd_tests.bootstrap.runner import bootstrap
-from podiumd_tests.bootstrap.runner import has_failure
-from podiumd_tests.bootstrap.runner import outcome_report
-from podiumd_tests.bootstrap.runner import refusal
-from podiumd_tests.bootstrap.runner import unbootstrap
+from podiumd_tests.bootstrap import runner
 from podiumd_tests.bootstrap.steps import STEPS
 from podiumd_tests.capabilities import CLUSTER
 from podiumd_tests.ci import group
@@ -63,10 +60,9 @@ if TYPE_CHECKING:
     from collections.abc import Callable
     from collections.abc import Sequence
 
-    from podiumd_tests.bootstrap.runner import Outcome
-    from podiumd_tests.bootstrap.runner import Step
 
 type _AddParser = Callable[..., argparse.ArgumentParser]
+type _StepAction = Callable[[Environment, Sequence[runner.Step]], list[runner.Outcome]]
 
 # Options a pipeline sets in the environment: PODIUMD_TESTS_<OPTION> (secrets have their own prefix).
 ENV_OPTION_PREFIX = "PODIUMD_TESTS_"
@@ -77,6 +73,8 @@ EXIT_NOT_ALLOWED = 3
 EXIT_BUSY = 4
 # With --exit-5-on-findings: the run's outcome is results.ORANGE.
 EXIT_FINDINGS = 5
+# doctor --tier: only check "bootstrap" failed, as before a bootstrap.
+EXIT_BOOTSTRAP = 6
 # RunInfo.reason of a run during which a Helm release changed: its tests saw two builds.
 DEPLOY_DURING_RUN = "deploy during the run"
 # estate-profile check and report: a profile needs an action, or a fact to decide.
@@ -84,10 +82,6 @@ EXIT_ACTION_NEEDED = 1
 # estate-profile apply and restore, a contract with podiumd-infra's Release Gate workflow: 2 is EXIT_CONFIG.
 EXIT_KEYCLOAK = 3
 EXIT_STATE = 4
-# pytest-xdist workers of a parallel tier at most: 8 need Open Zaak at 2 pods (the Maykin chart default) or 3 uWSGI
-# processes; one pod of 2 processes overloads at 8, so such a profile sets pytest_workers 6. 1 runs serially.
-MAX_WORKERS = 8
-READ_ONLY_WORKERS = 4
 # Niceness of a run outside CI: the workstation stays usable while runs of several environments overlap.
 WORKSTATION_NICE = 10
 
@@ -96,15 +90,6 @@ def lower_priority() -> None:
     """Lower this process's priority (its pytest workers inherit it), outside CI only."""
     if not os.environ.get("CI"):
         os.nice(WORKSTATION_NICE)
-
-
-def default_workers(cpus: int | None, *, read_only: bool = False) -> int:
-    """Workers for this machine: half its CPUs, at most MAX_WORKERS; the browsers and a local cluster share them.
-
-    A read-only tier waits for kubectl and HTTP answers, so it gets READ_ONLY_WORKERS on a small machine too.
-    """
-    workers = max(1, min(MAX_WORKERS, (cpus or 2) // 2))
-    return max(workers, READ_ONLY_WORKERS) if read_only else workers
 
 
 def _load(args: argparse.Namespace) -> config.Profile:
@@ -120,13 +105,17 @@ def _environment(profile: config.Profile) -> Environment:
 
 def cmd_env_list(args: argparse.Namespace) -> int:
     """List all profiles."""
-    for name, path in config.list_profiles(Path(args.envs_dir)).items():
-        print(f"{name:20} {path.relative_to(Path(args.envs_dir))}")
+    envs_dir = Path(args.envs_dir)
+    for name, path in config.list_profiles(envs_dir).items():
+        print(f"{name:20} {path.relative_to(envs_dir)!s:36} {config.load_profile(name, envs_dir).summary}")
     return EXIT_OK
 
 
 def cmd_env_show(args: argparse.Namespace) -> int:
-    """Show one profile."""
+    """Show one profile; with --json only what a pipeline reads, without the cluster."""
+    if args.json:
+        print(json.dumps(_load(args).pipeline_facts))
+        return EXIT_OK
     env = _environment(_load(args))
     profile = env.profile
     if args.urls_json:
@@ -167,13 +156,17 @@ def cmd_env_routes(args: argparse.Namespace) -> int:
     """Print the route commands that send the profiles' VPN-only addresses through the VPN."""
     envs_dir = Path(args.envs_dir)
     profiles = [config.load_profile(name, envs_dir) for name in args.env or config.list_profiles(envs_dir)]
-    tool = vpn_routes.route_tool()
     try:
-        device = args.device or vpn_routes.tun_device(tool=tool, admitted=vpn_routes.admitted_addresses(profiles))
+        plan = vpn_routes.plan_routes(profiles, args.device)
     except ProcessError as exc:
         print(exc, file=sys.stderr)
         return EXIT_CONFIG
-    vpn_routes.print_routes(profiles, device, tool)
+    device = plan.device or "the VPN"
+    print("\n".join(plan.commands) or f"# every address already goes through {device}")
+    already = len(plan.targets) - len(plan.commands)
+    add = "; nothing changed yet: pipe this output to `sudo sh`" if plan.commands else ""
+    print(f"{len(plan.commands)} missing, {already} already through {device}{add}", file=sys.stderr)
+    print("".join(f"skipped {problem}\n" for problem in plan.problems), end="", file=sys.stderr)
     return EXIT_OK
 
 
@@ -201,7 +194,10 @@ def cmd_doctor(args: argparse.Namespace) -> int:
     if args.json:
         report = json.dumps([asdict(check) for check in checks], indent=2)
         Path(args.json).write_text(f"{report}\n", encoding="utf-8")
-    return EXIT_CONFIG if doctor.has_failure(checks) else EXIT_OK
+    failed = {check.name for check in checks if check.status == "fail"}
+    if failed == {doctor.BOOTSTRAP}:
+        return EXIT_BOOTSTRAP
+    return EXIT_CONFIG if failed else EXIT_OK
 
 
 def cmd_standards(args: argparse.Namespace) -> int:
@@ -363,71 +359,6 @@ def cmd_estate_report(args: argparse.Namespace) -> int:
     return max((code for _, code in rows), default=EXIT_OK)
 
 
-def _is_defined(node_id: str) -> bool:
-    """Whether the node id's file defines its test function; pytest on xdist runs nothing for an unknown one."""
-    name = node_id.rsplit("::", maxsplit=1)[-1].split("[", maxsplit=1)[0]
-    source = (config.REPO_ROOT / node_id.split("::", maxsplit=1)[0]).read_text(encoding="utf-8")
-    return re.search(rf"^\s*(?:async\s+)?def {re.escape(name)}\(", source, re.MULTILINE) is not None
-
-
-def _is_repo_path(arg: str) -> bool:
-    """Whether a pytest argument names a path in the repository; an option's value (a -k expression) is none."""
-    try:
-        return (config.REPO_ROOT / arg.split("::", 1)[0]).exists()
-    except OSError:  # longer than a file name may be
-        return False
-
-
-def _markers(tier: tiers.Tier, args: argparse.Namespace) -> str:
-    """Return the tier's marker expression, without the tests of check-env under --without-check-env."""
-    if getattr(args, "without_check_env", False):
-        return f"({tier.marker_expression}) and not check_env"
-    return tier.marker_expression
-
-
-def pytest_selection(
-    profile: config.Profile, tier_name: str, run_id: str, junit: Path, args: argparse.Namespace
-) -> list[str]:
-    """Return the pytest arguments of a run: the tier's paths and markers, the run tag and the results files."""
-    tier = tiers.SELECTIONS[tier_name]
-    paths = [str(config.REPO_ROOT / path) for path in tier.paths if (config.REPO_ROOT / path).is_dir()]
-    positional = [arg for arg in args.pytest_args if not arg.startswith("-")]
-    given = [arg for arg in positional if _is_repo_path(arg)]
-    outside = [
-        arg for arg in given if not any((config.REPO_ROOT / arg).resolve().is_relative_to(path) for path in paths)
-    ]
-    if outside:
-        msg = f"not in tier {tier_name}: {', '.join(outside)} (its paths: {', '.join(tier.paths)})"
-        raise config.ProfileError(msg)
-    unknown = [arg for arg in given if "::" in arg and not _is_defined(arg)]
-    if unknown:
-        msg = (
-            f"no such test: {', '.join(unknown)} (a node id names a test function, without the report's @group suffix)"
-        )
-        raise config.ProfileError(msg)
-    # Paths after -- narrow the tier; pytest would otherwise run them and the tier's paths.
-    selection = [
-        *([] if given else paths),
-        "-m",
-        _markers(tier, args),
-        f"--podiumd-env={profile.name}",
-        f"--podiumd-envs-dir={args.envs_dir}",
-        f"--junitxml={junit}",
-        f"--podiumd-progress={junit.parent / 'progress.log'}",
-    ]
-    selection.append(f"--podiumd-run-tag={results.run_tag(run_id)}")
-    # A screenshot of each failed browser test in artifacts/<test-id>/. No Playwright traces:
-    # they record what a test types, test passwords included (R8).
-    selection += [f"--output={junit.parent / 'artifacts'}", "--screenshot=only-on-failure"]
-    selection += [f"--html={junit.parent / 'report.html'}", "--self-contained-html"]
-    if args.keep_data:
-        selection.append("--keep-data")
-    workers = int(profile.settings.get("pytest_workers", default_workers(os.cpu_count(), read_only=tier.read_only)))
-    if tier.parallel and workers > 1:
-        selection += ["-n", str(workers)]
-    return [*selection, *args.pytest_args]
-
-
 def _doctor_checks(env: Environment, args: argparse.Namespace, *, infra: bool = False) -> list[doctor.Check]:
     """Return doctor's checks, none with --skip-doctor; prints the failed ones."""
     if args.skip_doctor:
@@ -457,21 +388,19 @@ def _bootstrap_env(args: argparse.Namespace) -> Environment | int:
 
 def cmd_bootstrap(args: argparse.Namespace) -> int:
     """Create the test-only credentials and wiring."""
-    reason = refusal(_load(args))
+    reason = runner.refusal(_load(args), bootstrapping=True)
     if reason:
         print(f"refused: {reason}", file=sys.stderr)
         return EXIT_NOT_ALLOWED
-    return _apply_steps(args, "bootstrap", lambda env, steps: bootstrap(env, steps, rotate=args.rotate))
+    return _apply_steps(args, "bootstrap", lambda env, steps: runner.bootstrap(env, steps, rotate=args.rotate))
 
 
 def cmd_unbootstrap(args: argparse.Namespace) -> int:
     """Remove everything bootstrap created."""
-    return _apply_steps(args, "unbootstrap", unbootstrap)
+    return _apply_steps(args, "unbootstrap", runner.unbootstrap)
 
 
-def _apply_steps(
-    args: argparse.Namespace, verb: str, action: Callable[[Environment, Sequence[Step]], list[Outcome]]
-) -> int:
+def _apply_steps(args: argparse.Namespace, verb: str, action: _StepAction) -> int:
     """Run action on the selected steps while holding the environment's lock."""
     env = _bootstrap_env(args)
     if isinstance(env, int):
@@ -479,8 +408,8 @@ def _apply_steps(
     steps = selected_steps(args.step)
     with lock.held(env, f"{verb} {env.profile.name}"), env.kube.shells_kept():
         outcomes = action(env, steps)
-    print(outcome_report(outcomes))
-    return EXIT_CONFIG if has_failure(outcomes) else EXIT_OK
+    print(runner.outcome_report(outcomes))
+    return EXIT_CONFIG if runner.has_failure(outcomes) else EXIT_OK
 
 
 def cmd_sweep(args: argparse.Namespace) -> int:
@@ -488,7 +417,7 @@ def cmd_sweep(args: argparse.Namespace) -> int:
     if not _is_duration(args.older_than, "--older-than"):
         return EXIT_CONFIG
     cutoff = datetime.now(UTC) - parse_duration(args.older_than)
-    reason = refusal(_load(args))
+    reason = runner.refusal(_load(args))
     if reason:
         print(f"refused: {reason}", file=sys.stderr)
         return EXIT_NOT_ALLOWED
@@ -537,7 +466,7 @@ def cmd_unseed_volume(args: argparse.Namespace) -> int:
     return EXIT_OK
 
 
-def selected_steps(names: list[str] | None) -> tuple[Step, ...]:
+def selected_steps(names: list[str] | None) -> tuple[runner.Step, ...]:
     """All steps, or only the named ones; ProfileError for an unknown name."""
     if not names:
         return STEPS
@@ -624,6 +553,14 @@ def _exit_code(pytest_code: int) -> int:
     return EXIT_TESTS_FAILED if pytest_code == pytest.ExitCode.TESTS_FAILED else EXIT_CONFIG
 
 
+def _write_run(
+    env: Environment, sink: results.ResultsSink, directory: str, info: results.RunInfo, details: results.Details
+) -> None:
+    """Write the run's results, and keep it in the environment as its tier's latest run."""
+    results.write_run(sink, directory, info, details, env.redactor)
+    valid_results.record(env.kube, info)
+
+
 def _pytest_run(
     env: Environment, args: argparse.Namespace, tier_name: str, checks: list[doctor.Check]
 ) -> tuple[results.RunInfo, results.Details, str]:
@@ -654,7 +591,7 @@ def _pytest_run(
     junit.parent.mkdir(parents=True, exist_ok=True)
     unreachable = doctor.unreachable_components(checks)
     skips = [f"--podiumd-unreachable={component}={reason}" for component, reason in unreachable.items()]
-    info.selection = [*skips, *pytest_selection(profile, tier_name, info.run_id, junit, args)]
+    info.selection = [*skips, *selection.pytest_selection(profile, tier_name, info.run_id, junit, args)]
     # Policy drops are recorded by the tests that expect them (tests/component/platform/test_network_policy.py).
     before = _cluster_state(env)
     info.helm["start"] = workloads.helm_releases(env)
@@ -675,14 +612,14 @@ def _pytest_run(
         if written.exists():
             written.write_text(env.redactor.redact(written.read_text(encoding="utf-8")), encoding="utf-8")
     if junit.exists():
-        junit.write_text(results.annotate_junit(junit.read_text(encoding="utf-8")), encoding="utf-8")
+        results.write_viewer_junit(junit)
         counts, details = results.parse_junit(junit.read_text(encoding="utf-8"))
         info.counts = counts
     after = _cluster_state(env)
     if before and after:
         details.disruptions = [disruption.text for disruption in workloads.disruptions(before, after)]
     info.outcome = _outcome(env, checks, info, details)
-    results.write_run(sink, directory, info, details, env.redactor)
+    _write_run(env, sink, directory, info, details)
     publish_summary(Path(sink.location(f"{directory}/summary.md")))
     print(f"results: {sink.location(directory)}")
     return info, details, directory
@@ -744,10 +681,7 @@ def _add_profile_commands(add_parser: _AddParser) -> None:
     """Add the env list, show, init and routes subcommands."""
     env = add_parser("env", help="environment profiles").add_subparsers(dest="env_command", required=True)
     env.add_parser("list", help="list profiles").set_defaults(func=cmd_env_list)
-    show = env.add_parser("show", help="show one profile")
-    show.add_argument("env", help="profile name")
-    show.add_argument("--urls-json", action="store_true", help="print only the URLs as JSON, for PODIUMD_TESTS_URLS")
-    show.set_defaults(func=cmd_env_show)
+    _add_env_show_command(env.add_parser)
     _add_env_init_command(env.add_parser)
     routes = env.add_parser(
         "routes", help="print the route commands (Linux, macOS) for the VPN-only addresses; pipe to sudo sh"
@@ -758,6 +692,15 @@ def _add_profile_commands(add_parser: _AddParser) -> None:
         help="VPN device (default: the tun or utun device with an IPv4 address that routes the admin allowlist)",
     )
     routes.set_defaults(func=cmd_env_routes)
+
+
+def _add_env_show_command(add_parser: _AddParser) -> None:
+    """Add the env show subcommand."""
+    show = add_parser("show", help="show one profile")
+    show.add_argument("env", help="profile name")
+    show.add_argument("--json", action="store_true", help="print what a pipeline reads as JSON; needs no cluster")
+    show.add_argument("--urls-json", action="store_true", help="print only the URLs as JSON, for PODIUMD_TESTS_URLS")
+    show.set_defaults(func=cmd_env_show)
 
 
 def _add_env_init_command(add_parser: _AddParser) -> None:
@@ -854,8 +797,19 @@ def _add_run_command(add_parser: _AddParser) -> None:
     )
     run.add_argument("--keep-data", action="store_true", help="skip cleanup of created resources")
     run.add_argument("--skip-doctor", action="store_true")
-    run.add_argument("pytest_args", nargs=argparse.REMAINDER, help="extra pytest arguments after --")
+    _add_test_selection(run)
     run.set_defaults(func=cmd_run)
+
+
+def _add_test_selection(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument(
+        "--extra-tests",
+        action="append",
+        default=[],
+        metavar="DIR",
+        help="also run the tier's tests in DIR, outside this repository (repeatable; default: none)",
+    )
+    parser.add_argument("pytest_args", nargs=argparse.REMAINDER, help="extra pytest arguments after --")
 
 
 def _add_exit_on_findings(parser: argparse.ArgumentParser) -> None:
@@ -880,6 +834,22 @@ def _add_check_env_command(add_parser: _AddParser) -> None:
     _add_results_dir(check)
     _add_exit_on_findings(check)
     check.set_defaults(func=cmd_check_env, keep_data=False, pytest_args=[])
+
+
+def cmd_valid(args: argparse.Namespace) -> int:
+    """Exit 0 when the tier's latest run still counts (valid_results.VALID_FOR), 1 when the tier must run."""
+    env = _environment(_load(args))
+    current = valid_results.deployment(workloads.helm_releases(env))
+    reason = valid_results.invalid_reason(env.kube, args.tier, current, datetime.now(UTC))
+    print(f"run {args.tier}: {reason}" if reason else f"{args.tier}: the latest run counts")
+    return EXIT_ACTION_NEEDED if reason else EXIT_OK
+
+
+def _add_valid_command(add_parser: _AddParser) -> None:
+    """Add the valid subcommand."""
+    valid = _env_command(add_parser, "valid", "read-only: does the tier's latest green run still count; 1: run it")
+    valid.add_argument("--tier", required=True, choices=list(tiers.TIERS), help="tier")
+    valid.set_defaults(func=cmd_valid)
 
 
 def _add_release_criteria_command(add_parser: _AddParser) -> None:
@@ -967,6 +937,7 @@ def build_parser() -> argparse.ArgumentParser:
         _add_sweep_command,
         _add_run_command,
         _add_check_env_command,
+        _add_valid_command,
         _add_release_criteria_command,
         _add_estate_profile_commands,
     ):

@@ -19,6 +19,8 @@ from podiumd_tests.bootstrap.steps import ADMIN
 from podiumd_tests.bootstrap.steps import INWONER
 from podiumd_tests.bootstrap.steps import KCC
 from podiumd_tests.browser import refuse_cookies
+from podiumd_tests.defects import expect_environment_issue
+from podiumd_tests.defects import symptom
 from podiumd_tests.kcc import kcc_login
 from podiumd_tests.openinwoner import MIJN_ZAKEN_WIRING
 from podiumd_tests.openinwoner import mijn_zaken_login
@@ -117,9 +119,18 @@ PAGES = {
     Then an axe-core scan finds no critical or serious WCAG 2.1 AA violation
 """)
 def test_page_has_no_critical_wcag_violation(
-    page: Page, podiumd_env: Environment, need_bootstrap: Callable[..., None], name: str
+    page: Page, podiumd_env: Environment, need_bootstrap: Callable[..., None], name: str, request: pytest.FixtureRequest
 ) -> None:
     """The page, as rendered, has no critical or serious WCAG 2.1 AA violation (TA reg-172)."""
     PAGES[name](page, podiumd_env, need_bootstrap)
-    failing = [violation_line(v) for v in wcag_violations(page) if v.get("impact") in FAILING_IMPACTS]
-    assert not failing, "; ".join(failing)
+    failing = [v for v in wcag_violations(page) if v.get("impact") in FAILING_IMPACTS]
+    # Open Inwoner's colours are the environment's theme, set in its admin.
+    themed = [v for v in failing if name == "openinwoner" and v.get("id") == "color-contrast"]
+    others = [violation_line(v) for v in failing if v not in themed]
+    assert not others, "; ".join(others)
+    if themed:
+        expect_environment_issue(
+            request, podiumd_env, "open-inwoner-13", "the environment's Open Inwoner theme colours fail color-contrast"
+        )
+    with symptom():
+        assert not themed, "; ".join(violation_line(v) for v in themed)

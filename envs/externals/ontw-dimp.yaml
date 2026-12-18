@@ -1,8 +1,8 @@
 ---
 # SSC Twente ExternalsPodiumD environment ontw-dimp (applications/gemeenten/dimp/ontw/).
-# Chaos included (user, 2026-10-13). No perf until the full tier passes here (user, 2026-12-14).
+# Every tier, chaos included (user, 2026-10-13); perf also while the full tier has failures (user, 2026-12-14).
 estate: externals
-allowed_tiers: [smoke, core, full, chaos]
+allowed_tiers: [smoke, core, full, perf, chaos]
 kube:
   context: aks-blue-ontw-dimp
   aks: {subscription: fb4e3a31-2cdf-4dc3-bf92-83243c632bfa, resource_group: rg-ontw-dimp, name: aks-blue-ontw-dimp}
@@ -11,18 +11,36 @@ kube:
 # Every component's URL comes from the cluster's Ingresses and HTTPRoutes.
 urls: {}
 settings:
+  # Known issues of the environment's own content: its Open Inwoner theme and its forms' objecttypes (user, 2026-12-14);
+  # and of its chart: Open Inwoner's /media/ files without a CSP, xfailed here only (user, 2026-12-16);
+  # Open Inwoner's eSuite Services, made by hand, whose client the eSuite refuses (user, 2026-12-18).
+  environment_issues: open-inwoner-13, open-formulieren-11, podiumd-chart-70, externalspodiumd-12
   # No mock server on the externals environments for now (user, 2026-12-14); the tests that need it skip.
   mock_server: "false"
   # Azure Policy admits only images from acrprodmgmt; its Python mirror (ExternalsPodiumD pipelines/images.yml).
   mock_server_image: acrprodmgmt.azurecr.io/library/python:3.14.7-slim
+  deployed_build: podiumd/podiumd-deployed-build
+  # podiumd's e2e zaaktype; bootstrap may change ZAC's settings for it (user, 2026-12-16).
+  productaanvraag_zaaktype: zaaktype-voor-e2e-testen
+  # ExternalsPodiumD's admin IP allowlist (NGF SnippetsFilter, ssl-gateway.yml): admits the VPN.
+  admin_allowlist_filter: keycloak-admin-allowlist
 secrets:
   # keycloak-operator's master admin, as on podiumd-infra (checked on ontw-dimp 2026-10-29).
   keycloak_admin_username:
     k8s_secret: {name: keycloak-podiumd-admin, key: username}
   keycloak_admin_password:
     k8s_secret: {name: keycloak-podiumd-admin, key: password}
+  # Grafana's admin, to read Prometheus and Loki through it.
+  grafana_username:
+    k8s_secret: {name: podiumd-grafana, key: admin-user, namespace: monitoring}
+  grafana_password:
+    k8s_secret: {name: podiumd-grafana, key: admin-password, namespace: monitoring}
   pabc_api_key:
     pod_env: {deployment: pabc, var: API_KEY__0}
   # Signs the OMC token; read from OMC's own Secret (as on johnb00).
   omc_jwt_secret:
     k8s_secret: {name: omc, key: OMC_AUTH_JWT_SECRET}
+bootstrap:
+  allowed: true
+  # The user agreed to test wiring here (DigiD/eHerkenning mock, OpenKlant2, CMS pages, kanalen).
+  wiring: true

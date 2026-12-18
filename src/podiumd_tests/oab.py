@@ -12,6 +12,8 @@ from datetime import timedelta
 from http import HTTPStatus
 from typing import TYPE_CHECKING
 
+import pytest
+
 from playwright.sync_api import expect
 
 from podiumd_tests.bootstrap.names import PREFIX
@@ -25,13 +27,14 @@ from podiumd_tests.responses import expect_status
 from podiumd_tests.seed.openzaak import ZAKEN
 from podiumd_tests.seed.openzaak import delete_zaak
 from podiumd_tests.seed.openzaak import zaak_maker
+from podiumd_tests.seed.tagged_types import TaggedTypes
 from podiumd_tests.wait import wait_until
+from podiumd_tests.workloads import component_versions
 from podiumd_tests.workloads import expect_defect
 
 if TYPE_CHECKING:
     from collections.abc import Callable
 
-    import pytest
     import requests
 
     from playwright.sync_api import Page
@@ -274,7 +277,12 @@ def mark_ready(oab: Sessions, api: str, lijst: str) -> None:
     )
 
 
-def new_list(
+# Lists of the tests: a list protects the users assigned to it, so unbootstrap needs them gone.
+DESTRUCTION_LISTS = TaggedTypes("vernietigingslijst", "openarchiefbeheer", "oab_destruction_lists")
+
+
+def new_list(  # noqa: PLR0913  # the list's zaken, where it goes and its cleanup
+    env: Environment,
     oab: Sessions,
     api: str,
     zaak: JsonObject | list[JsonObject],
@@ -284,9 +292,10 @@ def new_list(
 ) -> str:
     """Create a vernietigingslijst of the zaken for the test reviewer, by default ready to review; its uuid."""
     zaken = zaak if isinstance(zaak, list) else [zaak]
+    name = registry.tagged(f"vernietigingslijst-{secrets.token_hex(3)}")
     body = {
         # OAB requires unique names, and the run tag is shared by all workers.
-        "name": registry.tagged(f"vernietigingslijst-{secrets.token_hex(3)}"),
+        "name": name,
         "comment": "podiumd-tests",
         "containsSensitiveInfo": False,
         "add": [{"zaak": item["url"]} for item in zaken],
@@ -296,9 +305,21 @@ def new_list(
         oab("recordmanager").post(f"{api}/destruction-lists/", json=body), HTTPStatus.CREATED
     ).json()
     lijst = str(created["uuid"])
+    DESTRUCTION_LISTS.forget(env, registry, name)
     if ready:
         mark_ready(oab, api, lijst)
     return lijst
+
+
+# A review response takes a resultaattype with a new selectielijstklasse from this version on (changelog #1118).
+RESULTAATTYPE_FROM = (2, 2, 0)
+
+
+def skip_without_resultaattype(env: Environment) -> None:
+    """Skip the test where the deployed Open Archiefbeheer takes no resultaattype in a review response."""
+    version = component_versions(env, ["openarchiefbeheer"]).get("openarchiefbeheer", RESULTAATTYPE_FROM)
+    if version < RESULTAATTYPE_FROM:
+        pytest.skip("Open Archiefbeheer before 2.2.0 takes no resultaattype with a new selectielijstklasse (#1118)")
 
 
 def other_selectielijstklasse(session: requests.Session, api: str, zaak: str, current: str) -> str:
@@ -330,9 +351,11 @@ def review(oab: Sessions, api: str, role: str, lijst: str, **fields: object) -> 
     return expect_status(oab(role).post(f"{api}/destruction-list-reviews/", json=body), HTTPStatus.CREATED).json()
 
 
-def ready_to_delete(oab: Sessions, api: str, zaak: JsonObject | list[JsonObject], registry: ResourceRegistry) -> str:
+def ready_to_delete(
+    env: Environment, oab: Sessions, api: str, zaak: JsonObject | list[JsonObject], registry: ResourceRegistry
+) -> str:
     """Create a list of the zaken that the reviewer and the archivist accepted; its uuid."""
-    lijst = new_list(oab, api, zaak, registry)
+    lijst = new_list(env, oab, api, zaak, registry)
     review(oab, api, "reviewer", lijst, decision="accepted")
     expect_status(make_final(oab, api, lijst), HTTPStatus.CREATED, HTTPStatus.OK)
     review(oab, api, "archivist", lijst, decision="accepted")

@@ -18,7 +18,9 @@ from podiumd_tests import doctor
 from podiumd_tests import estate_profile
 from podiumd_tests import estate_settings
 from podiumd_tests import lock
+from podiumd_tests import valid_results
 from podiumd_tests import workloads
+from podiumd_tests.bootstrap import runner
 from podiumd_tests.bootstrap.runner import Outcome
 from podiumd_tests.capabilities import CLUSTER
 from podiumd_tests.capabilities import Capabilities
@@ -29,6 +31,8 @@ from podiumd_tests.lock import LockBusyError
 from podiumd_tests.process import ProcessError
 from podiumd_tests.responses import UnexpectedStatusError
 from podiumd_tests.seed import volume
+from podiumd_tests.selection import default_workers
+from podiumd_tests.selection import pytest_selection
 from podiumd_tests.sweep import Swept
 from podiumd_tests.tiers import CHECK_ENV
 from podiumd_tests.tiers import TIERS
@@ -51,7 +55,9 @@ def test_profile_errors_exit_with_config_code(tmp_path, capsys):
 
 def test_env_list(capsys):
     assert cli.main(["env", "list"]) == cli.EXIT_OK
-    assert "minikube" in capsys.readouterr().out
+    listed = capsys.readouterr().out
+    assert "minikube" in listed
+    assert "smoke, core, full, perf, chaos; mock server; wiring on; bootstrap allowed" in listed
 
 
 def test_unknown_bootstrap_step_is_a_profile_error():
@@ -63,13 +69,13 @@ def test_unknown_bootstrap_step_is_a_profile_error():
 def test_long_k_expression_is_no_path(tmp_path, profile_factory):
     expression = " or ".join(f"test_number_{n}" for n in range(40))
     args = argparse.Namespace(keep_data=False, envs_dir="envs", pytest_args=["-k", expression])
-    selection = cli.pytest_selection(profile_factory(), "smoke", "2610071230a3f1", tmp_path / "junit.xml", args)
+    selection = pytest_selection(profile_factory(), "smoke", "2610071230a3f1", tmp_path / "junit.xml", args)
     assert expression in selection
 
 
 def test_run_keeps_screenshots_of_failed_browser_tests_but_no_traces(tmp_path, profile_factory):
     args = argparse.Namespace(keep_data=False, envs_dir="envs", pytest_args=[])
-    selection = cli.pytest_selection(profile_factory(), "smoke", "2610071230a3f1", tmp_path / "junit.xml", args)
+    selection = pytest_selection(profile_factory(), "smoke", "2610071230a3f1", tmp_path / "junit.xml", args)
     assert f"--output={tmp_path / 'artifacts'}" in selection
     assert "--screenshot=only-on-failure" in selection
     assert not any(a.startswith("--tracing") for a in selection)
@@ -90,9 +96,7 @@ def test_run_keeps_screenshots_of_failed_browser_tests_but_no_traces(tmp_path, p
 def test_parallel_tiers_run_on_xdist_workers(tmp_path, profile_factory, monkeypatch, tier, settings, workers):
     monkeypatch.setattr(os, "cpu_count", lambda: 24)
     args = cli.build_parser().parse_args(["run", "--env", "x", "--tier", tier])
-    selection = cli.pytest_selection(
-        profile_factory(settings=settings), tier, "2610071230a3f1", tmp_path / "j.xml", args
-    )
+    selection = pytest_selection(profile_factory(settings=settings), tier, "2610071230a3f1", tmp_path / "j.xml", args)
     found = selection[selection.index("-n") + 1] if "-n" in selection else None
     assert found == workers
 
@@ -100,15 +104,15 @@ def test_parallel_tiers_run_on_xdist_workers(tmp_path, profile_factory, monkeypa
 def test_check_env_selects_the_marked_tests_on_any_profile(tmp_path, profile_factory, monkeypatch):
     monkeypatch.setattr(os, "cpu_count", lambda: 2)
     args = argparse.Namespace(keep_data=False, envs_dir="envs", pytest_args=[])
-    selection = cli.pytest_selection(profile_factory(), CHECK_ENV, "2610071230a3f1", tmp_path / "j.xml", args)
+    selection = pytest_selection(profile_factory(), CHECK_ENV, "2610071230a3f1", tmp_path / "j.xml", args)
     assert selection[selection.index("-m") + 1] == "check_env and not destructive"
-    assert selection[selection.index("-n") + 1] == "4"  # a read-only tier, also on a 2-CPU pipeline agent
+    assert selection[selection.index("-n") + 1] == "4"  # a remote cluster, also from a 2-CPU pipeline agent
     assert CHECK_ENV not in TIERS  # no profile's allowed_tiers names it
 
 
 def test_without_check_env_leaves_the_check_env_tests_out_of_a_tier(tmp_path, profile_factory):
     args = argparse.Namespace(keep_data=False, envs_dir="envs", pytest_args=[], without_check_env=True)
-    selection = cli.pytest_selection(profile_factory(), "smoke", "2610071230a3f1", tmp_path / "j.xml", args)
+    selection = pytest_selection(profile_factory(), "smoke", "2610071230a3f1", tmp_path / "j.xml", args)
     marker = selection[selection.index("-m") + 1]
     assert marker.startswith("(")
     assert marker.endswith(") and not check_env")
@@ -116,14 +120,15 @@ def test_without_check_env_leaves_the_check_env_tests_out_of_a_tier(tmp_path, pr
 
 @pytest.mark.parametrize(("cpus", "workers"), [(24, 8), (16, 8), (12, 6), (8, 4), (4, 2), (2, 1), (1, 1), (None, 1)])
 def test_default_workers_are_half_the_cpus_at_most_eight(cpus, workers):
-    assert cli.default_workers(cpus) == workers
+    assert default_workers(cpus) == workers
+    assert default_workers(cpus, remote=True) == max(workers, 4)
 
 
 def test_a_path_after_dashes_narrows_the_tier(tmp_path, profile_factory):
     args = argparse.Namespace(
         keep_data=False, envs_dir="envs", pytest_args=["tests/integration/test_sso.py", "-k", "zac"]
     )
-    selection = cli.pytest_selection(profile_factory(), "full", "2610071230a3f1", tmp_path / "j.xml", args)
+    selection = pytest_selection(profile_factory(), "full", "2610071230a3f1", tmp_path / "j.xml", args)
     assert not any(a.endswith(("tests/smoke", "tests/component", "tests/integration")) for a in selection)
     assert selection[-3:] == ["tests/integration/test_sso.py", "-k", "zac"]
 
@@ -131,7 +136,7 @@ def test_a_path_after_dashes_narrows_the_tier(tmp_path, profile_factory):
 def test_a_node_id_narrows_the_tier(tmp_path, profile_factory):
     node = "tests/integration/test_continuiteit.py::test_stopped_component_harms_no_other[zac]"
     args = argparse.Namespace(keep_data=False, envs_dir="envs", pytest_args=[node])
-    assert cli.pytest_selection(profile_factory(), "full", "2610071230a3f1", tmp_path / "j.xml", args)[-1] == node
+    assert pytest_selection(profile_factory(), "full", "2610071230a3f1", tmp_path / "j.xml", args)[-1] == node
 
 
 @pytest.mark.parametrize(
@@ -144,13 +149,27 @@ def test_a_node_id_narrows_the_tier(tmp_path, profile_factory):
 def test_an_unknown_node_id_is_refused(tmp_path, profile_factory, node):
     args = argparse.Namespace(keep_data=False, envs_dir="envs", pytest_args=[node])
     with pytest.raises(ProfileError, match=r"no such test: "):
-        cli.pytest_selection(profile_factory(), "full", "2610071230a3f1", tmp_path / "j.xml", args)
+        pytest_selection(profile_factory(), "full", "2610071230a3f1", tmp_path / "j.xml", args)
+
+
+def test_extra_tests_run_with_the_tier_and_this_repository_configuration(tmp_path, profile_factory):
+    args = cli.build_parser().parse_args(["run", "--env", "x", "--extra-tests", str(tmp_path)])
+    selection = pytest_selection(profile_factory(), "smoke", "2610071230a3f1", tmp_path / "j.xml", args)
+    assert str(tmp_path) in selection
+    assert any(a.endswith("tests/smoke") for a in selection)
+    assert selection[selection.index("-c") + 1].endswith("pyproject.toml")
+
+
+def test_missing_extra_tests_directory_is_refused(tmp_path, profile_factory):
+    args = cli.build_parser().parse_args(["run", "--env", "x", "--extra-tests", str(tmp_path / "nope")])
+    with pytest.raises(ProfileError, match=r"--extra-tests: no such directory: .*nope"):
+        pytest_selection(profile_factory(), "smoke", "2610071230a3f1", tmp_path / "j.xml", args)
 
 
 def test_a_path_outside_the_tier_is_refused(tmp_path, profile_factory):
     args = argparse.Namespace(keep_data=False, envs_dir="envs", pytest_args=["tests/integration/test_sso.py"])
     with pytest.raises(ProfileError, match=r"not in tier smoke: tests/integration/test_sso\.py"):
-        cli.pytest_selection(profile_factory(), "smoke", "2610071230a3f1", tmp_path / "j.xml", args)
+        pytest_selection(profile_factory(), "smoke", "2610071230a3f1", tmp_path / "j.xml", args)
 
 
 def test_env_show_lists_where_each_secret_comes_from_but_no_value(tmp_path, capsys):
@@ -177,7 +196,7 @@ def test_env_show_prints_the_urls_as_json(tmp_path, capsys):
 
 PROFILE = (
     "estate: externals\nallowed_tiers: [{tiers}]\nkube: {{context: c, namespace: podiumd}}\nurls: {{}}\n"
-    "secrets: {{a_password: {{k8s_secret: {{name: s, key: k}}}}}}\n"
+    "secrets: {{a_password: {{k8s_secret: {{name: s, key: k}}}}}}\nbootstrap: {{allowed: {allowed}}}\n"
 )
 
 
@@ -185,8 +204,8 @@ PROFILE = (
 def envs(tmp_path):
     """Writes profile e.yaml with the given allowed tiers; returns the CLI's leading arguments."""
 
-    def write(tiers="smoke, full, perf"):
-        (tmp_path / "e.yaml").write_text(PROFILE.format(tiers=tiers), encoding="utf-8")
+    def write(tiers="smoke, full, perf", allowed="true"):
+        (tmp_path / "e.yaml").write_text(PROFILE.format(tiers=tiers, allowed=allowed), encoding="utf-8")
         return ["--envs-dir", str(tmp_path)]
 
     return write
@@ -264,6 +283,13 @@ def test_doctor_for_a_writing_tier_refuses_a_tier_the_profile_lacks_and_fails_on
     assert cli.main([*envs(), "doctor", "--env", "e", "--tier", "smoke"]) == cli.EXIT_OK
 
 
+def test_doctor_exits_6_when_only_the_bootstrap_check_failed(envs, offline):
+    offline.checks = [Check("bootstrap", "fail", "missing: openklant-token")]
+    assert cli.main([*envs(), "doctor", "--env", "e"]) == cli.EXIT_BOOTSTRAP
+    offline.checks = [Check("bootstrap", "fail", "missing"), Check("cluster", "fail", "no access")]
+    assert cli.main([*envs(), "doctor", "--env", "e"]) == cli.EXIT_CONFIG
+
+
 def test_doctor_writes_the_checks_as_json_and_fails_on_a_failed_check(envs, offline, tmp_path, capsys):
     offline.checks = [Check("kubectl", "ok"), Check("cluster", "fail", "no access", "az login")]
     target = tmp_path / "checks.json"
@@ -290,9 +316,32 @@ def test_standards_prints_or_writes_the_report(envs, fake_runner, tmp_path, caps
 
 
 @pytest.mark.usefixtures("offline")
-def test_bootstrap_refuses_a_smoke_only_environment(envs, capsys):
+def test_bootstrap_refuses_a_smoke_only_environment_and_one_that_does_not_allow_it(envs, capsys):
     assert cli.main([*envs("smoke"), "bootstrap", "--env", "e"]) == cli.EXIT_NOT_ALLOWED
     assert "refused: e is smoke-only" in capsys.readouterr().err
+    assert cli.main([*envs(allowed="false"), "bootstrap", "--env", "e"]) == cli.EXIT_NOT_ALLOWED
+    assert "refused: e has bootstrap.allowed false" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize(
+    ("reason", "code", "line"), [("", 0, "smoke: the latest run counts"), ("is red", 1, "run smoke: is red")]
+)
+def test_valid_exits_1_when_the_tier_must_run(envs, monkeypatch, capsys, reason, code, line):
+    monkeypatch.setattr(workloads, "helm_releases", lambda _env: [])
+    monkeypatch.setattr(valid_results, "invalid_reason", lambda _kube, _tier, _current, _now: reason)
+    assert cli.main([*envs(), "valid", "--env", "e", "--tier", "smoke"]) == code
+    assert capsys.readouterr().out == f"{line}\n"
+
+
+def test_env_show_json_prints_what_a_pipeline_reads_without_the_cluster(envs, capsys):
+    assert cli.main([*envs(allowed="true"), "env", "show", "e", "--json"]) == cli.EXIT_OK
+    assert json.loads(capsys.readouterr().out) == {
+        "name": "e",
+        "estate": "externals",
+        "allowed_tiers": ["smoke", "full", "perf"],
+        "bootstrap_allowed": True,
+        "wiring": False,
+    }
 
 
 def test_bootstrap_stops_on_a_failed_preflight_and_without_cluster_access(envs, offline, capsys):
@@ -313,7 +362,7 @@ def test_bootstrap_runs_the_selected_steps_under_the_lock(envs, offline, monkeyp
         calls.append(([s.name for s in steps], rotate))
         return [Outcome("openklant-token", "created")]
 
-    monkeypatch.setattr(cli, "bootstrap", fake_bootstrap)
+    monkeypatch.setattr(runner, "bootstrap", fake_bootstrap)
     argv = [*envs(), "bootstrap", "--env", "e", "--step", "openklant-token", "--rotate"]
     assert cli.main(argv) == cli.EXIT_OK
     assert calls == [(["openklant-token"], True)]
@@ -323,7 +372,7 @@ def test_bootstrap_runs_the_selected_steps_under_the_lock(envs, offline, monkeyp
 
 def test_unbootstrap_exits_with_config_code_when_a_step_fails(envs, offline, monkeypatch):
     offline.present = frozenset((CLUSTER,))
-    monkeypatch.setattr(cli, "unbootstrap", lambda _env, _steps: [Outcome("openklant-token", "failed", "403")])
+    monkeypatch.setattr(runner, "unbootstrap", lambda _env, _steps: [Outcome("openklant-token", "failed", "403")])
     assert cli.main([*envs(), "unbootstrap", "--env", "e"]) == cli.EXIT_CONFIG
     assert offline.locks == ["unbootstrap e"]
 
@@ -620,10 +669,10 @@ def test_estate_profile_check_exits_1_when_an_action_is_needed(tmp_path, capsys,
 @pytest.mark.usefixtures("offline")
 def test_estate_profile_report_writes_each_env_and_a_row_for_a_failing_one(envs, monkeypatch, tmp_path, capsys):
     argv = envs()
-    (tmp_path / "broken.yaml").write_text(PROFILE.format(tiers="smoke"), encoding="utf-8")
+    (tmp_path / "broken.yaml").write_text(PROFILE.format(tiers="smoke", allowed="false"), encoding="utf-8")
     (tmp_path / "podiumd-infra").mkdir()
     (tmp_path / "podiumd-infra" / "x.yaml").write_text(
-        PROFILE.format(tiers="smoke").replace("externals", "podiumd-infra"), encoding="utf-8"
+        PROFILE.format(tiers="smoke", allowed="false").replace("externals", "podiumd-infra"), encoding="utf-8"
     )
 
     def export(env, _since):
@@ -660,7 +709,9 @@ def test_estate_profile_report_writes_each_env_and_a_row_for_a_failing_one(envs,
 @pytest.fixture
 def test_env(tmp_path):
     """Writes profile t.yaml, a podiumd-infra test environment, and a profile file; returns the leading arguments."""
-    (tmp_path / "t.yaml").write_text(PROFILE.format(tiers="smoke, full").replace("externals", "podiumd-infra"))
+    (tmp_path / "t.yaml").write_text(
+        PROFILE.format(tiers="smoke, full", allowed="true").replace("externals", "podiumd-infra")
+    )
     (tmp_path / "profile.yaml").write_text("estate: x\nsource: manual\n", encoding="utf-8")
     return ["--envs-dir", str(tmp_path)]
 

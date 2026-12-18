@@ -188,13 +188,10 @@ def _zaak_wijziging(
 {_isvan_zaaktype(zaaktype_code, "I")}{extra}</ZKN:object>"""
         for velden, extra in changes
     )
-    return f"""<SOAP-ENV:Envelope xmlns:SOAP-ENV="http://schemas.xmlsoap.org/soap/envelope/"
- {XMLNS} xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
-<SOAP-ENV:Body><ZKN:zakLk01>
-{stuurgegevens}
-<ZKN:parameters><StUF:mutatiesoort>W</StUF:mutatiesoort>
+    parameters = """<ZKN:parameters><StUF:mutatiesoort>W</StUF:mutatiesoort>
 <StUF:indicatorOvername>V</StUF:indicatorOvername></ZKN:parameters>
-{objects}</ZKN:zakLk01></SOAP-ENV:Body></SOAP-ENV:Envelope>"""
+"""
+    return _envelope("zakLk01", stuurgegevens, parameters + objects)
 
 
 def update_zaak(  # noqa: PLR0913  # one message
@@ -239,16 +236,16 @@ def _vraag(entiteittype: str, now: datetime, gelijk: str, scope: str, gemeenteco
         "Lv01", now, gemeentecode, rest=f"<StUF:entiteittype>{entiteittype}</StUF:entiteittype>"
     )
     element, soort = f"{entiteittype.lower()}Lv01", quoteattr(entiteittype)
-    return f"""<SOAP-ENV:Envelope xmlns:SOAP-ENV="http://schemas.xmlsoap.org/soap/envelope/"
- {XMLNS} xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
-<SOAP-ENV:Body><ZKN:{element}>
-{stuurgegevens}
-<ZKN:parameters><StUF:sortering>0</StUF:sortering>
+    return _envelope(
+        element,
+        stuurgegevens,
+        f"""<ZKN:parameters><StUF:sortering>0</StUF:sortering>
 <StUF:indicatorVervolgvraag>false</StUF:indicatorVervolgvraag></ZKN:parameters>
 <ZKN:gelijk StUF:entiteittype={soort}>{gelijk}</ZKN:gelijk>
 <ZKN:scope><ZKN:object StUF:entiteittype={soort}><ZKN:identificatie xsi:nil="true"/>
 {scope}</ZKN:object></ZKN:scope>
-</ZKN:{element}></SOAP-ENV:Body></SOAP-ENV:Envelope>"""
+""",
+    )
 
 
 def geef_zaak_details(now: datetime, zaak: str, gemeentecode: str = GEMEENTECODE) -> str:
@@ -316,6 +313,11 @@ def voeg_zaakdocument_toe(
 def _vrij_bericht(message: str, functie: str, now: datetime, gemeentecode: str, body: str) -> str:
     """Return a vrij bericht (Di02) envelope for the VrijBericht endpoint, with this body after its stuurgegevens."""
     stuurgegevens = _stuurgegevens("Di02", now, gemeentecode, rest=f"<StUF:functie>{functie}</StUF:functie>")
+    return _envelope(message, stuurgegevens, body)
+
+
+def _envelope(message: str, stuurgegevens: str, body: str) -> str:
+    """Return the SOAP envelope of a StUF-ZKN message: its stuurgegevens, then this body."""
     return f"""<SOAP-ENV:Envelope xmlns:SOAP-ENV="http://schemas.xmlsoap.org/soap/envelope/"
  {XMLNS} xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
 <SOAP-ENV:Body><ZKN:{message}>

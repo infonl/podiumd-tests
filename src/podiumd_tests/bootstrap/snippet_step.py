@@ -10,6 +10,7 @@ from dataclasses import field
 from typing import TYPE_CHECKING
 from typing import cast
 
+from podiumd_tests.bootstrap.runner import store_entry
 from podiumd_tests.django_snippets import run_snippet
 
 if TYPE_CHECKING:
@@ -102,7 +103,7 @@ class SnippetStep:  # pylint: disable=too-many-instance-attributes  # a declarat
             return None if self._apply(ctx, action, **extra) is None else {}
         if self.record:
             result = self._apply(ctx, action, record=self._stored_record(ctx), **extra)
-            return None if result is None else {self.store_key: json.dumps(result["record"], sort_keys=True)}
+            return None if result is None else store_entry(self.store_key, result["record"])
         secret = secrets.token_hex(20)  # 40 characters: the longest TokenAuth.token allows
         return None if self._apply(ctx, action, secret=secret, **extra) is None else {self.store_key: secret}
 

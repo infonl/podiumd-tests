@@ -20,6 +20,7 @@ from podiumd_tests.bootstrap.steps import NAW_DATA
 from podiumd_tests.bootstrap.steps import OF_REDACTEUR
 from podiumd_tests.bootstrap.steps import OF_REFERENTIELIJSTEN
 from podiumd_tests.bootstrap.steps import referentielijsten_api
+from podiumd_tests.django_snippets import read_solo_fields
 from podiumd_tests.django_snippets import run_snippet
 from podiumd_tests.json_data import entries
 from podiumd_tests.json_data import section
@@ -49,6 +50,7 @@ if TYPE_CHECKING:
     from podiumd_tests.seed.registry import ResourceRegistry
 
 
+GLOBAL_CONFIGURATION = "openforms.config.models.GlobalConfiguration"
 # Seconds after a failed report download to try it again, for the failure message.
 REPORT_RETRIES = (2, 5, 10, 30)
 
@@ -659,3 +661,11 @@ def forget_submission(env: Environment, registry: ResourceRegistry, uuid: str) -
 
 def _json(response: requests.Response, *expected: int) -> JsonObject:
     return cast("JsonObject", expect_status(response, *expected).json())
+
+
+def is_virus_scan_enabled(env: Environment) -> bool:
+    """Return True when Open Formulieren scans uploads with ClamAV."""
+    fields = read_solo_fields(
+        env.kube, env.deployment_for("openformulieren"), GLOBAL_CONFIGURATION, "enable_virus_scan"
+    )
+    return bool(fields["enable_virus_scan"])

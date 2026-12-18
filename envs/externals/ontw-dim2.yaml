@@ -13,6 +13,9 @@ urls: {}
 settings:
   # No mock server on the externals environments for now (user, 2026-12-14); the tests that need it skip.
   mock_server: "false"
+  deployed_build: podiumd/podiumd-deployed-build
+  # Its eSuite Services are deliberate; the apps cannot reach them (user, 2026-12-18).
+  environment_issues: externalspodiumd-9
 secrets:
   # The realm-scoped podiumd admin the chart creates; needed to make the test users.
   keycloak_admin_username:
@@ -20,5 +23,6 @@ secrets:
   keycloak_admin_password:
     k8s_secret: {name: keycloak-podiumd-admin, key: password}
 bootstrap:
+  allowed: true
   # The environment owner agreed to test wiring here (DigiD/eHerkenning mock, OpenKlant2, CMS pages, KISS kanalen).
   wiring: true

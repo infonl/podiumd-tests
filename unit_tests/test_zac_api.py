@@ -1,10 +1,16 @@
 """Unit tests for the bridge between ZAC 5.9's and 5.12's REST API."""
 
+import pytest
+import requests
+
+from podiumd_tests import zac_api
 from podiumd_tests.zac_api import NEW_NAMES
 from podiumd_tests.zac_api import OLD_NAMES
+from podiumd_tests.zac_api import PROCESS_DEFINITIONS
 from podiumd_tests.zac_api import READ
 from podiumd_tests.zac_api import SENT
 from podiumd_tests.zac_api import USER_CALLS
+from podiumd_tests.zac_api import has_process_definitions
 
 
 def test_booleans_get_zac_5_12_names_and_back():
@@ -34,3 +40,10 @@ def test_the_calls_that_answer_users():
     paths = ("/rest/identity/users", "/rest/zaken/zaak/z1/zaakspecifiek-geautoriseerde-medewerkers/kandidaten")
     assert all(USER_CALLS.search(path) for path in paths)
     assert not USER_CALLS.search("/rest/zaken/zaak/z1")
+
+
+@pytest.mark.parametrize(("status", "is_5_12"), [(200, True), (401, True), (403, True), (404, False)])
+def test_the_version_follows_from_the_process_definitions_call(monkeypatch, fake_http, status, is_5_12):
+    monkeypatch.setattr(zac_api, "_process_definitions", {})
+    fake_http({PROCESS_DEFINITIONS: (status, {})})
+    assert has_process_definitions(requests.Session(), "https://zac.test") is is_5_12

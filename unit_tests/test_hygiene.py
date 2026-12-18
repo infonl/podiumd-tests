@@ -123,6 +123,8 @@ def test_literal_secrets_name_credentials_set_by_value():
         {"name": "API_KEY_FILE", "value": "/run/key"},
         {"name": "TOKEN_LIFETIME", "value": "3600"},
         {"name": "AUTH_TOKEN_ENABLED", "value": "true"},
+        {"name": "RABBITMQ_UPDATE_PASSWORD", "value": "no"},
+        {"name": "RABBITMQ_SECURE_PASSWORD", "value": "yes"},
         {"name": "ETCD_INITIAL_CLUSTER_TOKEN", "value": "etcd-cluster"},
         {"name": "OIDC_CLIENT_SECRET", "value": ""},
     ]

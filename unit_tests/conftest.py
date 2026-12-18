@@ -9,6 +9,7 @@ from collections.abc import Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
 from types import SimpleNamespace
+from typing import final
 from typing import override
 
 import pytest
@@ -47,6 +48,33 @@ def fake_runner():
     return FakeRunner()
 
 
+type RecordUpdate = tuple[list[str], str]
+
+
+@final
+class RecordStub:
+    """Stands in for bootstrap.record in the runner: keeps what a bootstrap or unbootstrap would record."""
+
+    def __init__(self):
+        self.updates: list[RecordUpdate] = []
+
+    def update(self, _kube, outcomes, who):
+        self.updates.append(([f"{outcome.action} {outcome.step}" for outcome in outcomes], who))
+
+
+@pytest.fixture(autouse=True)
+def bootstrap_record(monkeypatch):
+    stub = RecordStub()
+    monkeypatch.setattr("podiumd_tests.bootstrap.runner.record", stub)
+    return stub
+
+
+@pytest.fixture(autouse=True)
+def browser_starts(monkeypatch):
+    """Doctor finds a browser that starts, unless a test sets another answer."""
+    monkeypatch.setattr("podiumd_tests.doctor.start_problem", lambda _env: "")
+
+
 def make_profile(**overrides):
     raw = {
         "estate": "podiumd-infra",
@@ -54,6 +82,7 @@ def make_profile(**overrides):
         "kube": {"context": "ctx", "namespace": "podiumd"},
         "urls": {"openzaak": "https://openzaak.example.test", "keycloak-admin": "https://kc-admin.example.test"},
         "secrets": {},
+        "bootstrap": {"allowed": True},
     }
     raw.update(overrides)
     return parse_profile(raw, name="test-env")
@@ -393,3 +422,38 @@ class FakeMaster:
 def fake_master():
     """A FakeMaster, by default with Keycloak's built-in direct grant flow."""
     return FakeMaster
+
+
+@final
+class ConfigMapKube:
+    """Keeps one ConfigMap's data and applies merge patches like the API server."""
+
+    namespace: str = "podiumd"
+
+    def __init__(self) -> None:
+        self.data: dict[str, str] | None = None
+        self.applied: int = 0
+
+    def get_optional(self, _kind, _name):
+        return None if self.data is None else {"data": dict(self.data)}
+
+    def apply(self, _manifest):
+        self.applied += 1
+        self.data = self.data or {}
+
+    def run(self, *args):
+        assert args[:2] == ("patch", "configmap")
+        assert args[3:5] == ("--type", "merge")
+        assert self.data is not None
+        for key, value in json.loads(args[-1])["data"].items():
+            if value is None:
+                self.data.pop(key, None)
+            else:
+                self.data[key] = value
+
+
+@pytest.fixture
+def configmap_kube():
+    """A ConfigMapKube and the same object typed as Kube."""
+    fake = ConfigMapKube()
+    return fake, fake

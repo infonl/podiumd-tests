@@ -13,6 +13,11 @@ urls: {}
 settings:
   # No mock server on the externals environments for now (user, 2026-12-14); the tests that need it skip.
   mock_server: "false"
+  deployed_build: podiumd/podiumd-deployed-build
+  # ExternalsPodiumD's admin IP allowlist (NGF SnippetsFilter, ssl-gateway.yml): admits the VPN.
+  admin_allowlist_filter: keycloak-admin-allowlist
+  # Not configured by us; its owner keeps these (user, 2026-12-16).
+  environment_issues: externalspodiumd-7, externalspodiumd-8
 secrets:
   # keycloak-operator's master admin (Secret seen on ontw-dim3 2026-12-10).
   keycloak_admin_username:

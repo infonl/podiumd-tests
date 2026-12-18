@@ -30,12 +30,12 @@ from podiumd_tests.seed.openvtb import TAAK_EVENTS_TASK
 from podiumd_tests.seed.openvtb import bericht_body
 from podiumd_tests.seed.openvtb import due_berichten
 from podiumd_tests.seed.openvtb import enabled_schedules
+from podiumd_tests.seed.openvtb import expect_celery
 from podiumd_tests.seed.openvtb import expire_taak
 from podiumd_tests.seed.openvtb import make_bericht
 from podiumd_tests.seed.openvtb import make_taak
 from podiumd_tests.seed.openvtb import make_verzoek
 from podiumd_tests.seed.openvtb import make_verzoektype
-from podiumd_tests.seed.openvtb import missing_celery
 from podiumd_tests.seed.openvtb import page_statuses
 from podiumd_tests.seed.openvtb import publish_bericht
 from podiumd_tests.seed.openvtb import status_changes
@@ -358,13 +358,6 @@ SOURCE_IN_3501 = (
 def wait_for_event(callback: Callback, event_type: str, subject: str) -> None:
     """Wait until the callback got the CloudEvent of this type about subject."""
     callback.wait_for(cloudevent(event_type, subject), timeout=EVENT_TIMEOUT, description=f"{event_type} {subject}")
-
-
-def expect_celery(env: Environment) -> None:
-    """Fail where Open VTB runs without its worker or beat: then no bericht event ever leaves Open VTB."""
-    failure = missing_celery(env)
-    if failure:
-        pytest.fail(failure)
 
 
 @pytest.mark.provokes_errors("omc")

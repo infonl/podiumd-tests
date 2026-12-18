@@ -11,7 +11,8 @@ Needs Python 3.12+, `kubectl` with a context for the environment, and for AKS `a
 ExternalsPodiumD and admin pages behind an IP allowlist need the VPN. `podiumd-tests env routes` prints the route
 commands for those addresses of every profile (`--env <name>` for one, `--device` when the VPN is not the tun device
 that routes the admin allowlist); pipe them to `sudo sh` (Linux, macOS), again after each VPN reconnect or rebuilt
-environment. The veraPDF tests need `verapdf` or Docker, else they skip.
+environment. When the allowlist does not admit the VPN's IPv6 source, doctor warns and the run uses IPv4
+(Linux; `PODIUMD_TESTS_IPV4_ONLY=1` forces it). The veraPDF tests need `verapdf` or Docker, else they skip.
 
 ```bash
 python3 -m venv .venv
@@ -24,7 +25,7 @@ Or the container image (`docker build -t podiumd-tests .`; the `Dockerfile` show
 ## Quick start
 
 ```bash
-podiumd-tests env list                        # profiles
+podiumd-tests env list                        # profiles: allowed tiers, mock server, wiring
 podiumd-tests doctor --env <name>             # can a run work here?
 podiumd-tests bootstrap --env <name>          # once per install
 podiumd-tests run --env <name> --tier smoke   # results in results/<YYYY-MM>/<run>/
@@ -36,7 +37,7 @@ Extra pytest arguments go after `--`: `podiumd-tests run --env <name> --tier ful
 Each run writes `summary.md`, `report.html`, `junit.xml` and `run.json`; outcomes: [results/README.md](results/README.md).
 
 Exit codes: 0 pass, 1 test failures (check-env: a finding; release-criteria: not met), 2 configuration or preflight
-error, 3 tier not allowed, 4 environment locked. `run` and `check-env` with `--exit-5-on-findings` exit 5 when the
+error, 3 tier not allowed, 4 environment locked, 6 (`doctor`) only bootstrap missing. `run` and `check-env` with `--exit-5-on-findings` exit 5 when the
 outcome is orange.
 
 Each run has one outcome, in `run.json` and `summary.md`: green (passed, also with known defects that have a report id; `summary.md`
@@ -49,7 +50,8 @@ failed doctor check, workloads not ready, unhealthy pods, failed Jobs; a deploy 
 
 `junit.xml` is written for a test viewer that shows no properties: the message of a known defect starts with
 "known defect: ", and each testcase's `system-out` gives the skip reason or known defect, then the scenario, the
-sources and the check-env fix.
+sources and the check-env fix. `junit-executed.xml` beside it holds only the tests that ran: publish that one to a
+viewer that counts skipped tests against the pass percentage (Azure DevOps' Tests tab).
 
 ## Which command answers what
 
@@ -74,7 +76,8 @@ sources and the check-env fix.
 stops the run, except a URL check of a component other than Keycloak: the tests that require that component skip with
 doctor's reason, its `test_root_answers` fails, and the run exits non-zero. Every tier except
 `smoke` needs `bootstrap`. `smoke`, `core`, `full`, `chaos` and `check-env` run on pytest-xdist workers (half the
-CPUs, at most 8, and at least 4 for the read-only `smoke` and `check-env`; profile setting `pytest_workers`).
+CPUs, at most 8, and at least 4 when the cluster is not on this machine; profile setting `pytest_workers`). `perf`
+runs serially: parallel tests would change the response times it measures.
 
 | Tier | Runs |
 |---|---|
@@ -92,16 +95,20 @@ podiumd-tests run --env <qa-env> --tier full -- tests/integration/test_sso.py # 
 podiumd-tests run --env <qa-env> --tier full -- -k admin_logout               # tests by name
 podiumd-tests run --env <qa-env> --tier full -- --component omc              # every test that needs OMC
 podiumd-tests run --env minikube --tier perf -- --perf-ramp 2,4,8             # load ramp
+podiumd-tests run --env minikube --tier full --extra-tests <dir>              # plus the tier's tests in <dir>
 ```
+
+`--extra-tests` (repeatable) runs test files kept outside this repository with the suite's fixtures and markers;
+give them file names no test here uses.
 
 `--component` (repeatable) selects by the tests' `requires` markers, in every test directory: OMC's own tests in
 `tests/component/omc/` are 2 scenarios, the chains through OMC in `tests/integration/` and `tests/smoke/` many more.
-`docs/test-overview.md` counts them per component.
+`docs/test-overview.md` counts them per component. In the perf tier it also limits the API load to those components' endpoints.
 
 ### check-env
 
 Runs the tests marked `@pytest.mark.check_env(group, fix)` and doctor's checks in about five minutes, without
-bootstrap or lock, so also on smoke-only estates. Findings go to `findings.md` per owner: platform, certificates and
+bootstrap or lock, so also on smoke-only estates. Findings go to `findings.md` per owner: platform, security and
 outbound links, wiring, configuration data, test prerequisites. A component doctor cannot reach is one finding
 (`url <component>`); the checks that require it skip.
 
@@ -160,8 +167,15 @@ podiumd-tests lock break --env <qa-env> # remove a hold a crashed podiumd-tests 
 
 ## Bootstrap
 
-`bootstrap` creates what the tests need and an install lacks; steps are idempotent (`--step` runs one, `--rotate`
-renews credentials). A test whose step is missing skips and names it.
+`bootstrap` creates what the tests need and an install lacks, and records who ran it, when and with which steps in
+ConfigMap `podiumd-tests-bootstrap` (`kubectl get configmap podiumd-tests-bootstrap -o yaml`; `doctor --tier` prints
+it; `unbootstrap` removes it); steps are idempotent (`--step` runs one, `--rotate`
+renews credentials). A test whose step is missing fails and names it; one whose step the profile does not allow
+skips.
+
+Bootstrap runs only where the profile sets `bootstrap.allowed: true`; elsewhere it is refused and tests that need it
+skip. Bootstrap and unbootstrap are steps of their own, and every bootstrap is followed by an unbootstrap: see
+[docs/test-flow.md](docs/test-flow.md).
 
 - Test objects: API clients and tokens, a test catalogus and zaaktype, test forms, test users, the mock server in
   `infra/`. All named `ptest-bootstrap-*`; credentials in the Secret `podiumd-tests-credentials`. Profile setting

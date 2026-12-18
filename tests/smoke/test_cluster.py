@@ -10,6 +10,7 @@ import pytest
 
 from podiumd_tests.components import deployed_components
 from podiumd_tests.defects import DefectSymptomError
+from podiumd_tests.defects import expect_environment_issue
 from podiumd_tests.defects import symptom
 from podiumd_tests.hygiene import baseline_violations
 from podiumd_tests.hygiene import hosting_scope
@@ -122,7 +123,7 @@ def test_pods_healthy(podiumd_env: Environment) -> None:
 def test_jobs_succeeded(podiumd_env: Environment) -> None:
     """No setup Job failed, and the latest run of each CronJob did not fail."""
     keycloaks = podiumd_env.items(KEYCLOAKS) if "keycloak-operator" in podiumd_env.deployment_names else []
-    failed = failed_jobs(podiumd_env.items("jobs"), keycloaks)
+    failed = failed_jobs(podiumd_env.items("jobs"), keycloaks, podiumd_env.items("cronjobs"))
     assert not failed, f"failed jobs: {failed}"
 
 
@@ -164,10 +165,12 @@ def test_images_are_pinned(podiumd_env: Environment) -> None:
     Then each requests CPU and memory
 """)
 @pytest.mark.check_env("platform", "set resources.requests of the container in the release's values")
-def test_containers_request_cpu_and_memory(podiumd_env: Environment) -> None:
+def test_containers_request_cpu_and_memory(request: pytest.FixtureRequest, podiumd_env: Environment) -> None:
     """Every container requests CPU and memory, so the scheduler places it by size."""
     found = [m for w in podiumd_env.workloads() for m in missing_requests(w)]
-    assert not found, sorted(set(found))
+    expect_environment_issue(request, podiumd_env, "externalspodiumd-7", "OpenTelemetry collector without requests")
+    with symptom():
+        assert not found, sorted(set(found))
 
 
 @pytest.mark.source(
@@ -187,12 +190,12 @@ def test_containers_request_cpu_and_memory(podiumd_env: Environment) -> None:
     Then each requests CPU and memory
 """)
 def test_init_and_job_containers_request_cpu_and_memory(
-    podiumd_env: Environment, record_property: Callable[[str, object], None]
+    podiumd_env: Environment, report_property: Callable[[str, object], None]
 ) -> None:
     """Every init container and every container of a DaemonSet, CronJob or Job requests CPU and memory."""
     found = missing_other_requests(podiumd_env)
     if found:
-        record_property("report", f"Without a CPU or memory request: {', '.join(found)}.")
+        report_property("report", f"Without a CPU or memory request: {', '.join(found)}.")
     with symptom():
         assert not found, found
 

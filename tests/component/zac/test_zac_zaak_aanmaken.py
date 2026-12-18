@@ -25,6 +25,7 @@ from podiumd_tests.bootstrap.steps import ADMIN
 from podiumd_tests.json_data import section
 from podiumd_tests.seed.zac_zaaktype import zac_as_admin
 from podiumd_tests.sources import regressietestscript
+from podiumd_tests.workloads import skip_older_than
 from podiumd_tests.zac import created_zaak
 from podiumd_tests.zac import forget_zaak_at_cleanup
 from podiumd_tests.zac import read_zaak
@@ -72,6 +73,10 @@ def _choose_bedrijf(page: Page) -> None:
     expect(page.get_by_role("button", name="Initiator ontkoppelen")).to_be_visible()
 
 
+# The ZAC release whose zaak aanmaken screen names its initiator and BAG buttons (aria-label).
+NAMED_BUTTONS = (5, 12, 0)
+
+
 # Per initiator: how the screen selects it, and the initiatorIdentificatie ZAC stores for it.
 INITIATORS = {
     "persoon": (_choose_persoon, {"type": "BSN", "bsn": EREBOS}),
@@ -93,7 +98,8 @@ def _choose_bag_object(page: Page, zoektekst: str, identificatie: str) -> None:
 
 
 def _open_aanmaken(page: Page, env: Environment, zac_url: str, zaaktype: str) -> None:
-    """Log in as the test admin, open the zaak aanmaken screen and choose the zaaktype."""
+    """Log in as the test admin, open the zaak aanmaken screen and choose the zaaktype; skips before NAMED_BUTTONS."""
+    skip_older_than(env, "zac", NAMED_BUTTONS, "the zaak aanmaken screen's icon buttons have no names")
     admin_login(page, env)
     page.goto(f"{zac_url}/zaken/create")
     _choose_option(page, "Zaaktype", zaaktype)

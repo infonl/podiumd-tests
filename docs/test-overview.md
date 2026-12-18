@@ -11,15 +11,15 @@ component and integration, without and with the destructive tests; the test suit
 
 | Tier | Tests | Scenarios | Expected failures |
 | --- | --- | --- | --- |
-| smoke | 274 | 51 | 5 |
-| component | 1237 | 684 | 118 |
-| integration | 324 | 175 | 59 |
+| smoke | 657 | 59 | 5 |
+| component | 1249 | 693 | 118 |
+| integration | 325 | 176 | 59 |
 | perf | 80 | 9 | 0 |
-| **full tier** | **1708** | **839** | **139** |
+| **full tier** | **2104** | **857** | **139** |
 | **chaos tier** | **127** | **71** | **43** |
-| **test suite** | **1915** | **919** | **182** |
+| **test suite** | **2311** | **937** | **182** |
 
-Unit tests (`unit_tests/`, functions): 1332. Perf endpoints (`perf/runs.py`): 32.
+Unit tests (`unit_tests/`, functions): 1394. Perf endpoints (`perf/runs.py`): 32.
 
 ## Per area
 
@@ -35,7 +35,7 @@ Unit tests (`unit_tests/`, functions): 1332. Perf endpoints (`perf/runs.py`): 32
 | smoke | oidc | 21 | 5 |
 | smoke | reachability | 34 | 2 |
 | smoke | upstream_trust | 2 | 1 |
-| smoke | web_security | 129 | 6 |
+| smoke | web_security | 512 | 14 |
 | smoke | zgw_auth | 4 | 2 |
 | component | basisregistraties | 74 | 24 |
 | component | frankgateway | 10 | 4 |
@@ -46,8 +46,8 @@ Unit tests (`unit_tests/`, functions): 1332. Perf endpoints (`perf/runs.py`): 32
 | component | omc | 3 | 2 |
 | component | openarchiefbeheer | 44 | 34 |
 | component | openbeheer | 13 | 13 |
-| component | openformulieren | 12 | 9 |
-| component | openinwoner | 52 | 39 |
+| component | openformulieren | 16 | 13 |
+| component | openinwoner | 60 | 44 |
 | component | openklant | 15 | 11 |
 | component | opennotificaties | 13 | 9 |
 | component | openvtb | 47 | 15 |
@@ -76,7 +76,7 @@ Unit tests (`unit_tests/`, functions): 1332. Perf endpoints (`perf/runs.py`): 32
 | integration | formulier_prefill | 5 | 2 |
 | integration | formulier_referentielijsten | 1 | 1 |
 | integration | formulier_wijzigen | 1 | 1 |
-| integration | formulier_zaak | 6 | 4 |
+| integration | formulier_zaak | 7 | 5 |
 | integration | formulier_zaaktype_versie | 1 | 1 |
 | integration | kiss_contactverzoek | 9 | 4 |
 | integration | kiss_kennis | 9 | 4 |
@@ -113,30 +113,30 @@ Tests that require the component (`@pytest.mark.requires`), in every test direct
 | --- | --- | --- | --- | --- | --- | --- |
 | api-proxy | 1 | 76 | 0 | 2 | 79 | 29 |
 | frankgateway | 11 | 1 | 1 | 0 | 13 | 6 |
-| grafana | 13 | 4 | 0 | 0 | 17 | 17 |
-| inway | 8 | 11 | 1 | 0 | 20 | 13 |
-| ita | 8 | 54 | 10 | 0 | 72 | 48 |
-| keycloak | 28 | 530 | 134 | 2 | 694 | 425 |
-| keycloak-admin | 6 | 6 | 0 | 0 | 12 | 12 |
-| kiss | 9 | 74 | 35 | 10 | 128 | 62 |
-| mailpit | 1 | 103 | 38 | 0 | 142 | 109 |
-| objecten | 10 | 51 | 67 | 6 | 134 | 106 |
-| objecttypen | 11 | 26 | 5 | 0 | 42 | 32 |
-| omc | 17 | 5 | 43 | 0 | 65 | 49 |
-| openarchiefbeheer | 8 | 52 | 5 | 0 | 65 | 55 |
-| openbao | 6 | 7 | 0 | 0 | 13 | 9 |
-| openbeheer | 24 | 18 | 2 | 0 | 44 | 28 |
-| openformulieren | 8 | 28 | 73 | 0 | 109 | 73 |
-| openinwoner | 11 | 63 | 77 | 6 | 157 | 106 |
-| openklant | 11 | 79 | 77 | 8 | 175 | 128 |
-| opennotificaties | 12 | 64 | 96 | 2 | 174 | 146 |
-| openvtb | 17 | 51 | 18 | 0 | 86 | 45 |
-| openzaak | 20 | 669 | 197 | 27 | 913 | 585 |
-| pabc | 10 | 234 | 13 | 0 | 257 | 176 |
-| referentielijsten | 8 | 8 | 5 | 0 | 21 | 21 |
-| zaakbrug | 8 | 16 | 2 | 2 | 28 | 24 |
-| zac | 7 | 456 | 58 | 12 | 533 | 361 |
-| zgw-office-addin | 9 | 19 | 0 | 0 | 28 | 17 |
+| grafana | 29 | 4 | 0 | 0 | 33 | 22 |
+| inway | 24 | 11 | 1 | 0 | 36 | 18 |
+| ita | 24 | 54 | 10 | 0 | 88 | 53 |
+| keycloak | 44 | 530 | 134 | 2 | 710 | 430 |
+| keycloak-admin | 22 | 6 | 0 | 0 | 28 | 17 |
+| kiss | 25 | 74 | 35 | 10 | 144 | 67 |
+| mailpit | 1 | 105 | 38 | 0 | 144 | 111 |
+| objecten | 26 | 51 | 67 | 6 | 150 | 111 |
+| objecttypen | 27 | 26 | 5 | 0 | 58 | 37 |
+| omc | 33 | 5 | 43 | 0 | 81 | 54 |
+| openarchiefbeheer | 24 | 52 | 5 | 0 | 81 | 60 |
+| openbao | 22 | 7 | 0 | 0 | 29 | 14 |
+| openbeheer | 40 | 18 | 2 | 0 | 60 | 33 |
+| openformulieren | 31 | 32 | 74 | 0 | 137 | 85 |
+| openinwoner | 35 | 71 | 77 | 6 | 189 | 119 |
+| openklant | 27 | 79 | 77 | 8 | 191 | 133 |
+| opennotificaties | 28 | 64 | 96 | 2 | 190 | 151 |
+| openvtb | 33 | 51 | 18 | 0 | 102 | 50 |
+| openzaak | 36 | 669 | 198 | 27 | 930 | 591 |
+| pabc | 26 | 234 | 13 | 0 | 273 | 181 |
+| referentielijsten | 24 | 8 | 5 | 0 | 37 | 26 |
+| zaakbrug | 24 | 16 | 2 | 2 | 44 | 29 |
+| zac | 23 | 456 | 58 | 12 | 549 | 366 |
+| zgw-office-addin | 25 | 19 | 0 | 0 | 44 | 22 |
 
 ## Per source
 
@@ -160,7 +160,7 @@ The origin of each test's first source marker (`sources.ORIGINS`).
 | draaiboek | 68 |
 | external | 241 |
 | hosting | 40 |
-| podiumd-tests | 502 |
+| podiumd-tests | 898 |
 | upstream | 342 |
 
 ## Expected failures per known issue

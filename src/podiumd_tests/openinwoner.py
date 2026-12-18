@@ -67,6 +67,8 @@ LOGINS = {
     "bedrijf": (steps.BEDRIJF, "eherkenning"),
     "bedrijf-kvk": (steps.BEDRIJF_KVK, "eherkenning"),
 }
+# Open Inwoner's OIDC client per portal login method.
+LOGIN_CLIENTS = {"digid": "oidc-digid", "eherkenning": "oidc-eherkenning"}
 # The kinds of user of a test that opens a zaak's detail or searches Mijn zaken.
 WHO = [
     "inwoner",
@@ -84,6 +86,8 @@ WHO = [
 # Where Open Inwoner asks an eHerkenning login without vestigingsnummer to choose the rechtspersoon or a vestiging;
 # the page renders its text with JavaScript after the load.
 BRANCH_CHOICE = "/kvk/branches/"
+# Where Open Inwoner sends a user with an unverified e-mail address (SiteConfiguration.email_verification_required).
+EMAIL_VERIFICATION = "/register/email/verification/"
 # The name a first login without BRP registers, as the test identities' accounts have it.
 REGISTRATION_NAME = {"first_name": "PodiumD", "last_name": "test"}
 # Bootstrap steps of Mijn zaken: the logins (wiring W1), pages (W5), zaken (W4) and settings.
@@ -164,12 +168,16 @@ def portal_login(  # noqa: PLR0913  # the login and an optional registration ste
     next_path: str = "/",
     *,
     registration: Callable[[Page], None] | None = None,
+    verify_email: bool = True,
 ) -> None:
     """Log the test identity in with "digid" or "eherkenning"; the page ends on the portal, cookie banner closed.
 
     registration: called on the registration form of a first login, before it is completed.
+    verify_email: where Open Inwoner asks for the address's verification, mark it verified and go on.
     """
     portal = env.profile.urls["openinwoner"]
+    if next_path.startswith(MIJN_ZAKEN):
+        forget_zaken(env, user)
     page.goto(portal_login_url(env, method, next_path))
     keycloak_login(page, user.username, env.credentials.get(user.store_key))
     leave_login_callback(page, portal, "-oidc/callback")
@@ -179,14 +187,37 @@ def portal_login(  # noqa: PLR0913  # the login and an optional registration ste
         # The preselected choice is the rechtspersoon: the zaken of the company and all its vestigingen.
         with page.expect_navigation():
             page.get_by_role("button", name="Ga door").click()
-    registers = "/register/necessary/" in page.url
-    if registers:
-        if registration:
-            registration(page)
-        _complete_registration(page, user)
-    if choice or registers:
-        # Open Inwoner ignores `next` after the registration and the choice of vestiging.
-        page.goto(portal + next_path)
+    registers = has_registered(page, user, registration)
+    # Open Inwoner ignores `next` after the registration and the choice of vestiging.
+    account = account_lookup(user) if verify_email else None
+    _end_on(page, env, portal + next_path, account, reopen=choice or registers)
+
+
+def _end_on(page: Page, env: Environment, url: str, account: dict[str, str] | None, *, reopen: bool) -> None:
+    """Open url after the login's own pages where needed; with an account, pass the verification of its address."""
+    if reopen:
+        page.goto(url)
+    if account:
+        pass_email_verification(page, env, account, url)
+
+
+def account_lookup(user: KeycloakUser) -> dict[str, str]:
+    """Return how to find a test identity's Open Inwoner account: its BSN, else the address its registration gave."""
+    if "bsn" in user.attributes:
+        return {"bsn": user.attributes["bsn"][0]}
+    return {"email": user_email(user.username)}
+
+
+def verify_account_email(env: Environment, account: dict[str, str]) -> None:
+    """Mark the account's current e-mail address verified, as the link in Open Inwoner's verification mail does."""
+    run_snippet(env.kube, env.deployment_for("openinwoner"), "oi_account", {"verify": account})
+
+
+def pass_email_verification(page: Page, env: Environment, account: dict[str, str], next_url: str) -> None:
+    """On Open Inwoner's verification page, mark the account's address verified and open next_url."""
+    if EMAIL_VERIFICATION in page.url:
+        verify_account_email(env, account)
+        page.goto(next_url)
 
 
 def portal_logout(page: Page) -> None:
@@ -198,6 +229,16 @@ def portal_logout(page: Page) -> None:
     # The confirm page also logs out by itself after 4 seconds.
     with page.expect_navigation():
         page.get_by_role("button", name="Nu uitloggen").click()
+
+
+def has_registered(page: Page, user: KeycloakUser, registration: Callable[[Page], None] | None) -> bool:
+    """Return whether a first login showed the registration form, after completing it."""
+    if "/register/necessary/" not in page.url:
+        return False
+    if registration:
+        registration(page)
+    _complete_registration(page, user)
+    return True
 
 
 def _complete_registration(page: Page, user: KeycloakUser) -> None:
@@ -228,9 +269,12 @@ def portal_session(env: Environment, method: str, user: KeycloakUser) -> request
 
     A first eHerkenning login needs portal_login: it completes a registration form.
     """
+    forget_zaken(env, user)
     http = env.session()
     login = portal_login_url(env, method, MIJN_ZAKEN)
-    expect_status(form_login(http, login, user.username, env.credentials.get(user.store_key)), HTTPStatus.OK)
+    landed = expect_status(form_login(http, login, user.username, env.credentials.get(user.store_key)), HTTPStatus.OK)
+    if EMAIL_VERIFICATION in landed.url:
+        verify_account_email(env, account_lookup(user))
     return http
 
 
@@ -331,6 +375,8 @@ def begeleider_login(page: Page, env: Environment) -> None:
         [f"{portal}/accounts/login/", body],
     )
     refuse_cookies(page)
+    page.goto(f"{portal}/")
+    pass_email_verification(page, env, {"email": body["username"]}, f"{portal}/")
 
 
 def reset_begeleider(env: Environment) -> None:
@@ -401,6 +447,21 @@ def upload_document(page: Page, name: str, content: bytes) -> None:
         button.click()
 
 
+def enabled_logins(env: Environment) -> dict[str, str]:
+    """Return the portal login methods Open Inwoner offers, with their provider's authorization endpoint.
+
+    eHerkenning also needs Open Inwoner's site switch.
+    """
+    clients: dict[str, object] = {client: {} for client in LOGIN_CLIENTS.values()}
+    params: dict[str, object] = {"action": "enabled", "clients": clients}
+    found = cast("dict[str, object]", run_snippet(env.kube, env.deployment_for("openinwoner"), "oidc_mock", params))
+    endpoints = cast("dict[str, str]", found["clients"])
+    offered = {method: endpoints.get(client, "") for method, client in LOGIN_CLIENTS.items()}
+    if not found.get("eherkenning_site"):
+        offered["eherkenning"] = ""
+    return {method: endpoint for method, endpoint in offered.items() if endpoint}
+
+
 def solo_config(env: Environment, action: str, model: str, fields: dict[str, object]) -> dict[str, object]:
     """Run snippet solo_config on one of Open Inwoner's configuration models (bootstrap.openinwoner)."""
     params: dict[str, object] = {"action": action, "configs": {model: fields}}
@@ -425,7 +486,13 @@ def openklant_settings(env: Environment, *fields: str) -> dict[str, str]:
 
 def forget_questions(env: Environment, partij_uuid: str) -> None:
     """Drop the partij's cached Mijn vragen, which hide an answer registered outside the portal for up to 5 minutes."""
-    run_snippet(env.kube, env.deployment_for("openinwoner"), "oi_questions_cache", {"partij": partij_uuid})
+    run_snippet(env.kube, env.deployment_for("openinwoner"), "oi_cache", {"partij": partij_uuid})
+
+
+def forget_zaken(env: Environment, user: KeycloakUser) -> None:
+    """Drop the identity's cached zaak lists, which hide a new zaak for up to 5 minutes."""
+    identifiers = [value for key in ("bsn", "kvk", "rsin") for value in user.attributes.get(key, [])]
+    run_snippet(env.kube, env.deployment_for("openinwoner"), "oi_cache", {"identifiers": identifiers})
 
 
 def add_page(env: Environment, registry: ResourceRegistry, wanted: Mapping[str, object]) -> None:

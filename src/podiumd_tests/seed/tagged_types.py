@@ -1,4 +1,4 @@
-"""Run-tagged types whose API refuses to delete them once published: a Django snippet lists and deletes them.
+"""Run-tagged objects whose API refuses to delete them in some status: a Django snippet lists and deletes them.
 
 Each snippet takes action list (param prefix) or delete (param name) besides the params of the kind's scope.
 """

@@ -833,6 +833,16 @@ def test_rights_of_gives_a_role_the_rights_of_the_roles_before_it():
     assert zac.rights_of("beheerder", least) == {"lezen": True, "wijzigen": True, "versturenEmail": False}
 
 
+@pytest.mark.parametrize(
+    ("found", "rights"),
+    [({"zac": (5, 9, 1)}, ["lezen"]), ({"zac": (5, 12, 0)}, ["lezen", "koppelen"]), ({}, ["lezen", "koppelen"])],
+)
+def test_rights_of_leave_out_koppelen_below_zac_5_12(monkeypatch, found, rights):
+    monkeypatch.setattr(zac, "component_versions", lambda _env, _components: found)
+    least = {"lezen": "raadpleger", "koppelen": "behandelaar"}
+    assert list(zac.rights_of("beheerder", least, object())) == rights  # pyright: ignore[reportArgumentType]
+
+
 def test_productaanvraag_zaken_are_all_zaken_with_the_kenmerk(fake_http):
     zaken = [
         {"url": "z/1", "toelichting": "met kenmerk 'OF-42'."},

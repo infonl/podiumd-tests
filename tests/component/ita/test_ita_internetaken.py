@@ -87,7 +87,11 @@ def test_afdelingen_and_groepen_are_seeded_together(ita: requests.Session, urls:
 
     def seeded(path: str) -> list[JsonObject]:
         # Other tests of the run create their own afdeling or groep (ptest-<run>-...) at the same time.
-        return [e for e in get_entries(ita, urls["ita"] + path) if not str(e.get("naam")).startswith(TAG_PREFIX)]
+        return [
+            e
+            for e in get_entries(ita, urls["ita"] + path)
+            if not any(str(e.get(key)).startswith(TAG_PREFIX) for key in ("naam", "identificatie"))
+        ]
 
     afdelingen, groepen = seeded("/api/afdelingen"), seeded("/api/groepen")
     assert bool(afdelingen) == bool(groepen), f"{len(afdelingen)} afdelingen, {len(groepen)} groepen"

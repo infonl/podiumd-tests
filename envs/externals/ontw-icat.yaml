@@ -13,6 +13,7 @@ urls: {}
 settings:
   # No mock server on the externals environments for now (user, 2026-12-14); the tests that need it skip.
   mock_server: "false"
+  deployed_build: podiumd/podiumd-deployed-build
 secrets:
   # keycloak-operator's master admin (Secret seen on ontw-icat 2026-12-10).
   keycloak_admin_username:
@@ -24,3 +25,5 @@ secrets:
   # Signs the OMC token; read from OMC's own Secret.
   omc_jwt_secret:
     k8s_secret: {name: omc, key: OMC_AUTH_JWT_SECRET}
+bootstrap:
+  allowed: true

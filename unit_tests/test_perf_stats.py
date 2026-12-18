@@ -5,10 +5,14 @@ import pytest
 from podiumd_tests.bootstrap.steps import DIGID_IDENTITIES
 from podiumd_tests.openinwoner import MIJN_ZAKEN_WIRING
 from podiumd_tests.perf import runs
+from podiumd_tests.perf.runs import API_USER_STEPS
+from podiumd_tests.perf.runs import COMPONENT_STEPS
+from podiumd_tests.perf.runs import ENDPOINTS
 from podiumd_tests.perf.runs import HOT_ZAAK
 from podiumd_tests.perf.runs import LOGIN_USERS
-from podiumd_tests.perf.runs import api_user_steps
+from podiumd_tests.perf.runs import api_calls
 from podiumd_tests.perf.runs import hot_zaak_label
+from podiumd_tests.perf.runs import load_scope
 from podiumd_tests.perf.runs import locust_command
 from podiumd_tests.perf.runs import locust_environment
 from podiumd_tests.perf.runs import mix_arguments
@@ -181,14 +185,44 @@ def test_ramp_report_has_a_row_per_step_and_the_knee():
     assert ramp_report({2: STEPS[2]}, lambda _endpoint: THRESHOLD).endswith("threshold up to 2 users.")
 
 
-def test_api_user_steps_add_zacs_when_the_environment_has_zac(env_factory, profile_factory):
-    without_zac = api_user_steps(env_factory())
-    with_zac = api_user_steps(env_factory(profile_factory(urls={"zac": "https://zac.example.test"})))
-    assert set(with_zac) - set(without_zac) == {"openzaak-client-productaanvraag", *(user.name for user in LOGIN_USERS)}
+def test_load_scope_leave_out_a_component_whose_steps_the_profile_does_not_allow():
+    needed = []
+
+    def need(*names):
+        needed.append(set(names))
+        if names in {COMPONENT_STEPS["zac"], COMPONENT_STEPS["opennotificaties"]}:
+            pytest.skip(f"bootstrap step {min(names)}: wiring is off")
+
+    urls = {
+        "openzaak": "https://oz.test",
+        "zac": "https://zac.test",
+        "openinwoner": "https://oi.test",
+        "opennotificaties": "https://on.test",
+    }
+    loaded, left_out = load_scope(urls, need, {})
+    assert loaded == {"openzaak": "https://oz.test", "openinwoner": "https://oi.test"}
+    assert set(left_out) == {"zac", "opennotificaties"}
+    assert left_out["opennotificaties"] == "bootstrap step opennotificaties-kanalen: wiring is off"
+    assert needed[0] == set(API_USER_STEPS)
 
 
-def test_api_user_steps_add_the_digid_identities_when_the_environment_has_open_inwoner(env_factory, profile_factory):
-    without_portal = api_user_steps(env_factory())
-    with_portal = api_user_steps(env_factory(profile_factory(urls={"openinwoner": "https://oi.example.test"})))
-    added = {*(user.name for user in DIGID_IDENTITIES), *MIJN_ZAKEN_WIRING}
-    assert set(with_portal) - set(without_portal) == added
+def test_load_scope_leaves_out_zac_without_the_productaanvraag_zaaktype():
+    urls = {"openzaak": "https://oz.test", "zac": "https://zac.test"}
+    assert load_scope(urls, lambda *_names: None, {}) == (
+        {"openzaak": "https://oz.test"},
+        {"zac": "no profile setting productaanvraag_zaaktype"},
+    )
+    assert load_scope(urls, lambda *_names: None, {"productaanvraag_zaaktype": "zt"})[0] == urls
+
+
+def test_component_steps_are_the_zac_logins_and_the_portal_identities():
+    assert set(COMPONENT_STEPS["zac"]) == {"openzaak-client-productaanvraag", *(user.name for user in LOGIN_USERS)}
+    assert set(COMPONENT_STEPS["openinwoner"]) == {*(user.name for user in DIGID_IDENTITIES), *MIJN_ZAKEN_WIRING}
+
+
+def test_api_calls_only_of_the_chosen_components_that_are_loaded():
+    urls = {"openzaak": "https://oz", "openklant": "https://ok"}
+    chosen = api_calls(urls, ["openklant", "zac"])
+    assert chosen
+    assert {ENDPOINTS[call] for call in chosen} == {"openklant"}
+    assert {ENDPOINTS[call] for call in api_calls(urls, [])} == {"openzaak", "openklant"}

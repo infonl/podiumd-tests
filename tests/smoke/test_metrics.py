@@ -18,6 +18,7 @@ import pytest
 from podiumd_tests import provoked
 from podiumd_tests.components import COMPONENTS
 from podiumd_tests.components import deployed_components
+from podiumd_tests.defects import ENVIRONMENT_ISSUES
 from podiumd_tests.grafana import LOKI_LAG
 from podiumd_tests.grafana import MONITOR_POOLS
 from podiumd_tests.grafana import RED_METRICS
@@ -39,7 +40,10 @@ from podiumd_tests.kube import metadata_name
 from podiumd_tests.lock import disruptive_windows
 from podiumd_tests.sources import regressietestscript
 from podiumd_tests.workloads import component_variables
+from podiumd_tests.workloads import component_versions
+from podiumd_tests.workloads import deploy_windows
 from podiumd_tests.workloads import is_chart_older_than
+from podiumd_tests.workloads import is_otel_on
 
 if TYPE_CHECKING:
     import requests
@@ -79,19 +83,27 @@ METRICS_GAPS_BEFORE_4_10 = {
     "zac": "[podiumd-chart-20] podiumd before 4.10.0: ZAC exports no OTEL metrics without"
     " -Dotel.metrics.exporter=otlp in its javaOptions (helm-charts #625)",
 }
-# An app sends OpenTelemetry only where its chart sets this to false: ZAC's chart leaves it out when off.
-OTEL_SDK_DISABLED = "OTEL_SDK_DISABLED"
 INTEGRATIETEAM = regressietestscript("tests", "Integratieteam")
 
 
+# Components that do not start OpenTelemetry below a version, whatever their OTEL_* settings: they xfail.
+OTEL_FROM = {
+    "openarchiefbeheer": (
+        (2, 2, 0),
+        "[open-archiefbeheer-19] Open Archiefbeheer before 2.2.0 does not start OpenTelemetry; OTEL_* has no effect",
+    ),
+}
+
+
+def _otel_gaps(env: Environment, components: list[str]) -> dict[str, str]:
+    """The reason of each component in OTEL_FROM whose version is below the one that starts OpenTelemetry."""
+    versions = component_versions(env, [c for c in components if c in OTEL_FROM])
+    return {c: OTEL_FROM[c][1] for c, version in versions.items() if version < OTEL_FROM[c][0]}
+
+
 def _otel_off(env: Environment, components: list[str]) -> list[str]:
-    """The components of OTEL services whose deployment does not set OTEL_SDK_DISABLED to false."""
-    switches = {
-        c: {v.lower() for v in component_variables(env, c).get(OTEL_SDK_DISABLED, set())}
-        for c in components
-        if COMPONENTS[c].otel_services
-    }
-    return sorted(c for c, values in switches.items() if values != {"false"})
+    """The components of OTEL services whose deployment does not switch OpenTelemetry on (is_otel_on)."""
+    return sorted(c for c in components if COMPONENTS[c].otel_services and not is_otel_on(component_variables(env, c)))
 
 
 @pytest.fixture(scope="module", name="grafana")
@@ -182,8 +194,11 @@ def test_every_monitor_has_scrape_targets(grafana: Grafana, podiumd_env: Environ
     if not monitors:
         pytest.skip("no ServiceMonitor or PodMonitor in the environment's namespaces")
     missing = monitors_without_targets(monitors, grafana.proxy("prometheus", "/api/v1/targets"))
-    known = {reason for m in missing for suffix, reason in EMPTY_MONITORS.items() if m.endswith(suffix)}
-    unknown = [m for m in missing if not any(m.endswith(suffix) for suffix in EMPTY_MONITORS)]
+    empty = dict(EMPTY_MONITORS)
+    if "externalspodiumd-10" in podiumd_env.profile.setting_list(ENVIRONMENT_ISSUES):
+        empty["/podiumd-openbao"] = "[externalspodiumd-10] the environment's OpenBao is sealed and not initialized"
+    known = {reason for m in missing for suffix, reason in empty.items() if m.endswith(suffix)}
+    unknown = [m for m in missing if not any(m.endswith(suffix) for suffix in empty)]
     assert not unknown, f"monitors without scrape targets: {unknown}"
     if known:
         pytest.xfail("; ".join(sorted(known)))
@@ -215,13 +230,14 @@ def test_every_component_reports_metrics(grafana: Grafana, podiumd_env: Environm
     otel_off = _otel_off(podiumd_env, otel_apps)
     missing = no_monitor + [c for c in no_otel if c not in otel_off]
     gaps = METRICS_GAPS_BEFORE_4_10 if is_chart_older_than(podiumd_env, (4, 10, 0)) else {}
+    gaps = {**gaps, **_otel_gaps(podiumd_env, otel_apps)}
     unknown = [c for c in missing if c not in gaps]
     assert not unknown, f"components without metrics in Prometheus: {unknown}"
     if missing:
         pytest.xfail("; ".join(sorted({gaps[c] for c in missing})))
     assert not missing, f"components without metrics in Prometheus: {missing}"
     if otel_off:
-        pytest.skip(f"OpenTelemetry is off ({OTEL_SDK_DISABLED} not false) for {', '.join(otel_off)}: not checked")
+        pytest.skip(f"OpenTelemetry is off (not switched on in its deployment) for {', '.join(otel_off)}: not checked")
 
 
 # Long enough for a quiet pod to log once, short enough to show that shipping stopped.
@@ -290,9 +306,13 @@ def test_every_component_reports_rate_errors_and_duration(grafana: Grafana, podi
     if not checked:
         pytest.skip(f"no component of RED_METRICS reports metrics; OpenTelemetry is off for {', '.join(otel_off)}")
     gaps = red_gaps(grafana, checked)
-    assert not gaps, f"RED series missing in Prometheus: {gaps}"
+    known = _otel_gaps(podiumd_env, checked)
+    unknown = [gap for gap in gaps if gap.partition(":")[0] not in known]
+    assert not unknown, f"RED series missing in Prometheus: {unknown}"
+    if gaps:
+        pytest.xfail("; ".join(sorted({known[gap.partition(":")[0]] for gap in gaps})))
     if otel_off:
-        pytest.skip(f"OpenTelemetry is off ({OTEL_SDK_DISABLED} not false) for {', '.join(otel_off)}: not checked")
+        pytest.skip(f"OpenTelemetry is off (not switched on in its deployment) for {', '.join(otel_off)}: not checked")
 
 
 # Error lines that are no finding. The tests cause most of them: refused requests, data a test deleted before a
@@ -300,6 +320,20 @@ def test_every_component_reports_rate_errors_and_duration(grafana: Grafana, podi
 # A 500's django.request line shares no id with the api.uncaught_exception line that names its cause, so each known
 # issue names the paths of its own 500s; a 500 raised outside DRF's handler logs only the django.request line.
 KNOWN_ERRORS = (
+    # Loki stores the detail ("Status code: TooManyRequests") as the next line; on ontw-dimp all 493 in 6 h had it.
+    KnownError(
+        r"^fail: Sentry\.ISentryClient\[0\]$",
+        "[omc-13] OMC logs each event its Sentry project refuses over quota (TooManyRequests) as a fail line",
+    ),
+    # The refused event's JSON, which OMC logs at debug after "Failed envelope '<id>' has payload:".
+    KnownError(
+        r'^\s+\{"modules":\{"System\.Private\.CoreLib"',
+        "[omc-13] OMC logs the payload of each event its Sentry project refuses over quota",
+    ),
+    KnownError(
+        r"\[plugins\.taskManager\] Failed to poll for work: Connection closed while reading the body",
+        "[kiss-9] KISS's Kibana 8.19.26 task manager loses its Elasticsearch connection now and then and retries",
+    ),
     KnownError(r'"status": 4\d\d, "invalid_params"', "vng-api-common logs each refused request (4xx) at level error"),
     KnownError(
         r'"event": "(invalid_jwt_signature|Invalid signature - possible payload tampering\?)"',
@@ -312,8 +346,12 @@ KNOWN_ERRORS = (
     KnownError(
         r'"/etc/nginx/html/index\.html" is not found', "the api-proxy has no root page; the root check asks for one"
     ),
+    # ZAC 5.9 logs the same failure as "asynchronous guard", with the 404 in its exception object.
     KnownError(
-        r"Failed to handle signalering event.*HTTP 404 Not Found", "ZAC gets the notification of a zaak a test deleted"
+        r"Failed to handle signalering event.*HTTP 404 Not Found"
+        r'|"loggerName":"net\.atos\.zac\.signalering\.event\.SignaleringEventObserver","level":"SEVERE",'
+        r'"message":"asynchronous guard".*"exceptionType":"jakarta\.ws\.rs\.NotFoundException","message":"HTTP 404 Not Found"',
+        "ZAC gets the notification of a zaak a test deleted",
     ),
     KnownError(
         r"Case statuses could not be retrieved from OpenZaak", "OMC gets the notification of a status a test deleted"
@@ -323,6 +361,14 @@ KNOWN_ERRORS = (
         "Open Inwoner gets the notification of a zaak a test deleted",
     ),
     KnownError(r"Submission matching query does not exist", "a test deleted its submission before the mail task ran"),
+    KnownError(
+        r'open\(\) "[^"]+" failed \(2: No such file or directory\)',
+        "nginx logs each request for a file that does not exist (a 404), such as a scanner's GET /media/.env",
+    ),
+    KnownError(
+        r'directory index of "[^"]+" is forbidden',
+        "nginx logs each refused directory index (a 403), such as the directory-listing test's GET /media/",
+    ),
     KnownError(
         r"connect\(\) (to \S+ )?failed \(11[13]: |recv\(\) failed \(104: ",
         "an nginx proxy whose app restarts or a continuity test stopped",
@@ -534,6 +580,23 @@ KNOWN_ERRORS = (
         "[open-archiefbeheer-16] a destruction after a test restored the empty Archiefinstellingen fails on its report",
     ),
     KnownError(r'cycle while evaluating variable "csp_headers"', "[open-archiefbeheer-17] the nginx CSP map"),
+    KnownError(
+        r'msg="failed to search for dashboards" error="failed to get or create provisioning folder.*'
+        r"failed to update index to guarantee strong consistency",
+        "[grafana-1] Grafana 12.3.0's search index sometimes fails a dashboard provisioning run",
+    ),
+    KnownError(
+        r'"event": "Error fetching (raw zaken for group|and pre-processing formulieren)".*401 Client Error: '
+        r"Unauthorized for url: https://[^/]+/(zgw-apis-provider|formulieren-provider)/",
+        "[externalspodiumd-12] the eSuite refuses Open Inwoner's client",
+        environment_issue="externalspodiumd-12",
+    ),
+    # The line has no status code: on such an environment any failure of the eSuite's questions is excused.
+    KnownError(
+        r'"service_type": "esuite", "event": "Error fetching questions for service"',
+        "[externalspodiumd-12] the eSuite refuses Open Inwoner's client",
+        environment_issue="externalspodiumd-12",
+    ),
     KnownError(r"name=frankgateway-alerts .*level=error", "[podiumd-chart-61] Grafana provider without its dashboard"),
     KnownError(
         r'msg="Failed to read response" err="read tcp \S+:3310: i/o timeout"',
@@ -598,7 +661,8 @@ KNOWN_ERRORS = (
         "[open-notificaties-1] an abonnement with an unreachable callback",
     ),
     KnownError(
-        r"'NoneType' object has no attribute 'url'.*in process_review_response",
+        r"'NoneType' object has no attribute 'url'.*in process_review_response"
+        r"|process_review_response\[[0-9a-f-]+\] raised unexpected: AttributeError\(\"'NoneType' object has no attribute 'url'\"\)",
         "[open-archiefbeheer-6] a review of a zaak deleted elsewhere",
     ),
     KnownError(
@@ -681,6 +745,11 @@ KNOWN_ERRORS = (
         while_provoked="pabc",
     ),
     KnownError(
+        r'violates unique constraint "un_dashboard_card"|"message":"ARJUNA016053: Could not commit transaction\.',
+        "[zac-70] a second add of a dashboard card: PostgreSQL refuses the row and ZAC answers 500",
+        while_provoked="zac",
+    ),
+    KnownError(
         r'"event": "validate_jsonschema failed: JSON not valid"',
         "Open VTB logs a verzoek refused by its verzoektype's schema at level error, with a traceback",
         while_provoked="openvtb",
@@ -696,11 +765,13 @@ ERROR_WINDOW = "1h"
 
 
 @pytest.mark.source(INTEGRATIETEAM, "PodiumD logging: er staan geen onverwachte errors/warnings")
+@pytest.mark.check_env("platform", "fix the cause of each line, or register it as a known issue")
 @pytest.mark.scenario("""
     Given the log lines of the last hour in Loki, of the application and the monitoring namespace
     When the lines at level error or worse are read through Grafana
     Then each is a known issue or noise the tests cause
     And errors of a stopped component count as noise only while the environment was booked as disrupted
+    And errors of a restarting component also count as noise in the 10 minutes after a deploy
     And errors a test provokes on purpose count as noise only while that test ran
 """)
 def test_logs_have_no_unexpected_errors(grafana: Grafana, podiumd_env: Environment) -> None:
@@ -709,8 +780,10 @@ def test_logs_have_no_unexpected_errors(grafana: Grafana, podiumd_env: Environme
         pytest.skip("no loki datasource (metrics without logging)")
     # None until env-ledger.py has `status --json`: the while_disrupted errors then explain lines at any time.
     disruptions = disruptive_windows(podiumd_env)
-    windows = provoked.windows(provoked.windows_file(podiumd_env.profile.name), datetime.now(UTC))
-    found = unexpected_errors(
-        grafana, podiumd_env.namespaces, KNOWN_ERRORS, ERROR_WINDOW, disruptions, provoked=windows
-    )
+    if disruptions is not None:
+        disruptions = [*disruptions, *deploy_windows(podiumd_env)]
+    windows = provoked.windows(provoked.entries(podiumd_env.kube), datetime.now(UTC))
+    issues = podiumd_env.profile.setting_list(ENVIRONMENT_ISSUES)
+    known = [error for error in KNOWN_ERRORS if error.is_known_on(issues)]
+    found = unexpected_errors(grafana, podiumd_env.namespaces, known, ERROR_WINDOW, disruptions, provoked=windows)
     assert not found, "\n".join([f"unexpected error lines in Loki, last {ERROR_WINDOW}:", *found])

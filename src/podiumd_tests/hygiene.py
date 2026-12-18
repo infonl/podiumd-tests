@@ -164,7 +164,8 @@ def _is_literal_secret(variable: JsonObject) -> bool:
     name, value = str(variable.get("name") or ""), variable.get("value")
     if not SECRET_NAME.search(name) or NOT_A_SECRET.search(name) or not isinstance(value, str):
         return False
-    return value.lower() not in {"", "true", "false"} and not value.isdigit()
+    # A switch such as Bitnami's RABBITMQ_UPDATE_PASSWORD=no holds no credential.
+    return value.lower() not in {"", "true", "false", "yes", "no"} and not value.isdigit()
 
 
 def _is_selected_by(service: JsonObject, workload: JsonObject) -> bool:

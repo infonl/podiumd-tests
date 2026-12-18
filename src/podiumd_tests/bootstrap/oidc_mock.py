@@ -8,14 +8,13 @@ step records what it added and removes exactly that.
 
 from __future__ import annotations
 
-import json
-
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 from typing import cast
 
 from podiumd_tests.auth.keycloak_admin import for_environment
 from podiumd_tests.auth.keycloak_admin import realm_of
+from podiumd_tests.bootstrap.runner import store_entry
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -135,7 +134,7 @@ class KeycloakOidcMock:
             if redirect and redirect not in uris:
                 admin.update_client({**client, "redirectUris": [*uris, redirect]})
                 redirects[client_id] = redirect
-        return {KEYCLOAK_STORE_KEY: json.dumps(record, sort_keys=True)}
+        return store_entry(KEYCLOAK_STORE_KEY, record)
 
     def remove(self, ctx: Context, /) -> tuple[str, ...]:  # noqa: PLR6301  # a Step method
         """Undo exactly what the record lists."""

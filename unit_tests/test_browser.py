@@ -3,6 +3,7 @@
 import platform
 
 from contextlib import nullcontext
+from inspect import unwrap
 
 import pytest
 import requests
@@ -11,7 +12,9 @@ from playwright.sync_api import Error as PlaywrightError
 
 from podiumd_tests import accessibility
 from podiumd_tests import browser
+from podiumd_tests import browser_fixtures
 from podiumd_tests import openbeheer
+from podiumd_tests import vpn_routes
 from podiumd_tests.accessibility import violation_line
 from podiumd_tests.accessibility import wcag_violations
 from podiumd_tests.auth.django_admin import AdminLoginError
@@ -53,6 +56,28 @@ def test_launch_args_map_every_profile_host_to_the_ingress_ip(page_env):
     launched = launch_args(env)
     assert len(launched) == 1
     assert launched[0].startswith("--host-resolver-rules=MAP ita.example.test 10.0.0.1,MAP kiss.example.test 10.0.0.1")
+
+
+def test_launch_args_map_every_profile_host_to_its_ipv4_address_in_an_ipv4_run(page_env, monkeypatch):
+    monkeypatch.setattr(vpn_routes, "ipv4_addresses", lambda host: [] if host.startswith("pabc") else ["80.0.0.7"])
+    env = page_env()
+    assert launch_args(env, {}) == []
+    launched = launch_args(env, {vpn_routes.IPV4_ONLY: "1"})
+    assert launched[0].startswith("--host-resolver-rules=MAP ita.example.test 80.0.0.7,MAP kiss.example.test 80.0.0.7")
+    assert "pabc" not in launched[0]
+
+
+def test_suite_fixtures_extend_pytest_playwrights_settings(page_env, fake_page):
+    env = page_env()
+    env.ingress_ip = lambda: "10.0.0.1"
+    launched = unwrap(browser_fixtures.fixture_launch_args)({"args": ["--own"]}, env)
+    assert launched["args"][0] == "--own"
+    assert launched["args"][-1].startswith("--host-resolver-rules=")
+    context = unwrap(browser_fixtures.fixture_context_args)({"viewport": None}, env)
+    assert context == {"viewport": None, **context_args(env), "locale": "nl-NL"}
+    page = unwrap(browser_fixtures.fixture_navigation_guard)(fake_page())
+    page.goto("https://x.test/")
+    assert page.url == "https://x.test/"
 
 
 @pytest.mark.parametrize(
@@ -274,3 +299,18 @@ def test_cancel_login_sends_the_cancel_error_and_state_to_the_redirect_uri(fake_
     assert page.actions == [
         ("goto", f"{APP}/callback/?error=access_denied&error_description=The+user+cancelled&state=s1"),
     ]
+
+
+def test_start_problem_names_the_missing_library(monkeypatch, env_factory):
+    message = (
+        "BrowserType.launch: Target page, context or browser has been closed\n"
+        "  - chrome-headless-shell: error while loading shared libraries: libatk-1.0.so.0: cannot open\n"
+    )
+
+    def refuse(_env):
+        raise PlaywrightError(message)
+
+    monkeypatch.setattr(browser, "headless_page", refuse)
+    assert browser.start_problem(env_factory()).endswith("libatk-1.0.so.0: cannot open")
+    monkeypatch.setattr(browser, "headless_page", lambda _env: nullcontext())
+    assert not browser.start_problem(env_factory())

@@ -18,6 +18,7 @@ from contextlib import contextmanager
 from contextlib import suppress
 from dataclasses import dataclass
 from datetime import datetime
+from datetime import timedelta
 from itertools import chain
 from itertools import starmap
 from typing import TYPE_CHECKING
@@ -481,6 +482,19 @@ def component_variables(env: Environment, component: str) -> dict[str, set[str]]
     return variables
 
 
+# A Java app switches its OpenTelemetry SDK on with this system property, which the JVM reads from these variables.
+OTEL_JVM_ON = "-Dotel.sdk.disabled=false"
+JAVA_OPTION_VARIABLES = ("_JAVA_OPTIONS", "JAVA_TOOL_OPTIONS", "JAVA_OPTS")
+
+
+def is_otel_on(variables: Mapping[str, set[str]]) -> bool:
+    """Whether the variables switch OpenTelemetry on: OTEL_SDK_DISABLED false, or the JVM option OTEL_JVM_ON."""
+    if {value.lower() for value in variables.get("OTEL_SDK_DISABLED", set())} == {"false"}:
+        return True
+    options = [value for name in JAVA_OPTION_VARIABLES for value in variables.get(name, set())]
+    return any(OTEL_JVM_ON in value.split() for value in options)
+
+
 def database_pod(env: Environment) -> Item | None:
     """Return the one pod behind the in-cluster Service named by Open Zaak's DB_HOST; None for an outside database."""
     hosts = component_variables(env, "openzaak").get("DB_HOST", set())
@@ -512,12 +526,12 @@ def _set_env(container: dict[str, object], env: Variables) -> None:
 
 
 def run_cronjob(kube: Kube, cronjob: str, job: str, timeout: int = 300, env: Variables | None = None) -> None:
-    """Run the CronJob once now, as Job `job` (env: variables set in its containers); waits, then deletes the Job."""
-    if env:
-        template = kube.get_json("cronjob", cronjob)
-        kube.apply(one_off_job(template, job, env))
-    else:
-        kube.run("create", "job", job, f"--from=cronjob/{cronjob}")
+    """Run the CronJob once now, as Job `job` (env: variables set in its containers); waits, then deletes the Job.
+
+    The Job is not owned by the CronJob (as `kubectl create job --from` would make it): an owned Job counts for
+    the CronJob's history limit and pushes out its last successful Job.
+    """
+    kube.apply(one_off_job(kube.get_json("cronjob", cronjob), job, env or {}))
     _wait_then_delete(kube, job, timeout)
 
 
@@ -610,6 +624,27 @@ def _release(secret: Item) -> Item:
     """Return the Helm release in this Secret."""
     data = base64.b64decode(base64.b64decode(str(section(secret, "data").get("release", ""))))
     return section({"release": json.loads(gzip.decompress(data))}, "release")
+
+
+# How long a deploy's pod restarts log start-up errors: measured 2 minutes after the Helm revision.
+ROLLOUT = timedelta(minutes=10)
+
+
+def deploy_windows(env: Environment) -> list[tuple[datetime, datetime]]:
+    """Return (start, start + ROLLOUT) of each Helm revision in the environment's namespaces; [] when unreadable.
+
+    A revision's start is the creation of its Helm Secret.
+    """
+    try:
+        secrets = [
+            secret
+            for namespace in env.namespaces
+            for secret in entries(env.kube.get_json("secrets", "-l", "owner=helm", namespace=namespace).get("items"))
+        ]
+    except KubeError:
+        return []
+    starts = [str(section(secret, "metadata").get("creationTimestamp", "")) for secret in secrets]
+    return sorted((start, start + ROLLOUT) for start in map(datetime.fromisoformat, filter(None, starts)))
 
 
 def helm_releases(env: Environment) -> list[dict[str, object]]:
@@ -770,7 +805,7 @@ def disruptions(before: ClusterState, after: ClusterState, besides: Collection[s
 
 
 def _started(pod: Item) -> Disruption:
-    created = str(section(pod, "metadata").get("creationTimestamp", ""))
+    created = _created(pod)
     return Disruption(created, f"pod {_where(pod)} started {created}")
 
 
@@ -837,22 +872,27 @@ def _is_expected_recreate(keycloak: Item, message: str) -> bool:
     return message.startswith(_MINOR_HOP_FAILURE) and is_condition_true(keycloak, "Ready")
 
 
-def failed_jobs(items: Sequence[Item], keycloaks: Sequence[Item] = ()) -> list[str]:
-    """Jobs that failed: every standalone Job, and the latest Job of each CronJob; not a `recreate_update_jobs` one."""
+def failed_jobs(items: Sequence[Item], keycloaks: Sequence[Item] = (), cronjobs: Sequence[Item] = ()) -> list[str]:
+    """Jobs that failed: every standalone Job, and the latest Job of each CronJob; not a `recreate_update_jobs` one.
+
+    A CronJob's failed Job from before its lastSuccessfulTime does not count: the successful Jobs after it are
+    cleaned up (history limit, TTL), so an old failed Job can be the latest one left.
+    """
+    succeeded = {metadata_name(cron): str(section(cron, "status").get("lastSuccessfulTime", "")) for cron in cronjobs}
     latest: dict[str, Item] = {}
-    standalone: list[Item] = []
     for job in items:
-        cronjob = _owner_name(job, "CronJob")
-        if cronjob is None:
-            standalone.append(job)
-            continue
-        created = str(section(job, "metadata").get("creationTimestamp", ""))
-        current = latest.get(cronjob)
-        if current is None or created > str(section(current, "metadata").get("creationTimestamp", "")):
+        cronjob = _owner_name(job, "CronJob") or ""
+        newest = _created(latest[cronjob]) if cronjob in latest else succeeded.get(cronjob, "")
+        if cronjob and _created(job) >= newest:
             latest[cronjob] = job
+    standalone = [job for job in items if _owner_name(job, "CronJob") is None]
     expected = recreate_update_jobs(keycloaks)
     counted = (*standalone, *latest.values())
     return sorted(metadata_name(job) for job in counted if _has_failed(job) and metadata_name(job) not in expected)
+
+
+def _created(item: Item) -> str:
+    return str(section(item, "metadata").get("creationTimestamp", ""))
 
 
 def is_keycloak_setup(job: Item) -> bool:

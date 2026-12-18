@@ -17,6 +17,7 @@ from podiumd_tests.auth.django_admin import is_logged_in
 from podiumd_tests.auth.django_admin import superuser_login
 from podiumd_tests.components import DJANGO_APPS
 from podiumd_tests.components import ZGW_CONSUMER_APPS
+from podiumd_tests.defects import expect_environment_issue
 from podiumd_tests.defects import symptom
 from podiumd_tests.django_snippets import run_snippet
 from podiumd_tests.pytest_plugin import requiring
@@ -38,6 +39,8 @@ pytestmark = pytest.mark.component
 SPATIAL = frozenset(("openzaak", "objecten"))
 # The Service Open Zaak's authorizations migration 0016 makes from the old default api_root (open-zaak-20).
 VNG_AUTORISATIES = "authorization-api-service https://autorisaties-api.vng.cloud/api/v1 "
+# The Services of an eSuite, which an environment may provision without the apps reaching it.
+ESUITE = "esuite-"
 OPEN_ZAAK_20_FROM = (1, 31, 0)
 
 
@@ -97,9 +100,19 @@ def test_zgw_services_authenticate(request: pytest.FixtureRequest, podiumd_env: 
             reason="[open-zaak-20] Open Zaak 1.31.0 and later: vng-api-common authorizations migration 0016 leaves "
             "Service authorization-api-service at autorisaties-api.vng.cloud with dummy credentials; not reported",
         )
-    assert [problem for problem in problems if problem not in leftover] == []
+    elif problems:
+        expect_environment_issue(
+            request, podiumd_env, "externalspodiumd-7", "a Service the app cannot authenticate with"
+        )
+    esuite = [problem for problem in problems if problem.startswith(ESUITE)]
+    with symptom():
+        assert [problem for problem in problems if problem not in leftover and problem not in esuite] == []
     with symptom():
         assert leftover == []
+    if esuite:
+        expect_environment_issue(request, podiumd_env, "externalspodiumd-9", "eSuite Services the app cannot reach")
+    with symptom():
+        assert esuite == []
 
 
 @pytest.mark.source(
@@ -116,10 +129,14 @@ def test_zgw_services_authenticate(request: pytest.FixtureRequest, podiumd_env: 
     And every certificate stays valid for at least the minimum number of days ahead
     And each server certificate alone verifies its service's host
 """)
-@pytest.mark.check_env("certificates", "fix the Service's client or server certificate in the app's admin (Services)")
-def test_zgw_service_certificates(podiumd_env: Environment, component: str) -> None:
+@pytest.mark.check_env("security", "fix the Service's client or server certificate in the app's admin (Services)")
+def test_zgw_service_certificates(request: pytest.FixtureRequest, podiumd_env: Environment, component: str) -> None:
     """The mTLS certificates of the app's referenced Services are set up right; none set passes."""
-    assert certificate_problems(podiumd_env, component) == []
+    problems = certificate_problems(podiumd_env, component)
+    if problems:
+        expect_environment_issue(request, podiumd_env, "externalspodiumd-7", "a Service whose mTLS check fails")
+    with symptom():
+        assert problems == []
 
 
 @pytest.mark.source(
@@ -135,9 +152,13 @@ def test_zgw_service_certificates(podiumd_env: Environment, component: str) -> N
     Then every configuration field PodiumD sets references an existing service
 """)
 @pytest.mark.check_env("wiring", "select a Service for the named configuration field in the app's admin")
-def test_config_references_services(podiumd_env: Environment, component: str) -> None:
+def test_config_references_services(request: pytest.FixtureRequest, podiumd_env: Environment, component: str) -> None:
     """The app's config fields that PodiumD sets reference a Service in every row."""
-    assert reference_problems(podiumd_env, component) == []
+    problems = reference_problems(podiumd_env, component)
+    if problems:
+        expect_environment_issue(request, podiumd_env, "externalspodiumd-7", "config fields without a Service")
+    with symptom():
+        assert problems == []
 
 
 @pytest.mark.source("MK test_django_admin_login.py", "The superuser logs in to the Django admin of each Maykin app.")

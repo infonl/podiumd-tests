@@ -24,9 +24,12 @@ from podiumd_tests.oidc import NAVIGATE
 from podiumd_tests.oidc import has_keycloak_login
 from podiumd_tests.oidc import keycloak_hosts
 from podiumd_tests.oidc import keycloak_login_realm
+from podiumd_tests.openinwoner import LOGIN_CLIENTS
+from podiumd_tests.openinwoner import enabled_logins
 from podiumd_tests.pytest_plugin import public_url
 from podiumd_tests.pytest_plugin import requiring
 from podiumd_tests.responses import expect_status
+from podiumd_tests.responses import url_host
 
 if TYPE_CHECKING:
     import requests
@@ -123,6 +126,14 @@ def test_admin_login_on_the_objecttypen_host_ends_on_the_keycloak_form(
         keycloak_login_realm(http.get(start, headers=NAVIGATE), urls["keycloak"])
 
 
+@pytest.fixture(scope="module", name="portal_logins")
+def fixture_portal_logins(podiumd_env: Environment) -> dict[str, str]:
+    """Return Open Inwoner's login methods and endpoints; all, endpoint unknown, where the cluster cannot be read."""
+    if "cluster" not in podiumd_env.capabilities.present:
+        return dict.fromkeys(LOGIN_CLIENTS, "")
+    return enabled_logins(podiumd_env)
+
+
 @pytest.mark.source(
     "TA smoke/82-portaal-login-config.spec.ts",
     "Portal login page exposes the expected login routes: DigiD OIDC, 'Log in met DigiD' and the Keycloak redirect.",
@@ -152,17 +163,21 @@ def test_admin_login_on_the_objecttypen_host_ends_on_the_keycloak_form(
 @pytest.mark.scenario("""
     When an anonymous user opens the Open Inwoner login page
     Then the page has the Open Inwoner theme
-    And it offers a DigiD login with the text "Log in met DigiD"
-    And it offers an eHerkenning login
+    And it offers a DigiD login with the text "Log in met DigiD" where Open Inwoner has DigiD switched on
+    And it offers an eHerkenning login where Open Inwoner has eHerkenning switched on
 """)
-def test_portaal_login_page_offers_digid_and_eherkenning(http: requests.Session, urls: dict[str, str]) -> None:
-    """The Open Inwoner login page has the theme and both login options (82, 05a, 99)."""
+def test_portaal_login_page_offers_digid_and_eherkenning(
+    http: requests.Session, urls: dict[str, str], portal_logins: dict[str, str]
+) -> None:
+    """The Open Inwoner login page has the theme and the login options switched on (82, 05a, 99)."""
     response = expect_status(http.get(f"{urls['openinwoner']}/accounts/login/"), HTTPStatus.OK)
     html = response.text
     assert "openinwoner-theme" in html
-    assert "/digid-oidc/authenticate/" in html, "no DigiD login link"
-    assert "/eherkenning-oidc/authenticate/" in html, "no eHerkenning login link"
-    assert re.search(r"Log in met DigiD", html, re.IGNORECASE), "no 'Log in met DigiD' text"
+    if "digid" in portal_logins:
+        assert "/digid-oidc/authenticate/" in html, "no DigiD login link"
+        assert re.search(r"Log in met DigiD", html, re.IGNORECASE), "no 'Log in met DigiD' text"
+    if "eherkenning" in portal_logins:
+        assert "/eherkenning-oidc/authenticate/" in html, "no eHerkenning login link"
 
 
 @pytest.mark.source(
@@ -196,6 +211,15 @@ def test_portaal_login_page_offers_digid_and_eherkenning(http: requests.Session,
     When the user starts a DigiD or eHerkenning login
     Then the user ends on Keycloak's login form
 """)
-def test_portaal_login_redirects_to_keycloak(http: requests.Session, urls: dict[str, str], method: str) -> None:
+def test_portaal_login_redirects_to_keycloak(
+    http: requests.Session, urls: dict[str, str], portal_logins: dict[str, str], method: str
+) -> None:
     """Starting a DigiD or eHerkenning login ends on the Keycloak login form (82 test 4, 05b and 99 first leg)."""
+    if method not in portal_logins:
+        pytest.skip(
+            f"Open Inwoner does not offer {method}: OIDC client {LOGIN_CLIENTS[method]} or the site switch is off"
+        )
+    broker = url_host(portal_logins[method])
+    if broker and broker not in keycloak_hosts(urls):
+        pytest.skip(f"Open Inwoner's {method} login goes to the broker {broker}, not to Keycloak")
     keycloak_login_realm(http.get(f"{urls['openinwoner']}/{method}-oidc/authenticate/?next=/"), urls["keycloak"])

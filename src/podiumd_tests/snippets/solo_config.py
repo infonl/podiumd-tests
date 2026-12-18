@@ -16,15 +16,20 @@ def run(params):
         pairs = [(configs[path], field) for path, fields in params["configs"].items() for field in fields]
         return {field: getattr(config, field) for config, field in pairs}
     record = _with_applied(params.get("record") or {})
-    states = [
-        _field(action, configs[path], field, wanted, record)
-        for path, fields in params["configs"].items()
-        for field, wanted in fields.items()
-    ]
+    changed = {path: [] for path in configs}
+    states = []
+    for path, fields in params["configs"].items():
+        for field, wanted in fields.items():
+            state, attr = _field(action, configs[path], field, wanted, record)
+            states.append(state)
+            if attr:
+                changed[path].append(attr)
     if action == "status":
         return {"present": all(state is True for state in states)}
-    for config in configs.values():
-        config.save()
+    # Only the changed fields: a full save would also write fields an environment's own tooling set since we read them.
+    for path, config in configs.items():
+        if changed[path]:
+            config.save(update_fields=changed[path])
     return {"present": action == "apply", "record": record, "notes": [note for note in states if isinstance(note, str)]}
 
 
@@ -40,19 +45,21 @@ def _config(path):
 
 
 def _field(action, config, field, wanted, record):
-    """Set (apply) or restore (remove) one field; whether it held the wanted value, or a note."""
+    """Set (apply) or restore (remove) one field; whether it held the wanted value (or a note), and the attr changed."""
     attr, value = _service(field, wanted["service"]) if isinstance(wanted, dict) else (field, wanted)
     if attr is None:
-        return f"no zgw_consumers Service {wanted['service']}: {field} stays unlinked"
+        return f"no zgw_consumers Service {wanted['service']}: {field} stays unlinked", None
     current = getattr(config, attr)
     old, applied = record["old"], record["applied"]
     if action == "apply" and current != value:
         old.setdefault(field, current)
         applied[field] = value
         setattr(config, attr, value)
-    elif action == "remove" and field in old and (field not in applied or current == applied[field]):
+        return False, attr
+    if action == "remove" and field in old and (field not in applied or current == applied[field]):
         setattr(config, attr, old[field])
-    return current == value
+        return current == value, attr
+    return current == value, None
 
 
 def _service(field, slug):

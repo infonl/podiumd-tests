@@ -36,6 +36,7 @@ from podiumd_tests.openinwoner import count_accounts
 from podiumd_tests.openinwoner import delete_account
 from podiumd_tests.openinwoner import follow_verification_link
 from podiumd_tests.openinwoner import forget_inwoner
+from podiumd_tests.openinwoner import pass_email_verification
 from podiumd_tests.openinwoner import portal_login
 from podiumd_tests.openinwoner import portal_login_url
 from podiumd_tests.openinwoner import portal_logout
@@ -151,7 +152,9 @@ def test_login_without_bsn_or_kvk_gets_no_mijn_zaken(
     """A Keycloak admin login, without BSN or KvK number, gets Open Inwoner's 403 message in Mijn zaken."""
     need_bootstrap(ADMIN.name, "openinwoner-cms-pages")
     admin_login(page, podiumd_env)
-    page.goto(podiumd_env.profile.urls["openinwoner"] + MIJN_ZAKEN)
+    mijn_zaken = podiumd_env.profile.urls["openinwoner"] + MIJN_ZAKEN
+    page.goto(mijn_zaken)
+    pass_email_verification(page, podiumd_env, {"email": user_email(ADMIN.username)}, mijn_zaken)
     # Staff may open the page itself; its list, loaded after the page, refuses.
     expect(page.get_by_text("geen toegang tot deze pagina (403)")).to_be_visible(timeout=LIST_TIMEOUT_MS)
 
@@ -246,14 +249,17 @@ def fixture_new_inwoner2(
     Then the portal mails a verification link, and shows no side navigation on either page
     When the inwoner follows the link
     Then the notification preferences open and keep the choice digital only
+    When the inwoner saves a new e-mail address in Mijn profiel
+    Then the portal asks to verify the new address before it opens Mijn zaken, and mails it a link
 """)
 def test_new_inwoner_verifies_email_and_chooses_notifications(
     page: Page,
     podiumd_env: Environment,
+    openklant: ApiClient,
     mailpit: ApiClient,
     registry: ResourceRegistry,
 ) -> None:
-    """A new account chooses its notification channel at registration and verifies its e-mail address by mail."""
+    """A new account chooses its notification channel and verifies its e-mail address by mail, also once changed."""
     choice = 'input[name="case_notification_channel"][value="digital_only"]'
 
     def register(form: Page) -> None:
@@ -261,7 +267,7 @@ def test_new_inwoner_verifies_email_and_chooses_notifications(
         # The radio button is styled away; its label takes the click.
         form.locator(choice).dispatch_event("click")
 
-    portal_login(page, podiumd_env, "digid", INWONER2, NOTIFICATIES, registration=register)
+    portal_login(page, podiumd_env, "digid", INWONER2, NOTIFICATIES, registration=register, verify_email=False)
     expect(page).to_have_url(re.compile(r"verif"))
     assert not sidenav_items(page)
     mail = received_message(mailpit, registry, timeout=60, to=user_email(INWONER2.username))
@@ -269,6 +275,31 @@ def test_new_inwoner_verifies_email_and_chooses_notifications(
     page.goto(podiumd_env.profile.urls["openinwoner"] + NOTIFICATIES)
     expect(page).to_have_url(re.compile(NOTIFICATIES))
     expect(page.locator(choice)).to_be_checked()
+    _change_and_verify_email(page, podiumd_env, openklant, mailpit, registry)
+
+
+def _change_and_verify_email(
+    page: Page, env: Environment, openklant: ApiClient, mailpit: ApiClient, registry: ResourceRegistry
+) -> None:
+    """Save a new e-mail address in the profile; Mijn zaken waits for its verification link, then opens."""
+    mijn_zaken, adres = env.profile.urls["openinwoner"] + MIJN_ZAKEN, f"{registry.tagged('nieuw')}@example.invalid"
+    # Open Inwoner sends the address to Open Klant; cleanup removes it there, before new_inwoner2's cleanup.
+    bsn = INWONER2.attributes["bsn"][0]
+    registry.add(f"Open Klant addresses of {INWONER2.name}", lambda: forget_inwoner(env, openklant, bsn))
+    _save_email(page, env, adres)
+    page.goto(mijn_zaken)
+    expect(page).to_have_url(re.compile(r"verif"))
+    follow_verification_link(page, env, str(received_message(mailpit, registry, timeout=60, to=adres)["HTML"]))
+    page.goto(mijn_zaken)
+    expect(page).to_have_url(re.compile(MIJN_ZAKEN))
+
+
+def _save_email(page: Page, env: Environment, adres: str) -> None:
+    """Save the address as the logged-in inwoner's first e-mail address on the profile's edit page."""
+    page.goto(f"{env.profile.urls['openinwoner']}/mijn-profiel/edit/")
+    page.locator('input[name="email_addresses-0-value"]').first.fill(adres)
+    page.get_by_role("button", name="Sla wijzigingen op").first.click()
+    page.wait_for_url(lambda url: "/mijn-profiel/edit/" not in url)
 
 
 @pytest.mark.parametrize("method", ["digid", "eherkenning"])

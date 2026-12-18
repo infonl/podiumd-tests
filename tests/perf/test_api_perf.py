@@ -3,7 +3,8 @@
 One Locust run (src/podiumd_tests/perf/locustfile.py, headless, --perf-users users for
 --perf-duration) serves every test; each endpoint must meet its p95 and failure-ratio threshold
 from perf.yaml, and may not have slowed down (stats.slowdown_limit) against the environment's
-earlier runs with the same settings (users, duration, calls, volume data). The components it loads
+earlier runs with the same settings (users, duration, calls, volume data). --component limits the calls to
+those components' endpoints. The components it loads
 must stay available (podiumd_tests.perf.availability). Locust's stats and the
 settings go to the run's perf/ directory; without a run directory (plain pytest) there is no history.
 """
@@ -13,6 +14,7 @@ from __future__ import annotations
 import json
 
 from typing import TYPE_CHECKING
+from typing import cast
 
 import pytest
 
@@ -25,7 +27,9 @@ from podiumd_tests.perf.availability_report import report
 from podiumd_tests.perf.runs import ENDPOINTS
 from podiumd_tests.perf.runs import KEYCLOAK_PER_VCPU
 from podiumd_tests.perf.runs import PORTAL_CALLS
-from podiumd_tests.perf.runs import api_user_steps
+from podiumd_tests.perf.runs import Loadable
+from podiumd_tests.perf.runs import api_calls
+from podiumd_tests.perf.runs import load_scope
 from podiumd_tests.perf.runs import locust_command
 from podiumd_tests.perf.runs import mix_arguments
 from podiumd_tests.perf.stats import HISTORY
@@ -54,22 +58,27 @@ pytestmark = pytest.mark.perf
 LOCUSTFILE = REPO_ROOT / "src" / "podiumd_tests" / "perf" / "locustfile.py"
 
 
+@pytest.fixture(scope="module", name="loadable")
+def fixture_loadable(urls: dict[str, str], need_bootstrap: Callable[..., None], podiumd_env: Environment) -> Loadable:
+    """The urls the load calls, and the components left out with their skip reason (load_scope)."""
+    return load_scope(urls, need_bootstrap, podiumd_env.profile.settings)
+
+
 @pytest.fixture(scope="module", name="load")
 def fixture_load(
     request: pytest.FixtureRequest,
     podiumd_env: Environment,
-    urls: dict[str, str],
-    need_bootstrap: Callable[..., None],
+    loadable: Loadable,
     perf_dir: Path,
     run_tag: str,
 ) -> tuple[dict[str, EndpointStats], Watch]:
     """The stats of one Locust run against the environment, and the availability of the components it loads."""
-    need_bootstrap(*api_user_steps(podiumd_env))
+    urls = loadable[0]
     directory = perf_dir
     users = str(request.config.getoption("--perf-users"))
     duration = str(request.config.getoption("--perf-duration"))
     # Runs compare only with runs of the same load, calls and volume data (seed-volume).
-    calls = sorted(e for e, c in ENDPOINTS.items() if c in podiumd_env.profile.urls)
+    calls = api_calls(urls, cast("list[str]", request.config.getoption("--component")))
     settings = {"users": users, "duration": duration, "calls": calls, "volume": counts(podiumd_env)}
     (directory / SETTINGS).write_text(f"{json.dumps(settings, sort_keys=True)}\n", encoding="utf-8")
     command = locust_command(LOCUSTFILE, users, duration, directory / "locust", podiumd_env.profile.name, urls=urls)
@@ -148,13 +157,19 @@ def endpoint_params() -> list[ParameterSet]:
     And so does its ratio of failed requests
 """)
 def test_endpoint_meets_its_threshold(
-    load: tuple[dict[str, EndpointStats], Watch], record_property: Callable[[str, object], None], endpoint: str
+    loadable: Loadable,
+    load: tuple[dict[str, EndpointStats], Watch],
+    report_property: Callable[[str, object], None],
+    endpoint: str,
 ) -> None:
     """The endpoint's p95 and failure ratio stay within perf.yaml; Keycloak's against its sizing guide in the report."""
+    left_out = loadable[1].get(ENDPOINTS[endpoint])
+    if left_out:
+        pytest.skip(left_out)
     stats, watch = load
     assert endpoint in stats, f"Locust made no {endpoint} requests"
     if endpoint in KEYCLOAK_PER_VCPU:
-        record_property("report", capacity(watch, "keycloak", KEYCLOAK_PER_VCPU[endpoint], stats[endpoint]))
+        report_property("report", capacity(watch, "keycloak", KEYCLOAK_PER_VCPU[endpoint], stats[endpoint]))
     assert violations(stats[endpoint], thresholds(REPO_ROOT / "perf.yaml", endpoint)) == []
 
 
@@ -194,9 +209,9 @@ def test_endpoint_is_not_slower_than_before(stats: dict[str, EndpointStats], per
     And no container's memory came close to its limit
 """)
 def test_loaded_components_stay_available(
-    load: tuple[dict[str, EndpointStats], Watch], perf_dir: Path, record_property: Callable[[str, object], None]
+    load: tuple[dict[str, EndpointStats], Watch], perf_dir: Path, report_property: Callable[[str, object], None]
 ) -> None:
     """The loaded components stay within perf.yaml's availability limits; the timeline goes to summary.md."""
     watch = load[1]
-    record_property("report", report(watch, (perf_dir / HISTORY).read_text(encoding="utf-8")))
+    report_property("report", report(watch, (perf_dir / HISTORY).read_text(encoding="utf-8")))
     assert problems(watch) == []

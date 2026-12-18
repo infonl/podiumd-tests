@@ -16,6 +16,7 @@ from urllib.parse import urlsplit
 from urllib.parse import urlunsplit
 
 from podiumd_tests import discovery
+from podiumd_tests import vpn_routes
 from podiumd_tests.capabilities import COMPONENTS_WITH_DEPLOYMENT
 from podiumd_tests.capabilities import Capabilities
 from podiumd_tests.capabilities import detect
@@ -62,6 +63,8 @@ class Environment:
 
     def __init__(self, profile: Profile, runner: Runner = run_process, environ: dict[str, str] | None = None) -> None:
         self.profile: Profile = profile
+        # An xdist worker connects over IPv4 when doctor switched the run to it.
+        vpn_routes.use_ipv4(environ)
         self.kube: Kube = Kube(profile.kube.context, profile.kube.namespace, runner)
         self.redactor: Redactor = Redactor()
         self.credentials: SecretResolver = SecretResolver(profile, self.kube, self.redactor, environ)

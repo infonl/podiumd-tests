@@ -18,8 +18,9 @@ OTHER_HOST_FORM = (
 )
 
 
-def test_login_form_gives_the_realm(response_factory):
-    assert keycloak_login_realm(response_factory(body=FORM, url=AUTH_URL), KEYCLOAK) == "podiumd"
+@pytest.mark.parametrize("url", [AUTH_URL, f"{KEYCLOAK}/realms/podiumd/login-actions/authenticate?client_id=kiss"])
+def test_login_form_gives_the_realm(response_factory, url):
+    assert keycloak_login_realm(response_factory(body=FORM, url=url), KEYCLOAK) == "podiumd"
 
 
 @pytest.mark.parametrize(
@@ -27,7 +28,7 @@ def test_login_form_gives_the_realm(response_factory):
     [
         (502, AUTH_URL, FORM, "HTTP 502, expected 200"),
         (200, "https://zac.example.test/?error=invalid_scope", FORM, "not on Keycloak's public host"),
-        (200, f"{KEYCLOAK}/admin/master/console/", FORM, "not an OIDC auth endpoint"),
+        (200, f"{KEYCLOAK}/admin/master/console/", FORM, "not a Keycloak login endpoint"),
         (200, AUTH_URL, b"<p>We are sorry...</p>", "no login form"),
         (200, AUTH_URL.replace("keycloak.", "keycloak-admin."), FORM, "not on Keycloak's public host"),
         (200, AUTH_URL, OTHER_HOST_FORM, "posts to keycloak-admin.example.test"),

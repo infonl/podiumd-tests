@@ -13,6 +13,7 @@ from podiumd_tests.basisregistraties import KVK_RECHTSVORMEN
 from podiumd_tests.basisregistraties import KVK_TEST_NUMMER
 from podiumd_tests.basisregistraties import KVK_TEST_VESTIGING
 from podiumd_tests.bootstrap import names
+from podiumd_tests.bootstrap import openinwoner as oi_steps
 from podiumd_tests.bootstrap.bpmn import ZacBpmnProcess
 from podiumd_tests.bootstrap.bpmn import ZacBpmnProductaanvraag
 from podiumd_tests.bootstrap.inway import InwayConsumers
@@ -25,7 +26,6 @@ from podiumd_tests.bootstrap.oidc_mock import oidc_params
 from podiumd_tests.bootstrap.omc import OMC_BERICHT_OBJECTTYPE
 from podiumd_tests.bootstrap.omc import OMC_TAAK_OBJECTTYPE
 from podiumd_tests.bootstrap.omc import OmcAbonnement
-from podiumd_tests.bootstrap.openinwoner import OI_CMS_PAGES
 from podiumd_tests.bootstrap.openinwoner import OI_SETTINGS
 from podiumd_tests.bootstrap.openinwoner import OI_VIRUS_SCAN
 from podiumd_tests.bootstrap.snippet_step import SnippetStep
@@ -329,7 +329,8 @@ OAB_ROLES = {
 # the Django apps' SSO.
 ADMIN = KeycloakUser(
     "admin",
-    # beheerders: podiumd's pabc-dataset.json maps it to every ZAC role in all domains (ExternalsPodiumD).
+    # beheerders: podiumd's pabc-dataset.json maps it to every ZAC role in all domains (ExternalsPodiumD). Where
+    # PABC holds no such mapping, the own beheerder role lets the admin in to ZAC's process and zaaktype settings.
     realm_roles=(
         "Registreerders",
         "Behandelaar",
@@ -337,6 +338,7 @@ ADMIN = KeycloakUser(
         "Functioneel-beheerder",
         "beheerders",
         names.ZAC_FUNCTIONAL_ROLE,
+        f"{names.ZAC_FUNCTIONAL_ROLE}-beheerder",
     ),
     # zaakbrug_admin: Frank!Framework's IbisTester on ZaakBrug's console (oauthRoleMapping).
     client_roles=(
@@ -926,7 +928,8 @@ STEPS: tuple[Step, ...] = (
         context_params=oidc_params("openformulieren"),
     ),
     # Wiring W5: Open Inwoner's portal pages (TA seed-oi-cms-pages.sh).
-    OI_CMS_PAGES,
+    oi_steps.OI_CMS_PAGES,
+    oi_steps.OI_MEDIA_FILE,
     OI_SETTINGS,
     OI_BEGELEIDER,
     # Wiring W4: Open Inwoner shows zaken through an API group (TA seed-oi-bedrading.sh).
@@ -973,3 +976,13 @@ STEPS: tuple[Step, ...] = (
     # KISS's contactmoment kanalen, where the profile allows it (draaiboek KI-032).
     KissKanalen(ADMIN),
 )
+
+
+# The step that stores each credential: a test that reads one without need_bootstrap still gets its verdict.
+def _stored_key(step: Step) -> str:
+    """Return the credential the step stores under its store_key (no Step protocol member), or ""."""
+    found = getattr(step, "store_key", None)
+    return found if isinstance(found, str) else ""
+
+
+SECRET_STEPS = {_stored_key(step): step for step in STEPS if _stored_key(step)}

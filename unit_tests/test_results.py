@@ -8,6 +8,7 @@ from datetime import timedelta
 from datetime import timezone
 from xml.etree import ElementTree as ET  # nosec B405
 
+from podiumd_tests import results
 from podiumd_tests.credentials import Redactor
 from podiumd_tests.results import Counts
 from podiumd_tests.results import Details
@@ -76,6 +77,18 @@ def test_annotated_junit_names_reason_scenario_source_and_fix_in_system_out_and_
     assert 'message="known defect: TICKET-1"' in annotated
     assert 'message="known defect: known defect' not in annotate_junit(annotated)
     assert parse_junit(annotated)[1].xfailed == parse_junit(JUNIT)[1].xfailed
+
+
+def test_executed_junit_holds_only_the_tests_that_ran(tmp_path):
+    junit = tmp_path / "junit.xml"
+    junit.write_text(JUNIT, encoding="utf-8")
+    results.write_viewer_junit(junit)
+    assert "known defect: TICKET-1" in junit.read_text(encoding="utf-8")
+    suite = ET.fromstring((tmp_path / results.EXECUTED_JUNIT).read_text(encoding="utf-8")).find("testsuite")  # noqa: S314
+    assert suite is not None
+    names = [case.get("name") for case in suite.iter("testcase")]
+    assert names == ["test_ok", "test_bad", "test_err", "test_fixed"]
+    assert (suite.get("tests"), suite.get("skipped")) == ("4", "0")
 
 
 def test_known_defects_lists_reports_whose_defect_did_not_show_first():
@@ -186,7 +199,7 @@ def test_runner_details_name_the_agent_and_leave_out_addresses_not_found(monkeyp
     assert azure["name"] == "azure test-agent1"
     assert (azure["local_ip"], azure["public_ip"]) == ("127.0.0.1", "203.0.113.7")
     assert azure["python"].startswith("3.")
-    local = runner_details("https://host.invalid/", {}, lambda: "<html>blocked</html>")
+    local = runner_details("https://host.invalid./", {}, lambda: "<html>blocked</html>")
     assert local["name"] == "local laptop"
     assert "local_ip" not in local
     assert "public_ip" not in local

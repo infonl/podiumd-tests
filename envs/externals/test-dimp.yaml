@@ -11,15 +11,26 @@ kube:
 # Every component's URL comes from the cluster's Ingresses and HTTPRoutes.
 urls: {}
 settings:
+  # Known issues of the environment's own content: its Open Inwoner theme and its forms' objecttypes (user, 2026-12-14).
+  # externalspodiumd-9: its eSuite Services; -10: its sealed OpenBao (user, 2026-12-18).
+  environment_issues: open-inwoner-13, open-formulieren-11, externalspodiumd-9, externalspodiumd-10
   # No mock server on the externals environments for now (user, 2026-12-14); the tests that need it skip.
   mock_server: "false"
+  deployed_build: podiumd/podiumd-deployed-build
 secrets:
   # keycloak-operator's master admin, as on podiumd-infra (checked on test-dimp 2026-10-23).
   keycloak_admin_username:
     k8s_secret: {name: keycloak-podiumd-admin, key: username}
   keycloak_admin_password:
     k8s_secret: {name: keycloak-podiumd-admin, key: password}
+  # Grafana's admin, to read Prometheus and Loki through it.
+  grafana_username:
+    k8s_secret: {name: podiumd-grafana, key: admin-user, namespace: monitoring}
+  grafana_password:
+    k8s_secret: {name: podiumd-grafana, key: admin-password, namespace: monitoring}
   kiss_elastic_password:
     k8s_secret: {name: kiss-es-elastic-user, key: elastic}
   pabc_api_key:
     pod_env: {deployment: pabc, var: API_KEY__0}
+bootstrap:
+  allowed: true

@@ -24,11 +24,14 @@ from typing import Literal
 
 import requests
 
+from podiumd_tests import vpn_routes
 from podiumd_tests.auth.keycloak import TokenError
+from podiumd_tests.bootstrap import record
 from podiumd_tests.bootstrap import runner
 from podiumd_tests.bootstrap.names import ZAC_BASE_ROLES
 from podiumd_tests.bootstrap.steps import ADMIN
 from podiumd_tests.bootstrap.steps import ZAC_ROLE_USERS
+from podiumd_tests.browser import start_problem
 from podiumd_tests.cilium import CILIUM
 from podiumd_tests.cilium import HUBBLE
 from podiumd_tests.cilium import agent_pods
@@ -69,11 +72,15 @@ HTTP_TIMEOUT = (5, 10)  # connect, read
 DOWN_HINT = "environment down or DNS removed? (scheduled shutdown)"
 URL_CHECK = "url "
 LOCK = "lock"
+VPN = "vpn routes"
+IPV6 = "vpn ipv6"
 BOOTSTRAP = "bootstrap"
 # Nearly every test logs in through Keycloak.
 NEEDED_BY_EVERY_RUN = "keycloak"
 SYMBOLS: dict[Status, str] = {"ok": "✔", "warn": "!", "fail": "✘", "skip": "-"}
 BROWSER_INSTALL = (sys.executable, "-m", "playwright", "install", "chromium")
+# Needs root: the system libraries of Chromium.
+BROWSER_LIBRARIES = "playwright install-deps chromium"
 INSTALL_LOCATION = re.compile(r"Install location:\s+(\S+)")
 
 
@@ -122,6 +129,35 @@ def _cluster(env: Environment) -> list[Check]:
     )
     checks.extend(check for namespace in env.namespaces for check in _namespace(env, namespace))
     return checks
+
+
+def vpn_check(env: Environment, environ: dict[str, str] | None = None) -> list[Check]:
+    """Whether the addresses the environment admits only from the VPN go through it; no check where there are none."""
+    inside = vpn_routes.inside_network(environ)
+    if inside:
+        return [Check(VPN, "skip", inside)]
+    hint = f"run `podiumd-tests env routes --env {env.profile.name} | sudo sh`"
+    try:
+        plan = vpn_routes.plan_routes([env.profile], runner=env.kube.runner)
+    except ProcessError as exc:
+        return [Check(VPN, "fail", str(exc), "connect the VPN")]
+    checks = [Check(VPN, "warn", problem) for problem in plan.problems]
+    if plan.missing:
+        detail = f"not through {plan.device}: {', '.join(sorted(set(plan.missing.values())))}"
+        return [*checks, Check(VPN, "fail", detail, hint)]
+    if plan.targets:
+        checks.append(Check(VPN, "ok", f"{len(plan.targets)} address(es) through {plan.device}"))
+    return [*checks, *_ipv6_check(env, environ)]
+
+
+def _ipv6_check(env: Environment, environ: dict[str, str] | None) -> list[Check]:
+    """Switch the run to IPv4 when the admin IP allowlist refuses this machine's IPv6 source."""
+    source = vpn_routes.refused_ipv6_source(env.profile, env.kube.runner)
+    if not source:
+        return []
+    vpn_routes.switch_to_ipv4(environ)
+    detail = f"source {source} is not on the admin IP allowlist: this run uses IPv4"
+    return [Check(IPV6, "warn", detail, "add the VPN's IPv6 network to the allowlist")]
 
 
 def _namespace(env: Environment, namespace: str) -> list[Check]:
@@ -397,6 +433,7 @@ def run_checks(
     checks.append(_kubectl(which))
     if any(check.status == "fail" and check.name == "tool kubectl" for check in checks):
         return [*checks, Check("cluster", "skip", "kubectl missing")]
+    checks += vpn_check(env)
     cluster = _cluster(env)
     checks += cluster
     cluster_ok = all(check.status == "ok" for check in cluster if check.name in {"kube context", "kube API"})
@@ -419,22 +456,34 @@ def run_checks(
 def for_writing_tier(env: Environment, checks: list[Check], steps: Sequence[runner.Step]) -> list[Check]:
     """Return the checks as a run that changes the environment needs them.
 
-    A lock that is not free fails. Check "bootstrap" fails where no step is in place; with some missing it warns:
-    the tests that need them skip.
+    A lock that is not free fails, and so does a browser that does not start: bootstrap's checks and the UI tests
+    need it. Check "bootstrap" fails when a step is missing: the tests that need it fail at setup.
     """
     strict = [
         replace(check, status="fail") if check.name == LOCK and check.status == "warn" else check for check in checks
     ]
+    problem = "" if has_failure(strict) else start_problem(env)
+    if problem:
+        hint = f"install Chromium's system libraries: `{BROWSER_LIBRARIES}`"
+        strict.append(Check("browser start", "fail", problem, hint))
     if has_failure(strict):
         return [*strict, Check(BOOTSTRAP, "skip", "after the failed checks")]
-    actions = {outcome.step: outcome.action for outcome in runner.check(env, steps)}
-    missing = sorted(step for step, action in actions.items() if action == "missing")
+    outcomes = runner.check(env, steps)
+    actions = {outcome.step: outcome.action for outcome in outcomes}
+    missing = sorted(
+        f"{outcome.step} ({outcome.detail})" if outcome.detail else outcome.step
+        for outcome in outcomes
+        if outcome.action == "missing"
+    )
     hint = f"run `podiumd-tests bootstrap --env {env.profile.name}`"
+    if set(actions.values()) <= {"skipped"}:
+        return [*strict, Check(BOOTSTRAP, "skip", outcomes[0].detail if outcomes else "no steps")]
     if "present" not in actions.values():
         return [*strict, Check(BOOTSTRAP, "fail", "no step is in place", hint)]
+    since = record.describe(env.kube)
     if missing:
-        return [*strict, Check(BOOTSTRAP, "warn", f"missing: {', '.join(missing)}", hint)]
-    return [*strict, Check(BOOTSTRAP, "ok", f"{len(actions)} steps checked")]
+        return [*strict, Check(BOOTSTRAP, "fail", f"missing: {', '.join(missing)}; {since}", hint)]
+    return [*strict, Check(BOOTSTRAP, "ok", f"{len(actions)} steps checked; {since}")]
 
 
 def has_failure(checks: list[Check]) -> bool:

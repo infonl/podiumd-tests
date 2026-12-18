@@ -3,15 +3,11 @@
 from __future__ import annotations
 
 from typing import TYPE_CHECKING
-from typing import cast
 
 import pytest
 
 from podiumd_tests.bootstrap.oi_notifications import oi_notifications_missing
 from podiumd_tests.bootstrap.omc import notify_mock_missing
-from podiumd_tests.browser import context_args
-from podiumd_tests.browser import guard_navigation
-from podiumd_tests.browser import launch_args
 from podiumd_tests.mailpit import forget_mails
 from podiumd_tests.mailpit import own_address
 from podiumd_tests.mailpit import quoted
@@ -32,37 +28,18 @@ if TYPE_CHECKING:
 
     import requests
 
-    from playwright.sync_api import Page
-
     from podiumd_tests.clients.api import ApiClient
     from podiumd_tests.environment import Environment
     from podiumd_tests.json_data import JsonObject
     from podiumd_tests.seed.openzaak import ZaaktypeParts
     from podiumd_tests.seed.registry import ResourceRegistry
 
-pytest_plugins = ["podiumd_tests.pytest_plugin", "podiumd_tests.ita", "podiumd_tests.provoked"]
-
-
-# pytest-playwright's own fixtures, extended here: a conftest overrides a plugin's fixture.
-@pytest.fixture(scope="session")
-def browser_type_launch_args(
-    browser_type_launch_args: dict[str, object], podiumd_env: Environment
-) -> dict[str, object]:
-    """Chromium reaches the profile hosts as the HTTP sessions do."""
-    args = [*cast("list[str]", browser_type_launch_args.get("args") or []), *launch_args(podiumd_env)]
-    return {**browser_type_launch_args, "args": args}
-
-
-@pytest.fixture(scope="session")
-def browser_context_args(browser_context_args: dict[str, object], podiumd_env: Environment) -> dict[str, object]:
-    """Every page starts with the profile's TLS settings, in Dutch."""
-    return {**browser_context_args, **context_args(podiumd_env), "locale": "nl-NL"}
-
-
-@pytest.fixture
-def page(page: Page) -> Page:
-    """pytest-playwright's page; a host network change does not abort its goto or reload."""
-    return guard_navigation(page)
+pytest_plugins = [
+    "podiumd_tests.pytest_plugin",
+    "podiumd_tests.browser_fixtures",
+    "podiumd_tests.ita",
+    "podiumd_tests.provoked",
+]
 
 
 @pytest.fixture(name="zac_mail")

@@ -38,6 +38,7 @@ from podiumd_tests.openinwoner import register_anew
 from podiumd_tests.openinwoner import set_account
 from podiumd_tests.openinwoner import sidenav_items
 from podiumd_tests.responses import expect_status
+from podiumd_tests.security import MARKUP
 from podiumd_tests.seed.openklant import digitale_adressen_of
 from podiumd_tests.seed.openklant import partijen_of
 from podiumd_tests.seed.openklant import random_phone_number
@@ -191,21 +192,27 @@ def test_user_menu_and_side_navigation(page: Page, portal: str) -> None:
 )
 @pytest.mark.scenario("""
     Given an inwoner logged in with DigiD
-    When the inwoner saves a malformed e-mail address and phone number in Mijn profiel
-    Then the edit page stays open
+    When the inwoner saves markup, a script and an SQL fragment as e-mail address, and a malformed phone number
+    Then the edit page stays open, and shows the typed address only as text
     And it shows an error for the e-mail address and for the phone number
 """)
 def test_profile_edit_refuses_malformed_contact_details(page: Page, portal: str) -> None:
-    """A malformed e-mail address and phone number are refused with a message each; the page stays the edit form."""
+    """Markup as e-mail address and a malformed phone number are refused with a message each, the markup HTML-encoded."""
+    dialogs: list[str] = []
+    page.on("dialog", lambda dialog: dialogs.append(dialog.message))
     page.goto(f"{portal}/mijn-profiel/edit/")
-    page.locator('input[name="email_addresses-0-value"]').first.fill("geen-e-mailadres")
+    page.locator('input[name="email_addresses-0-value"]').first.fill(MARKUP)
     page.locator('input[name="phone_addresses-0-value"]').first.fill("12ab")
-    page.get_by_role("button", name="Sla wijzigingen op").first.click()
+    with page.expect_response(lambda r: r.request.method == "POST" and "/mijn-profiel/edit/" in r.url) as answer:
+        page.get_by_role("button", name="Sla wijzigingen op").first.click()
+    assert answer.value.status == HTTPStatus.OK, answer.value.status
+    assert "<script>alert(1)</script>" not in answer.value.text()
     expect(page).to_have_url(re.compile(r"/mijn-profiel/edit/"))
     # The field's error notifications; the same texts also sit in hidden templates of the page.
     errors = page.locator(".notifications__errors")
     expect(errors.filter(has_text="Voer een geldig e-mailadres in.")).to_be_visible()
     expect(errors.filter(has_text="Ongeldig Nederlands telefoonnummer")).to_be_visible()
+    assert dialogs == [], dialogs
 
 
 @pytest.mark.tc("OI-046", "OI-048")

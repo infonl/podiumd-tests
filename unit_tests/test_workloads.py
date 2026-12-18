@@ -5,6 +5,8 @@ import gzip
 import json
 import subprocess
 
+from datetime import UTC
+from datetime import datetime
 from types import SimpleNamespace
 
 import pytest
@@ -93,6 +95,12 @@ def test_failed_jobs_counts_only_the_latest_cronjob_run():
         job("other-1", failed=True, cronjob="other"),
     ]
     assert failed_jobs(jobs) == ["other-1", "setup"]
+    # The successful Jobs after other-1 are cleaned up; the CronJob still knows it succeeded since.
+    since = {"metadata": {"name": "other"}, "status": {"lastSuccessfulTime": "2026-10-06T11:00:00Z"}}
+    never = {"metadata": {"name": "cron"}, "status": {}}
+    assert failed_jobs(jobs, cronjobs=[since, never]) == ["setup"]
+    before = {"metadata": {"name": "other"}, "status": {"lastSuccessfulTime": "2026-10-06T09:00:00Z"}}
+    assert failed_jobs(jobs, cronjobs=[before]) == ["other-1", "setup"]
 
 
 def keycloak(name, message):
@@ -259,11 +267,15 @@ def test_operated_down_stops_the_operator_first_and_starts_it_last(env_factory):
 
 
 def test_run_cronjob_deletes_the_job_also_when_it_does_not_complete(fake_runner):
-    fake_runner.answers = {"wait": (1, "timed out"), "logs": (0, "Unauthorized"), "": (0, "")}
+    template = {"metadata": {"namespace": "podiumd"}, "spec": {"jobTemplate": {"spec": {"template": {"spec": {}}}}}}
+    answers = {"get cronjob": (0, json.dumps(template)), "wait": (1, "timed out"), "logs": (0, "Unauthorized")}
+    fake_runner.answers = {**answers, "": (0, "")}
     with pytest.raises(KubeError, match="log of job/ptest-x:\nUnauthorized"):
         run_cronjob(Kube("ctx", "podiumd", fake_runner), "contact-vac-sync", "ptest-x")
-    assert [c[5:8] for c in fake_runner.calls] == [
-        ["create", "job", "ptest-x"],
+    applied = json.loads(fake_runner.stdins[1] or "")
+    assert (applied["metadata"], applied["kind"]) == ({"name": "ptest-x", "namespace": "podiumd"}, "Job")
+    assert [c[5:8] for c in fake_runner.calls[1:]] == [
+        ["apply", "-f", "-"],
         ["wait", "--for=condition=complete", "job/ptest-x"],
         ["logs", "job/ptest-x", "--tail=60"],
         ["delete", "job", "ptest-x"],
@@ -617,3 +629,28 @@ def test_wait_for_workloads_returns_those_still_unready(ready, expected):
     }
     env = SimpleNamespace(workloads=lambda: [zac])
     assert workloads.wait_for_workloads(env, timeout=0) == expected  # pyright: ignore[reportArgumentType]
+
+
+@pytest.mark.parametrize(
+    ("variables", "on"),
+    [
+        ({"OTEL_SDK_DISABLED": {"False"}}, True),
+        ({"OTEL_SDK_DISABLED": {"true"}}, False),
+        ({"OTEL_SDK_DISABLED": {"false", "true"}}, False),
+        ({"_JAVA_OPTIONS": {"-Xlog:gc -Dotel.sdk.disabled=false -Dotel.service.name=zac"}}, True),
+        ({"JAVA_TOOL_OPTIONS": {"-Dotel.sdk.disabled=true"}}, False),
+        ({}, False),
+    ],
+)
+def test_otel_is_on_by_the_variable_or_the_jvm_option(variables, on):
+    assert workloads.is_otel_on(variables) is on
+
+
+def test_deploy_windows_start_at_each_helm_revision_and_are_empty_when_unreadable(env_factory, fake_runner):
+    items = [{"metadata": {"creationTimestamp": "2026-12-14T19:01:35Z"}}, {"metadata": {}}]
+    fake_runner.answers["get secrets"] = (0, json.dumps({"items": items}))
+    env = env_factory()
+    start = datetime(2026, 12, 14, 19, 1, 35, tzinfo=UTC)
+    assert set(workloads.deploy_windows(env)) == {(start, start + workloads.ROLLOUT)}
+    fake_runner.answers["get secrets"] = (1, "forbidden")
+    assert workloads.deploy_windows(env) == []

@@ -108,7 +108,7 @@ def test_component_survives_the_loss_of_a_pod(
     podiumd_env: Environment,
     http: requests.Session,
     component: str,
-    record_property: Callable[[str, object], None],
+    report_property: Callable[[str, object], None],
 ) -> None:
     """Deleting a pod of the main Deployment costs at most its own pod; with 2+ replicas no call fails."""
     deployment = podiumd_env.deployment_for(component)
@@ -116,7 +116,7 @@ def test_component_survives_the_loss_of_a_pod(
     failed, recovered, restarted = _under_load(
         podiumd_env, http, component, lambda: replace_pod(podiumd_env, pod, RECOVERY)
     )
-    record_property("measured", {"recovery_seconds": recovered, "pod": metadata_name(pod)})
+    report_property("measured", {"recovery_seconds": recovered, "pod": metadata_name(pod)})
     assert restarted == []
     if _replicas(podiumd_env, deployment) >= 2:  # two replicas keep a component up
         with symptom():
@@ -138,7 +138,7 @@ def test_rolling_restart_has_no_downtime(
     podiumd_env: Environment,
     http: requests.Session,
     component: str,
-    record_property: Callable[[str, object], None],
+    report_property: Callable[[str, object], None],
 ) -> None:
     """A rolling restart of a Deployment with 2+ replicas loses no call of the load."""
     deployment = podiumd_env.deployment_for(component)
@@ -148,6 +148,6 @@ def test_rolling_restart_has_no_downtime(
     failed, recovered, _ = _under_load(
         podiumd_env, http, component, lambda: podiumd_env.kube.roll_out(deployment, RECOVERY, restart=True)
     )
-    record_property("measured", {"recovery_seconds": recovered, "replicas": replicas})
+    report_property("measured", {"recovery_seconds": recovered, "replicas": replicas})
     with symptom():
         assert failed == []

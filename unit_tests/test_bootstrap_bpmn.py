@@ -24,6 +24,7 @@ from podiumd_tests.bootstrap.steps import ADMIN
 from podiumd_tests.bootstrap.steps import STEPS
 from podiumd_tests.bootstrap.zac import ZacCatalogusStep
 from podiumd_tests.credential_store import CredentialStore
+from podiumd_tests.credentials import SecretError
 from podiumd_tests.credentials import env_var_name
 from podiumd_tests.responses import UnexpectedStatusError
 from podiumd_tests.seed.openzaak import published_zaaktype
@@ -149,8 +150,14 @@ def test_present_needs_the_process_a_link_and_the_pabc_roles(
     assert step.is_present(None) is (present and as_deployed)  # pyright: ignore[reportArgumentType]
 
 
-def test_present_is_false_without_the_zaaktype(monkeypatch):
-    monkeypatch.setattr(bpmn, "_openzaak", lambda _ctx: FakeOpenZaak([]))
+def _no_client(_ctx):
+    msg = "secret 'ptest_bootstrap_zgw_secret': not in profile"
+    raise SecretError(msg)
+
+
+@pytest.mark.parametrize("openzaak", [lambda _ctx: FakeOpenZaak([]), _no_client])
+def test_present_is_false_without_the_zaaktype_or_its_client(monkeypatch, openzaak):
+    monkeypatch.setattr(bpmn, "_openzaak", openzaak)
     assert ZacBpmnProcess(ADMIN).is_present(None) is False  # pyright: ignore[reportArgumentType]
 
 

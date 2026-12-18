@@ -14,6 +14,8 @@ import pytest
 from podiumd_tests.crds import Marker
 from podiumd_tests.crds import is_established
 from podiumd_tests.crds import wrong_markers
+from podiumd_tests.defects import expect_environment_issue
+from podiumd_tests.defects import symptom
 from podiumd_tests.json_data import section
 from podiumd_tests.kube import KubeError
 from podiumd_tests.kube import metadata_name
@@ -105,7 +107,9 @@ def test_operator_crds_are_established(podiumd_env: Environment, operator: str) 
     Then they have the fields that operator version introduced
     And none of the fields it dropped
 """)
-def test_operator_crd_schemas_match_the_operator_version(podiumd_env: Environment, operator: str) -> None:
+def test_operator_crd_schemas_match_the_operator_version(
+    request: pytest.FixtureRequest, podiumd_env: Environment, operator: str
+) -> None:
     """The CRDs' storage schemas have the fields of the running operator's image version."""
     owned = _owned_crds(podiumd_env, operator)
     version = image_version(podiumd_env.kube.get_json("deployment", operator))
@@ -114,4 +118,7 @@ def test_operator_crd_schemas_match_the_operator_version(podiumd_env: Environmen
     wrong = wrong_markers(owned, MARKERS[operator], version)
     running = ".".join(map(str, version))
     script = INSTALL_SCRIPTS[operator].format(running)
-    assert not wrong, f"{operator} {running} CRDs are older: {'; '.join(wrong)}; run {script}"
+    if wrong:
+        expect_environment_issue(request, podiumd_env, "externalspodiumd-7", "CRDs older than the operator")
+    with symptom():
+        assert not wrong, f"{operator} {running} CRDs are older: {'; '.join(wrong)}; run {script}"

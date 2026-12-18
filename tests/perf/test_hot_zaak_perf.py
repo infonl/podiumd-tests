@@ -127,12 +127,12 @@ def test_hot_zaak_links_succeed(
     request: pytest.FixtureRequest,
     podiumd_env: Environment,
     hot_zaak: HotZaak,
-    record_property: Callable[[str, object], None],
+    report_property: Callable[[str, object], None],
 ) -> None:
     """The links' failure ratio and p95 stay within perf.yaml, without a 500; the failures by error go to the report."""
     _expect_slow_links(request, podiumd_env)
     buckets, failures, _watch = hot_zaak
-    record_property("report", _failures(failures) or "No failed links.")
+    report_property("report", _failures(failures) or "No failed links.")
     total = summed(buckets.values())
     # Locust's stop drops the links still in progress.
     reached = max(buckets, default=0) + HOT_ZAAK_BUCKET
@@ -154,7 +154,7 @@ def test_hot_zaak_links_do_not_slow_down(
     request: pytest.FixtureRequest,
     podiumd_env: Environment,
     hot_zaak: HotZaak,
-    record_property: Callable[[str, object], None],
+    report_property: Callable[[str, object], None],
 ) -> None:
     """The p95 of the last bucket of links is no slowdown (stats.slowdown_limit) against the first bucket's."""
     _expect_slow_links(request, podiumd_env)
@@ -162,7 +162,7 @@ def test_hot_zaak_links_do_not_slow_down(
     rows = [
         f"| {n + 1}-{n + HOT_ZAAK_BUCKET} | {s.requests} | {s.failures} | {s.p95_ms:.0f} |" for n, s in buckets.items()
     ]
-    record_property("report", "\n".join(["| Links | Requests | Failed | p95 ms |", "|---|---|---|---|", *rows]))
+    report_property("report", "\n".join(["| Links | Requests | Failed | p95 ms |", "|---|---|---|---|", *rows]))
     assert len(buckets) > 1, f"links in {len(buckets)} bucket: too few to compare"
     first, last = buckets[min(buckets)], buckets[max(buckets)]
     limit = slowdown_limit(thresholds(REPO_ROOT / "perf.yaml", HOT_ZAAK), first.p95_ms)
@@ -180,9 +180,9 @@ def test_hot_zaak_links_do_not_slow_down(
 def test_hot_zaak_keeps_open_zaak_available(
     hot_zaak: tuple[dict[int, EndpointStats], str, Watch],
     perf_dir: Path,
-    record_property: Callable[[str, object], None],
+    report_property: Callable[[str, object], None],
 ) -> None:
     """Open Zaak stays within perf.yaml's availability limits; the timeline goes to summary.md."""
     watch = hot_zaak[2]
-    record_property("report", report(watch, locust_csv(perf_dir / PREFIX, HISTORY).read_text(encoding="utf-8")))
+    report_property("report", report(watch, locust_csv(perf_dir / PREFIX, HISTORY).read_text(encoding="utf-8")))
     assert problems(watch) == []

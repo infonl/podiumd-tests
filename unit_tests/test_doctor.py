@@ -9,12 +9,15 @@ import pytest
 import requests
 
 from podiumd_tests import doctor
+from podiumd_tests import vpn_routes
 from podiumd_tests.auth.keycloak import TokenError
+from podiumd_tests.bootstrap import record
 from podiumd_tests.bootstrap import runner
 from podiumd_tests.bootstrap.runner import Outcome
 from podiumd_tests.bootstrap.steps import ADMIN
 from podiumd_tests.credentials import env_var_name
 from podiumd_tests.kube import KubeError
+from podiumd_tests.process import ProcessError
 from podiumd_tests.zac import NO_ROLE
 
 
@@ -436,22 +439,79 @@ def test_a_run_goes_on_past_failed_url_checks_of_components_other_than_keycloak(
 FREE = doctor.Check("lock", "ok", "free")
 
 
+def test_a_writing_tier_fails_on_a_browser_that_does_not_start(monkeypatch, env_factory):
+    monkeypatch.setattr(doctor, "start_problem", lambda _env: "libatk-1.0.so.0: cannot open shared object file")
+    found = doctor.for_writing_tier(env_factory(), [doctor.Check("lock", "ok", "free")], ())
+    assert statuses(found) == {"lock": "ok", "browser start": "fail", "bootstrap": "skip"}
+    assert "playwright install-deps chromium" in found[1].hint
+
+
 @pytest.mark.parametrize(
     ("checks", "actions", "expected"),
     [
         ([doctor.Check("lock", "warn", "held by kees")], [], {"lock": "fail", "bootstrap": "skip"}),
         ([FREE], ["missing", "skipped"], {"lock": "ok", "bootstrap": "fail"}),
-        ([FREE], ["present", "missing"], {"lock": "ok", "bootstrap": "warn"}),
+        ([FREE], ["present", "missing"], {"lock": "ok", "bootstrap": "fail"}),
         ([FREE], ["present", "skipped"], {"lock": "ok", "bootstrap": "ok"}),
+        ([FREE], ["skipped", "skipped"], {"lock": "ok", "bootstrap": "skip"}),
     ],
-    ids=["lock held", "never bootstrapped", "steps missing", "in place"],
+    ids=["lock held", "never bootstrapped", "steps missing", "in place", "not allowed"],
 )
 def test_a_writing_tier_needs_a_free_lock_and_a_bootstrapped_environment(
     monkeypatch, env_factory, checks, actions, expected
 ):
     outcomes = [Outcome(f"step-{number}", action) for number, action in enumerate(actions)]
     monkeypatch.setattr(runner, "check", lambda _env, _steps: outcomes)
+    monkeypatch.setattr(record, "describe", lambda _kube: "RECORD")
     found = doctor.for_writing_tier(env_factory(), checks, ())
+    assert found[-1].detail.endswith("; RECORD") == ("present" in actions)
     assert statuses(found) == expected
     bootstrap = found[-1]
-    assert (bootstrap.status in {"fail", "warn"}) == (bootstrap.hint == "run `podiumd-tests bootstrap --env test-env`")
+    assert (bootstrap.status == "fail") == (bootstrap.hint == "run `podiumd-tests bootstrap --env test-env`")
+
+
+def _vpn_plan(monkeypatch, plan):
+    monkeypatch.setattr(vpn_routes, "plan_routes", lambda *_args, **_kwargs: plan)
+
+
+def test_vpn_routes_fail_when_an_address_bypasses_the_vpn(monkeypatch, env_factory):
+    targets = {"10.0.0.9": "kees00 zac.kees.test"}
+    _vpn_plan(monkeypatch, vpn_routes.RoutePlan("tun0", targets, targets, []))
+    check = doctor.vpn_check(env_factory())[0]
+    assert (check.status, check.detail) == ("fail", "not through tun0: kees00 zac.kees.test")
+    assert "env routes --env test-env | sudo sh" in check.hint
+
+
+def test_vpn_routes_pass_or_stay_silent(monkeypatch, env_factory):
+    targets = {"10.0.0.9": "kees00 zac.kees.test"}
+    _vpn_plan(monkeypatch, vpn_routes.RoutePlan("tun0", targets, {}, ["kees00: x.test does not resolve"]))
+    assert [check.status for check in doctor.vpn_check(env_factory())] == ["warn", "ok"]
+    _vpn_plan(monkeypatch, vpn_routes.RoutePlan("", {}, {}, []))
+    assert doctor.vpn_check(env_factory()) == []
+
+
+def test_a_refused_ipv6_source_switches_the_run_to_ipv4(monkeypatch, env_factory):
+    targets = {"10.0.0.9": "ontw-x zac.x.test"}
+    _vpn_plan(monkeypatch, vpn_routes.RoutePlan("tun0", targets, {}, []))
+    monkeypatch.setattr(vpn_routes, "refused_ipv6_source", lambda *_: "2a02:1d8:0:103a::1000")
+    monkeypatch.setattr(socket, "getaddrinfo", socket.getaddrinfo)
+    environ = {}
+    check = doctor.vpn_check(env_factory(), environ)[-1]
+    assert (check.name, check.status) == ("vpn ipv6", "warn")
+    assert check.detail == "source 2a02:1d8:0:103a::1000 is not on the admin IP allowlist: this run uses IPv4"
+    assert environ == {vpn_routes.IPV4_ONLY: "1"}
+    assert socket.getaddrinfo is vpn_routes.ipv4_getaddrinfo
+
+
+def test_vpn_routes_skip_on_an_azure_devops_agent(monkeypatch, env_factory):
+    _vpn_plan(monkeypatch, None)
+    check = doctor.vpn_check(env_factory(), {"TF_BUILD": "True"})[0]
+    assert (check.status, check.detail) == ("skip", "the Azure DevOps agent runs inside the network: no VPN")
+
+
+def test_vpn_routes_fail_without_a_vpn(monkeypatch, env_factory):
+    def no_tun(*_args, **_kwargs):
+        raise ProcessError(["ip"], "found none: is the VPN up?")
+
+    monkeypatch.setattr(vpn_routes, "plan_routes", no_tun)
+    assert doctor.vpn_check(env_factory())[0].hint == "connect the VPN"

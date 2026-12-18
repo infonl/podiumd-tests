@@ -17,6 +17,7 @@ settings:
   mock_server: "false"
   # Open Archiefbeheer's WAITING_PERIOD is 0 here, on the requester's wish (ExternalsPodiumD values 2a61a3d).
   oab_waiting_period_days: "0"
+  deployed_build: podiumd/podiumd-deployed-build
 secrets:
   # keycloak-operator's master admin, as on ontw-dim1 (checked on ontw-mayk 2026-11-18).
   keycloak_admin_username:
@@ -26,5 +27,6 @@ secrets:
   pabc_api_key:
     pod_env: {deployment: pabc, var: API_KEY__0}
 bootstrap:
+  allowed: true
   # The environment owner agreed to test wiring here (2026-11-18); unbootstrap restores the old configuration.
   wiring: true

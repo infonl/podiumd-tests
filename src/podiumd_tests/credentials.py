@@ -35,6 +35,9 @@ AZ_TIMEOUT = 60
 class SecretError(Exception):
     """A secret could not be resolved."""
 
+    # The secret no source holds; "" when a source failed.
+    missing: str = ""
+
 
 class Redactor:
     """Collects secret values and masks them in any text."""
@@ -135,7 +138,9 @@ class SecretResolver:
                 f"secret {name!r}: not in profile {self._profile.name}, {env_var_name(name)} not set,"
                 f" and not in {STORE_NAME}: run `podiumd-tests bootstrap --env {self._profile.name}`"
             )
-            raise SecretError(msg)
+            error = SecretError(msg)
+            error.missing = name
+            raise error
         try:
             return self._from_source(spec).strip()
         except (ProcessError, ValueError) as exc:

@@ -72,18 +72,18 @@ def test_large_list_is_destroyed_without_disruption(  # fixtures
     parts: ZaaktypeParts,
     registry: ResourceRegistry,
     oab_config: Callable[..., None],
-    record_property: Callable[[str, object], None],
+    report_property: Callable[[str, object], None],
 ) -> None:
     """OAB destroys a large list completely while its worker and Open Zaak stay within perf.yaml's availability."""
     count = int(str(request.config.getoption("--oab-destruction-zaken")))
     oab_config("ArchiveConfig", **report_config(parts))
     zaken = due_zaken(podiumd_env, openzaak, parts, registry, count)
-    lijst = ready_to_delete(oab, api, zaken, registry)
+    lijst = ready_to_delete(podiumd_env, oab, api, zaken, registry)
     timeout = DESTRUCTION_BASE + DESTRUCTION_PER_ZAAK * count
     with watched(podiumd_env, urls, ["openarchiefbeheer", "openzaak"]) as watch, symptom():
         text = destroy(podiumd_env, oab, api, lijst, openzaak=openzaak, parts=parts, registry=registry, timeout=timeout)
-    record_property("destruction_seconds", round(watch.ended - watch.started))
-    record_property("report", report(watch, ""))
+    report_property("destruction_seconds", round(watch.ended - watch.started))
+    report_property("report", report(watch, ""))
     assert [str(zaak["identificatie"]) for zaak in zaken if str(zaak["identificatie"]) not in text] == []
     assert problems(watch) == []
 
@@ -112,7 +112,7 @@ def test_destruction_interrupted_by_open_zaak_completes_on_retry(  # fixtures
     """A destruction that failed because Open Zaak stopped deletes every zaak and reports it when retried."""
     oab_config("ArchiveConfig", **report_config(parts))
     zaken = due_zaken(podiumd_env, openzaak, parts, registry, INTERRUPTED_ZAKEN)
-    lijst = ready_to_delete(oab, api, zaken, registry)
+    lijst = ready_to_delete(podiumd_env, oab, api, zaken, registry)
     timeout = DESTRUCTION_BASE + DESTRUCTION_PER_ZAAK * INTERRUPTED_ZAKEN
     queue(oab, api, lijst)
     destroy_now(podiumd_env, lijst)

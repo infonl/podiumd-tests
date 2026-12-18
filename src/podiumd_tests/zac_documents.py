@@ -226,9 +226,13 @@ def _file_part(name: str, formaat: str, content: bytes) -> tuple[str, bytes, str
     return name, content, "application/octet-stream" if name.endswith(".eml") else formaat
 
 
+# ZAC's documenttypen for a document of a zaak; its Document toevoegen screen loads them too.
+DOCUMENTTYPEN = "/rest/informatieobjecten/informatieobjecttypes/zaak/"
+
+
 def documenttypen(zac: requests.Session, zac_url: str, zaak: JsonObject) -> list[JsonObject]:
     """Return the documenttypen ZAC offers for a document of the zaak."""
-    return get_entries(zac, f"{zac_url}/rest/informatieobjecten/informatieobjecttypes/zaak/{zaak['uuid']}")
+    return get_entries(zac, f"{zac_url}{DOCUMENTTYPEN}{zaak['uuid']}")
 
 
 def _upload_form(  # noqa: PLR0913, PLR0917  # the zaak, the cleanup, the file and the taak

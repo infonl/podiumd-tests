@@ -29,6 +29,7 @@ from podiumd_tests.clients.platform import opennotificaties_client
 from podiumd_tests.clients.platform import openzaak_client
 from podiumd_tests.json_data import entries
 from podiumd_tests.mailpit import delete_message
+from podiumd_tests.oab import DESTRUCTION_LISTS
 from podiumd_tests.openformulieren import remove_form
 from podiumd_tests.openformulieren import tagged_forms
 from podiumd_tests.process import ProcessError
@@ -296,7 +297,7 @@ def _skip_reason(env: Environment, finder: Finder, present: set[str]) -> str | N
     return reason
 
 
-TAGGED_TYPES = {types.kind: types for types in (CATALOGUS_TYPES, OBJECTTYPES)}
+TAGGED_TYPES = {types.kind: types for types in (DESTRUCTION_LISTS, CATALOGUS_TYPES, OBJECTTYPES)}
 # Kinds the APIs cannot list or delete, with their component: listed and deleted with a Django snippet.
 SNIPPET_KINDS = (("form", "openformulieren"), *((types.kind, types.component) for types in TAGGED_TYPES.values()))
 

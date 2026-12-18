@@ -88,6 +88,11 @@ def test_wiring_defaults_per_estate(profile_factory, estate, override, expected)
     assert profile_factory(estate=estate, bootstrap=bootstrap).wiring is expected
 
 
+@pytest.mark.parametrize(("bootstrap", "expected"), [({}, False), ({"allowed": True}, True)])
+def test_bootstrap_is_not_allowed_by_default(profile_factory, bootstrap, expected):
+    assert profile_factory(bootstrap=bootstrap).bootstrap_allowed is expected
+
+
 def test_access_reads_the_ca_bundle(profile_factory):
     profile = profile_factory(access={"ca_bundle": {"configmap": "podiumd-ca", "key": "ca-bundle.pem"}})
     assert profile.access.ca_bundle == ConfigMapKey("podiumd-ca", "ca-bundle.pem")

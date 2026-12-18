@@ -11,7 +11,7 @@ Scenarios: test functions; Tests: the runs pytest collects.
 | --- | --- | --- | --- |
 | Inwoner or company logs in with DigiD or eHerkenning | `inwoner-login` | 9 | 15 |
 | Medewerker single sign-on through Keycloak | `medewerker-sso` | 3 | 19 |
-| A form submission becomes a zaak in Open Zaak | `formulier-zaak` | 8 | 10 |
+| A form submission becomes a zaak in Open Zaak | `formulier-zaak` | 9 | 11 |
 | A form with a payment | `formulier-betaling` | 7 | 22 |
 | Open Formulieren mails a submission and asks a co-signer | `formulier-mail` | 3 | 4 |
 | Open Formulieren prefills a form from the BRP, KvK or Objecten | `formulier-prefill` | 3 | 6 |
@@ -61,7 +61,7 @@ Steps, the scenario of `tests/integration/test_formulier_login.py::test_digid_su
 | [test_portaal_login.py::test_login_through_the_keycloak_mock_starts_a_session](../tests/component/openinwoner/test_portaal_login.py) | The test identity logs in and lands on the portal's homepage, logged in, not on a login or failure page. | core |  |
 | [test_portaal_login.py::test_login_without_bsn_or_kvk_gets_no_mijn_zaken](../tests/component/openinwoner/test_portaal_login.py) | A Keycloak admin login, without BSN or KvK number, gets Open Inwoner's 403 message in Mijn zaken. | core |  |
 | [test_portaal_login.py::test_logout_ends_the_session](../tests/component/openinwoner/test_portaal_login.py) | Logged in, Mijn zaken opens; after Uitloggen in the user menu it asks for a login again (TA reg-84). | core |  |
-| [test_portaal_login.py::test_new_inwoner_verifies_email_and_chooses_notifications](../tests/component/openinwoner/test_portaal_login.py) | A new account chooses its notification channel at registration and verifies its e-mail address by mail. | chaos |  |
+| [test_portaal_login.py::test_new_inwoner_verifies_email_and_chooses_notifications](../tests/component/openinwoner/test_portaal_login.py) | A new account chooses its notification channel and verifies its e-mail address by mail, also once changed. | chaos |  |
 | [test_portaal_login.py::test_second_login_reuses_the_account](../tests/component/openinwoner/test_portaal_login.py) | A first login makes the account, known as one partij in Open Klant; a second login reuses the account. | core |  |
 | [test_formulier_login.py::test_cancelled_login_returns_to_the_form_with_a_message](../tests/integration/test_formulier_login.py) | A cancel at the identity provider ends on the form's start page with its 'geannuleerd' message. | core |  |
 | [test_formulier_login.py::test_digid_submission_has_the_inwoner_as_initiator](../tests/integration/test_formulier_login.py) | The zaak of a DigiD submission has a natuurlijk-persoon initiator with the inwoner's BSN (TA reg-183). | core |  |
@@ -127,6 +127,7 @@ Steps, the scenario of `tests/integration/test_formulier_zaak.py::test_submissio
 | [test_formulier_referentielijsten.py::test_select_options_come_from_referentielijsten](../tests/integration/test_formulier_referentielijsten.py) | The keuzelijst offers the tabel's valid items, refuses another value and registers the chosen item's code. | full |  |
 | [test_formulier_wijzigen.py::test_changed_form_registers_the_new_field](../tests/integration/test_formulier_wijzigen.py) | After the editor adds a field mapped to a zaak eigenschap, a new submission's zaak has that value. | full |  |
 | [test_formulier_zaak.py::test_file_field_takes_files_up_to_its_maximum](../tests/integration/test_formulier_zaak.py) | A file within fileMaxSize becomes a document of the zaak; above it Open Formulieren answers 413. | full |  |
+| [test_formulier_zaak.py::test_markup_stays_text_on_the_confirmation_page_and_in_the_pdf](../tests/integration/test_formulier_zaak.py) | The confirmation page HTML-encodes the omschrijving; the PDF report's text holds it with its tags. | full |  |
 | [test_formulier_zaak.py::test_repeating_group_rows_are_added_edited_and_submitted](../tests/integration/test_formulier_zaak.py) | Open Formulieren saves, changes and checks the rows of a repeating group, and registers the submission. | full |  |
 | [test_formulier_zaak.py::test_submission_creates_a_zaak_with_the_form_pdf](../tests/integration/test_formulier_zaak.py) | An anonymous submission gives a zaak of the test zaaktype with the PDF and the filled-in name as initiator. | core |  |
 | [test_formulier_zaak.py::test_submission_report_passes_verapdf](../tests/integration/test_formulier_zaak.py) | veraPDF finds the submission's PDF report compliant with the PDF/UA-1 it claims. | full |  |

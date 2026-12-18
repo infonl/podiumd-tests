@@ -29,7 +29,9 @@ from typing import runtime_checkable
 
 import requests
 
+from podiumd_tests import lock
 from podiumd_tests.auth.keycloak import TokenError
+from podiumd_tests.bootstrap import record
 from podiumd_tests.capabilities import CLUSTER
 from podiumd_tests.credential_store import CredentialStore
 from podiumd_tests.credentials import SecretError
@@ -44,6 +46,7 @@ if TYPE_CHECKING:
     from podiumd_tests.django_snippets import SnippetCall
     from podiumd_tests.environment import Environment
 
+# Detail of a check outcome "missing" for a step whose definition changed after its bootstrap.
 Action = Literal["created", "present", "removed", "absent", "skipped", "missing", "failed"]
 _STEP_ERRORS = (
     ProcessError,
@@ -68,6 +71,11 @@ class Context:
     def record(self, key: str) -> dict[str, object]:
         """Return the JSON object a step stored under key; empty when none."""
         return cast("dict[str, object]", json.loads(self.store.read().get(key, "{}")))
+
+
+def store_entry(key: str, kept: object) -> dict[str, str]:
+    """Return the store entry that keeps kept under key, as Context.record reads it."""
+    return {key: json.dumps(kept, sort_keys=True)}
 
 
 class Step(Protocol):
@@ -131,10 +139,17 @@ class Outcome:
     seconds: float = 0
 
 
-def refusal(profile: Profile) -> str | None:
-    """Why bootstrap may not run on this environment, or None: smoke-only environments stay untouched."""
+def refusal(profile: Profile, *, bootstrapping: bool = False) -> str | None:
+    """Why bootstrap (bootstrapping), sweep or estate settings may not change this environment, or None."""
     if profile.is_smoke_only:
         return f"{profile.name} is smoke-only (allowed_tiers: {', '.join(profile.allowed_tiers)}); bootstrap changes it"
+    return not_here(profile) if bootstrapping else None
+
+
+def not_here(profile: Profile) -> str | None:
+    """Why bootstrap does not apply to this environment (bootstrap.allowed false), or None."""
+    if not profile.bootstrap_allowed:
+        return f"{profile.name} has bootstrap.allowed false"
     return None
 
 
@@ -305,7 +320,13 @@ def bootstrap(env: Environment, steps: Sequence[Step], *, rotate: bool = False) 
         stored = ", ".join(sorted(values))
         return Outcome(step.name, "created", "; ".join([stored, *ctx.notes]))
 
-    return _each(env, steps, apply)
+    return _recorded(env, "bootstrap", _each(env, steps, apply))
+
+
+def _recorded(env: Environment, verb: str, outcomes: list[Outcome]) -> list[Outcome]:
+    """Write the outcomes to the environment's bootstrap record and return them."""
+    record.update(env.kube, outcomes, lock.holder(f"{verb} {env.profile.name}"))
+    return outcomes
 
 
 def _apply_missing(ctx: Context, step: Step, statuses: _Statuses, *, rotate: bool) -> dict[str, str] | None:
@@ -321,18 +342,28 @@ def _apply_missing(ctx: Context, step: Step, statuses: _Statuses, *, rotate: boo
     return step.apply(ctx)
 
 
+def _login_gone(step: Step, error: SecretError, *, present: bool) -> Outcome:
+    """Absent for an absent step whose login an earlier unbootstrap removed: nothing is left to remove."""
+    if present:
+        raise error
+    return Outcome(step.name, "absent", f"not removable: {error.missing or error}")
+
+
 def unbootstrap(env: Environment, steps: Sequence[Step]) -> list[Outcome]:
     """Remove every applicable step, in reverse order."""
 
     def remove(ctx: Context, step: Step) -> Outcome:
         present = step.is_present(ctx)
-        keys = step.remove(ctx)
+        try:
+            keys = step.remove(ctx)
+        except SecretError as exc:
+            return _login_gone(step, exc, present=present)
         if keys:
             ctx.store.remove(*keys)
             ctx.env.credentials.forget(*keys)
         return Outcome(step.name, "removed" if present else "absent")
 
-    return _each(env, list(reversed(steps)), remove)
+    return _recorded(env, "unbootstrap", _each(env, list(reversed(steps)), remove))
 
 
 def check(env: Environment, steps: Sequence[Step]) -> list[Outcome]:
@@ -340,7 +371,7 @@ def check(env: Environment, steps: Sequence[Step]) -> list[Outcome]:
     statuses = _Statuses(steps)
 
     def present(ctx: Context, step: Step) -> Outcome:
-        reason = not_allowed(ctx, step)
+        reason = not_here(env.profile) or not_allowed(ctx, step)
         if reason:
             return Outcome(step.name, "skipped", reason)
         found = statuses.is_present(ctx, step)

@@ -74,6 +74,12 @@ def run_snippet(kube: Kube, deployment: str, name: str, params: dict[str, object
     return run_snippets(kube, deployment, [(name, params)], timeout)[0]
 
 
+def read_solo_fields(kube: Kube, deployment: str, model: str, *fields: str) -> dict[str, object]:
+    """Return fields of a django-solo model (snippet solo_config)."""
+    params: dict[str, object] = {"action": "read", "configs": {model: dict.fromkeys(fields)}}
+    return cast("dict[str, object]", run_snippet(kube, deployment, "solo_config", params))
+
+
 def set_solo_fields(kube: Kube, deployment: str, model: str, fields: dict[str, object]) -> dict[str, object]:
     """Set fields of a django-solo model (snippet solo_config); the old values of those it changed, to set back."""
     params: dict[str, object] = {"action": "apply", "configs": {model: fields}}

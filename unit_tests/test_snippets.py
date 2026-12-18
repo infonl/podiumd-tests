@@ -1,6 +1,7 @@
 """Unit tests for the Django snippets and how they are run."""
 
 import ast
+import datetime as dt
 import json
 import sys
 import types
@@ -80,9 +81,11 @@ class _Config:
     def __init__(self, **fields: object) -> None:
         self.__dict__.update(fields)
         self.saved = 0
+        self.saved_fields: list[list[str] | None] = []
 
-    def save(self) -> None:
+    def save(self, update_fields: list[str] | None = None) -> None:
         self.saved += 1
+        self.saved_fields.append(update_fields)
 
 
 def _services(**pks: int) -> types.SimpleNamespace:
@@ -153,6 +156,16 @@ def test_solo_config_restores_a_record_without_applied_values_unconditionally(so
     assert config.level == "openbaar"
 
 
+def test_solo_config_writes_only_the_fields_it_changes(solo_config):
+    run, config = solo_config
+    only_flag = {"fake.models.Config": {"flag": True}}
+    record = run({"action": "apply", "configs": only_flag})["record"]
+    run({"action": "apply", "configs": only_flag, "record": record})  # nothing left to change: no save
+    run({"action": "remove", "configs": only_flag, "record": record})
+    assert config.saved_fields == [["flag"], ["flag"]]
+    assert config.flag is False
+
+
 def test_solo_config_reads_fields_and_notes_a_missing_service(solo_config):
     run, config = solo_config
     assert run({"action": "read", "configs": {"fake.models.Config": {"level": None}}}) == {"level": "openbaar"}
@@ -164,15 +177,27 @@ def test_solo_config_reads_fields_and_notes_a_missing_service(solo_config):
     assert config.service_id is None
 
 
+CMS_AUTHOR = "ptest-bootstrap-cms@example.invalid"
+
+
 @final
 class _Page:
-    """A CMS page: its tree position and whether its contents are in the navigation."""
+    """A CMS page: its tree position, whether its contents are in the navigation, and their author."""
 
-    def __init__(self, pk: int, parent_id: int | None, *, is_home: bool = False, in_navigation: bool = True) -> None:
+    def __init__(
+        self,
+        pk: int,
+        parent_id: int | None,
+        *,
+        is_home: bool = False,
+        in_navigation: bool = True,
+        created_by: str = CMS_AUTHOR,
+    ) -> None:
         self.pk = pk
         self.parent_id = parent_id
         self.is_home = is_home
         self.in_navigation = in_navigation
+        self.created_by = created_by
 
     def move_page(self, target: "_Page", position: str) -> None:
         assert position == "last-child"
@@ -186,15 +211,15 @@ class _Page:
 class _Contents:
     """PageContent.admin_manager.filter(page=...): the page's contents, all in or all out of the navigation."""
 
-    def __init__(self, page: _Page, **lookups: bool) -> None:
+    def __init__(self, page: _Page, **lookups: object) -> None:
         self._page = page
         self._lookups = lookups
 
-    def filter(self, **lookups: bool) -> "_Contents":
-        return _Contents(self._page, **lookups)
+    def filter(self, **lookups: object) -> "_Contents":
+        return _Contents(self._page, **{**self._lookups, **lookups})
 
     def exists(self) -> bool:  # noqa: FNE005  # Django QuerySet method
-        return self._lookups.get("in_navigation", self._page.in_navigation) == self._page.in_navigation
+        return all(getattr(self._page, field) == value for field, value in self._lookups.items() if field != "page")
 
     def update(self, **fields: bool) -> None:
         self._page.in_navigation = fields["in_navigation"]
@@ -220,13 +245,23 @@ def test_cms_pages_at_the_root_or_out_of_the_navigation_are_not_in_place_and_app
     zaken = _Page(2, None)
     existing = {"home": home, "zaken": zaken}
     in_place = cms_pages["_in_place"]
-    assert not in_place(HOME_PAGE, home, home)
-    assert not in_place(ZAKEN_PAGE, zaken, home)
+    assert not in_place(HOME_PAGE, home, home, CMS_AUTHOR)
+    assert not in_place(ZAKEN_PAGE, zaken, home, CMS_AUTHOR)
     config = types.SimpleNamespace(register_contact_email="kcc@example.invalid")
-    cms_pages["_apply"]({"pages": [HOME_PAGE, ZAKEN_PAGE]}, existing, [], config, {})
+    cms_pages["_apply"]({"pages": [HOME_PAGE, ZAKEN_PAGE], "author": CMS_AUTHOR}, existing, [], config, {})
     assert (home.in_navigation, zaken.parent_id, zaken.in_navigation) == (True, 1, True)
-    assert in_place(HOME_PAGE, home, home)
-    assert in_place(ZAKEN_PAGE, zaken, home)
+    assert in_place(HOME_PAGE, home, home, CMS_AUTHOR)
+    assert in_place(ZAKEN_PAGE, zaken, home, CMS_AUTHOR)
+
+
+def test_cms_pages_of_the_environment_are_in_place_and_apply_leaves_them_as_they_are(cms_pages):
+    home = _Page(1, None, is_home=True, created_by="owner")
+    zaken = _Page(2, None, in_navigation=False, created_by="owner")
+    assert cms_pages["_in_place"](ZAKEN_PAGE, zaken, home, CMS_AUTHOR)
+    config = types.SimpleNamespace(register_contact_email="kcc@example.invalid")
+    params = {"pages": [HOME_PAGE, ZAKEN_PAGE], "author": CMS_AUTHOR}
+    cms_pages["_apply"](params, {"home": home, "zaken": zaken}, [], config, {})
+    assert (zaken.parent_id, zaken.in_navigation) == (None, False)
 
 
 @pytest.fixture(name="oidc_mock")
@@ -285,3 +320,28 @@ def test_oidc_mock_client_is_present_only_with_the_wanted_provider_scopes_and_op
     params = {"endpoint": OIDC_ENDPOINT, "client_id": "openinwoner"}
     wanted = changes.pop("wanted", OIDC_WANTED)
     assert oidc_mock["_client_present"](params, _oidc_client(**changes), wanted) is present
+
+
+def test_oidc_mock_counts_a_client_enabled_only_with_a_provider(oidc_mock):
+    clients = {
+        "oidc-digid": types.SimpleNamespace(
+            enabled=True, oidc_provider=types.SimpleNamespace(oidc_op_authorization_endpoint="https://b/auth")
+        ),
+        "oidc-eherkenning": types.SimpleNamespace(enabled=True, oidc_provider=None),
+        "oidc-eidas": types.SimpleNamespace(enabled=False, oidc_provider=types.SimpleNamespace()),
+    }
+    assert oidc_mock["_enabled"](clients) == {"oidc-digid": "https://b/auth", "oidc-eherkenning": "", "oidc-eidas": ""}
+
+
+@pytest.fixture(name="zgw_services_snippet")
+def fixture_zgw_services_snippet():
+    """Snippet zgw_services' namespace."""
+    namespace: dict[str, object] = {}
+    exec(compile(snippet_source("zgw_services"), "zgw_services", "exec"), namespace)  # noqa: S102  # pylint: disable=exec-used  # as the Django shell runs it
+    return namespace
+
+
+@pytest.mark.parametrize("field", ["expiry_date", "not_valid_after"])
+def test_zgw_services_reads_a_certificate_end_of_either_certmanager_version(zgw_services_snippet, field):
+    end = dt.datetime(2027, 1, 2, tzinfo=dt.UTC)
+    assert zgw_services_snippet["_not_after"](types.SimpleNamespace(**{field: end})) == end

@@ -2,6 +2,8 @@
 
 import json
 
+import pytest
+
 from podiumd_tests.seed import openvtb
 
 
@@ -21,6 +23,14 @@ def test_missing_celery_names_the_missing_workloads(env_factory, fake_runner):
 def test_missing_celery_is_none_with_worker_and_beat(env_factory, fake_runner):
     deployments(fake_runner, "openvtb-worker", "openvtb-beat")
     assert openvtb.missing_celery(env_factory()) is None
+
+
+@pytest.mark.parametrize(("older", "outcome"), [(True, pytest.skip.Exception), (False, pytest.fail.Exception)])
+def test_expect_celery_skips_before_the_chart_with_the_worker(env_factory, fake_runner, monkeypatch, older, outcome):
+    deployments(fake_runner)
+    monkeypatch.setattr(openvtb, "is_chart_older_than", lambda _env, version: older and version == openvtb.CELERY_CHART)
+    with pytest.raises(outcome):
+        openvtb.expect_celery(env_factory())
 
 
 def test_enabled_schedules_are_the_crontabs_of_the_tasks_periodic_tasks(env_factory, fake_runner):

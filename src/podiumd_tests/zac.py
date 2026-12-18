@@ -34,6 +34,7 @@ from podiumd_tests.seed.openzaak import delete_zaak_at_cleanup
 from podiumd_tests.seed.openzaak import expect_utc_date_defect
 from podiumd_tests.seed.openzaak import today
 from podiumd_tests.wait import wait_until
+from podiumd_tests.workloads import component_versions
 from podiumd_tests.zac_api import PROCESS_DEFINITIONS
 from podiumd_tests.zac_api import bridge_names
 from podiumd_tests.zac_api import has_process_definitions
@@ -693,13 +694,25 @@ ZAAK_RECHTEN = f"{POLICIES}/zaak-rechten.rego"
 ACCESS_CONTROL = "upstream infonl/dimpact-zaakafhandelcomponent docs/solution-architecture/accessControlPolicies.md"
 
 
-def rights_of(role: str, least_roles: Mapping[str, str | None]) -> dict[str, bool]:
-    """Each right of least_roles (right: the least base role with it, None for none) that the base role has.
+# The ZAC release whose zaak rechten have koppelen.
+KOPPELEN_FROM = (5, 12, 0)
+# Right: the least base role with it, None for none.
+type LeastRoles = Mapping[str, str | None]
 
-    A base role has the rights of the base roles before it in ZAC_BASE_ROLES.
+
+def rights_of(role: str, least_roles: LeastRoles, env: Environment | None = None) -> dict[str, bool]:
+    """Each right of least_roles that the base role has.
+
+    A base role has the rights of the base roles before it in ZAC_BASE_ROLES. With env, koppelen only from the
+    deployed ZAC's KOPPELEN_FROM on; an unknown version has it.
     """
     held = set(ZAC_BASE_ROLES[: ZAC_BASE_ROLES.index(role) + 1])
-    return {right: least in held for right, least in least_roles.items()}
+    version = component_versions(env, ["zac"]).get("zac") if env else None
+    has_koppelen = version is None or version >= KOPPELEN_FROM
+    rights = {right: least in held for right, least in least_roles.items()}
+    if not has_koppelen:
+        rights.pop("koppelen", None)
+    return rights
 
 
 def clear_ztc_cache(http: requests.Session, zac_url: str) -> None:

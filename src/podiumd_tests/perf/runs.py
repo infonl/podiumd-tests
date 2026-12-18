@@ -12,6 +12,8 @@ import sys
 from dataclasses import replace
 from typing import TYPE_CHECKING
 
+import pytest
+
 from podiumd_tests.bootstrap.steps import ADMIN
 from podiumd_tests.bootstrap.steps import DIGID_IDENTITIES
 from podiumd_tests.bootstrap.steps import KCC
@@ -24,6 +26,7 @@ from podiumd_tests.perf.stats import labelled
 
 if TYPE_CHECKING:
     from argparse import ArgumentParser
+    from collections.abc import Callable
     from collections.abc import Mapping
     from collections.abc import Sequence
     from pathlib import Path
@@ -110,14 +113,42 @@ KEYCLOAK_PER_VCPU = {"kc_login": 15, "kc_client_credentials": 120}
 LOGIN_USERS = tuple(ZAC_ROLE_USERS.values())
 
 
-def api_user_steps(env: Environment) -> list[str]:
-    """Return the bootstrap steps that the calls of the locustfile's ApiUser need on the environment."""
-    steps = ["openzaak-client", "openklant-token", "objecten-token", "openzaak-zaaktype", ADMIN.name, KCC.name]
-    if "zac" in env.profile.urls:
-        steps += ["openzaak-client-productaanvraag", *(user.name for user in LOGIN_USERS)]
-    if "openinwoner" in env.profile.urls:
-        steps += [*(user.name for user in DIGID_IDENTITIES), *MIJN_ZAKEN_WIRING]
-    return steps
+# The bootstrap steps of the locustfile's ApiUser calls.
+API_USER_STEPS = ("openzaak-client", "openklant-token", "objecten-token", "openzaak-zaaktype", ADMIN.name, KCC.name)
+# Steps that a profile may not allow (wiring): without them, the component's calls are left out of the load.
+COMPONENT_STEPS = {
+    "zac": ("openzaak-client-productaanvraag", *(user.name for user in LOGIN_USERS)),
+    "openinwoner": (*(user.name for user in DIGID_IDENTITIES), *MIJN_ZAKEN_WIRING),
+    # The perf kanaal.
+    "opennotificaties": ("opennotificaties-kanalen",),
+}
+# Profile settings a component's calls need: ZAC creates its zaken of this zaaktype.
+COMPONENT_SETTINGS = {"zac": "productaanvraag_zaaktype"}
+
+
+# The urls the load calls, and the components left out with the reason.
+type Loadable = tuple[dict[str, str], dict[str, str]]
+
+
+type Need = Callable[..., None]
+
+
+def load_scope(urls: Mapping[str, str], need: Need, settings: Mapping[str, str]) -> Loadable:
+    """Return the urls whose ApiUser calls have their bootstrap (need) and settings, and the components left out."""
+    need(*API_USER_STEPS)
+    left_out: dict[str, str] = {}
+    for component, names in COMPONENT_STEPS.items():
+        if component in urls:
+            try:
+                need(*names)
+            except pytest.skip.Exception as skipped:
+                left_out[component] = str(skipped.msg)
+    for component, setting in COMPONENT_SETTINGS.items():
+        missing = not settings.get(setting)
+        if missing and component in urls:
+            left_out.setdefault(component, f"no profile setting {setting}")
+    loaded = {component: url for component, url in urls.items() if component not in left_out}
+    return loaded, left_out
 
 
 # The ramp's calls (tests/perf/test_ramp_perf.py): a working day's mix of logins, ZAC work, searches and reads.
@@ -148,6 +179,12 @@ SOAK_MIX = (
     "kiss_search",
     "oi_search",
 )
+
+
+def api_calls(urls: Mapping[str, str], components: Sequence[str]) -> list[str]:
+    """Return the endpoints of the loaded components, only those of components when given (--component)."""
+    chosen = set(components or urls).intersection(urls)
+    return sorted(endpoint for endpoint, component in ENDPOINTS.items() if component in chosen)
 
 
 def mix_arguments(mix: Sequence[str], urls: Mapping[str, str], run_tag: str) -> list[str]:

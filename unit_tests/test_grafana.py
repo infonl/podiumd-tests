@@ -387,6 +387,13 @@ def test_provoked_errors_count_everywhere_without_windows(fake_http, monkeypatch
     assert unexpected_errors(grafana, ["podiumd"], PROVOKED, "1h") == [f"podiumd/nginx 1x: {STOPPED}"]
 
 
+def test_environment_issue_error_applies_only_where_the_profile_lists_it():
+    error = KnownError("x", "[externalspodiumd-12] ...", environment_issue="externalspodiumd-12")
+    assert error.is_known_on(["podiumd-chart-70", "externalspodiumd-12"])
+    assert not error.is_known_on(["podiumd-chart-70"])
+    assert KnownError("x", "y").is_known_on([])
+
+
 def test_timing_names_the_windows():
     assert KnownError("x", "y").timing == ""
     assert KnownError("x", "y", while_disrupted=True).timing == "disrupted"

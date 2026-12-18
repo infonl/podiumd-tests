@@ -157,7 +157,7 @@ class Details:
     skipped: list[Entry] = field(default_factory=list[Entry])
     # Pods and nodes that came, went or restarted during the run (workloads.disruptions).
     disruptions: list[str] = field(default_factory=list[str])
-    # (test id, Markdown) of each junit property "report", which a test records with record_property.
+    # (test id, Markdown) of each junit property "report", which a test records with fixture report_property.
     reports: list[tuple[str, str]] = field(default_factory=list[tuple[str, str]])
     # (test id, result, first line of its message or reason) of every test, in the order they ran.
     tests: list[tuple[str, str, str]] = field(default_factory=list[tuple[str, str, str]])
@@ -255,6 +255,29 @@ def annotate_junit(xml_text: str) -> str:
         if lines:
             ET.SubElement(case, "system-out").text = "\n".join(lines)
     return ET.tostring(root, encoding="unicode", xml_declaration=True)
+
+
+# Beside junit.xml: only the tests that ran, for a viewer that counts a skipped test against the pass percentage.
+EXECUTED_JUNIT = "junit-executed.xml"
+
+
+def executed_junit(xml_text: str) -> str:
+    """Return the junit.xml without its skipped testcases (skips and known defects that showed)."""
+    root = ET.fromstring(xml_text)  # nosec B314  # noqa: S314
+    for suite in root.iter("testsuite"):
+        skipped = [case for case in suite.findall("testcase") if case.find("skipped") is not None]
+        for case in skipped:
+            suite.remove(case)
+        suite.set("tests", str(len(suite.findall("testcase"))))
+        suite.set("skipped", "0")
+    return ET.tostring(root, encoding="unicode", xml_declaration=True)
+
+
+def write_viewer_junit(path: Path) -> None:
+    """Rewrite the junit.xml with annotate_junit and write EXECUTED_JUNIT beside it."""
+    annotated = annotate_junit(path.read_text(encoding="utf-8"))
+    path.write_text(annotated, encoding="utf-8")
+    (path.parent / EXECUTED_JUNIT).write_text(executed_junit(annotated), encoding="utf-8")
 
 
 def _is_known_defect(skipped: ET.Element) -> bool:

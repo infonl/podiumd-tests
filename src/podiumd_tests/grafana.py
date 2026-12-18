@@ -322,14 +322,16 @@ _VARIABLE = re.compile(r"[0-9a-f]{8}-[0-9a-f-]{27}|[0-9a-f]{32,}|\d+")
 
 @dataclass(frozen=True)
 class KnownError:
-    """Error lines that are no finding: a known issue (its id leads the reason) or noise the tests cause."""
+    """Error lines that are no finding: a known issue (its id leads the reason), or noise of tests or requests."""
 
     pattern: str
     reason: str
-    # Explains only lines logged during a disruptive booking of the environment, when the env ledger is known.
+    # Explains only lines logged in the disruptions given: disruptive bookings of the env ledger, deploys.
     while_disrupted: bool = False
     # Explains only lines logged while a test marked provokes_errors(<this component>) ran (provoked.windows).
     while_provoked: str = ""
+    # Explains lines only on environments whose profile lists this id in environment_issues.
+    environment_issue: str = ""
 
     @property
     def timing(self) -> str:
@@ -337,6 +339,10 @@ class KnownError:
         parts = ["disrupted"] if self.while_disrupted else []
         parts += [f"provoked:{self.while_provoked}"] if self.while_provoked else []
         return "+".join(parts)
+
+    def is_known_on(self, environment_issues: Iterable[str]) -> bool:
+        """Return True unless the error belongs to an environment issue that is not in environment_issues."""
+        return not self.environment_issue or self.environment_issue in environment_issues
 
 
 def error_lines_query(namespaces: Iterable[str], known: Iterable[KnownError]) -> str:
