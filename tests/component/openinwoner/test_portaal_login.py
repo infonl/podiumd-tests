@@ -106,7 +106,8 @@ def test_login_through_the_keycloak_mock_starts_a_session(
     expect(page).to_have_url(f"{podiumd_env.profile.urls['openinwoner']}/")
     expect(page).to_have_title(HOMEPAGE_TITLE)
     expect(page.locator(USER_MENU)).to_be_visible()
-    assert MIJN_ZAKEN_TITLE in [item["label"] for item in sidenav_items(page)]
+    # An environment's own Mijn zaken page keeps its own title ("Mijn Zaken" on ontw-dimp).
+    assert MIJN_ZAKEN_TITLE.casefold() in [str(item["label"]).casefold() for item in sidenav_items(page)]
 
 
 @pytest.mark.source(
