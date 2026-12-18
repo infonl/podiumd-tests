@@ -73,6 +73,11 @@ class Context:
         return cast("dict[str, object]", json.loads(self.store.read().get(key, "{}")))
 
 
+def store_entry(key: str, kept: object) -> dict[str, str]:
+    """Return the store entry that keeps kept under key, as Context.record reads it."""
+    return {key: json.dumps(kept, sort_keys=True)}
+
+
 class Step(Protocol):
     """One reversible piece of bootstrap."""
 
