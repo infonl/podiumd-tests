@@ -19,6 +19,8 @@ settings:
   # Azure Policy admits only images from acrprodmgmt; its Python mirror (ExternalsPodiumD pipelines/images.yml).
   mock_server_image: acrprodmgmt.azurecr.io/library/python:3.14.7-slim
   deployed_build: podiumd/podiumd-deployed-build
+  # podiumd's e2e zaaktype; bootstrap may change ZAC's settings for it (user, 2026-12-16).
+  productaanvraag_zaaktype: zaaktype-voor-e2e-testen
   # ExternalsPodiumD's admin IP allowlist (NGF SnippetsFilter, ssl-gateway.yml): admits the VPN.
   admin_allowlist_filter: keycloak-admin-allowlist
 secrets:
