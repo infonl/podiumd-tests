@@ -176,6 +176,8 @@ def portal_login(  # noqa: PLR0913  # the login and an optional registration ste
     verify_email: where Open Inwoner asks for the address's verification, mark it verified and go on.
     """
     portal = env.profile.urls["openinwoner"]
+    if next_path.startswith(MIJN_ZAKEN):
+        forget_zaken(env, user)
     page.goto(portal_login_url(env, method, next_path))
     keycloak_login(page, user.username, env.credentials.get(user.store_key))
     leave_login_callback(page, portal, "-oidc/callback")
@@ -185,11 +187,7 @@ def portal_login(  # noqa: PLR0913  # the login and an optional registration ste
         # The preselected choice is the rechtspersoon: the zaken of the company and all its vestigingen.
         with page.expect_navigation():
             page.get_by_role("button", name="Ga door").click()
-    registers = "/register/necessary/" in page.url
-    if registers:
-        if registration:
-            registration(page)
-        _complete_registration(page, user)
+    registers = has_registered(page, user, registration)
     # Open Inwoner ignores `next` after the registration and the choice of vestiging.
     account = account_lookup(user) if verify_email else None
     _end_on(page, env, portal + next_path, account, reopen=choice or registers)
@@ -233,6 +231,16 @@ def portal_logout(page: Page) -> None:
         page.get_by_role("button", name="Nu uitloggen").click()
 
 
+def has_registered(page: Page, user: KeycloakUser, registration: Callable[[Page], None] | None) -> bool:
+    """Return whether a first login showed the registration form, after completing it."""
+    if "/register/necessary/" not in page.url:
+        return False
+    if registration:
+        registration(page)
+    _complete_registration(page, user)
+    return True
+
+
 def _complete_registration(page: Page, user: KeycloakUser) -> None:
     """Complete the registration a first login asks for: an e-mail address, and without BRP a name."""
     page.locator('input[name="email"]').fill(user_email(user.username))
@@ -261,6 +269,7 @@ def portal_session(env: Environment, method: str, user: KeycloakUser) -> request
 
     A first eHerkenning login needs portal_login: it completes a registration form.
     """
+    forget_zaken(env, user)
     http = env.session()
     login = portal_login_url(env, method, MIJN_ZAKEN)
     landed = expect_status(form_login(http, login, user.username, env.credentials.get(user.store_key)), HTTPStatus.OK)
@@ -477,7 +486,13 @@ def openklant_settings(env: Environment, *fields: str) -> dict[str, str]:
 
 def forget_questions(env: Environment, partij_uuid: str) -> None:
     """Drop the partij's cached Mijn vragen, which hide an answer registered outside the portal for up to 5 minutes."""
-    run_snippet(env.kube, env.deployment_for("openinwoner"), "oi_questions_cache", {"partij": partij_uuid})
+    run_snippet(env.kube, env.deployment_for("openinwoner"), "oi_cache", {"partij": partij_uuid})
+
+
+def forget_zaken(env: Environment, user: KeycloakUser) -> None:
+    """Drop the identity's cached zaak lists, which hide a new zaak for up to 5 minutes."""
+    identifiers = [value for key in ("bsn", "kvk", "rsin") for value in user.attributes.get(key, [])]
+    run_snippet(env.kube, env.deployment_for("openinwoner"), "oi_cache", {"identifiers": identifiers})
 
 
 def add_page(env: Environment, registry: ResourceRegistry, wanted: Mapping[str, object]) -> None:

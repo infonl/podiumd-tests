@@ -26,6 +26,7 @@ from podiumd_tests.openinwoner import begeleider_login
 from podiumd_tests.openinwoner import configure_zaaktype
 from podiumd_tests.openinwoner import count_accounts
 from podiumd_tests.openinwoner import enabled_logins
+from podiumd_tests.openinwoner import forget_zaken
 from podiumd_tests.openinwoner import is_virus_scan_enabled
 from podiumd_tests.openinwoner import kvk_api_root
 from podiumd_tests.openinwoner import make_account
@@ -63,12 +64,19 @@ def test_portal_login_logs_in_and_closes_the_cookie_banner(fake_page, env):
     user, method = LOGINS["inwoner"]
     page = fake_page(landings=[f"{PORTAL}/"], texts={BANNER: "Alles weigeren"})
     portal_login(page, env, method, user, "/zaken")
+    assert not env.snippets
     assert page.actions[0] == ("goto", f"{PORTAL}/digid-oidc/authenticate/?next=/zaken")
     assert ("fill", "#password", f"pw-{user.store_key}") in page.actions
     assert page.actions[-1] == ("click", BANNER)
     landed = page.waits[0]
     assert landed(f"{PORTAL}/zaken")
     assert not landed("https://keycloak.example.test/realms/podiumd")
+
+
+def test_portal_login_to_mijn_zaken_forgets_the_cached_zaken_first(fake_page, env):
+    user, method = LOGINS["inwoner"]
+    portal_login(fake_page(landings=[f"{PORTAL}{MIJN_ZAKEN}"]), env, method, user, MIJN_ZAKEN)
+    assert env.snippets[0][1:] == ("oi_cache", {"identifiers": user.attributes["bsn"]})
 
 
 def test_portal_logout_uses_the_user_menu_and_the_confirm_page(fake_page):
@@ -296,6 +304,7 @@ def test_portal_session_logs_in_through_the_portal_login(monkeypatch, env, respo
     with pytest.raises(error) if error else nullcontext():
         portal_session(env, "digid", user)
     assert logins == [(f"{PORTAL}/digid-oidc/authenticate/?next={MIJN_ZAKEN}", user.username, f"pw-{user.store_key}")]
+    assert env.snippets[0][1:] == ("oi_cache", {"identifiers": user.attributes["bsn"]})
 
 
 INWONER_ATTRIBUTES = LOGINS["inwoner"][0].attributes
@@ -439,3 +448,9 @@ def test_follow_verification_link_opens_the_mails_link(fake_page, env):
     assert page.actions == [("goto", f"{PORTAL}/mail/verification/?token=a&b=1")]
     with pytest.raises(AssertionError, match=r"no link with ./verification/."):
         openinwoner.follow_verification_link(page, env, "<p>geen link</p>")
+
+
+def test_forget_zaken_names_a_companys_kvk_number(env):
+    user = LOGINS["bedrijf"][0]
+    forget_zaken(env, user)
+    assert env.snippets[-1][1:] == ("oi_cache", {"identifiers": user.attributes["kvk"]})
