@@ -41,6 +41,8 @@ ORIGINS = {
     "Dimpact": "Regressietestscript_tbv_vrijgave_PodiumD_<version>.xlsx (docs/research/regressietestscript-4.10.md)",
     # A page of the Platform voor Dienstverlening's Notion: "PvD <page title> <url>".
     "PvD": "Notion of the Platform voor Dienstverlening (platformvoordienstverlening.notion.site)",
+    # A CVE issue of the container scanner: "image-scanner #<issue>".
+    "image-scanner": "Dimpact-Samenwerking/image-scanner issues",
     "podiumd-tests": "made in this suite",
 }
 

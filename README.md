@@ -85,6 +85,7 @@ runs serially: parallel tests would change the response times it measures.
 | `core` | smoke plus the key user flows (marker `core`). |
 | `full` | smoke, `tests/component` and `tests/integration`, except destructive tests. |
 | `perf` | `tests/perf`: Locust load and a hot zaak against the thresholds in `perf.yaml`; `--perf-ramp 2,4,8`, `--perf-soak 60m`. |
+| `cve` | `tests/cve-scenarios/<issue>/`: per image-scanner CVE issue, whether its vulnerable code is reachable here ([tests/cve-scenarios](tests/cve-scenarios/README.md)). Read-only. |
 | `chaos` | only `destructive` tests: stopped components and recovery, global setting changes. Disrupts other users. |
 
 Tests delete the data they create, pass or fail; its names carry the run tag, so `sweep` finds what a crash left.
