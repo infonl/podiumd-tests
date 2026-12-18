@@ -13,6 +13,7 @@ from typing import NamedTuple
 import pytest
 
 from podiumd_tests import zac as zac_app
+from podiumd_tests import zac_bag
 from podiumd_tests import zac_betrokkenen
 from podiumd_tests import zac_search
 from podiumd_tests import zac_signaleringen
@@ -293,6 +294,10 @@ def _lift_and_mark_again(
 
 
 @pytest.mark.source("ZAC ZaakspecifiekeAutorisatieService", "Who may mark a zaak, and when it is refused.")
+@pytest.mark.source(
+    "PZW Sprint 86 regressietest",
+    "Zaak zaakspecifiek autoriseren: behandelaar1 may not mark the zaak, its behandelaar Zaakspecifiek Behandelaar 1 may.",
+)
 @pytest.mark.scenario("""
     Given a zaak of a zaaktype without zaakspecifieke autorisatie
     Then marking it is refused
@@ -396,8 +401,8 @@ def _hand_over(
 def _link_person_and_bag(admin: requests.Session, zac_url: str, zaak: JsonObject) -> None:
     """The test admin, who may search the BRP, makes a test person initiator and links Dam 1 from the BAG."""
     zac_betrokkenen.make_person_initiator(admin, zac_url, zaak, EREBOS)
-    adres = zac_app.bag_object(admin, zac_url, "ADRES", BAG_DAM)
-    expect_status(zac_app.koppel_bag_object(admin, zac_url, zaak, adres), HTTPStatus.OK, HTTPStatus.NO_CONTENT)
+    adres = zac_bag.bag_object(admin, zac_url, "ADRES", BAG_DAM)
+    expect_status(zac_bag.koppel_bag_object(admin, zac_url, zaak, adres), HTTPStatus.OK, HTTPStatus.NO_CONTENT)
 
 
 def _lock_on_my_name(http: requests.Session, zac_url: str, zaak: JsonObject) -> None:

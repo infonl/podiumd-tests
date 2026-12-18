@@ -16,11 +16,15 @@ from typing import TYPE_CHECKING
 
 import pytest
 
+from podiumd_tests import defects
+from podiumd_tests.bootstrap.openinwoner import SITE_CONFIGURATION
+from podiumd_tests.defects import DefectSymptomError
 from podiumd_tests.json_data import entries
 from podiumd_tests.json_data import section
+from podiumd_tests.openinwoner import PORTAAL
 from podiumd_tests.openinwoner import search_data
 from podiumd_tests.openinwoner import search_page
-from podiumd_tests.openinwoner import set_site_configuration
+from podiumd_tests.openinwoner import set_config_fields
 from podiumd_tests.responses import expect_status
 from podiumd_tests.wait import wait_until
 
@@ -43,6 +47,8 @@ pytestmark = [
 SUFFIX = secrets.token_hex(3)
 PASPOORT, GROFVUIL = f"paspoort{SUFFIX}", f"grofvuil{SUFFIX}"
 KEYWORD, BOTH = f"reisdocument{SUFFIX}", f"beide{SUFFIX}"
+# The name of the passport's onderwerp (category).
+BURGERZAKEN = f"Burgerzaken {SUFFIX}"
 # A typo within the first three letters: a query sharing a word's first three letters finds it by prefix.
 MISSPELT = "Paaspoort"
 # Each Open Inwoner process caches SiteConfiguration for SOLO_CACHE_TIMEOUT (5 s) in local memory.
@@ -57,7 +63,7 @@ def fixture_categories(
     need_bootstrap("openinwoner-cms-pages")
     tag = f"{run_tag}-zoeken"
     products: list[dict[str, object]] = [
-        {"name": f"Paspoort {PASPOORT} {BOTH}", "keywords": [KEYWORD], "category": f"Burgerzaken {SUFFIX}"},
+        {"name": f"Paspoort {PASPOORT} {BOTH}", "keywords": [KEYWORD], "category": BURGERZAKEN},
         {"name": f"Grofvuil {GROFVUIL} {BOTH}", "category": f"Afval {SUFFIX}"},
     ]
     created = search_data(podiumd_env, "apply", tag, products)
@@ -96,16 +102,38 @@ def test_search_answers(http: requests.Session, urls: dict[str, str], query: str
 
 @pytest.mark.tc("OI-092")
 @pytest.mark.usefixtures("categories")
-@pytest.mark.parametrize("query", [PASPOORT, KEYWORD], ids=["name", "keyword"])
+@pytest.mark.parametrize(
+    "query",
+    [
+        pytest.param(PASPOORT, id="name"),
+        pytest.param(KEYWORD, id="keyword"),
+        pytest.param(
+            BURGERZAKEN,
+            id="onderwerp",
+            marks=[
+                pytest.mark.source(PORTAAL, "Er kan gezocht worden op onderwerpen"),
+                pytest.mark.xfail(
+                    strict=True,
+                    raises=DefectSymptomError,
+                    reason="[open-inwoner-9] Open Inwoner 2.5.1: the search matches a product's name, summary,"
+                    " content and keywords, not the names of its onderwerpen (ProductSearch.fields); not yet"
+                    " reported upstream",
+                ),
+            ],
+        ),
+    ],
+)
 @pytest.mark.source("draaiboek OI-092", "Portal search can search on products.")
 @pytest.mark.scenario("""
-    Given two published products in Open Inwoner
-    When a visitor searches for a word of a product's name or its keyword
+    Given two published products of different onderwerpen in Open Inwoner
+    When a visitor searches for a word of a product's name, its keyword or the name of its onderwerp
     Then only that product is found
 """)
 def test_search_finds_a_product(http: requests.Session, urls: dict[str, str], query: str) -> None:
-    """A product is found by a word of its name and by its keyword, and only that product."""
-    assert hits(http, urls, query=query) == [f"Paspoort {PASPOORT}"]
+    """A product is found by a word of its name, its keyword and its onderwerp's name, and only that product."""
+    found = hits(http, urls, query=query)
+    with defects.symptom():
+        assert found == [f"Paspoort {PASPOORT}"]
 
 
 @pytest.mark.tc("OI-093", "OI-095")
@@ -173,7 +201,7 @@ def test_no_results_suggest_what_was_meant(http: requests.Session, urls: dict[st
 
 def _restore_search(podiumd_env: Environment, old: dict[str, object], search_on: Callable[[], bool]) -> None:
     """Set the search settings back and wait until the search answers again."""
-    set_site_configuration(podiumd_env, **old)
+    set_config_fields(podiumd_env, SITE_CONFIGURATION, **old)
     wait_until(search_on, timeout=SOLO_TIMEOUT, description="search back on")
 
 
@@ -201,7 +229,7 @@ def test_search_can_be_switched_off(http: requests.Session, urls: dict[str, str]
     def is_form_shown() -> bool:
         return 'id="search-form"' in expect_status(http.get(f"{urls['openinwoner']}/"), HTTPStatus.OK).text
 
-    old = set_site_configuration(podiumd_env, search_enabled=False)
+    old = set_config_fields(podiumd_env, SITE_CONFIGURATION, search_enabled=False)
     try:
         wait_until(
             lambda: is_search_answering(HTTPStatus.NOT_FOUND) and not is_form_shown(),

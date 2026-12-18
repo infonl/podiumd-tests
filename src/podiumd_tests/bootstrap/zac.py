@@ -17,6 +17,7 @@ from typing import cast
 from typing import override
 
 from podiumd_tests.bootstrap.names import PREFIX
+from podiumd_tests.bootstrap.runner import store_entry
 from podiumd_tests.bootstrap.snippet_step import SnippetStep
 from podiumd_tests.json_data import section
 from podiumd_tests.responses import expect_status
@@ -122,7 +123,7 @@ class ZacParameters:
                 continue
             record.setdefault(str(section(parameters, "zaaktype")["uuid"]), old)
             save_zaakafhandelparameters(http, zac, self.part.write(parameters, {**old, **self.part.wanted}))
-        return {self.store_key: json.dumps(record, sort_keys=True)}
+        return store_entry(self.store_key, record)
 
     def remove(self, ctx: Context, /) -> tuple[str, ...]:
         """Put the recorded old values back, where the part is still the one apply set."""

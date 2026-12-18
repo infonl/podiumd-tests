@@ -9,30 +9,15 @@ kube:
   namespace: podiumd
   monitoring_namespace: monitoring
 urls:
-  zac: https://ontw-zac.dimpact.opengem.nl
-  openzaak: https://ontw-openzaak.dimpact.opengem.nl
-  openklant: https://ontw-openklant.dimpact.opengem.nl
-  objecten: https://ontw-objecten.dimpact.opengem.nl
-  objecttypen: https://ontw-objecttypen.dimpact.opengem.nl
-  opennotificaties: https://ontw-notificaties.dimpact.opengem.nl
-  openformulieren: https://ontw-formulier.dimpact.opengem.nl
-  openinwoner: https://ontw-mijn.dimpact.opengem.nl
-  keycloak: https://ontw-keycloak.dimpact.opengem.nl
-  keycloak-admin: https://ontw-keycloak-admin.dimpact.opengem.nl
-  kiss: https://ontw-contact.dimpact.opengem.nl
-  ita: https://ontw-ita.dimpact.opengem.nl
-  pabc: https://ontw-pabc.dimpact.opengem.nl
-  openarchiefbeheer: https://ontw-abc.dimpact.opengem.nl
-  openbeheer: https://ontw-openbeheer.dimpact.opengem.nl
-  referentielijsten: https://ontw-referentielijsten.dimpact.opengem.nl
-  grafana: https://ontw-podiumd-logs.dimpact.opengem.nl
+  # The other components' URLs come from the cluster's Ingresses and HTTPRoutes.
   # No ingress: reached through a port-forward. Routes KvK and BAG to their HTTPS APIs, BRP to brp-personen-mock.
   api-proxy: http://api-proxy.podiumd.svc.cluster.local
 settings:
-  # Azure Policy admits only images from acrprodmgmt (gatekeeper refused python:3.13-alpine, 2026-11-18); as ontw-dimp.
-  mock_server_image: acrprodmgmt.azurecr.io/library/python:3.14.7-slim
+  # No mock server on the externals environments for now (user, 2026-12-14); the tests that need it skip.
+  mock_server: "false"
   # Open Archiefbeheer's WAITING_PERIOD is 0 here, on the requester's wish (ExternalsPodiumD values 2a61a3d).
   oab_waiting_period_days: "0"
+  deployed_build: podiumd/podiumd-deployed-build
 secrets:
   # keycloak-operator's master admin, as on ontw-dim1 (checked on ontw-mayk 2026-11-18).
   keycloak_admin_username:
@@ -42,5 +27,6 @@ secrets:
   pabc_api_key:
     pod_env: {deployment: pabc, var: API_KEY__0}
 bootstrap:
+  allowed: true
   # The environment owner agreed to test wiring here (2026-11-18); unbootstrap restores the old configuration.
   wiring: true

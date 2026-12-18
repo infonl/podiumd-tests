@@ -316,6 +316,12 @@ def test_open_task_skips_completed_tasks_and_complete_task_sends_the_form_data(f
     assert json.loads(sent[-1].body)["taakdata"] == {"bestaand": "x", "veld": "y"}
 
 
+def test_submit_task_gives_zacs_refusal(fake_http):
+    fake_http({"PATCH /rest/taken/complete": (400, {"message": "msg.error"})})
+    refused = zac_taken.submit_task(requests.Session(), ZAC, {"id": "t-1"}, {"veld": "y"})
+    assert (refused.status_code, refused.json()) == (400, {"message": "msg.error"})
+
+
 def test_user_event_runs_the_open_plan_item_of_the_action(fake_http):
     sent = fake_http(
         {
@@ -465,7 +471,22 @@ def test_attempt_zaak_finds_the_zaken_by_omschrijving_and_cleanup_deletes_them(f
     assert [request.method for request in sent][-1] == "DELETE"
 
 
-def test_zaak_historie_lists_zacs_answer_and_one_attribuut_of_it(fake_http):
+def test_attempt_zaak_without_omschrijving_finds_the_zaken_by_toelichting(fake_http):
+    zaken = [
+        {"uuid": "1", "identificatie": "ZAAK-1", "omschrijving": "", "toelichting": "ptest-t"},
+        {"uuid": "2", "identificatie": "ZAAK-2", "omschrijving": "", "toelichting": "ander"},
+    ]
+    fake_http({"POST /rest/zaken/zaak": (200, {}), "GET /zaken/api/v1/zaken": (200, zaken)})
+    registry = ResourceRegistry("ptest-abc")
+    openzaak = ApiClient(requests.Session(), "https://oz.test", {})
+    body = {"zaak": {"omschrijving": "", "toelichting": "ptest-t"}}
+    _, created = zac.attempt_zaak(requests.Session(), ZAC, openzaak, registry, body)
+    assert created == ["ZAAK-1"]
+    with pytest.raises(StopIteration):
+        zac.attempt_zaak(requests.Session(), ZAC, openzaak, registry, {"zaak": {"omschrijving": ""}})
+
+
+def test_zaak_historie_lists_zacs_answer_one_attribuut_and_the_toelichtingen(fake_http):
     lines = [
         {"actie": "AANGEMAAKT", "attribuutLabel": "zaak"},
         {"attribuutLabel": "toelichting", "oudeWaarde": "a", "nieuweWaarde": "b", "toelichting": "r"},
@@ -473,18 +494,7 @@ def test_zaak_historie_lists_zacs_answer_and_one_attribuut_of_it(fake_http):
     fake_http({"GET /rest/zaken/zaak/z1/historie": (200, lines)})
     assert zac.zaak_historie(requests.Session(), ZAC, {"uuid": "z1"}) == lines
     assert zac.attribuut_historie(requests.Session(), ZAC, {"uuid": "z1"}, "toelichting") == [("a", "b", "r")]
-
-
-def test_bag_object_and_the_zaak_bag_objecten_are_read_from_zac(fake_http):
-    fake_http(
-        {
-            "GET /rest/bag/ADRES/a1": (200, {"identificatie": "a1", "bagObjectType": "ADRES"}),
-            "GET /rest/bag/zaak/z1": (200, [{"zaakobject": {"identificatie": "a1"}}]),
-        }
-    )
-    http = requests.Session()
-    assert zac.bag_object(http, ZAC, "ADRES", "a1") == {"identificatie": "a1", "bagObjectType": "ADRES"}
-    assert zac.zaak_bag_objecten(http, ZAC, {"uuid": "z1"}) == [{"zaakobject": {"identificatie": "a1"}}]
+    assert zac.historie_toelichtingen(requests.Session(), ZAC, {"uuid": "z1"}) == {("zaak", None), ("toelichting", "r")}
 
 
 def test_koppel_zoekresultaat_matches_the_uuid_not_the_identificatie(fake_http):
@@ -675,6 +685,8 @@ def test_wijzig_zaak_sends_the_fields_with_omschrijving_zaaktype_and_reden(fake_
         "reden": "podiumd-tests",
     }
     assert sent[-1].timeout == zac.WIJZIG_TIMEOUT
+    zac.wijzig_zaak(requests.Session(), ZAC, zaak, reden="")
+    assert json.loads(sent[-1].body)["reden"] == ""
 
 
 def test_verdelen_and_vrijgeven_send_the_selection(fake_http):
@@ -821,6 +833,16 @@ def test_rights_of_gives_a_role_the_rights_of_the_roles_before_it():
     assert zac.rights_of("beheerder", least) == {"lezen": True, "wijzigen": True, "versturenEmail": False}
 
 
+@pytest.mark.parametrize(
+    ("found", "rights"),
+    [({"zac": (5, 9, 1)}, ["lezen"]), ({"zac": (5, 12, 0)}, ["lezen", "koppelen"]), ({}, ["lezen", "koppelen"])],
+)
+def test_rights_of_leave_out_koppelen_below_zac_5_12(monkeypatch, found, rights):
+    monkeypatch.setattr(zac, "component_versions", lambda _env, _components: found)
+    least = {"lezen": "raadpleger", "koppelen": "behandelaar"}
+    assert list(zac.rights_of("beheerder", least, object())) == rights  # pyright: ignore[reportArgumentType]
+
+
 def test_productaanvraag_zaken_are_all_zaken_with_the_kenmerk(fake_http):
     zaken = [
         {"url": "z/1", "toelichting": "met kenmerk 'OF-42'."},
@@ -894,6 +916,14 @@ def test_taak_listed_searches_by_zaak_identificatie_and_matches_the_id(fake_http
     assert not zac_search.is_taak_listed(requests.Session(), ZAC, {**taak, "id": "t2"})
     body = json.loads(sent[0].body)
     assert (body["type"], body["zoeken"], body["alleenMijnTaken"]) == ("TAAK", {"TAAK_ZAAK_ID": "ZAAK-1"}, True)
+
+
+def test_wait_among_closed_zaken_searches_the_closed_zaken_until_listed_or_gone(fake_http):
+    found = {"resultaten": [{"id": "z1", "identificatie": "ZAAK-1"}]}
+    sent = fake_http({"PUT /rest/zoeken/list": (200, found)})
+    zac_search.wait_among_closed_zaken(requests.Session(), ZAC, {"uuid": "z1", "identificatie": "ZAAK-1"})
+    zac_search.wait_among_closed_zaken(requests.Session(), ZAC, {"uuid": "z2", "identificatie": "ZAAK-2"}, listed=False)
+    assert [json.loads(request.body)["alleenAfgeslotenZaken"] for request in sent] == [True, True]
 
 
 def test_wait_for_indicatie_needs_the_indicatie_on_the_open_zaak(fake_http):
@@ -1025,23 +1055,6 @@ def test_document_listed_searches_by_titel_and_matches_the_uuid(fake_http):
     assert not zac_search.is_document_listed(requests.Session(), ZAC, {**document, "uuid": "d2"})
     body = json.loads(sent[0].body)
     assert (body["type"], body["zoeken"]) == ("DOCUMENT", {"DOCUMENT_TITEL": "brief"})
-
-
-def test_bag_object_is_linked_and_unlinked_with_a_reden_and_the_locatie_set(fake_http):
-    sent = fake_http(
-        {
-            "POST /rest/bag": (204, None),
-            "DELETE /rest/bag": (204, None),
-            "PATCH /rest/zaken/z1/zaaklocatie": (200, {}),
-        }
-    )
-    http, zaak = requests.Session(), {"uuid": "z1"}
-    zac.koppel_bag_object(http, ZAC, zaak, {"identificatie": "a1"})
-    assert json.loads(sent[-1].body) == {"zaakUuid": "z1", "zaakobject": {"identificatie": "a1"}}
-    zac.ontkoppel_bag_object(http, ZAC, zaak, {"uuid": "o1"}, "weg")
-    assert json.loads(sent[-1].body) == {"uuid": "o1", "zaakUuid": "z1", "redenWijzigen": "weg"}
-    zac.zaaklocatie(http, ZAC, zaak, None, "weg")
-    assert json.loads(sent[-1].body) == {"geometrie": None, "reden": "weg"}
 
 
 def test_zoned_brondatum_is_the_day_at_midnight_utc():

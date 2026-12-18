@@ -94,3 +94,12 @@ def test_mailtemplate_named_is_the_one_with_that_name(fake_http):
     found = [{"id": 1, "mailTemplateNaam": "Algemene e-mail"}, {"id": 2, "mailTemplateNaam": "Ontvangstbevestiging"}]
     fake_http({"GET /rest/beheer/mailtemplates": (200, found)})
     assert zac_beheer.mailtemplate_named(requests.Session(), ZAC, "Ontvangstbevestiging") == found[1]
+
+
+def test_update_mailtemplate_sends_the_template_with_the_fields_and_gives_zacs_answer(fake_http):
+    templates = "/rest/beheer/mailtemplates"
+    sent = fake_http({f"PUT {templates}/3": (400, {"message": "msg.error"})})
+    template = {"id": 3, "onderwerp": "Oud", "defaultMailtemplate": False}
+    response = zac_beheer.update_mailtemplate(requests.Session(), ZAC, template, defaultMailtemplate=True)
+    assert response.status_code == 400
+    assert json.loads(sent[0].body) == {**template, "defaultMailtemplate": True}

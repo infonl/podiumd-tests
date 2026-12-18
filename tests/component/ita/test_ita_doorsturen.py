@@ -75,6 +75,7 @@ def _subject(openklant: ApiClient, taak: JsonObject) -> str:
     return f"Contactverzoek Doorgestuurd - {nummer}"
 
 
+@pytest.mark.tc("ITA-002", "ITA-003")
 @pytest.mark.parametrize("soort", ["Afdeling", "Groep"])
 @pytest.mark.source(
     "TA regression/184-ita-doorsturen-mutatie.spec.ts",
@@ -113,6 +114,7 @@ def test_forwarded_internetaak_is_assigned_to_the_afdeling_or_groep(  # fixtures
     received(mailpit_client(podiumd_env), registry, timeout=MAIL_TIMEOUT, to=mailbox(eenheid), subject=subject)
 
 
+@pytest.mark.tc("ITA-001", "ITA-006")
 @pytest.mark.parametrize("case", list(MEDEWERKER_CASES))
 @pytest.mark.xdist_group(POLLER_GROUP)
 @pytest.mark.source(
@@ -160,6 +162,7 @@ def test_forward_to_a_medewerker_mails_one_party(  # fixtures and parameters
     assert search(mailpit, f"to:{quoted(mailbox(other))}") == []
 
 
+@pytest.mark.provokes_errors("ita")
 @pytest.mark.parametrize("soort", ["Afdeling", "Groep"])
 @pytest.mark.source(
     f"{ITA_E2E}/ContactverzoekDoorsturenGroepsmailboxScenarios.cs",
@@ -188,6 +191,7 @@ def test_forward_without_any_mailbox_is_refused(  # fixtures
     assert _assigned(openklant, internetaak) == []
 
 
+@pytest.mark.provokes_errors("ita")
 @pytest.mark.parametrize("target", ["medewerker only", "afdeling and groep"])
 @pytest.mark.source(
     f"{ITA_E2E}/ContactverzoekDoorsturenScenarios.cs",

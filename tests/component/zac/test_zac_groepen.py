@@ -89,6 +89,7 @@ def _groepen(zac: requests.Session, zac_url: str, zaak: JsonObject, taak: JsonOb
     return zaak_groep, section(read_taak(zac, zac_url, str(taak["id"])), "groep")
 
 
+@pytest.mark.tc("ZAC-015", "ZAC-026")
 @pytest.mark.requires("mailpit")
 @pytest.mark.scenario("""
     Given a new Keycloak group with a new user as member
@@ -156,6 +157,7 @@ def test_renamed_and_inactive_group_shows_on_its_zaak_and_taak(
     assert group in active_groups(zac, zac_url)
 
 
+@pytest.mark.tc("ZAC-015")
 @pytest.mark.scenario("""
     Given a zaak and its taak Aanvullende informatie assigned to a new Keycloak group
     When the group is deleted in Keycloak

@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING
 import pytest
 
 from podiumd_tests.responses import expect_status
-from podiumd_tests.workloads import component_versions
+from podiumd_tests.workloads import deployed_release
 
 if TYPE_CHECKING:
     import requests
@@ -34,11 +34,9 @@ def test_build_information_is_the_deployed_version(
     zac: requests.Session, urls: dict[str, str], podiumd_env: Environment
 ) -> None:
     """GET /rest/health-check/build-informatie names the version of the zac Deployment's image."""
-    deployed = component_versions(podiumd_env, ["zac"]).get("zac")
-    if deployed is None:
-        pytest.skip("the zac Deployment states no version: no version tag or label")
+    deployed = deployed_release(podiumd_env, "zac")
     response = zac.get(f"{urls['zac']}/rest/health-check/build-informatie")
     build = expect_status(response, HTTPStatus.OK).json()
-    assert build["versienummer"] == ".".join(map(str, deployed))
+    assert build["versienummer"] == deployed
     assert build["commit"]
     assert build["buildDatumTijd"]

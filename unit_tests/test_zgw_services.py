@@ -13,6 +13,7 @@ from podiumd_tests.zgw_services import SERVICE_REFERENCES
 from podiumd_tests.zgw_services import ServiceReference
 from podiumd_tests.zgw_services import certificate_problems
 from podiumd_tests.zgw_services import list_path
+from podiumd_tests.zgw_services import probe_path
 from podiumd_tests.zgw_services import reference_problems
 from podiumd_tests.zgw_services import service_problem
 from podiumd_tests.zgw_services import service_problems
@@ -34,6 +35,19 @@ from podiumd_tests.zgw_services import view_config_problems
 )
 def test_list_path_by_api_path_else_host(api_root, path):
     assert list_path(api_root) == path
+
+
+@pytest.mark.parametrize(
+    ("api_root", "path"),
+    [
+        ("https://objecten.local/api/v2/", "objects"),
+        ("http://api-proxy.podiumd.svc.cluster.local/api/", "v2/zoeken"),
+        ("http://api-proxy/haalcentraal/api/brp/", ""),
+        ("https://selectielijst.openzaak.nl/api/", ""),
+    ],
+)
+def test_probe_path_uses_a_gateways_routed_path(api_root, path):
+    assert probe_path(api_root) == path
 
 
 def service(api_root, status, auth_type="zgw", uuid="u1", *, referenced=True):
@@ -60,6 +74,9 @@ def service(api_root, status, auth_type="zgw", uuid="u1", *, referenced=True):
         # The BRP API behind api-proxy only takes POST.
         ("http://api-proxy/haalcentraal/api/brp/", None, 405, None),
         ("http://api-proxy/haalcentraal/api/brp/", None, 503, "503, expected an answer below 500"),
+        # The KvK API behind api-proxy is probed on a routed path; KvK answers a search without parameters with 400.
+        ("http://api-proxy/api/", None, 400, None),
+        ("http://api-proxy/api/", None, 502, "s1 http://api-proxy/api/v2/zoeken (zgw): 502"),
     ],
 )
 def test_service_problem(api_root, path, status, problem):

@@ -21,6 +21,8 @@ from podiumd_tests.tiers import TIERS
 ESTATES = ("minikube", "podiumd-infra", "externals")
 # ExternalsPodiumD environments get wiring only when their owner agrees (bootstrap.wiring: true).
 WIRING_BY_ESTATE = {"minikube": True, "podiumd-infra": True, "externals": False}
+# Profile setting: "false" where the environment gets no mock server.
+MOCK_SERVER_SETTING = "mock_server"
 # Estates whose apps may send mail only to SMTP servers inside the cluster (a sink such as
 # Mailpit), never to a real one: minikube and QA must not mail real people.
 MAIL_STAYS_INTERNAL_BY_ESTATE = {"minikube": True, "podiumd-infra": True, "externals": False}
@@ -131,7 +133,32 @@ class Profile:  # pylint: disable=too-many-instance-attributes  # mirrors the YA
     settings: dict[str, str] = field(default_factory=dict[str, str])
     # May bootstrap apply platform wiring? Default per estate: WIRING_BY_ESTATE.
     wiring: bool = False
+    bootstrap_allowed: bool = False
     path: Path | None = None
+
+    @property
+    def has_mock_server(self) -> bool:
+        """Whether bootstrap deploys the mock server here; without it the tests that need it skip."""
+        return self.settings.get(MOCK_SERVER_SETTING, "").lower() != "false"
+
+    @property
+    def pipeline_facts(self) -> dict[str, object]:
+        """What a pipeline reads to plan its stages: name, estate, allowed tiers, whether bootstrap may run, wiring."""
+        return {
+            "name": self.name,
+            "estate": self.estate,
+            "allowed_tiers": list(self.allowed_tiers),
+            "bootstrap_allowed": self.bootstrap_allowed,
+            "wiring": self.wiring,
+        }
+
+    @property
+    def summary(self) -> str:
+        """What the profile allows, in one line: tiers, mock server, wiring, bootstrap."""
+        mock = "mock server" if self.has_mock_server else "no mock server"
+        wiring = "on" if self.wiring else "off"
+        bootstrap = "allowed" if self.bootstrap_allowed else "off"
+        return f"{', '.join(self.allowed_tiers)}; {mock}; wiring {wiring}; bootstrap {bootstrap}"
 
     @property
     def is_smoke_only(self) -> bool:
@@ -157,9 +184,19 @@ class Profile:  # pylint: disable=too-many-instance-attributes  # mirrors the YA
         value = self.settings.get(name)
         return SHARED_ROOT / value if value else None
 
+    def setting_list(self, name: str) -> tuple[str, ...]:
+        """Return a comma-separated setting as its items; empty when unset."""
+        return comma_list(self.settings.get(name, ""))
+
     def is_allowed(self, setting: str) -> bool:
         """Whether an opt-in setting that changes the owner's configuration is "true"."""
         return self.settings.get(setting, "").lower() == "true"  # settings are strings
+
+
+def comma_list(text: str) -> tuple[str, ...]:
+    """Return the items of a comma-separated text, stripped, without empty ones."""
+    items = (item.strip() for item in text.split(","))
+    return tuple(item for item in items if item)
 
 
 def default_envs_dir() -> Path:
@@ -278,12 +315,13 @@ def _parse_access(value: object, where: str) -> Access:
     return Access("host-header", ref, ca_bundle)
 
 
-def _is_wiring_allowed(value: object, estate: str, where: str) -> bool:
-    wiring = mapping(value or {}, where).get("wiring", WIRING_BY_ESTATE[estate])
-    if not isinstance(wiring, bool):
-        msg = f"{where}.wiring: expected true or false"
+def _is_set(value: object, key: str, where: str, *, default: bool) -> bool:
+    """Return the true-or-false key of a bootstrap block, or default when absent."""
+    found = mapping(value or {}, where).get(key, default)
+    if not isinstance(found, bool):
+        msg = f"{where}.{key}: expected true or false"
         raise ProfileError(msg)
-    return wiring
+    return found
 
 
 def _parse_tiers(value: object, where: str) -> tuple[str, ...]:
@@ -330,6 +368,7 @@ def parse_profile(raw: object, *, name: str, path: Path | None = None) -> Profil
         secrets=secrets,
         access=_parse_access(data.get("access"), f"{where}.access"),
         settings={key: str(setting) for key, setting in settings.items()},
-        wiring=_is_wiring_allowed(data.get("bootstrap"), estate, f"{where}.bootstrap"),
+        wiring=_is_set(data.get("bootstrap"), "wiring", f"{where}.bootstrap", default=WIRING_BY_ESTATE[estate]),
+        bootstrap_allowed=_is_set(data.get("bootstrap"), "allowed", f"{where}.bootstrap", default=False),
         path=path,
     )

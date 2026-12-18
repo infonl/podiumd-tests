@@ -271,7 +271,10 @@ def test_watched_without_cluster_access_only_samples_the_roots(env_factory, fake
     with watched(env, env.profile.urls, ["openzaak"], LIMITS) as found:
         assert found.components == frozenset(("openzaak",))
     assert {sample.problem for sample in found.samples} == {"HTTP 503"}
-    assert found.notes == ["pods, restarts and memory: the environment has no cluster access"]
+    assert found.notes == [
+        "pods, restarts and memory: the environment has no cluster access",
+        "server-side times: the profile has no Grafana URL",
+    ]
     assert problems(found) == [f"openzaak root healthy in 0 of {len(found.samples)} samples < 90%"]
 
 

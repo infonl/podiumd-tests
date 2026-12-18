@@ -11,7 +11,9 @@ from typing import TYPE_CHECKING
 
 import pytest
 
+from podiumd_tests import workloads
 from podiumd_tests import zac as zac_app
+from podiumd_tests import zac_websocket
 from podiumd_tests.bootstrap.bpmn import INTAKE
 from podiumd_tests.bootstrap.steps import ADMIN
 from podiumd_tests.defects import symptom
@@ -21,16 +23,13 @@ from podiumd_tests.seed.openzaak import CATALOGI
 from podiumd_tests.seed.openzaak import make_zaak
 from podiumd_tests.seed.zac_zaaktype import make_other_domain_group
 from podiumd_tests.seed.zac_zaaktype import make_role_group
+from podiumd_tests.sources import regressietestscript
 from podiumd_tests.wait import wait_until
-from podiumd_tests.workloads import expect_defect
-from podiumd_tests.zac import AFGEROND
 from podiumd_tests.zac import LIST_TIMEOUT
 from podiumd_tests.zac import afhandelen
 from podiumd_tests.zac import afronden_intake
 from podiumd_tests.zac import assignment
 from podiumd_tests.zac import behandelaar_groups
-from podiumd_tests.zac import behandelaar_vrijgeven
-from podiumd_tests.zac import listed_assignment
 from podiumd_tests.zac import read_zaak
 from podiumd_tests.zac import taak_toekennen_mij
 from podiumd_tests.zac import toekennen
@@ -56,6 +55,8 @@ if TYPE_CHECKING:
 
     import requests
 
+    from playwright.sync_api import Page
+
     from podiumd_tests.clients.api import ApiClient
     from podiumd_tests.environment import Environment
     from podiumd_tests.json_data import JsonObject
@@ -66,6 +67,8 @@ pytestmark = [pytest.mark.component, pytest.mark.requires("zac", "openzaak", "ke
 
 # ZAC releases the behandelaar Zaak bewerken leaves out from this release on (zac-46).
 RELEASES_IN_ZAAK_BEWERKEN = (5, 11, 0)
+# The ZAC release whose Zaak bewerken requires a reden (RestZaakEditMetRedenGegevens.reden @NotBlank).
+REQUIRES_REDEN = (5, 11, 0)
 # More zaken than one page of ZAC's werklijsten (WERKLIJST_ROWS), at the lower end of the ZAC team's 40-100.
 BULK = 40
 WERKLIJST_ROWS = 25
@@ -78,9 +81,13 @@ ZAC_TEAM = pytest.mark.source(
 )
 
 
+@pytest.mark.tc("ZAC-018")
 @pytest.mark.source("PZW Sprint 82 PZ-13101", "Releasing the behandelaar through 'Zaak bewerken' works.")
+@pytest.mark.source(regressietestscript("ZAC"), "Het veld van de behandelaar kan leeggemaakt worden")
 @pytest.mark.scenario("""
     Given a zaak of a group and a behandelaar
+    When the behandelaar saves the zaak in Zaak bewerken without group and behandelaar
+    Then the zaak keeps its group and behandelaar
     When the behandelaar saves the zaak in Zaak bewerken with its group and without a behandelaar
     Then the zaak keeps its group and has no behandelaar
 """)
@@ -92,8 +99,8 @@ def test_zaak_bewerken_without_a_behandelaar_releases_it(  # fixtures
     zac_zaak: Callable[..., JsonObject],
     zac_group: str,
 ) -> None:
-    """Zaak bewerken with the groep and without a behandelaar releases the behandelaar (ZAC #7536)."""
-    expect_defect(
+    """Zaak bewerken without groep changes no assignment; with the groep alone it releases the behandelaar (ZAC #7536)."""
+    workloads.expect_defect(
         request,
         podiumd_env,
         "zac",
@@ -103,40 +110,66 @@ def test_zaak_bewerken_without_a_behandelaar_releases_it(  # fixtures
     )
     zaak = zac_zaak()
     expect_status(toekennen(zac, urls["zac"], zaak, zac_group, ADMIN.username), HTTPStatus.OK)
-    expect_status(behandelaar_vrijgeven(zac, urls["zac"], zaak, zac_group), HTTPStatus.OK)
+    expect_status(zac_app.wijzig_zaak(zac, urls["zac"], zaak, groep=None, behandelaar=None), HTTPStatus.OK)
+    assert assignment(read_zaak(zac, urls["zac"], str(zaak["uuid"]))) == (zac_group, ADMIN.username)
+    expect_status(zac_app.behandelaar_vrijgeven(zac, urls["zac"], zaak, zac_group), HTTPStatus.OK)
     with symptom():
         assert assignment(read_zaak(zac, urls["zac"], str(zaak["uuid"]))) == (zac_group, None)
 
 
+@pytest.mark.tc("OF-019", "ZAC-017", "ZAC-025", "ZAC-026", "ZAC-027")
 @pytest.mark.source("ZAC features/9-bpmn.feature", "Bob changes the group and user a zaak is assigned to.")
+@pytest.mark.source(regressietestscript("ZAC"), "Een behandelaar kan gewijzigd worden")
 @pytest.mark.scenario("""
     Given a zaak in ZAC
+    When the behandelaar assigns the zaak in Zaak bewerken to a group and a behandelaar without a reden
+    Then ZAC refuses it as a bad request
+    And the zaak keeps its group and behandelaar
     When the behandelaar assigns the zaak to a group and a behandelaar
     Then the zaak has that group and behandelaar
 """)
-def test_zaak_is_assigned_to_a_group_and_behandelaar(
-    zac: requests.Session, urls: dict[str, str], zac_zaak: Callable[..., JsonObject], zac_group: str
+def test_zaak_is_assigned_to_a_group_and_behandelaar(  # fixtures
+    podiumd_env: Environment,
+    zac: requests.Session,
+    urls: dict[str, str],
+    zac_zaak: Callable[..., JsonObject],
+    zac_group: str,
 ) -> None:
-    """Toekennen gives the zaak the chosen group and behandelaar."""
+    """Zaak bewerken refuses an assignment without reden; toekennen gives the zaak the chosen group and behandelaar."""
     zaak = zac_zaak()
+    if not workloads.is_older_than(podiumd_env, "zac", REQUIRES_REDEN):
+        before = assignment(zaak)
+        wanted = {"groep": {"id": zac_group, "naam": zac_group}, "behandelaar": {"id": ADMIN.username}}
+        expect_status(zac_app.wijzig_zaak(zac, urls["zac"], zaak, reden="", **wanted), HTTPStatus.BAD_REQUEST)
+        assert assignment(read_zaak(zac, urls["zac"], str(zaak["uuid"]))) == before
     assigned = expect_status(toekennen(zac, urls["zac"], zaak, zac_group, ADMIN.username), HTTPStatus.OK).json()
     assert assignment(assigned) == (zac_group, ADMIN.username)
 
 
+@pytest.mark.ui
+@pytest.mark.requires("opennotificaties")
+@pytest.mark.source(
+    "ZAC src/e2e/bdd/@zaak/@cmmn/werkvoorraad-verdelen.feature",
+    "A coordinator assigns and releases zaken; the lists update without a page reload (journey J8).",
+)
 @pytest.mark.source(
     "ZAC features/6-zaken-verdelen-vrijgeven.feature",
     "Bob assigns selected zaken from the werkvoorraad to a group and user, and releases them.",
 )
 @pytest.mark.source(zac_app.MANUAL, "Werk verdelen and vrijgeven: the reden is the toelichting in the zaak's historie.")
+@pytest.mark.browser_context_args(**zac_websocket.BYPASS_CSP)
 @pytest.mark.scenario("""
-    Given two zaken in ZAC
+    Given two zaken in ZAC, and the behandelaar's browser listening to what ZAC pushes
     When the behandelaar assigns both from the werkvoorraad to a group and a behandelaar, with a reden
     Then both zaken have that group and behandelaar
+    And ZAC pushes the end of the assignment and the change of each zaak to the browser
     When the behandelaar releases both zaken with another reden
     Then both zaken keep the group but have no behandelaar
+    And ZAC pushes the end of the release to the browser
     And the historie of each zaak shows both redenen at the behandelaar
 """)
-def test_zaken_from_the_list_are_assigned_and_released(
+def test_zaken_from_the_list_are_assigned_and_released(  # fixtures
+    page: Page,
     zac: requests.Session,
     urls: dict[str, str],
     zac_zaak: Callable[..., JsonObject],
@@ -145,21 +178,28 @@ def test_zaken_from_the_list_are_assigned_and_released(
 ) -> None:
     """Verdelen gives the selected zaken the group and behandelaar; vrijgeven takes the behandelaar away again.
 
-    Each reden is the toelichting of the zaak's historie line of the behandelaar.
+    Each reden is the toelichting of the zaak's historie line of the behandelaar; the browser gets ZAC's pushes
+    through the ingress, as ZAC's lists do.
     """
     zac_url = urls["zac"]
     zaken = [zac_zaak(), zac_zaak()]
     uuids = [str(zaak["uuid"]) for zaak in zaken]
+    # Each reden also names the background job, whose end ZAC pushes.
     redenen = (registry.tagged("verdeeld"), registry.tagged("vrijgegeven"))
+    zac_websocket.listen(page, zac, zac_url, [*redenen, *uuids])
 
     def are_all(wanted: tuple[object, object]) -> bool:
         return all(assignment(read_zaak(zac, zac_url, u)) == wanted for u in uuids)
 
-    verdeeld = verdelen(zac, zac_url, uuids, zac_group, ADMIN.username, reden=redenen[0])
-    expect_status(verdeeld, HTTPStatus.NO_CONTENT)
+    job = {"reden": redenen[0], "screenEventResourceId": redenen[0]}
+    expect_status(verdelen(zac, zac_url, uuids, zac_group, ADMIN.username, **job), HTTPStatus.NO_CONTENT)
     wait_until(lambda: are_all((zac_group, ADMIN.username)), timeout=LIST_TIMEOUT, description="zaken verdeeld")
-    expect_status(vrijgeven(zac, zac_url, uuids, reden=redenen[1]), HTTPStatus.NO_CONTENT)
+    zac_websocket.wait_pushed(page, "ZAKEN_VERDELEN", [redenen[0]], timeout=LIST_TIMEOUT)
+    zac_websocket.wait_pushed(page, "ZAAK_ROLLEN", uuids, timeout=zac_app.NOTIFICATION_TIMEOUT)
+    job = {"reden": redenen[1], "screenEventResourceId": redenen[1]}
+    expect_status(vrijgeven(zac, zac_url, uuids, **job), HTTPStatus.NO_CONTENT)
     wait_until(lambda: are_all((zac_group, None)), timeout=LIST_TIMEOUT, description="zaken vrijgegeven")
+    zac_websocket.wait_pushed(page, "ZAKEN_VRIJGEVEN", [redenen[1]], timeout=LIST_TIMEOUT)
     for zaak in zaken:
         toelichtingen = {line[2] for line in zac_app.attribuut_historie(zac, zac_url, zaak, "Behandelaar")}
         assert set(redenen) <= toelichtingen, toelichtingen
@@ -211,7 +251,7 @@ def _verdeeld_and_vrijgegeven(  # the werklijst, its items and the two bulk acti
         """None: any assignment. On a mismatch, wait_until reports the listed assignments' counts."""
         found = search_all(zac, zac_url, WERKLIJST_ROWS, **query)
         # ZAC's index keeps zaken of this zaaktype that other tests deleted with a 500 (open-zaak-1).
-        listed = {str(item["id"]): listed_assignment(item) for item in found if str(item["id"]) in ids}
+        listed = {str(item["id"]): zac_app.listed_assignment(item) for item in found if str(item["id"]) in ids}
         assert sorted(listed) == ids, f"listed {len(listed)} of {soort}"
         assert wanted is None or set(listed.values()) == {wanted}, f"listed {Counter(listed.values())}"
         return True
@@ -258,6 +298,7 @@ def test_two_pages_of_zaken_are_assigned_and_released(
     )
 
 
+@pytest.mark.source("ZAC src/e2e/bdd/@zaak/@cmmn/werkvoorraad-verdelen.feature", "A coordinator assigns taken.")
 @pytest.mark.slow
 @pytest.mark.requires("pabc", "cluster")  # fixture behandeling's throwaway zaaktype
 @pytest.mark.xdist_group("zac-taken-zaaktype")
@@ -360,9 +401,13 @@ def test_verdelen_assigns_a_zaak_with_a_closed_taak(
         timeout=LIST_TIMEOUT,
         description=f"zaak {zaak['identificatie']} verdeeld",
     )
-    assert read_taak(zac, zac_url, str(taak["id"])).get("status") == AFGEROND
+    assert read_taak(zac, zac_url, str(taak["id"])).get("status") == zac_app.AFGEROND
 
 
+@pytest.mark.source(
+    "ZAC src/e2e/bdd/@zaak/@cmmn/werkvoorraad-verdelen.feature", "A behandelaar picks up a zaak of the groep."
+)
+@pytest.mark.tc("ZAC-064")
 @ZAC_TEAM
 @pytest.mark.scenario("""
     Given a zaak in ZAC without behandelaar

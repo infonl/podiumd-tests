@@ -12,8 +12,10 @@ from typing import TYPE_CHECKING
 import pytest
 
 from podiumd_tests.json_data import entries
+from podiumd_tests.responses import describe
 from podiumd_tests.responses import expect_status
 from podiumd_tests.responses import get_entries
+from podiumd_tests.workloads import skip_older_than
 from podiumd_tests.zac import read_zaak
 from podiumd_tests.zac_beheer import MAILTEMPLATES
 from podiumd_tests.zac_beheer import REFERENTIETABELLEN
@@ -26,6 +28,7 @@ from podiumd_tests.zac_beheer import delete_referentietabel
 from podiumd_tests.zac_beheer import guard_referentietabel
 from podiumd_tests.zac_beheer import has_same_values
 from podiumd_tests.zac_beheer import mailtemplate
+from podiumd_tests.zac_beheer import new_mailtemplate
 from podiumd_tests.zac_beheer import referentietabel
 from podiumd_tests.zac_beheer import referentietabel_values
 from podiumd_tests.zac_beheer import update_mailtemplate
@@ -36,6 +39,7 @@ if TYPE_CHECKING:
 
     import requests
 
+    from podiumd_tests.environment import Environment
     from podiumd_tests.json_data import JsonObject
     from podiumd_tests.seed.registry import ResourceRegistry
 
@@ -181,9 +185,67 @@ def test_mailtemplate_is_created_edited_and_deleted(
     template = create_mailtemplate(zac, zac_url, registry)
     assert template["id"] in [found.get("id") for found in get_entries(zac, zac_url + MAILTEMPLATES)]
 
-    update_mailtemplate(zac, zac_url, template, onderwerp="Nieuw {ZAAK_NUMMER}", body="<p>Nieuwe tekst</p>")
+    changed = update_mailtemplate(zac, zac_url, template, onderwerp="Nieuw {ZAAK_NUMMER}", body="<p>Nieuwe tekst</p>")
+    expect_status(changed, HTTPStatus.OK)
     gelezen = expect_status(mailtemplate(zac, zac_url, template), HTTPStatus.OK).json()
     assert (gelezen["onderwerp"], gelezen["body"]) == ("Nieuw {ZAAK_NUMMER}", "<p>Nieuwe tekst</p>")
 
     delete_mailtemplate(zac, zac_url, template)
     assert mailtemplate(zac, zac_url, template).status_code == HTTPStatus.NOT_FOUND
+
+
+# ZAC 5.14 (PZ-13417) protects its system mailtemplates in its API, not only in its beheer screen.
+PROTECTS_SYSTEM_MAILTEMPLATES = (5, 14)
+
+
+@pytest.mark.source(
+    "PZW Sprint 85 PZ-13417",
+    "ZAC 5.14: the API refuses to delete a system mailtemplate, to create one, or to make a mailtemplate one.",
+)
+@pytest.mark.parametrize(
+    ("refusal", "message"),
+    [
+        ("delete-system", "msg.error.system.mailtemplate.cannot.be.deleted"),
+        ("create-system", "msg.error.mailtemplate.cannot.be.created.as.system.mailtemplate"),
+        ("make-system", "msg.error.system.mailtemplate.cannot.be.converted"),
+    ],
+)
+@pytest.mark.scenario("""
+    Given ZAC's system mailtemplates and a new mailtemplate of the beheerder
+    When the beheerder deletes a system mailtemplate, creates a system mailtemplate, or makes the new one a system one
+    Then ZAC refuses it with the reason
+    And ZAC's mailtemplates stay as they were
+""")
+def test_system_mailtemplate_cannot_be_deleted_created_or_made(  # fixtures and parameters
+    zac: requests.Session,
+    urls: dict[str, str],
+    podiumd_env: Environment,
+    registry: ResourceRegistry,
+    refusal: str,
+    message: str,
+) -> None:
+    """DELETE of a default mailtemplate, POST or PUT with defaultMailtemplate true: 400 with ZAC's error code."""
+    skip_older_than(podiumd_env, "zac", PROTECTS_SYSTEM_MAILTEMPLATES, "no protection of system mailtemplates")
+    zac_url = urls["zac"]
+    if refusal == "delete-system":
+        listed = get_entries(zac, zac_url + MAILTEMPLATES)
+        template = next((found for found in listed if found.get("defaultMailtemplate")), None)
+        if template is None:
+            pytest.skip("ZAC has no system mailtemplate")
+        response = zac.delete(f"{zac_url}{MAILTEMPLATES}/{template['id']}")
+    elif refusal == "create-system":
+        template = {**new_mailtemplate(registry), "defaultMailtemplate": True}
+        response = zac.post(zac_url + MAILTEMPLATES, json=template)
+    else:
+        template = create_mailtemplate(zac, zac_url, registry)
+        response = update_mailtemplate(zac, zac_url, template, defaultMailtemplate=True)
+    assert (response.status_code, response.json().get("message")) == (HTTPStatus.BAD_REQUEST, message), describe(
+        response
+    )
+    # By name: whether ZAC keeps it as a system mailtemplate; a refused new one is absent.
+    kept = {
+        found.get("mailTemplateNaam"): found.get("defaultMailtemplate")
+        for found in get_entries(zac, zac_url + MAILTEMPLATES)
+    }
+    expected = {"delete-system": True, "create-system": None, "make-system": False}[refusal]
+    assert kept.get(template["mailTemplateNaam"]) == expected

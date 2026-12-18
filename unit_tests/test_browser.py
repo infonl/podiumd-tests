@@ -3,6 +3,7 @@
 import platform
 
 from contextlib import nullcontext
+from inspect import unwrap
 
 import pytest
 import requests
@@ -11,11 +12,14 @@ from playwright.sync_api import Error as PlaywrightError
 
 from podiumd_tests import accessibility
 from podiumd_tests import browser
+from podiumd_tests import browser_fixtures
 from podiumd_tests import openbeheer
+from podiumd_tests import vpn_routes
 from podiumd_tests.accessibility import violation_line
 from podiumd_tests.accessibility import wcag_violations
 from podiumd_tests.auth.django_admin import AdminLoginError
 from podiumd_tests.auth.django_admin import admin_login
+from podiumd_tests.auth.django_admin import footer_release
 from podiumd_tests.auth.django_admin import is_logged_in
 from podiumd_tests.browser import NETWORK_CHANGED
 from podiumd_tests.browser import browser_session
@@ -52,6 +56,28 @@ def test_launch_args_map_every_profile_host_to_the_ingress_ip(page_env):
     launched = launch_args(env)
     assert len(launched) == 1
     assert launched[0].startswith("--host-resolver-rules=MAP ita.example.test 10.0.0.1,MAP kiss.example.test 10.0.0.1")
+
+
+def test_launch_args_map_every_profile_host_to_its_ipv4_address_in_an_ipv4_run(page_env, monkeypatch):
+    monkeypatch.setattr(vpn_routes, "ipv4_addresses", lambda host: [] if host.startswith("pabc") else ["80.0.0.7"])
+    env = page_env()
+    assert launch_args(env, {}) == []
+    launched = launch_args(env, {vpn_routes.IPV4_ONLY: "1"})
+    assert launched[0].startswith("--host-resolver-rules=MAP ita.example.test 80.0.0.7,MAP kiss.example.test 80.0.0.7")
+    assert "pabc" not in launched[0]
+
+
+def test_suite_fixtures_extend_pytest_playwrights_settings(page_env, fake_page):
+    env = page_env()
+    env.ingress_ip = lambda: "10.0.0.1"
+    launched = unwrap(browser_fixtures.fixture_launch_args)({"args": ["--own"]}, env)
+    assert launched["args"][0] == "--own"
+    assert launched["args"][-1].startswith("--host-resolver-rules=")
+    context = unwrap(browser_fixtures.fixture_context_args)({"viewport": None}, env)
+    assert context == {"viewport": None, **context_args(env), "locale": "nl-NL"}
+    page = unwrap(browser_fixtures.fixture_navigation_guard)(fake_page())
+    page.goto("https://x.test/")
+    assert page.url == "https://x.test/"
 
 
 @pytest.mark.parametrize(
@@ -166,6 +192,8 @@ def test_wcag_violations_injects_axe_and_runs_the_aa_rules(monkeypatch, fake_pag
     options = page.actions[1][2]
     assert options["runOnly"]["values"] == accessibility.WCAG21_AA
     assert violation_line(violation) == "color-contrast (serious, 2 elements): Contrast"
+    violation["nodes"] = [{"target": [".logo > a"]}]
+    assert violation_line(violation) == "color-contrast (serious, 1 elements): Contrast [.logo > a]"
 
 
 def test_openbeheer_session_logs_in_through_the_oidc_login(monkeypatch, page_env):
@@ -199,6 +227,13 @@ def test_admin_login_posts_the_wizard_step_with_csrf_and_next(fake_http, monkeyp
 
 def test_admin_login_refuses_a_form_without_wizard_step(monkeypatch, response_factory):
     monkeypatch.setattr(requests.Session, "get", lambda _s, url, **_k: response_factory(body=b"<form>", url=url))
+    with pytest.raises(AdminLoginError, match="no two-factor step field"):
+        admin_login(requests.Session(), "https://oz.example.test", "admin", "pw")
+
+
+def test_admin_login_refuses_a_form_without_csrf_token(monkeypatch, response_factory):
+    form = b'<input name="admin_login_view-current_step" value="auth">'
+    monkeypatch.setattr(requests.Session, "get", lambda _s, url, **_k: response_factory(body=form, url=url))
     with pytest.raises(AdminLoginError, match="no CSRF token"):
         admin_login(requests.Session(), "https://oz.example.test", "admin", "pw")
 
@@ -207,6 +242,13 @@ def test_is_logged_in_wants_the_username_and_no_login_form(response_factory):
     assert is_logged_in(response_factory(body=b"Welkom, <strong>admin</strong>"), "admin")
     assert not is_logged_in(response_factory(body=b'<strong>admin</strong><input name="auth-username">'), "admin")
     assert not is_logged_in(response_factory(status=500, body=b"<strong>admin</strong>"), "admin")
+
+
+def test_footer_release_reads_the_maykin_common_footer():
+    footer = '<span class="version__release">\n        versie 1.31.1\n    </span>'
+    assert footer_release(footer) == "1.31.1"
+    assert footer_release(footer.replace("versie 1.31.1", "version v2.5.1")) == "2.5.1"
+    assert footer_release("<footer></footer>") is None
 
 
 def test_goto_and_reload_are_repeated_after_a_network_change_and_warn(fake_page):
@@ -257,3 +299,18 @@ def test_cancel_login_sends_the_cancel_error_and_state_to_the_redirect_uri(fake_
     assert page.actions == [
         ("goto", f"{APP}/callback/?error=access_denied&error_description=The+user+cancelled&state=s1"),
     ]
+
+
+def test_start_problem_names_the_missing_library(monkeypatch, env_factory):
+    message = (
+        "BrowserType.launch: Target page, context or browser has been closed\n"
+        "  - chrome-headless-shell: error while loading shared libraries: libatk-1.0.so.0: cannot open\n"
+    )
+
+    def refuse(_env):
+        raise PlaywrightError(message)
+
+    monkeypatch.setattr(browser, "headless_page", refuse)
+    assert browser.start_problem(env_factory()).endswith("libatk-1.0.so.0: cannot open")
+    monkeypatch.setattr(browser, "headless_page", lambda _env: nullcontext())
+    assert not browser.start_problem(env_factory())

@@ -136,6 +136,7 @@ def test_document_is_moved_to_another_zaak(
     )
 
 
+@pytest.mark.tc("ZAC-057")
 @pytest.mark.scenario("""
     Given a zaak in ZAC with a document
     When the behandelaar ontkoppelt the document with a reden

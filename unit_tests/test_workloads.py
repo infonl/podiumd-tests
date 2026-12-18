@@ -5,6 +5,8 @@ import gzip
 import json
 import subprocess
 
+from datetime import UTC
+from datetime import datetime
 from types import SimpleNamespace
 
 import pytest
@@ -15,14 +17,17 @@ from podiumd_tests.json_data import section
 from podiumd_tests.kube import Kube
 from podiumd_tests.kube import KubeError
 from podiumd_tests.workloads import SCALED_FROM
+from podiumd_tests.workloads import SOLO_CHANGED
 from podiumd_tests.workloads import ClusterState
 from podiumd_tests.workloads import Operated
 from podiumd_tests.workloads import chart_version
 from podiumd_tests.workloads import component_versions
 from podiumd_tests.workloads import cronjob_ending
 from podiumd_tests.workloads import deployed_build
+from podiumd_tests.workloads import deployed_release
 from podiumd_tests.workloads import disruptions
 from podiumd_tests.workloads import failed_jobs
+from podiumd_tests.workloads import helm_releases
 from podiumd_tests.workloads import is_chart_older_than
 from podiumd_tests.workloads import is_scaled_to
 from podiumd_tests.workloads import operated
@@ -35,6 +40,8 @@ from podiumd_tests.workloads import run_cronjob
 from podiumd_tests.workloads import scaled
 from podiumd_tests.workloads import scaled_leftovers
 from podiumd_tests.workloads import skip_older_than
+from podiumd_tests.workloads import solo_changed
+from podiumd_tests.workloads import solo_leftovers
 from podiumd_tests.workloads import unhealthy_pods
 from podiumd_tests.workloads import unready_workloads
 
@@ -88,6 +95,12 @@ def test_failed_jobs_counts_only_the_latest_cronjob_run():
         job("other-1", failed=True, cronjob="other"),
     ]
     assert failed_jobs(jobs) == ["other-1", "setup"]
+    # The successful Jobs after other-1 are cleaned up; the CronJob still knows it succeeded since.
+    since = {"metadata": {"name": "other"}, "status": {"lastSuccessfulTime": "2026-10-06T11:00:00Z"}}
+    never = {"metadata": {"name": "cron"}, "status": {}}
+    assert failed_jobs(jobs, cronjobs=[since, never]) == ["setup"]
+    before = {"metadata": {"name": "other"}, "status": {"lastSuccessfulTime": "2026-10-06T09:00:00Z"}}
+    assert failed_jobs(jobs, cronjobs=[before]) == ["other-1", "setup"]
 
 
 def keycloak(name, message):
@@ -150,6 +163,39 @@ def test_scaled_records_and_restores_the_replicas_also_when_the_block_fails(monk
         ["scale", "deployment/openzaak", "--replicas=2"],
         ["annotate", "deployment/openzaak", f"{SCALED_FROM}-"],
     ]
+
+
+MODEL = "app.models.Config"
+RECORD = {"old": {"timeout": 15}, "applied": {"timeout": 1}}
+
+
+def test_solo_changed_records_and_restores_the_fields_also_when_the_block_fails(monkeypatch, fake_runner):
+    monkeypatch.setattr(workloads, "new_run_id", lambda: "2610071230abcd")
+    snippets = []
+    monkeypatch.setattr(workloads, "run_snippet", lambda _kube, *call: snippets.append(call) or {"record": RECORD})
+    fake_runner.answers = {"annotate": (0, "")}
+    with pytest.raises(RuntimeError), solo_changed(Kube("ctx", "podiumd", fake_runner), "app", MODEL, {"timeout": 1}):
+        raise RuntimeError
+    key = f"{SOLO_CHANGED}config"
+    change = json.dumps({"model": MODEL, "record": RECORD})
+    assert [c[5:] for c in fake_runner.calls] == [
+        ["annotate", "--overwrite", "deployment/app", f"{key}=ptest-2610071230abcd {change}"],
+        ["annotate", "deployment/app", f"{key}-"],
+    ]
+    assert snippets == [
+        ("app", "solo_config", {"action": "apply", "configs": {MODEL: {"timeout": 1}}}),
+        ("app", "solo_config", {"action": "remove", "configs": {MODEL: {"timeout": 1}}, "record": RECORD}),
+    ]
+
+
+def test_solo_leftovers_reads_each_recorded_change(env_factory, fake_runner):
+    change = f"ptest-x {json.dumps({'model': MODEL, 'record': RECORD})}"
+    app = {"kind": "Deployment", "metadata": {"name": "app", "annotations": {f"{SOLO_CHANGED}config": change}}}
+    fake_runner.answers = {
+        "get deployments": (0, json.dumps({"items": [app, workload("Deployment", "other")]})),
+        "get statefulsets": (0, json.dumps({"items": []})),
+    }
+    assert solo_leftovers(env_factory()) == [("app", "ptest-x", MODEL, RECORD)]
 
 
 @pytest.mark.parametrize(
@@ -221,11 +267,15 @@ def test_operated_down_stops_the_operator_first_and_starts_it_last(env_factory):
 
 
 def test_run_cronjob_deletes_the_job_also_when_it_does_not_complete(fake_runner):
-    fake_runner.answers = {"wait": (1, "timed out"), "logs": (0, "Unauthorized"), "": (0, "")}
+    template = {"metadata": {"namespace": "podiumd"}, "spec": {"jobTemplate": {"spec": {"template": {"spec": {}}}}}}
+    answers = {"get cronjob": (0, json.dumps(template)), "wait": (1, "timed out"), "logs": (0, "Unauthorized")}
+    fake_runner.answers = {**answers, "": (0, "")}
     with pytest.raises(KubeError, match="log of job/ptest-x:\nUnauthorized"):
         run_cronjob(Kube("ctx", "podiumd", fake_runner), "contact-vac-sync", "ptest-x")
-    assert [c[5:8] for c in fake_runner.calls] == [
-        ["create", "job", "ptest-x"],
+    applied = json.loads(fake_runner.stdins[1] or "")
+    assert (applied["metadata"], applied["kind"]) == ({"name": "ptest-x", "namespace": "podiumd"}, "Job")
+    assert [c[5:8] for c in fake_runner.calls[1:]] == [
+        ["apply", "-f", "-"],
         ["wait", "--for=condition=complete", "job/ptest-x"],
         ["logs", "job/ptest-x", "--tail=60"],
         ["delete", "job", "ptest-x"],
@@ -394,6 +444,31 @@ metadata: {name: openzaak}
 """
 
 
+def test_helm_releases_are_the_current_revisions_sorted_and_empty_when_unreadable(env_factory, fake_runner):
+    def secret(name: str, revision: int, status: str) -> dict[str, object]:
+        chart = {"metadata": {"name": name, "version": "1.2.3"}}
+        release = {"name": name, "version": revision, "chart": chart, "info": {"status": status}}
+        packed = base64.b64encode(gzip.compress(json.dumps(release).encode()))
+        return {"data": {"release": base64.b64encode(packed).decode()}}
+
+    items = [
+        secret("podiumd", 12, "failed"),
+        secret("podiumd", 9, "failed"),
+        secret("keycloak-operator", 3, "deployed"),
+    ]
+    fake_runner.answers["get secrets"] = (0, json.dumps({"items": items}))
+    env = env_factory()
+    found = helm_releases(env)
+    assert [(row["name"], row["revision"], row["chart"], row["status"]) for row in found][:2] == [
+        ("keycloak-operator", 3, "keycloak-operator-1.2.3", "deployed"),
+        ("podiumd", 12, "podiumd-1.2.3", "failed"),
+    ]
+    assert {row["namespace"] for row in found} == set(env.namespaces)
+    assert "owner=helm,status!=superseded" in fake_runner.calls[-1]
+    fake_runner.answers["get secrets"] = (1, "forbidden")
+    assert helm_releases(env) == []
+
+
 def test_release_object_finds_a_job_the_cluster_no_longer_has(env_factory, fake_runner):
     job = "\n---\nkind: Job\nmetadata: {name: ensure-keycloak-operator-sa}\nspec: {template: {}}\n"
     fake_runner.answers["get secrets"] = (0, json.dumps({"items": [_release_secret(MANIFEST + job)]}))
@@ -442,6 +517,13 @@ def test_skip_older_than_runs_a_newer_or_unknown_version(monkeypatch, env_factor
         skip_older_than(env_factory(), "zac", (5, 9, 1), "rules")
 
 
+def test_deployed_release_is_dotted_or_skips(monkeypatch, env_factory):
+    monkeypatch.setattr(workloads, "component_versions", lambda _env, _components: {"zac": (5, 13, 0)})
+    assert deployed_release(env_factory(), "zac") == "5.13.0"
+    with pytest.raises(pytest.skip.Exception, match="the openinwoner Deployment states no version"):
+        deployed_release(env_factory(), "openinwoner")
+
+
 def test_one_off_job_sets_env_in_each_container():
     container = {"name": "c", "env": [{"name": "POLLER_MODE", "value": "nieuw"}, {"name": "A", "value": "1"}]}
     pod = {"containers": [container]}
@@ -468,6 +550,15 @@ def test_pod_workload_names_the_deployment_statefulset_or_daemonset():
     assert workloads.pod_workload(owned_pod("a", "openzaak-7d9-x", "openzaak-7d9")) == "openzaak"
     assert workloads.pod_workload(owned_pod("b", "keycloak-0", "keycloak", "StatefulSet")) == "keycloak"
     assert workloads.pod_workload(owned_pod("c", "job-x", "job", "Job")) is None
+
+
+def test_workload_pods_lists_only_the_workloads_pods(env_factory, fake_runner):
+    pods = [
+        owned_pod("a", "openzaak-7d9-x", "openzaak-7d9"),
+        owned_pod("b", "openzaak-worker-5f-y", "openzaak-worker-5f"),
+    ]
+    fake_runner.answers = {"get pods": (0, json.dumps({"items": pods}))}
+    assert workloads.workload_pods(env_factory(), "openzaak") == pods[:1]
 
 
 def test_disruptions_leave_out_the_workloads_stopped_on_purpose():
@@ -519,3 +610,47 @@ def test_workload_ref_names_the_kind(env_factory):
     env.__dict__["workloads"] = lambda: [{"kind": "StatefulSet", "metadata": {"name": "clamav"}}]
     assert workloads.workload_ref(env, "clamav") == "statefulset/clamav"
     assert workloads.workload_ref(env, "redis") is None
+
+
+def test_component_workload_is_its_first_present_workload(env_factory):
+    env = env_factory()
+    env.__dict__["workloads"] = lambda: [{"kind": "StatefulSet", "metadata": {"name": "podiumd-openbao"}}]
+    assert workloads.component_workload(env, "openbao") == "statefulset/podiumd-openbao"
+    assert workloads.component_workload(env, "clamav") is None
+
+
+@pytest.mark.parametrize(("ready", "expected"), [(1, []), (0, ["Deployment/zac 0/1"])])
+def test_wait_for_workloads_returns_those_still_unready(ready, expected):
+    zac = {
+        "kind": "Deployment",
+        "metadata": {"name": "zac"},
+        "spec": {"replicas": 1},
+        "status": {"readyReplicas": ready},
+    }
+    env = SimpleNamespace(workloads=lambda: [zac])
+    assert workloads.wait_for_workloads(env, timeout=0) == expected  # pyright: ignore[reportArgumentType]
+
+
+@pytest.mark.parametrize(
+    ("variables", "on"),
+    [
+        ({"OTEL_SDK_DISABLED": {"False"}}, True),
+        ({"OTEL_SDK_DISABLED": {"true"}}, False),
+        ({"OTEL_SDK_DISABLED": {"false", "true"}}, False),
+        ({"_JAVA_OPTIONS": {"-Xlog:gc -Dotel.sdk.disabled=false -Dotel.service.name=zac"}}, True),
+        ({"JAVA_TOOL_OPTIONS": {"-Dotel.sdk.disabled=true"}}, False),
+        ({}, False),
+    ],
+)
+def test_otel_is_on_by_the_variable_or_the_jvm_option(variables, on):
+    assert workloads.is_otel_on(variables) is on
+
+
+def test_deploy_windows_start_at_each_helm_revision_and_are_empty_when_unreadable(env_factory, fake_runner):
+    items = [{"metadata": {"creationTimestamp": "2026-12-14T19:01:35Z"}}, {"metadata": {}}]
+    fake_runner.answers["get secrets"] = (0, json.dumps({"items": items}))
+    env = env_factory()
+    start = datetime(2026, 12, 14, 19, 1, 35, tzinfo=UTC)
+    assert set(workloads.deploy_windows(env)) == {(start, start + workloads.ROLLOUT)}
+    fake_runner.answers["get secrets"] = (1, "forbidden")
+    assert workloads.deploy_windows(env) == []

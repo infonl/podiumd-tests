@@ -22,6 +22,7 @@ from podiumd_tests import replicas
 from podiumd_tests import results
 from podiumd_tests import scenarios
 from podiumd_tests import sources
+from podiumd_tests import workloads
 from podiumd_tests.bootstrap import names
 from podiumd_tests.bootstrap import runner
 from podiumd_tests.bootstrap import steps
@@ -39,7 +40,6 @@ from podiumd_tests.seed import openzaak as openzaak_seed
 from podiumd_tests.seed.objecten import versioned_objecttype_url
 from podiumd_tests.seed.registry import ResourceRegistry
 from podiumd_tests.seed.zac_zaaktype import zac_as_admin
-from podiumd_tests.workloads import skip_older_than
 from podiumd_tests.zac import clean_up_zaak
 from podiumd_tests.zac import create_zaak
 from podiumd_tests.zac import is_confirmation_on
@@ -74,7 +74,24 @@ def pytest_addoption(parser: pytest.Parser) -> None:
     group.addoption("--keep-data", action="store_true", help="skip cleanup of created resources")
     group.addoption("--auto-bootstrap", action="store_true", help="apply missing bootstrap steps instead of failing")
     group.addoption("--podiumd-progress", help="file to append one line per finished test to (default: none)")
+    _add_component_options(group)
     _add_perf_options(group)
+
+
+def _add_component_options(group: pytest.OptionGroup) -> None:
+    group.addoption(
+        "--podiumd-unreachable",
+        action="append",
+        default=[],
+        metavar="COMPONENT=REASON",
+        help="component whose tests skip for this reason, except those marked reachability (default: none)",
+    )
+    group.addoption(
+        "--component",
+        action="append",
+        default=[],
+        help="run only the tests that require this component, in any test directory (repeatable; default: all)",
+    )
 
 
 def _add_perf_options(group: pytest.OptionGroup) -> None:
@@ -103,7 +120,9 @@ def _environment(config: pytest.Config) -> Environment:
         if not name:
             pytest.exit("no environment: use `podiumd-tests run --env <name>` or pass --podiumd-env", returncode=2)
         profile = load_profile(name, Path(str(config.getoption("--podiumd-envs-dir"))))
-        config.stash[ENVIRONMENT_KEY] = Environment(profile)
+        env = Environment(profile)
+        env.add_detected_urls()
+        config.stash[ENVIRONMENT_KEY] = env
     return config.stash[ENVIRONMENT_KEY]
 
 
@@ -175,9 +194,15 @@ def _missing(env: Environment, wanted: list[runner.Step]) -> list[runner.Step]:
     return [step for step, outcome in zip(wanted, outcomes, strict=True) if outcome.action != "present"]
 
 
+def missing_message(env: Environment, missing: list[runner.Step]) -> str:
+    """Return the failure of a test whose bootstrap steps are missing."""
+    name, listed = env.profile.name, ", ".join(step.name for step in missing)
+    return f"bootstrap missing on {name} ({listed}): run `podiumd-tests bootstrap --env {name}`"
+
+
 def _auto_bootstrap(env: Environment, missing: list[runner.Step]) -> None:
     """Apply the missing steps (--auto-bootstrap); fails the test when bootstrap is refused or a step fails."""
-    reason = runner.refusal(env.profile)
+    reason = runner.refusal(env.profile, bootstrapping=True)
     if reason:
         pytest.fail(f"--auto-bootstrap refused: {reason}")
     failed_steps = [outcome for outcome in runner.bootstrap(env, missing) if outcome.action != "created"]
@@ -211,10 +236,8 @@ def fixture_need_bootstrap(
     def check(named: list[runner.Step]) -> None:
         wanted = [step for step in named if not (present / step.name).exists()]
         missing = _missing(podiumd_env, wanted)
-        name = podiumd_env.profile.name
         if missing and not auto:
-            missing_names = ", ".join(step.name for step in missing)
-            pytest.fail(f"bootstrap missing on {name} ({missing_names}): run `podiumd-tests bootstrap --env {name}`")
+            pytest.fail(missing_message(podiumd_env, missing))
         if missing:
             _auto_bootstrap(podiumd_env, missing)
         for step in wanted:
@@ -277,6 +300,22 @@ def fixture_current_test(request: pytest.FixtureRequest) -> Iterator[None]:
     _CURRENT_TEST.reset(token)
 
 
+# A destructive test can end before the pods it evicted are back (a node drain evicts ZAC, which starts in about
+# 3 minutes); the next one would judge that damage.
+READY_WAIT_SECONDS = 420
+
+
+@pytest.fixture(autouse=True, name="_workloads_ready")
+def fixture_workloads_ready(request: pytest.FixtureRequest) -> None:
+    """Before a destructive test, wait until every workload is ready."""
+    if cast("pytest.Item", request.node).get_closest_marker("destructive") is None:
+        return
+    env = cast("Environment", request.getfixturevalue("podiumd_env"))
+    unready = workloads.wait_for_workloads(env, READY_WAIT_SECONDS)
+    if unready:
+        pytest.fail(f"not ready before this destructive test after {READY_WAIT_SECONDS} s: {unready}")
+
+
 def _zgw_client(  # noqa: PLR0913, PLR0917  # fixture plumbing
     run_tag: str, podiumd_env: Environment, need_bootstrap: Callable[..., None], step: str, client_id: str, key: str
 ) -> ApiClient:
@@ -322,6 +361,26 @@ def fixture_openzaak_gesloten(run_tag: str, podiumd_env: Environment, need_boots
         "openzaak-client-gesloten",
         names.ZGW_GESLOTEN_CLIENT_ID,
         names.ZGW_GESLOTEN_STORE_KEY,
+    )
+
+
+@pytest.fixture(scope="session", name="openzaak_autorisaties")
+def fixture_openzaak_autorisaties(  # noqa: WPS118  # fixture_<name> of fixture openzaak_autorisaties
+    run_tag: str, podiumd_env: Environment, need_bootstrap: Callable[..., None]
+) -> ApiClient:
+    """Open Zaak as a client that may read and change applicaties in the Autorisaties API."""
+    if not podiumd_env.profile.is_allowed(names.ZGW_AUTORISATIES_SETTING):
+        pytest.skip(
+            f"profile {podiumd_env.profile.name} has no client for Open Zaak's Autorisaties API: allow it with"
+            f" profile setting {names.ZGW_AUTORISATIES_SETTING}"
+        )
+    return _zgw_client(
+        run_tag,
+        podiumd_env,
+        need_bootstrap,
+        "openzaak-client-autorisaties",
+        names.ZGW_AUTORISATIES_CLIENT_ID,
+        names.ZGW_AUTORISATIES_STORE_KEY,
     )
 
 
@@ -390,6 +449,14 @@ def fixture_parts(openzaak: ApiClient, test_zaaktype: JsonObject) -> openzaak_se
     return openzaak_seed.zaaktype_parts(openzaak, test_zaaktype)
 
 
+@pytest.fixture(scope="session", name="closable")
+def fixture_closable(parts: openzaak_seed.ZaaktypeParts) -> openzaak_seed.ZaaktypeParts:
+    """Return the test zaaktype's types, when it has the resultaattype closing needs."""
+    if not parts.resultaattypen:
+        pytest.skip("test zaaktype has no resultaattype (Selectielijst API was unreachable at bootstrap)")
+    return parts
+
+
 @pytest.fixture(name="registry")
 def fixture_registry(request: pytest.FixtureRequest, run_tag: str) -> Iterator[ResourceRegistry]:
     """Per-test cleanup: deleters run in reverse order after the test, also when it failed."""
@@ -447,6 +514,15 @@ def fixture_productaanvraag_objecttype(  # noqa: WPS118  # fixture_<name> of fix
     return versioned_objecttype_url(podiumd_env, objecttypen, names.PRODUCTAANVRAAG_OBJECTTYPE)
 
 
+@pytest.fixture(name="bpmn_productaanvraagtype")
+def fixture_bpmn_productaanvraagtype(  # noqa: WPS118  # fixture_<name> of fixture bpmn_productaanvraagtype
+    need_bootstrap: Callable[..., None],
+) -> str:
+    """Return the productaanvraagtype ZAC starts zaken of the BPMN test zaaktype for."""
+    need_bootstrap("zac-bpmn-process", "zac-bpmn-productaanvraag")
+    return names.BPMN_PRODUCTAANVRAAGTYPE
+
+
 @pytest.fixture(name="ontvangstbevestiging")
 def fixture_ontvangstbevestiging(
     zac: requests.Session, podiumd_env: Environment, need_bootstrap: Callable[..., None]
@@ -483,7 +559,7 @@ def fixture_zac(podiumd_env: Environment, need_bootstrap: Callable[..., None]) -
 @pytest.fixture(name="zac_as")
 def fixture_zac_as(podiumd_env: Environment, need_bootstrap: Callable[..., None]) -> Callable[[str], requests.Session]:
     """Return a login to ZAC as the test user of one application role; skips below ZAC 5.9.1."""
-    skip_older_than(podiumd_env, "zac", (5, 9, 1), "the role tests follow its policies")
+    workloads.skip_older_than(podiumd_env, "zac", (5, 9, 1), "the role tests follow its policies")
     need_bootstrap("zac-bpmn-process")
 
     def login(role: str) -> requests.Session:
@@ -494,6 +570,16 @@ def fixture_zac_as(podiumd_env: Environment, need_bootstrap: Callable[..., None]
         return zac_session(podiumd_env, user.username, podiumd_env.credentials.get(user.store_key))
 
     return login
+
+
+@pytest.fixture(name="report_property")
+def fixture_report_property(request: pytest.FixtureRequest) -> Callable[[str, object], None]:
+    """Record a (name, value) property of the test in its junit report, as pytest's record_property does.
+
+    pytest's own fixture warns that junit_family xunit2 has no such properties; it writes them all the same.
+    """
+    item = cast("pytest.Item", request.node)
+    return lambda name, value: item.user_properties.append((name, value))
 
 
 @pytest.fixture(name="zac_group")
@@ -583,6 +669,7 @@ def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item
     scenario or check_env marker, stops the run (_check_markers).
     """
     _check_markers(config, items)
+    capabilities.select_components(config, cast("list[str]", config.getoption("--component")), items)
     switching = any(
         "several_replicas" in getattr(test, "fixturenames", ()) for test in items
     ) and replicas.can_switch_replicas(_environment(config).profile)
@@ -604,6 +691,7 @@ def pytest_runtest_makereport(
 ) -> Generator[None, pytest.TestReport, pytest.TestReport]:
     """Record a non-strict xpass and its reason as junit property "xpass", and show the scenario in report.html."""
     report = yield
+    _secret_verdict(item, call, report)
     if call.when == "call" and report.passed and hasattr(report, "wasxfail"):
         # junit writes the properties of the teardown report, which copies the item's.
         item.user_properties.append(("xpass", str(report.wasxfail)))
@@ -621,15 +709,42 @@ def pytest_runtest_makereport(
     return report
 
 
+def _secret_verdict(item: pytest.Item, call: pytest.CallInfo[None], report: pytest.TestReport) -> None:
+    """Give a test that failed on a missing bootstrap credential the verdict need_bootstrap gives its step.
+
+    A step the profile does not allow skips the test; a missing one fails it with need_bootstrap's text.
+    """
+    # SecretError.missing: the credential no source holds.
+    missing = str(getattr(call.excinfo.value, "missing", "")) if call.excinfo else ""
+    step = steps.SECRET_STEPS.get(missing)
+    if step is None or not report.failed:
+        return
+    env = _environment(item.config)
+    verdict = runner.check(env, [step])[0]
+    if verdict.action == "skipped":
+        report.outcome = "skipped"
+        vars(report)["longrepr"] = (
+            str(item.path),
+            item.location[1] or 0,
+            f"Skipped: bootstrap step {step.name}: {verdict.detail}",
+        )
+    elif verdict.action == "missing":
+        vars(report)["longrepr"] = missing_message(env, [step])
+
+
 def pytest_configure(config: pytest.Config) -> None:
     """Register the progress file of --podiumd-progress; the xdist controller writes it, not the workers."""
+    if hasattr(config, "workerinput"):
+        return
     path = config.getoption("--podiumd-progress")
-    if path and not hasattr(config, "workerinput"):
+    if path:
         config.pluginmanager.register(Progress(Path(str(path))), "podiumd-progress")
 
 
 def pytest_runtest_setup(item: pytest.Item) -> None:
     """Error a test with malformed markers (_check_markers); skip one whose @pytest.mark.requires(...) are absent.
+
+    A test marked reachability also runs for a component of --podiumd-unreachable: it reports the failure.
 
     A hook rather than an autouse fixture: it runs before any fixture, also
     before module- or session-scoped ones that would need the capability.
@@ -639,7 +754,11 @@ def pytest_runtest_setup(item: pytest.Item) -> None:
         pytest.fail("\n".join(problems), pytrace=False)
     needed = capabilities.required(item)
     if needed:
-        reason = _environment(item.config).capabilities.skip_reason(*needed)
+        present = _environment(item.config).capabilities
+        if not item.get_closest_marker("reachability"):
+            entries = cast("list[str]", item.config.getoption("--podiumd-unreachable"))
+            present = present.without(dict(entry.split("=", 1) for entry in entries))
+        reason = present.skip_reason(*needed)
         if reason:
             pytest.skip(reason)
 

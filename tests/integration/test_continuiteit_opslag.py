@@ -258,11 +258,11 @@ REDIS_SOURCE = pytest.mark.source(
     Then the subscriber gets the notification of every zaak Open Zaak created
 """)
 def test_no_notificatie_is_lost_when_redis_restarts(
-    redis_restart: StoreRestart, record_property: Callable[[str, object], None]
+    redis_restart: StoreRestart, report_property: Callable[[str, object], None]
 ) -> None:
     """Every zaak Open Zaak creates around a Redis restart reaches the subscriber."""
-    record_property("measured", redis_restart.measured)
-    record_property("report", redis_restart.report)
+    report_property("measured", redis_restart.measured)
+    report_property("report", redis_restart.report)
     lost = redis_restart.lost
     assert lost == [], f"{len(lost)} of {redis_restart.created} notificaties lost"
 
@@ -433,11 +433,11 @@ SOLR_SOURCE = pytest.mark.source(
     Then the zaak keeps opening in ZAC
 """)
 def test_zaak_pages_keep_opening_while_solr_is_stopped(
-    solr_outage: SolrOutage, record_property: Callable[[str, object], None]
+    solr_outage: SolrOutage, report_property: Callable[[str, object], None]
 ) -> None:
     """The zaak page answers throughout a Solr outage."""
-    record_property("measured", solr_outage.measured)
-    record_property("report", solr_outage.report)
+    report_property("measured", solr_outage.measured)
+    report_property("report", solr_outage.report)
     with symptom():
         assert solr_outage.failed == [], "the zaak page failed while Solr was down"
 
@@ -510,11 +510,11 @@ POSTGRES_SOURCE = pytest.mark.source(
     Then the subscriber gets the notification of every zaak Open Zaak created
 """)
 def test_no_notificatie_is_lost_when_postgres_restarts(
-    postgres_restart: StoreRestart, record_property: Callable[[str, object], None]
+    postgres_restart: StoreRestart, report_property: Callable[[str, object], None]
 ) -> None:
     """Every zaak Open Zaak creates around a Postgres restart reaches the subscriber."""
-    record_property("measured", postgres_restart.measured)
-    record_property("report", postgres_restart.report)
+    report_property("measured", postgres_restart.measured)
+    report_property("report", postgres_restart.report)
     lost = postgres_restart.lost
     with symptom():
         assert lost == [], f"{len(lost)} of {postgres_restart.created} notificaties lost"

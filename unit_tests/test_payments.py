@@ -5,6 +5,7 @@ import hashlib
 import hmac
 import json
 
+from contextlib import ExitStack
 from typing import TYPE_CHECKING
 from typing import cast
 from urllib.parse import parse_qs
@@ -13,13 +14,21 @@ from urllib.parse import urlsplit
 
 import pytest
 
+from podiumd_tests import payments
+from podiumd_tests.bootstrap.names import WORLDLINE_STORE_KEY
+from podiumd_tests.mock_server import mock_server_root
 from podiumd_tests.payments import WORLDLINE_REDIRECT
+from podiumd_tests.payments import WORLDLINE_SNIPPET
 from podiumd_tests.payments import ogone_feedback
 from podiumd_tests.payments import ogone_return_url
 from podiumd_tests.payments import ogone_shasign
 from podiumd_tests.payments import payment_return
+from podiumd_tests.payments import worldline_down
+from podiumd_tests.payments import worldline_merchant
 from podiumd_tests.payments import worldline_return_url
 from podiumd_tests.payments import worldline_webhook
+from podiumd_tests.seed import registry as registry_module
+from podiumd_tests.seed.registry import ResourceRegistry
 
 if TYPE_CHECKING:
     import requests
@@ -98,3 +107,28 @@ def test_worldline_webhook_is_signed_as_the_sdk_checks():
     assert (headers["X-GCS-Signature"], headers["X-GCS-KeyId"]) == (expected, "key")
     event = json.loads(body)
     assert (event["apiVersion"], event["payment"]["paymentOutput"]["references"]["merchantReference"]) == ("v1", "OF-1")
+
+
+def test_worldline_merchant_is_played_by_the_mock_server_and_removed_at_cleanup(page_env):
+    env = page_env(payments, registry_module)
+    registry = ResourceRegistry("ptest-run-1")
+    worldline_merchant(env, registry, "ptest-run-1-m")
+    registry.cleanup()
+    endpoint = mock_server_root(env)
+    assert [(name, params["action"], params["endpoint"]) for _, name, params in env.snippets] == [
+        (WORLDLINE_SNIPPET, "apply", endpoint),
+        (WORLDLINE_SNIPPET, "remove", endpoint),
+    ]
+    assert env.snippets[0][2]["secret"] == f"pw-{WORLDLINE_STORE_KEY}"
+
+
+def test_worldline_is_down_only_inside_the_block(env_factory, fake_runner):
+    fake_runner.answers["exec deploy/ptest-bootstrap-mock-server"] = (0, "")
+    with worldline_down(env_factory(), "ptest-run-1-m"):
+        assert fake_runner.calls[-1][-1] == "mkdir -p /data/worldline && touch /data/worldline/ptest-run-1-m.down"
+    assert fake_runner.calls[-1][-2:] == ["-f", "/data/worldline/ptest-run-1-m.down"]
+
+
+def test_worldline_down_refuses_what_it_would_put_in_a_shell(env_factory):
+    with pytest.raises(ValueError, match="unexpected pspid"), ExitStack() as stack:
+        stack.enter_context(worldline_down(env_factory(), "m; id"))

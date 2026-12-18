@@ -22,6 +22,7 @@ dependencies = [
     "playwright",        # imported directly; pytest-playwright brings it too
     "gevent",            # imported by the gateway locustfile; locust brings it too
     "pikepdf",           # PDF/A claims and embedded fonts of generated PDFs
+    "pypdf",             # the text of generated PDFs; pikepdf extracts no text
 ]
 
 [project.optional-dependencies]
@@ -76,11 +77,13 @@ markers = [
     "destructive: changes shared state; opt-in only (tier chaos)",
     "slow: takes more than a minute",
     "requires(*capabilities): skip unless the environment has these capabilities",
+    "reachability: checks that a component answers; runs also for a component doctor could not reach",
     "tc(*ids): draaiboek test case ids",
     "source(origin, reason): where the test comes from and why it exists, as that source says (sources.ORIGINS)",
     "scenario(text): the test as a Gherkin scenario, lines starting with Given, When, Then, And or But",
-    "check_env(group, fix): read-only check of `podiumd-tests check-env`; group of check_env.GROUPS, fix for its finding",
+    "check_env(group, fix, blocks=False): read-only check of `podiumd-tests check-env`; group of check_env.GROUPS, fix for its finding, blocks: a finding stops the next tiers",
     "flow(name): the chain across components the module's tests follow; a name of flows.FLOWS (docs/flows.md)",
+    "provokes_errors(*components): makes the components log error lines on purpose; the log check explains them while it runs",
 ]
 
 [tool.coverage.run]

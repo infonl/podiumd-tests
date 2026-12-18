@@ -6,6 +6,7 @@ import json
 import os
 import signal
 import socket
+import subprocess
 
 from datetime import UTC
 from datetime import datetime
@@ -15,8 +16,12 @@ import pytest
 
 from podiumd_tests.environment import Environment
 from podiumd_tests.kube import Kube
+from podiumd_tests.lock import OPEN_END
 from podiumd_tests.lock import LockBusyError
+from podiumd_tests.lock import book
+from podiumd_tests.lock import booking_windows
 from podiumd_tests.lock import break_holds
+from podiumd_tests.lock import disruptive_windows
 from podiumd_tests.lock import has_renewed_lease
 from podiumd_tests.lock import held
 from podiumd_tests.lock import holder
@@ -221,16 +226,21 @@ def test_held_books_the_environment_in_the_env_ledger_and_closes_the_booking(tmp
 
 
 def test_a_conflicting_booking_refuses_and_releases_the_lock(tmp_path, profile_factory, fake_runner):
-    refused = {"ok": False, "conflicts": [{"agent": "podiumd-minikube", "what": "reset"}], "locks": []}
+    refused = {
+        "ok": False,
+        "conflicts": [{"agent": "podiumd-minikube", "id": "x", "to": "12:00", "what": "reset"}],
+        "locks": [],
+    }
     # The ledger exits 3 with this on stdout; the code reads only "ok".
     fake_runner.answers = {" book ": (0, json.dumps(refused))}
     env = ledger_env(tmp_path, profile_factory, fake_runner)
-    with pytest.raises(LockBusyError, match="podiumd-minikube: reset"), held(env, "bootstrap"):  # noqa: WPS328  # enter is under test
+    with pytest.raises(LockBusyError, match="x podiumd-minikube until 12:00: reset"), held(env, "bootstrap"):  # noqa: WPS328  # enter is under test
         ...
     assert not (tmp_path / "lock").exists()
 
 
-def test_a_run_beats_podiumd_tests_own_booking_and_leaves_it_open(tmp_path, profile_factory, fake_runner):
+def test_a_run_beats_the_booking_it_joins_and_leaves_it_open(tmp_path, profile_factory, fake_runner, monkeypatch):
+    monkeypatch.setenv("PODIUMD_TESTS_BOOKING", "test-env-1124-1116-a40f")
     own = {"agent": "podiumd-tests", "id": "test-env-1124-1116-a40f", "state": "booked", "to": "2026-11-24T11:46:03Z"}
     fake_runner.answers = {
         " book ": (0, json.dumps({"ok": False, "conflicts": [own], "locks": []})),
@@ -242,7 +252,43 @@ def test_a_run_beats_podiumd_tests_own_booking_and_leaves_it_open(tmp_path, prof
     assert ledger_calls[1:] == [["start", "test-env", "test-env-1124-1116-a40f"]]
 
 
-def test_a_refused_start_of_our_own_booking_does_not_stop_the_run(tmp_path, profile_factory, fake_runner, capsys):
+def incident_conflict():
+    """The hand booking of another podiumd-tests session that a run joined on 2026-12-07."""
+    return {
+        "agent": "podiumd-tests",
+        "id": "minikube-kvv-chopin-1207-1755-acf5",
+        "state": "active",
+        "to": "2026-12-07T17:55:24Z",
+        "what": "ZAC REST client timeouts",
+    }
+
+
+@pytest.mark.parametrize("joins", [None, "minikube-kvv-chopin-1207-1839-444e"])
+def test_another_podiumd_tests_sessions_booking_refuses_and_names_it(
+    tmp_path, profile_factory, fake_runner, monkeypatch, joins
+):
+    if joins:
+        monkeypatch.setenv("PODIUMD_TESTS_BOOKING", joins)
+    else:
+        monkeypatch.delenv("PODIUMD_TESTS_BOOKING", raising=False)
+    fake_runner.answers = {" book ": (0, json.dumps({"ok": False, "conflicts": [incident_conflict()], "locks": []}))}
+    expected = "minikube-kvv-chopin-1207-1755-acf5 podiumd-tests until 2026-12-07T17:55:24Z: ZAC REST client timeouts"
+    with pytest.raises(LockBusyError, match=f"{expected}; wait, or ask its holder"):
+        book(ledger_env(tmp_path, profile_factory, fake_runner), holder("run full"), "run full")
+
+
+def test_a_run_does_not_join_its_booking_next_to_another_sessions(tmp_path, profile_factory, fake_runner, monkeypatch):
+    monkeypatch.setenv("PODIUMD_TESTS_BOOKING", "a")
+    conflicts = [{**incident_conflict(), "id": "a"}, incident_conflict()]
+    fake_runner.answers = {" book ": (0, json.dumps({"ok": False, "conflicts": conflicts, "locks": []}))}
+    with pytest.raises(LockBusyError, match="1755-acf5"):
+        book(ledger_env(tmp_path, profile_factory, fake_runner), holder("run full"), "run full")
+
+
+def test_a_refused_start_of_our_own_booking_does_not_stop_the_run(
+    tmp_path, profile_factory, fake_runner, capsys, monkeypatch
+):
+    monkeypatch.setenv("PODIUMD_TESTS_BOOKING", "test-env-1124-1312-4d28")
     own = {"agent": "podiumd-tests", "id": "test-env-1124-1312-4d28", "state": "booked", "to": "2026-11-24T14:12:16Z"}
     fake_runner.answers = {
         " book ": (0, json.dumps({"ok": False, "conflicts": [own], "locks": []})),
@@ -254,14 +300,15 @@ def test_a_refused_start_of_our_own_booking_does_not_stop_the_run(tmp_path, prof
     assert "not started" in capsys.readouterr().err
 
 
-def test_another_agents_booking_next_to_our_own_still_refuses(tmp_path, profile_factory, fake_runner):
+def test_another_agents_booking_next_to_our_own_still_refuses(tmp_path, profile_factory, fake_runner, monkeypatch):
+    monkeypatch.setenv("PODIUMD_TESTS_BOOKING", "a")
     conflicts = [
-        {"agent": "podiumd-tests", "id": "a", "what": "drain"},
-        {"agent": "podiumd-minikube", "what": "deploy"},
+        {"agent": "podiumd-tests", "id": "a", "to": "11:00", "what": "drain"},
+        {"agent": "podiumd-minikube", "id": "b", "to": "12:00", "what": "deploy"},
     ]
     fake_runner.answers = {" book ": (0, json.dumps({"ok": False, "conflicts": conflicts, "locks": []}))}
     env = ledger_env(tmp_path, profile_factory, fake_runner)
-    with pytest.raises(LockBusyError, match="podiumd-minikube: deploy"), held(env, "run chaos"):  # noqa: WPS328  # enter is under test
+    with pytest.raises(LockBusyError, match="b podiumd-minikube until 12:00: deploy"), held(env, "run chaos"):  # noqa: WPS328  # enter is under test
         ...
 
 
@@ -304,3 +351,118 @@ def test_an_orchestrators_hold_needs_the_cluster(profile_factory, fake_runner, m
     env = Environment(profile_factory(), fake_runner, environ={})
     with pytest.raises(LockBusyError, match="cannot be read"), held(env, "run full"):  # noqa: WPS328  # enter is under test
         ...
+
+
+def window(start, end):
+    return (datetime.fromisoformat(start), datetime.fromisoformat(end))
+
+
+def test_booking_windows_cover_the_disruptive_bookings_that_ran():
+    bookings = [
+        {"from": "2026-12-02T09:00:00Z", "ended": "2026-12-02T09:30:00Z", "heartbeat": "x", "disruptive": True},
+        {
+            "from": "2026-12-02T09:40:00Z",
+            "ended": "2026-12-02T09:50:00Z",
+            "expired": True,
+            "heartbeat": "x",
+            "disruptive": True,
+        },
+        {
+            "from": "2026-12-02T10:00:00Z",
+            "ended": None,
+            "expired": True,
+            "heartbeat": "2026-12-02T10:20:00Z",
+            "disruptive": True,
+        },
+        {"from": "2026-12-02T17:00:00Z", "ended": None, "expired": False, "heartbeat": "x", "disruptive": True},
+        {"from": "2026-12-02T11:00:00Z", "ended": "2026-12-02T10:00:00Z", "heartbeat": None, "disruptive": True},
+        {"from": "2026-12-02T15:00:00Z", "ended": "2026-12-02T15:20:00Z", "state": "done", "disruptive": True},
+        {"from": "2026-12-02T16:00:00Z", "ended": "2026-12-02T16:10:00Z", "state": "cancelled", "disruptive": True},
+        {"from": "2026-12-02T12:00:00Z", "ended": "2026-12-02T13:00:00Z", "heartbeat": "x", "disruptive": False},
+        {"from": "2026-12-02T14:00:00Z", "ended": "2026-12-02T13:00:00Z", "heartbeat": "x", "disruptive": True},
+    ]
+    assert booking_windows(bookings) == [
+        window("2026-12-02T09:00:00+00:00", "2026-12-02T09:30:00+00:00"),
+        window("2026-12-02T09:40:00+00:00", "2026-12-02T09:50:00+00:00"),
+        window("2026-12-02T10:00:00+00:00", "2026-12-02T10:20:00+00:00"),
+        (datetime(2026, 12, 2, 17, tzinfo=UTC), OPEN_END),
+        window("2026-12-02T15:00:00+00:00", "2026-12-02T15:20:00+00:00"),
+    ]
+
+
+def test_booking_windows_keep_an_offset_and_read_a_naive_time_as_utc():
+    bookings = [
+        {"from": "2026-12-02T10:00:00+01:00", "ended": "2026-12-02T09:30:00", "heartbeat": "x", "disruptive": True}
+    ]
+    assert booking_windows(bookings) == [
+        (datetime(2026, 12, 2, 9, tzinfo=UTC), datetime(2026, 12, 2, 9, 30, tzinfo=UTC))
+    ]
+
+
+def ledger_runner(code, stdout):
+    def run(args, _timeout, _stdin=None):
+        return subprocess.CompletedProcess(list(args), code, stdout, "")
+
+    return run
+
+
+def ledger_status_env(tmp_path, profile_factory, runner):
+    return ledger_env(tmp_path, profile_factory, runner)
+
+
+def test_disruptive_windows_read_the_ledger_status(tmp_path, profile_factory, fake_runner):
+    status = {
+        "ok": True,
+        "bookings": [
+            {"from": "2026-12-02T09:00:00Z", "ended": "2026-12-02T09:30:00Z", "heartbeat": "x", "disruptive": True}
+        ],
+    }
+    fake_runner.answers = {" status test-env --all --json": (0, json.dumps(status))}
+    assert disruptive_windows(ledger_env(tmp_path, profile_factory, fake_runner)) == [
+        window("2026-12-02T09:00:00+00:00", "2026-12-02T09:30:00+00:00")
+    ]
+
+
+@pytest.mark.parametrize("answer", [{"ok": False, "error": "no such env"}, {"ok": True, "bookings": []}])
+def test_a_ledger_answer_without_bookings_means_no_windows(tmp_path, profile_factory, answer):
+    env = ledger_status_env(tmp_path, profile_factory, ledger_runner(1, json.dumps(answer)))
+    assert disruptive_windows(env) == []
+
+
+@pytest.mark.parametrize(
+    "runner",
+    [
+        ledger_runner(2, "usage: env-ledger.py [-h] ..."),
+        ledger_runner(0, "null"),
+        ledger_runner(0, "[]"),
+        ledger_runner(5, ""),
+    ],
+    ids=["no-status-verb", "null", "list", "other-exit"],
+)
+def test_a_ledger_without_a_json_answer_gives_no_known_windows(tmp_path, profile_factory, runner):
+    assert disruptive_windows(ledger_status_env(tmp_path, profile_factory, runner)) is None
+
+
+@pytest.mark.parametrize("error", [subprocess.TimeoutExpired("env-ledger.py", 90), PermissionError("not executable")])
+def test_a_ledger_that_does_not_run_gives_no_known_windows(tmp_path, profile_factory, error):
+    def run(_args, _timeout, _stdin=None):
+        raise error
+
+    assert disruptive_windows(ledger_status_env(tmp_path, profile_factory, run)) is None
+
+
+def test_a_ledger_missing_on_this_host_gives_no_known_windows(tmp_path, profile_factory, fake_runner):
+    profile = profile_factory(settings={"env_ledger": str(tmp_path / "absent.py")})
+    assert disruptive_windows(Environment(profile, fake_runner, environ={})) is None
+    assert not fake_runner.calls
+
+
+def test_no_ledger_setting_means_no_disruptive_windows(profile_factory, fake_runner):
+    assert disruptive_windows(Environment(profile_factory(), fake_runner, environ={})) == []
+    assert not fake_runner.calls
+
+
+def test_the_holder_names_what_started_the_run_and_stays_recognisable_as_stale(monkeypatch):
+    monkeypatch.setenv("PODIUMD_TESTS_STARTED_BY", " pipeline-148 run 41056 ")
+    assert holder("run full e").endswith(f" pid {os.getpid()} run full e (pipeline-148 run 41056)")
+    assert is_stale(holder("run full e").replace(str(os.getpid()), str(dead_pid())))

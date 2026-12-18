@@ -23,7 +23,7 @@ to `openbaar`; `ptest-bootstrap-zgw-noauth` none. No client has Autorisaties API
 | # | Source @ commit | Licence | Unit | Total | Covered | Partly | Gap | n/a | Proposed tests | Days |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | 1a | `OneGround/ZGW-APIs-postman-tests` "ZGW business rules" | BSD-3-Clause | rule (659 requests, 357 `pm.test`) | 55 | 46 | 0 | 0 | 9 | 26 | 10 |
-| 1b | same, "ZGW features" (ZGW 1.5 and 1.7) | BSD-3-Clause | folder (299 requests, 277 `pm.test`) | 31 | 20 | 3 | 3 | 5 | 5 | 1.5 |
+| 1b | same, "ZGW features" (ZGW 1.5 and 1.7) | BSD-3-Clause | folder (299 requests, 277 `pm.test`) | 31 | 21 | 3 | 2 | 5 | 5 | 1.5 |
 | 2a | `VNG-Realisatie/gemma-postman-tests` `ZGW_api_postman_tests.json` (standaard.md) | EUPL | rule (859 requests, 401 `pm.test`) | 56 | 3 (52 shared with 1a) | 0 | 1 | | 1 | 0.5 |
 | 2b | same, `ZGW_OAS_tests.json` | EUPL | folder (228 requests, 243 `pm.test`) | 27 | 15 | 10 | 0 | 2 | 1 | 0.5 |
 | 2c | same, `issues_openzaak.md` | EUPL | note | 7 | | | 4 to recheck | 3 | 0 | 0 |
@@ -49,6 +49,7 @@ Probable defect hits of the gaps (xfail ids from podiumd-known-issues):
   delivery): the Open Notificaties perf scenario.
 - Open Zaak #2577 (stale `ETag`, a conditional GET answers 304 for a changed resource after deleting a rol or
   resultaat or closing a hoofdzaak; fixed in 1.31.1) is reproduced and registered as `open-zaak-11`.
+- `open-zaak-25`: the features folder "Bug fix single zaakinformatieobject handler".
 - `issues_openzaak.md` (2019, Open Zaak 1.0) lists four behaviours the planned tests recheck: ZaakInformatieObject
   with an invalid URL answers 500 (zrc-003d), besluit on a zaak gives `zaaktype-mismatch` (brc-007), a
   Zaaktype-Informatieobjecttype does not appear in `Zaaktype.informatieobjecttypen` (2b historiemodel),
@@ -151,7 +152,7 @@ must succeed; most rules test POST, PUT and PATCH alike.
 | DRC 1.7 | tonenAanInitiator, isGereedVoorPublicatie, `_zoek` on EIO | n/a | skip | not in Open Zaak 1.29.3; tonenAanInitiator (Documenten 1.6) decides what Open Inwoner shows: port once PodiumD ships Open Zaak 1.31 | |
 | ZRC 1.7 | expand on `_zoek`, medewerker with a long identificatie, `reserveer_zaaknummer` | covered: `test_zaken.py::test_reserved_zaaknummer_goes_to_one_zaak`, `test_statussen_rollen.py::test_rol_of_each_betrokkene_type_finds_the_zaak` (medewerker identificatie of 64 characters; Open Zaak allows 128); `_zoek` expand n/a below Open Zaak 1.30.0 | port | `reserveer_zaaknummer` exists since Open Zaak 1.18; `_zoek` expand from 1.30.0 (skip below) | `test_zaken.py` |
 | AC | alleenIsGereedVoorPublicatie | n/a | skip | Autorisaties API rights | |
-| Bug fix single zaakinformatieobject handler | a client without rights on the document cannot create or read the ZIO | gap | port | rights leak between Zaken and Documenten | `test_autorisaties.py` |
+| Bug fix single zaakinformatieobject handler | a client without rights on the document cannot create or read the ZIO | covered: `test_autorisaties.py::test_openbaar_client_cannot_create_above_its_level` (create), `test_vertrouwelijk_document_is_hidden_from_an_openbaar_client` (list and read); strict xfail `open-zaak-25` | port | rights leak between Zaken and Documenten | `test_autorisaties.py` |
 
 ## 2a. VNG `ZGW_api_postman_tests.json`: rules not in 1a
 
@@ -244,7 +245,7 @@ per round, 1 s apart; `perf.yaml` holds the p95 and failure thresholds, per endp
 
 The adapter (chart `podiumd`, `kiss.adapter`, service `kiss-adapter`) translates KISS's ZGW and Klanten calls to
 the e-Suite; Smoelenboek reads the Objecten registration. podiumd-infra deploys it with `deploy-adapter.yml` to
-test00 to test02 and podiumd-minikube to minikube, only inside the cluster; kees00 does not run it. Its tests mock every
+test00 to test02 and podiumd-minikube to minikube, only inside the cluster; podiumd-infra (QA) does not run it. Its tests mock every
 upstream call. No environment of this suite has an e-Suite, so every test class is dropped.
 
 | Test class | Checks | Coverage | Decision | Reason | Target |
@@ -267,7 +268,7 @@ is the environment owner's configuration: a request in `docs/handoff/` to podium
 ## Order of work
 
 Each batch is one or a few commits. Days include unit tests for new `src/` helpers and a run on minikube and
-kees00.
+podiumd-infra (QA).
 
 ### Batch 1: validation of a zaak's own fields (1 day, 2 tests)
 
@@ -278,7 +279,7 @@ kees00.
 - Bootstrap: none; the concept zaaktype comes from `make_concept_zaaktype`, the second zaak's identificatie from
   `make_zaak`.
 - Risks: refused writes leave nothing. A communicatiekanaal URL makes Open Zaak call out; a network policy that
-  blocks it turns 400 into a timeout or 500 (check egress on kees00).
+  blocks it turns 400 into a timeout or 500 (check egress on podiumd-infra (QA)).
 
 ### Batch 2: zaak relations and the zaak-document link (1.5 days, 5 tests)
 

@@ -19,6 +19,7 @@ from typing import cast
 
 import yaml
 
+from podiumd_tests.config import MOCK_SERVER_SETTING
 from podiumd_tests.config import REPO_ROOT
 from podiumd_tests.json_data import json_lines
 from podiumd_tests.json_data import section
@@ -44,6 +45,7 @@ CHECKOUTS_DIR = "/data/worldline"
 NOTIFY_EMAIL = "/v2/notifications/email"
 NOTIFY_SMS = "/v2/notifications/sms"
 NOTIFY_MESSAGEBOX = "/v2/notifications/messagebox"
+NOTIFY_LETTER = "/v2/notifications/letter"
 ROLLOUT_TIMEOUT = 180
 # Kanaal, resource and actie of the notification of a new zaak.
 ZAAK_CREATE = ("zaken", "zaak", "create")
@@ -105,6 +107,16 @@ def _about(entry: JsonObject) -> tuple[object, ...]:
 def notification(kanaal: str, resource: str, actie: str, hoofd: object) -> Callable[[JsonObject], bool]:
     """Return a match of received entries: a notification of this kind about hoofd (a URL)."""
     return lambda entry: _about(entry) == (kanaal, resource, actie, hoofd)
+
+
+def cloudevent(event_type: str, subject: str) -> Callable[[JsonObject], bool]:
+    """Return a match of received entries: a CloudEvent of this type about subject."""
+
+    def is_match(entry: JsonObject) -> bool:
+        body = section(entry, "body")
+        return (body.get("type"), body.get("subject")) == (event_type, subject)
+
+    return is_match
 
 
 @dataclass(frozen=True)
@@ -171,6 +183,12 @@ class MockServer:
     name: str = "infra-mock-server"
     requires: tuple[str, ...] = ("cluster",)
     wiring: bool = False
+
+    def not_allowed(self, ctx: Context) -> str | None:  # noqa: PLR6301  # a Step method
+        """Why the environment gets no mock server (profile setting mock_server is "false"), or None."""
+        profile = ctx.env.profile
+        is_off = not profile.has_mock_server
+        return f"profile setting {MOCK_SERVER_SETTING} is false for {profile.name}" if is_off else None
 
     def is_present(self, ctx: Context, /) -> bool:  # noqa: PLR6301  # a Step method
         """Return whether the Deployment runs this checkout's infra/mock-server with the current image, and is ready."""

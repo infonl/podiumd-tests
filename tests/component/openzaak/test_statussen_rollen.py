@@ -1,4 +1,4 @@
-"""Open Zaak statussen, rollen and closing a zaak.
+"""Open Zaak statussen, substatussen, rollen and closing a zaak.
 
 Ported from TA interaction 10 and regression 15, 16, 39, 41, 50, 56 and 122; closing with
 a resultaat and the eindstatus is new (TA's seed had no resultaattype).
@@ -8,6 +8,9 @@ from __future__ import annotations
 
 import secrets
 
+from datetime import UTC
+from datetime import datetime
+from datetime import timedelta
 from typing import TYPE_CHECKING
 
 import pytest
@@ -23,11 +26,15 @@ from podiumd_tests.seed.openzaak import DELETE_WITH_RESULTAAT_FIXED
 from podiumd_tests.seed.openzaak import ZAKEN
 from podiumd_tests.seed.openzaak import make_rol
 from podiumd_tests.seed.openzaak import make_status
+from podiumd_tests.seed.openzaak import make_substatus
 from podiumd_tests.seed.openzaak import make_zaak
 from podiumd_tests.seed.openzaak import rol_body
+from podiumd_tests.sources import SUBSTATUS
 from podiumd_tests.workloads import expect_defect
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+
     from podiumd_tests.clients.api import ApiClient
     from podiumd_tests.environment import Environment
     from podiumd_tests.json_data import JsonObject
@@ -35,6 +42,10 @@ if TYPE_CHECKING:
     from podiumd_tests.seed.registry import ResourceRegistry
 
 pytestmark = [pytest.mark.component, pytest.mark.requires("openzaak")]
+
+SUBSTATUSSEN = f"{ZAKEN}/substatussen"
+# Between this machine's clock and Open Zaak's.
+CLOCK_SKEW = timedelta(minutes=5)
 
 
 def urls(objects: list[JsonObject]) -> set[str]:
@@ -67,6 +78,88 @@ def test_statussen_in_order(openzaak: ApiClient, registry: ResourceRegistry, par
     assert laatst == {str(eerste["url"]): False, str(tweede["url"]): True}
     filtered = {"zaak": str(zaak["url"]), "indicatieLaatstGezetteStatus": "true"}
     assert urls(openzaak.list(f"{ZAKEN}/statussen", filtered)) == {str(tweede["url"])}
+
+
+@pytest.mark.source(
+    SUBSTATUS,
+    "A substatus needs a zaak and an omschrijving of at most 200 characters; status defaults to the current one,"
+    " tijdstip to now and doelgroep to betrokkenen. GET /substatussen filters by zaak.",
+)
+@pytest.mark.scenario("""
+    Given a zaak in Open Zaak with two statussen
+    When a substatus with only an omschrijving is added
+    Then it hangs on the zaak's current status, is set now and is for the betrokkenen
+    When a substatus of 200 characters is added for the first status, at an earlier time and for internal use only
+    Then it keeps that status, time and doelgroep
+    And the zaak's substatussen are these two, of which only the second is internal
+""")
+def test_substatus_takes_the_current_status(
+    openzaak: ApiClient, registry: ResourceRegistry, parts: ZaaktypeParts
+) -> None:
+    """A substatus without status, tijdstip and doelgroep gets the current status, now and betrokkenen."""
+    zaak = make_zaak(openzaak, registry, parts.zaaktype)
+    eerste = make_status(openzaak, zaak, str(parts.statustypen[0]["url"]))
+    tweede = make_status(openzaak, zaak, str(parts.statustypen[1]["url"]))
+    standaard = make_substatus(openzaak, zaak, "U heeft aangegeven te willen deelnemen.")
+    assert (standaard["status"], standaard["doelgroep"]) == (tweede["url"], "betrokkenen")
+    assert abs(datetime.fromisoformat(str(standaard["tijdstip"])) - datetime.now(tz=UTC)) < CLOCK_SKEW
+    given = {"status": eerste["url"], "tijdstip": "2022-02-02T14:00:00Z", "doelgroep": "intern"}
+    intern = make_substatus(openzaak, zaak, "x" * 200, **given)
+    assert {key: intern[key] for key in given} == given
+    zaak_url = str(zaak["url"])
+    assert urls(openzaak.list(SUBSTATUSSEN, {"zaak": zaak_url})) == urls([standaard, intern])
+    assert urls(openzaak.list(SUBSTATUSSEN, {"zaak": zaak_url, "doelgroep": "intern"})) == {str(intern["url"])}
+    assert urls(openzaak.list(SUBSTATUSSEN, {"status": str(eerste["url"])})) == {str(intern["url"])}
+
+
+# A substatus body from the zaak with a status, a zaak without status and that status.
+type SubstatusBody = Callable[[str, str, str], dict[str, object]]
+
+
+@pytest.mark.source(
+    SUBSTATUS,
+    "zaak and omschrijving are required, omschrijving at most 200 characters, doelgroep betrokkenen or intern;"
+    " a substatus always hangs on a status of its zaak.",
+)
+@pytest.mark.parametrize(
+    ("body", "name"),
+    [
+        pytest.param(lambda zaak, _k, _s: {"zaak": zaak, "omschrijving": "x" * 201}, "omschrijving", id="too-long"),
+        pytest.param(lambda _z, _k, _s: {"omschrijving": "ptest"}, "zaak", id="no-zaak"),
+        pytest.param(
+            lambda zaak, _k, _s: {"zaak": zaak, "omschrijving": "ptest", "doelgroep": "publiek"},
+            "doelgroep",
+            id="unknown-doelgroep",
+        ),
+        pytest.param(
+            lambda zaak, _k, _s: {"zaak": zaak, "omschrijving": "ptest", "tijdstip": "2099-01-01T00:00:00Z"},
+            "tijdstip",
+            id="tijdstip-in-the-future",
+        ),
+        pytest.param(lambda _z, kaal, _s: {"zaak": kaal, "omschrijving": "ptest"}, "status", id="zaak-without-status"),
+        pytest.param(
+            lambda _z, kaal, status: {"zaak": kaal, "status": status, "omschrijving": "ptest"},
+            "nonFieldErrors",
+            id="status-of-another-zaak",
+        ),
+    ],
+)
+@pytest.mark.scenario("""
+    Given a zaak in Open Zaak with a status, and a zaak without status
+    When a substatus is added with an omschrijving over 200 characters, no zaak, an unknown doelgroep or a future time
+    And when it is added to the zaak without status, or to that zaak with the status of the other zaak
+    Then Open Zaak refuses the substatus as invalid
+    And the error names the field at fault
+""")
+def test_invalid_substatus_names_the_field(
+    openzaak: ApiClient, registry: ResourceRegistry, parts: ZaaktypeParts, body: SubstatusBody, name: str
+) -> None:
+    """POST of a substatus with one invalid or missing field answers 400 and names that field."""
+    zaak = make_zaak(openzaak, registry, parts.zaaktype)
+    status = make_status(openzaak, zaak, str(parts.statustypen[0]["url"]))
+    kaal = make_zaak(openzaak, registry, parts.zaaktype)
+    json = body(str(zaak["url"]), str(kaal["url"]), str(status["url"]))
+    assert name in invalid_names(openzaak.request("POST", SUBSTATUSSEN, 400, json=json))
 
 
 @pytest.mark.source("podiumd-tests", "Deleting a zaak with a resultaat must answer 204; Open Zaak 1.29.3 answers 500.")

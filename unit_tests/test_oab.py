@@ -11,6 +11,7 @@ from types import SimpleNamespace
 import pytest
 import requests
 
+from podiumd_tests import django_snippets
 from podiumd_tests import oab
 from podiumd_tests import workloads
 from podiumd_tests.bootstrap.names import PREFIX
@@ -48,27 +49,38 @@ def test_login_echoes_the_csrf_token_and_takes_the_rotated_one(fake_http, page_e
 
 
 def test_snippet_helpers_pass_their_parameters(page_env):
-    env = page_env(oab)
-    env.snippet_result = {"old": True}
+    env = page_env(oab, django_snippets)
+    env.snippet_result = {"record": {"old": {"x": 0}, "applied": {"x": 1}}}
     oab.cache_zaken(env, ["z1"], cached=True)
     oab.cache_zaken(env, ["z1"], cached=False)
-    assert oab.set_config(env, "EmailConfig", {"x": 1}) == {"old": True}
+    assert oab.set_config(env, "EmailConfig", {"x": 1}) == {"x": 0}
     oab.destroy_now(env, "u-1")
     assert [(n, p) for _, n, p in env.snippets] == [
         ("oab_zaken", {"action": "cache", "urls": ["z1"]}),
         ("oab_zaken", {"action": "uncache", "urls": ["z1"]}),
-        ("oab_config", {"model": "EmailConfig", "fields": {"x": 1}}),
+        ("solo_config", {"action": "apply", "configs": {"openarchiefbeheer.emails.models.EmailConfig": {"x": 1}}}),
         ("oab_destroy_now", {"uuid": "u-1"}),
     ]
 
 
-@pytest.mark.parametrize(("version", "xfail"), [((2, 0, 0), False), ((2, 1, 2), True), (None, False)])
-def test_admin_logout_bug_is_expected_from_2_1(monkeypatch, version, xfail):
+@pytest.mark.parametrize(
+    ("expect", "version", "xfail"),
+    [
+        (oab.expect_admin_logout_bug, (2, 0, 0), False),
+        (oab.expect_admin_logout_bug, (2, 1, 2), True),
+        (oab.expect_admin_logout_bug, (2, 2, 0), False),
+        (oab.expect_admin_logout_bug, None, False),
+        (oab.expect_audit_log_lag, (2, 1, 2), False),
+        (oab.expect_audit_log_lag, (2, 2, 0), True),
+        (oab.expect_audit_log_lag, None, False),
+    ],
+)
+def test_defect_is_expected_from_its_version(monkeypatch, expect, version, xfail):
     monkeypatch.setattr(
         workloads, "component_versions", lambda _env, _c: {} if version is None else {"openarchiefbeheer": version}
     )
     markers = []
-    oab.expect_admin_logout_bug(SimpleNamespace(applymarker=markers.append), None)  # pyright: ignore[reportArgumentType]
+    expect(SimpleNamespace(applymarker=markers.append), None)
     assert bool(markers) is xfail
 
 
@@ -94,12 +106,16 @@ def test_list_goes_from_new_to_destroyed(fake_http, page_env):
     )
     env = page_env(oab)
     http = requests.Session()
-    registry = SimpleNamespace(tagged=lambda name: f"run-{name}")
-    lijst = oab.ready_to_delete(lambda _role: http, API, {"url": "z-1"}, registry)  # pyright: ignore[reportArgumentType]
+    registry = SimpleNamespace(tagged=lambda name: f"ptest-2612151200abcd-{name}", add_snippet=lambda *_args: None)
+    lijst = oab.ready_to_delete(env, lambda _role: http, API, {"url": "z-1"}, registry)  # pyright: ignore[reportArgumentType]
     assert oab.run_destruction(env, lambda _role: http, API, lijst) == "failed"
     assert oab.list_status(lambda _role: http, API, lijst) == "ready_to_delete"
     created = _bodies(sent, "/destruction-lists/")[0]
-    assert (created["add"], created["reviewer"], created["name"].startswith("run-vernietigingslijst-")) == (
+    assert (
+        created["add"],
+        created["reviewer"],
+        created["name"].startswith("ptest-2612151200abcd-vernietigingslijst-"),
+    ) == (
         [{"zaak": "z-1"}],
         {"user": 7},
         True,
@@ -109,13 +125,19 @@ def test_list_goes_from_new_to_destroyed(fake_http, page_env):
     assert env.snippets == [("openarchiefbeheer", "oab_destroy_now", {"uuid": "l-1"})]
 
 
-def test_new_list_stays_new_unless_ready(fake_http):
+def test_new_list_stays_new_unless_ready_and_goes_at_cleanup(fake_http, page_env):
     sent = fake_http({"/api/v1/users/": (200, USERS), "POST /api/v1/destruction-lists/": (201, {"uuid": "l-2"})})
     http = requests.Session()
-    registry = SimpleNamespace(tagged=lambda name: name)
+    cleanup = []
+    registry = SimpleNamespace(
+        tagged=lambda name: f"ptest-2612151200abcd-{name}", add_snippet=lambda *args: cleanup.append(args)
+    )
     zaken = [{"url": "z-1"}, {"url": "z-2"}]
-    assert oab.new_list(lambda _role: http, API, zaken, registry, ready=False) == "l-2"  # pyright: ignore[reportArgumentType]
+    env = page_env(oab)
+    assert oab.new_list(env, lambda _role: http, API, zaken, registry, ready=False) == "l-2"  # pyright: ignore[reportArgumentType]
     assert all(not request.url.endswith("/mark_ready_review/") for request in sent)
+    name = _bodies(sent, "/destruction-lists/")[0]["name"]
+    assert [(args[3], args[4]) for args in cleanup] == [("oab_destruction_lists", {"action": "delete", "name": name})]
     assert oab.user_pk(lambda _role: http, API, "archivist") == 9
 
 
@@ -224,3 +246,16 @@ def test_waiting_period_is_7_days_unless_the_profile_sets_it(profile_factory):
     none = SimpleNamespace(profile=profile_factory(settings={"oab_waiting_period_days": "0"}))
     assert (oab.waiting_period_days(default), oab.waiting_period_days(none)) == (7, 0)  # pyright: ignore[reportArgumentType]
     assert oab.due_date(1) == (date.today() + timedelta(days=1)).isoformat()  # noqa: DTZ011  # as due_date
+
+
+@pytest.mark.parametrize(
+    ("versions", "skips"),
+    [({"openarchiefbeheer": (2, 1, 2)}, True), ({"openarchiefbeheer": (2, 2, 0)}, False), ({}, False)],
+)
+def test_resultaattype_cases_skip_below_2_2_0_only(monkeypatch, versions, skips):
+    monkeypatch.setattr(oab, "component_versions", lambda _env, _names: versions)
+    if skips:
+        with pytest.raises(pytest.skip.Exception, match="#1118"):
+            oab.skip_without_resultaattype(None)  # pyright: ignore[reportArgumentType]
+    else:
+        oab.skip_without_resultaattype(None)  # pyright: ignore[reportArgumentType]

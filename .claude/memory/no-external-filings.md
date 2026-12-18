@@ -10,7 +10,7 @@ open; a closed and blanked issue keeps its text in the edit history.
 
 **How to apply:**
 
-- "File" always means register in the private infonl/podiumd-known-issues repository. Kees reports upstream himself.
+- "File" always means register in the private Dimpact-Samenwerking/PodiumD-Known-Issues repository (ours; moved from infonl on 2026-12-08). Kees reports upstream himself.
 - Before any `gh issue create`, `gh pr create`, `gh issue comment` or `gh api` write against a repository that is not
   ours: do not run it. Put a draft in podiumd-known-issues and tell Kees.
 - A third-party defect gets an interim fix at the level we control (podiumd chart via the helm-charts session, estate

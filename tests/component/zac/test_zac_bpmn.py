@@ -151,6 +151,9 @@ def test_selected_document_is_signed(
     assert "ONDERTEKEND" in strings(found.json().get("indicaties"))
 
 
+@pytest.mark.source(
+    "ZAC src/e2e/bdd/@zaak/@bpmn/bpmn-proces.feature", "A behandelaar handles a BPMN zaak from start to end."
+)
 @pytest.mark.source(FEATURE, "Bob inspects and confirms the summary form; the zaak ends with its resultaat.")
 @pytest.mark.scenario("""
     Given a BPMN zaak in ZAC whose intake chose the end status and resultaat

@@ -8,6 +8,8 @@ from typing import cast
 import pytest
 
 from podiumd_tests.bootstrap.names import PRODUCTAANVRAAG_OBJECTTYPE
+from podiumd_tests.defects import expect_environment_issue
+from podiumd_tests.defects import symptom
 from podiumd_tests.django_snippets import run_snippet
 from podiumd_tests.json_data import differences
 from podiumd_tests.json_data import section
@@ -70,10 +72,10 @@ def _betrokkene_one_of(schema: JsonObject) -> JsonObject:
 """)
 @pytest.mark.check_env(
     "platform",
-    "follow upgrade guide 4.10.3-to-4.11.0, step C2, for each objecttype named: opt in with"
-    " objecten.create_required_objecttypen_job.updateExistingVersions, or publish the change by hand",
+    "publish the chart's schema as a new version of each objecttype named; from podiumd 4.11.0 the chart does it"
+    " with objecten.create_required_objecttypen_job.updateExistingVersions (upgrade guide 4.10.3-to-4.11.0, step C2)",
 )
-def test_required_objecttypen_have_the_charts_schema(podiumd_env: Environment) -> None:
+def test_required_objecttypen_have_the_charts_schema(request: pytest.FixtureRequest, podiumd_env: Environment) -> None:
     """The newest version of every objecttype the podiumd chart requires is published with the chart's schema."""
     schemas = chart_objecttype_schemas(podiumd_env)
     if not schemas:
@@ -87,7 +89,12 @@ def test_required_objecttypen_have_the_charts_schema(podiumd_env: Environment) -
             missing.append(name)
         elif not status["present"]:
             different.append(f"{name} ({status['uuid']})")
-    assert (missing, different) == ([], []), (
-        f"objecttypen missing in Objecttypen: {missing}; newest version differs from the podiumd chart's schema or"
-        f" is not published: {different}"
-    )
+    assert missing == [], f"objecttypen missing in Objecttypen: {missing}"
+    if different:
+        expect_environment_issue(
+            request, podiumd_env, "externalspodiumd-11", "the environment's own objecttype versions"
+        )
+    with symptom():
+        assert different == [], (
+            f"newest version differs from the podiumd chart's schema or is not published: {different}"
+        )

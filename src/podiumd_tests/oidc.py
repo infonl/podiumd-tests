@@ -25,7 +25,8 @@ if TYPE_CHECKING:
 
     from podiumd_tests.environment import Environment
 
-AUTH_PATH = re.compile(r"^/realms/(?P<realm>[^/]+)/protocol/openid-connect/auth$")
+# A login with a pushed authorization request (request_uri) ends on login-actions/authenticate.
+AUTH_PATH = re.compile(r"^/realms/(?P<realm>[^/]+)/(protocol/openid-connect/auth|login-actions/authenticate)$")
 LOGIN_FORM = re.compile(r"(name|id)=[\"']username[\"']")
 
 # Where an app's login starts. A Django admin may log in through Keycloak or only locally.
@@ -39,6 +40,7 @@ LOGIN_PATHS = {
     "pabc": CHALLENGE,
     "openbeheer": "/auth/oidc/authenticate/?next=/",
     "openvtb": "/auth/oidc/authenticate/?next=/admin/",
+    "referentielijsten": AUTHENTICATE,
     "zaakbrug": "/iaf/gui",
 }
 # An app with one replica busy with browser logins (Open Formulieren on kees00) can take longer than
@@ -53,7 +55,7 @@ class LoginPageError(AssertionError):
 
 
 def keycloak_hosts(urls: Mapping[str, str]) -> frozenset[str]:
-    """Hosts of Keycloak: apps log in through keycloak, Django admins on some estates through keycloak-admin."""
+    """Hosts of keycloak and keycloak-admin: a login redirect to either is a Keycloak login."""
     return frozenset(url_host(urls[component]) for component in ("keycloak", "keycloak-admin") if component in urls)
 
 
@@ -69,20 +71,21 @@ def has_keycloak_login(http: requests.Session, start_url: str, hosts: Collection
     return response.is_redirect and url_host(response.headers["Location"]) in hosts
 
 
-def keycloak_login_realm(response: requests.Response, hosts: Collection[str]) -> str:
-    """Return the realm of the Keycloak login form that a redirect chain ended on; LoginPageError otherwise.
+def keycloak_login_realm(response: requests.Response, keycloak_url: str) -> str:
+    """Return the realm of the login form on Keycloak's public host the redirects ended on; LoginPageError otherwise.
 
     Keycloak sends a client it refuses (unknown redirect URI, invalid_scope) back to the app or to an error page.
-    A form that posts to another host (the realm's frontendUrl) cannot log in.
+    A login on another host (keycloak-admin, or a form posting to the realm's frontendUrl) misses Keycloak's login
+    cookie: 400 "Restart login cookie not found".
     """
     expect_status(response, HTTPStatus.OK)
     final = urlsplit(response.url)
-    if url_host(response.url) not in hosts:
-        msg = f"ended on {response.url}, not on Keycloak ({', '.join(sorted(hosts))})"
+    if url_host(response.url) != url_host(keycloak_url):
+        msg = f"ended on {response.url}, not on Keycloak's public host {url_host(keycloak_url)}"
         raise LoginPageError(msg)
     match = AUTH_PATH.match(final.path)
     if not match:
-        msg = f"not an OIDC auth endpoint: {response.url}"
+        msg = f"not a Keycloak login endpoint: {response.url}"
         raise LoginPageError(msg)
     _check_login_form(response)
     return match["realm"]
@@ -95,7 +98,6 @@ def _check_login_form(response: requests.Response) -> None:
         raise LoginPageError(msg)
     action = login_form_action(response.text)
     if action and url_host(action) != url_host(response.url):
-        # Keycloak then misses its login cookie: "Restart login cookie not found".
         msg = f"login form on {url_host(response.url)} posts to {url_host(action)}"
         raise LoginPageError(msg)
 

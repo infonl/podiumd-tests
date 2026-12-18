@@ -9,9 +9,11 @@ from typing import cast
 
 from podiumd_tests.auth.keycloak_admin import user_email
 from podiumd_tests.basisregistraties import EREBOS
+from podiumd_tests.basisregistraties import KVK_RECHTSVORMEN
 from podiumd_tests.basisregistraties import KVK_TEST_NUMMER
 from podiumd_tests.basisregistraties import KVK_TEST_VESTIGING
 from podiumd_tests.bootstrap import names
+from podiumd_tests.bootstrap import openinwoner as oi_steps
 from podiumd_tests.bootstrap.bpmn import ZacBpmnProcess
 from podiumd_tests.bootstrap.bpmn import ZacBpmnProductaanvraag
 from podiumd_tests.bootstrap.inway import InwayConsumers
@@ -24,6 +26,8 @@ from podiumd_tests.bootstrap.oidc_mock import oidc_params
 from podiumd_tests.bootstrap.omc import OMC_BERICHT_OBJECTTYPE
 from podiumd_tests.bootstrap.omc import OMC_TAAK_OBJECTTYPE
 from podiumd_tests.bootstrap.omc import OmcAbonnement
+from podiumd_tests.bootstrap.openinwoner import OI_SETTINGS
+from podiumd_tests.bootstrap.openinwoner import OI_VIRUS_SCAN
 from podiumd_tests.bootstrap.snippet_step import SnippetStep
 from podiumd_tests.bootstrap.zac import EMAIL_CONFIRMATION
 from podiumd_tests.bootstrap.zac import ZacCatalogusStep
@@ -36,6 +40,7 @@ from podiumd_tests.mock_server import MockServer
 from podiumd_tests.mock_server import mock_server_root
 from podiumd_tests.payments import OGONE_ENDPOINT
 from podiumd_tests.payments import OGONE_HASH
+from podiumd_tests.payments import WORLDLINE_SNIPPET
 from podiumd_tests.responses import expect_status
 from podiumd_tests.seed.objecten import objecttype_url
 from podiumd_tests.seed.openklant import delete_partij
@@ -203,7 +208,8 @@ def openinwoner_openklant_params(ctx: Context) -> dict[str, object]:
         "api_root": f"{ctx.env.profile.urls['openklant']}/klantinteracties/api/v1/",
         "token": ctx.store.read().get(names.OPENKLANT_OI_STORE_KEY, ""),
         "config": {
-            "mijn_vragen_kanaal": "contactformulier",
+            # The kanaal of ExternalsPodiumD's ontw-dim2, which runs Open Inwoner on Open Klant 2.
+            "mijn_vragen_kanaal": "Portaal",
             "mijn_vragen_actor": str(actor[0]["uuid"]),
             "mijn_vragen_organisatie_naam": "podiumd-tests",
             "interne_taak_gevraagde_handeling": "Vraag beantwoorden",
@@ -323,7 +329,8 @@ OAB_ROLES = {
 # the Django apps' SSO.
 ADMIN = KeycloakUser(
     "admin",
-    # beheerders: podiumd's pabc-dataset.json maps it to every ZAC role in all domains (ExternalsPodiumD).
+    # beheerders: podiumd's pabc-dataset.json maps it to every ZAC role in all domains (ExternalsPodiumD). Where
+    # PABC holds no such mapping, the own beheerder role lets the admin in to ZAC's process and zaaktype settings.
     realm_roles=(
         "Registreerders",
         "Behandelaar",
@@ -331,6 +338,7 @@ ADMIN = KeycloakUser(
         "Functioneel-beheerder",
         "beheerders",
         names.ZAC_FUNCTIONAL_ROLE,
+        f"{names.ZAC_FUNCTIONAL_ROLE}-beheerder",
     ),
     # zaakbrug_admin: Frank!Framework's IbisTester on ZaakBrug's console (oauthRoleMapping).
     client_roles=(
@@ -349,6 +357,9 @@ KCC = KeycloakUser(
     # ITA refuses a login without it ("Verwachtewaarde voor de samaccountname ontbreekt").
     attributes={"samaccountname": [f"{names.PREFIX}-kcc"]},
 )
+# A KISS user with only the client role Kennisbank of the environment's realm: search, nothing else. Bootstrap never
+# creates that role.
+KISS_KENNISBANK = KeycloakUser("kennisbank", client_roles=(("kiss", "Kennisbank"),))
 # One user per ZAC application role of step zac-bpmn-process, with only that realm role. Wiring, as the role
 # mappings of zac-bpmn-process that give them their rights.
 ZAC_ROLE_USERS = {
@@ -364,62 +375,15 @@ ITA_BEHEERDER = KeycloakUser(
 )
 # Test identities for DigiD and eHerkenning logins (TA testinwoner, testinwoner2, testbedrijf):
 # the Keycloak attributes become the bsn and eHerkenning claims of the mock.
-IDENTITIES = (
-    KeycloakUser("inwoner", attributes={"bsn": [EREBOS]}),
-    # Not TA's 999990038: it fails the eleven-test, and Open Klant refuses it.
-    KeycloakUser("inwoner2", attributes={"bsn": ["999993653"]}),
-    KeycloakUser("bedrijf", attributes={"kvk": [KVK_TEST_NUMMER], "vestigingsnummer": [KVK_TEST_VESTIGING]}),
-)
+INWONER = KeycloakUser("inwoner", attributes={"bsn": [EREBOS]})
+# Not TA's 999990038: it fails the eleven-test, and Open Klant refuses it.
+INWONER2 = KeycloakUser("inwoner2", attributes={"bsn": ["999993653"]})
+BEDRIJF = KeycloakUser("bedrijf", attributes={"kvk": [KVK_TEST_NUMMER], "vestigingsnummer": [KVK_TEST_VESTIGING]})
+# An eHerkenning login without vestigingsnummer: the company and all its vestigingen. Not an eenmanszaak: Open
+# Inwoner refuses its eHerkenning login ("Gebruik DigiD om in te loggen als eenmanszaak").
+BEDRIJF_KVK = KeycloakUser("bedrijf-kvk", attributes={"kvk": [KVK_RECHTSVORMEN["vof"].kvk_nummer]})
+IDENTITIES = (INWONER, INWONER2, BEDRIJF, BEDRIJF_KVK)
 DIGID_IDENTITIES = tuple(user for user in IDENTITIES if "bsn" in user.attributes)
-# Open Inwoner's portal pages; the contact form is a plugin on a page with its template.
-OI_PAGES = [
-    {"slug": "welkom", "title": "Welkom bij PodiumD", "template": "cms/fullwidth.html", "home": True},
-    {
-        "slug": "mijn-zaken",
-        "title": "Mijn zaken",
-        "template": "cms/fullwidth.html",
-        "apphook": "CasesApphook",
-        "namespace": "cases",
-    },
-    {
-        "slug": "mijn-profiel",
-        "title": "Mijn profiel",
-        "template": "cms/fullwidth.html",
-        "apphook": "ProfileApphook",
-        "namespace": "profile",
-    },
-    {
-        "slug": "berichten",
-        "title": "Berichten",
-        "template": "cms/fullwidth.html",
-        "apphook": "InboxApphook",
-        "namespace": "inbox",
-    },
-    {
-        "slug": "onderwerpen",
-        "title": "Onderwerpen",
-        "template": "cms/fullwidth.html",
-        # Search results link to product pages through this namespace; without it every search with hits fails.
-        "apphook": "ProductsApphook",
-        "namespace": "products",
-    },
-    {
-        "slug": "samenwerken",
-        "title": "Samenwerken",
-        "template": "cms/fullwidth.html",
-        "apphook": "CollaborateApphook",
-        "namespace": "collaborate",
-    },
-    {
-        "slug": "contactformulier",
-        "title": "Contactformulier",
-        "template": "cms/contactform/form_outer.html",
-        # The apphook's view puts the form in the context; without it the plugin renders empty fields.
-        "apphook": "OpenklantApphook",
-        "namespace": "openklant",
-        "plugin": {"slot": "contact_form", "type": "ContactFormPlugin"},
-    },
-]
 # A gemeente employee in Open Inwoner who starts a samenwerking (plan) with an inwoner or company.
 OI_BEGELEIDER = django_user_step(
     "openinwoner",
@@ -455,9 +419,16 @@ OF_REDACTEUR = django_user_step("openformulieren", "redacteur", ("Redacteurs",),
 OF_PREFILL = SnippetStep(
     "openformulieren-prefill",
     ("openformulieren",),
-    "openformulieren_service_links",
+    "solo_config",
     "ptest_bootstrap_of_prefill_record",
-    {"links": {"brp_personen_service": "brp-api", "profile_service": "kvk-api"}},
+    {
+        "configs": {
+            "openforms.contrib.haal_centraal.models.HaalCentraalConfig": {
+                "brp_personen_service": {"service": names.BRP_SERVICE}
+            },
+            "openforms.contrib.kvk.models.KVKConfig": {"profile_service": {"service": "kvk-api"}},
+        }
+    },
     record=True,
     wiring=True,
     opt_in="of_prefill",
@@ -466,9 +437,9 @@ OF_PREFILL = SnippetStep(
 OF_BAG = SnippetStep(
     "openformulieren-bag",
     ("openformulieren",),
-    "openformulieren_service_links",
+    "solo_config",
     "ptest_bootstrap_of_bag_record",
-    {"links": {"bag_service": "bag-api"}},
+    {"configs": {"openforms.contrib.kadaster.models.KadasterApiConfig": {"bag_service": {"service": "bag-api"}}}},
     record=True,
     wiring=True,
     opt_in="of_bag",
@@ -536,7 +507,38 @@ EHERKENNING_CLAIMS = {
 
 
 # Open Formulieren's level of assurance: the mock sends none, so every login gets the default.
-OF_LOA = {"claim_path": ["authsp_level"], "default": LOA_DEFAULT, "value_mapping": []}
+OF_LOA: dict[str, object] = {"claim_path": ["authsp_level"], "default": LOA_DEFAULT, "value_mapping": []}
+# Open Inwoner's DigiD and eHerkenning level of assurance, as on test-dimp: no claim, no default.
+OI_LOA: dict[str, object] = {"claim_path": None, "default": "", "value_mapping": []}
+# Open Inwoner's eIDAS claims as on test-dimp.
+EIDAS_CLAIMS = {
+    "company_name_claim_path": ["company_name"],
+    "legal_entity_identifier_claim_path": ["company_identifier"],
+    "legal_subject_bsn_identifier_claim_path": ["person_bsn_identifier"],
+    "legal_subject_date_of_birth_claim_path": ["birthdate"],
+    "legal_subject_family_name_claim_path": ["family_name"],
+    "legal_subject_first_name_claim_path": ["first_name"],
+    "legal_subject_pseudo_identifier_claim_path": ["person_pseudo_identifier"],
+}
+
+
+def mock_clients(loa: dict[str, object], acting_subject: str) -> dict[str, object]:
+    """Return the app's DigiD and eHerkenning OIDC clients at Keycloak's mock, for snippet oidc_mock."""
+    return {
+        "oidc-digid": {
+            "provider": f"{names.PREFIX}-digid",
+            "scopes": ["openid", "bsn"],
+            "options": {"identity_settings": {"bsn_claim_path": ["bsn"]}, "loa_settings": loa},
+        },
+        "oidc-eherkenning": {
+            "provider": f"{names.PREFIX}-eherkenning",
+            "scopes": ["openid", "eherkenning"],
+            "options": {
+                "identity_settings": {**EHERKENNING_CLAIMS, "acting_subject_claim_path": [acting_subject]},
+                "loa_settings": loa,
+            },
+        },
+    }
 
 
 def openinwoner_number(user: KeycloakUser) -> dict[str, str]:
@@ -614,6 +616,17 @@ STEPS: tuple[Step, ...] = (
         names.ZGW_GESLOTEN_CLIENT_ID,
         names.ZGW_GESLOTEN_STORE_KEY,
         exclude=("geforceerd", "heropenen"),
+    ),
+    SnippetStep(
+        "openzaak-client-autorisaties",
+        ("openzaak",),
+        "zgw_client",
+        names.ZGW_AUTORISATIES_STORE_KEY,
+        {
+            "client_id": names.ZGW_AUTORISATIES_CLIENT_ID,
+            "scopes": {"ac": ["autorisaties.lezen", "autorisaties.bijwerken"]},
+        },
+        opt_in=names.ZGW_AUTORISATIES_SETTING,
     ),
     SnippetStep(
         "opennotificaties-client",
@@ -826,7 +839,7 @@ STEPS: tuple[Step, ...] = (
     SnippetStep(
         "openformulieren-worldline",
         ("openformulieren", "cluster"),
-        "openformulieren_worldline",
+        WORLDLINE_SNIPPET,
         names.WORLDLINE_STORE_KEY,
         {"pspid": names.WORLDLINE_MERCHANT},
         context_params=lambda ctx: {"endpoint": mock_server_root(ctx.env)},
@@ -862,13 +875,14 @@ STEPS: tuple[Step, ...] = (
     KeycloakRoles.for_own_roles((ADMIN, *ZAC_ROLE_USERS.values())),
     KeycloakRoles((KCC, ADMIN, ITA_BEHEERDER, *ZAC_ROLE_USERS.values())),
     KCC,
+    KISS_KENNISBANK,
     ADMIN,
     ITA_BEHEERDER,
     *ZAC_ROLE_USERS.values(),
     OpenKlantActor("kcc"),
     ItaMedewerker(KCC),
     *IDENTITIES,
-    # Wiring W1: DigiD and eHerkenning through Keycloak's mock (TA seed-*-oidc-mock.sh, seed-of-digid-oidc.sh).
+    # Wiring W1: DigiD, eHerkenning and eIDAS through Keycloak's mock (TA seed-*-oidc-mock.sh, seed-of-digid-oidc.sh).
     KeycloakOidcMock(),
     # The accounts Open Inwoner makes at the identities' mock logins; removed at unbootstrap.
     SnippetStep("openinwoner-identity-accounts", ("openinwoner",), "oi_identity_accounts", None, wiring=True),
@@ -879,15 +893,16 @@ STEPS: tuple[Step, ...] = (
         "ptest_bootstrap_openinwoner_oidc_mock_record",
         {
             "clients": {
-                "oidc-digid": {
-                    "provider": f"{names.PREFIX}-digid",
-                    "scopes": ["openid", "bsn"],
-                    "options": {"identity_settings": {"bsn_claim_path": ["bsn"]}},
-                },
-                "oidc-eherkenning": {
-                    "provider": f"{names.PREFIX}-eherkenning",
-                    "scopes": ["openid", "eherkenning"],
-                    "options": {"identity_settings": EHERKENNING_CLAIMS},
+                **mock_clients(OI_LOA, "urn:etoegang:core:ActingSubjectID"),
+                # Disabled, as on the estates: Keycloak's mock sends no eIDAS claims.
+                "oidc-eidas": {
+                    "enabled": False,
+                    "provider": f"{names.PREFIX}-eidas",
+                    "scopes": ["openid", "email", "profile"],
+                    "options": {
+                        "identity_settings": EIDAS_CLAIMS,
+                        "loa_settings": {"claim_path": ["acr"], "default": "", "value_mapping": []},
+                    },
                 },
             },
             "eherkenning_site": True,
@@ -905,44 +920,17 @@ STEPS: tuple[Step, ...] = (
         "oidc_mock",
         "ptest_bootstrap_openformulieren_oidc_mock_record",
         {
-            "clients": {
-                "oidc-digid": {
-                    "provider": f"{names.PREFIX}-digid",
-                    "scopes": ["openid", "bsn"],
-                    "options": {"identity_settings": {"bsn_claim_path": ["bsn"]}, "loa_settings": OF_LOA},
-                },
-                "oidc-eherkenning": {
-                    "provider": f"{names.PREFIX}-eherkenning",
-                    "scopes": ["openid", "eherkenning"],
-                    # The mock sends no acting subject; Open Formulieren needs it only in strict mode.
-                    "options": {
-                        "identity_settings": {**EHERKENNING_CLAIMS, "acting_subject_claim_path": ["acting_subject"]},
-                        "loa_settings": OF_LOA,
-                    },
-                },
-            },
+            # The mock sends no acting subject; Open Formulieren needs it only in strict mode.
+            "clients": mock_clients(OF_LOA, "acting_subject"),
         },
         record=True,
         wiring=True,
         context_params=oidc_params("openformulieren"),
     ),
     # Wiring W5: Open Inwoner's portal pages (TA seed-oi-cms-pages.sh).
-    SnippetStep(
-        "openinwoner-cms-pages",
-        ("openinwoner",),
-        "oi_cms_pages",
-        "ptest_bootstrap_openinwoner_cms_pages_record",
-        {
-            "pages": OI_PAGES,
-            "author": f"{names.PREFIX}-cms@example.invalid",
-            "contact_email": "noreply@example.invalid",
-        },
-        record=True,
-        wiring=True,
-        # Open Inwoner's Celery workers load the pages' apphook URLs (cases, ...) only at start; without a restart
-        # their mails fail with NoReverseMatch "'cases' is not a registered namespace".
-        restart=("openinwoner-worker", "openinwoner-low-latency-worker"),
-    ),
+    oi_steps.OI_CMS_PAGES,
+    oi_steps.OI_MEDIA_FILE,
+    OI_SETTINGS,
     OI_BEGELEIDER,
     # Wiring W4: Open Inwoner shows zaken through an API group (TA seed-oi-bedrading.sh).
     SnippetStep(
@@ -955,17 +943,7 @@ STEPS: tuple[Step, ...] = (
         wiring=True,
         context_params=lambda ctx: {"zaken_url": f"{ctx.env.profile.urls['openzaak']}/zaken/api/v1/"},
     ),
-    # Open Inwoner scans uploads with the environment's ClamAV (profile setting clamav), for TA 123.
-    SnippetStep(
-        "openinwoner-virus-scan",
-        ("openinwoner",),
-        "oi_virus_scan",
-        "ptest_bootstrap_openinwoner_virus_scan_record",
-        {},
-        record=True,
-        wiring=True,
-        context_params=lambda ctx: {"clamav": ctx.env.profile.settings.get("clamav", "")},
-    ),
+    OI_VIRUS_SCAN,
     OI_ZAAKTYPE_CONFIG,
     OiNotifications(),
     # Wiring W6 and W8: Open Inwoner's klantensysteem is Open Klant 2, with the contact flow
@@ -995,6 +973,16 @@ STEPS: tuple[Step, ...] = (
     ZacBpmnProcess(ADMIN),
     # Productaanvragen of type ptest-bootstrap-bpmn-productaanvraag become zaken of that zaaktype.
     ZacBpmnProductaanvraag(ADMIN),
-    # KISS's contactmoment kanalen, where the profile allows it (draaiboek KI-053-055).
+    # KISS's contactmoment kanalen, where the profile allows it (draaiboek KI-032).
     KissKanalen(ADMIN),
 )
+
+
+# The step that stores each credential: a test that reads one without need_bootstrap still gets its verdict.
+def _stored_key(step: Step) -> str:
+    """Return the credential the step stores under its store_key (no Step protocol member), or ""."""
+    found = getattr(step, "store_key", None)
+    return found if isinstance(found, str) else ""
+
+
+SECRET_STEPS = {_stored_key(step): step for step in STEPS if _stored_key(step)}

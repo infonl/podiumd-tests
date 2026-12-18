@@ -18,6 +18,7 @@ from contextlib import contextmanager
 from contextlib import suppress
 from dataclasses import dataclass
 from datetime import datetime
+from datetime import timedelta
 from itertools import chain
 from itertools import starmap
 from typing import TYPE_CHECKING
@@ -27,7 +28,9 @@ from typing import cast
 import pytest
 import yaml
 
+from podiumd_tests.components import COMPONENTS
 from podiumd_tests.defects import DefectSymptomError
+from podiumd_tests.django_snippets import run_snippet
 from podiumd_tests.json_data import JsonObject
 from podiumd_tests.json_data import entries
 from podiumd_tests.json_data import section
@@ -39,6 +42,7 @@ from podiumd_tests.kube import metadata_namespace
 from podiumd_tests.responses import is_root_answering
 from podiumd_tests.results import new_run_id
 from podiumd_tests.results import run_tag
+from podiumd_tests.wait import WaitTimeoutError
 from podiumd_tests.wait import wait_until
 
 if TYPE_CHECKING:
@@ -66,12 +70,14 @@ BUILD_ENTRY_LIMIT = 200
 
 
 def pod_spec(workload: JsonObject) -> JsonObject:
-    """Return the spec of a Deployment's or StatefulSet's pod template."""
-    return section(section(section(workload, "spec"), "template"), "spec")
+    """Return the spec of the workload's pod template; of a CronJob, that of its Job."""
+    spec = section(workload, "spec")
+    job = section(section(spec, "jobTemplate"), "spec")
+    return section(section(job or spec, "template"), "spec")
 
 
 def pod_containers(workload: JsonObject, *, with_init: bool) -> list[JsonObject]:
-    """Return the containers of a Deployment's or StatefulSet's pod template, init containers first when asked."""
+    """Return the containers of the workload's pod template, init containers first when asked."""
     pod = pod_spec(workload)
     found = entries(pod.get("containers"))
     return [*entries(pod.get("initContainers")), *found] if with_init else found
@@ -203,6 +209,14 @@ def expect_defect(  # noqa: PLR0913  # one marker
         request.applymarker(pytest.mark.xfail(strict=strict, raises=raises, reason=reason))
 
 
+def deployed_release(env: Environment, component: str) -> str:
+    """Return the version of the component's deployed image, e.g. "2.5.1"; skips when its deployment states none."""
+    version = component_versions(env, [component]).get(component)
+    if version is None:
+        pytest.skip(f"the {component} Deployment states no version: no version tag or label")
+    return ".".join(map(str, version))
+
+
 def is_older_than(env: Environment, component: str, version: tuple[int, ...]) -> bool:
     """Return whether the deployed component is older than `version`; False when its version is unknown."""
     found = component_versions(env, [component]).get(component)
@@ -224,7 +238,8 @@ def is_chart_older_than(env: Environment, version: tuple[int, ...]) -> bool:
     return found is None or found < version
 
 
-def _owner_kinds(item: Item) -> set[str]:
+def owner_kinds(item: Item) -> set[str]:
+    """Return the kinds of the objects that own the item."""
     return {str(owner.get("kind")) for owner in entries(section(item, "metadata").get("ownerReferences"))}
 
 
@@ -289,6 +304,12 @@ def workload_ref(env: Environment, name: str) -> str | None:
     return f"{str(found[0].get('kind')).lower()}/{name}" if found else None
 
 
+def component_workload(env: Environment, component: str) -> str | None:
+    """Return "kind/name" of the component's first Deployment or StatefulSet by its names; None if absent."""
+    found = (workload_ref(env, name) for name in COMPONENTS[component].deployment_prefixes)
+    return next((ref for ref in found if ref), None)
+
+
 def scaled_leftovers(env: Environment) -> list[tuple[str, str, int]]:
     """Return each workload that carries SCALED_FROM: ("statefulset/redis-ha", its tag, the replicas to restore).
 
@@ -306,6 +327,65 @@ def scaled_leftovers(env: Environment) -> list[tuple[str, str, int]]:
     return found
 
 
+# Set on a Django Deployment while a test has changed fields of a django-solo model, one key per model:
+# "<tag> <JSON {model, record of snippet solo_config}>"; sweep sets the fields back once the tag is stale.
+SOLO_CHANGED = "podiumd-tests/solo-"
+
+
+def _solo_key(model: str) -> str:
+    return f"{SOLO_CHANGED}{model.rsplit('.', 1)[-1].lower()}"
+
+
+@contextmanager
+def solo_changed(kube: Kube, deployment: str, model: str, fields: dict[str, object]) -> Generator[None]:
+    """Run the block with fields of a django-solo model set in the Deployment; afterwards set back what it changed.
+
+    Not for secret fields: anyone who may read the Deployment reads the record.
+    """
+    params: dict[str, object] = {"action": "apply", "configs": {model: fields}}
+    record = section(cast("JsonObject", run_snippet(kube, deployment, "solo_config", params)), "record")
+    with ExitStack() as stack:
+        stack.callback(restore_solo, kube, deployment, model, record)
+        change = json.dumps({"model": model, "record": record})
+        kube.run(
+            "annotate",
+            "--overwrite",
+            f"deployment/{deployment}",
+            f"{_solo_key(model)}={run_tag(new_run_id())} {change}",
+        )
+        yield
+
+
+def restore_solo(kube: Kube, deployment: str, model: str, record: JsonObject) -> None:
+    """Set back the recorded fields that still hold the value set, then remove the Deployment's SOLO_CHANGED key."""
+    params: dict[str, object] = {"action": "remove", "configs": {model: section(record, "applied")}, "record": record}
+    run_snippet(kube, deployment, "solo_config", params)
+    kube.run("annotate", f"deployment/{deployment}", f"{_solo_key(model)}-")
+
+
+class SoloChange(NamedTuple):
+    """A change of a django-solo model that a SOLO_CHANGED key records."""
+
+    deployment: str
+    tag: str
+    model: str
+    record: JsonObject
+
+
+def solo_leftovers(env: Environment) -> list[SoloChange]:
+    """Return each change a SOLO_CHANGED key records."""
+    found: list[SoloChange] = []
+    for item in env.workloads([env.profile.kube.namespace]):
+        annotations = section(section(item, "metadata"), "annotations")
+        for key, value in annotations.items():
+            if item.get("kind") == "Deployment" and key.startswith(SOLO_CHANGED):
+                tag, _, recorded = str(value).partition(" ")
+                change = cast("JsonObject", json.loads(recorded))
+                model, record = str(change["model"]), section(change, "record")
+                found.append(SoloChange(metadata_name(item), tag, model, record))
+    return found
+
+
 @dataclass(frozen=True)
 class Operated:
     """A StatefulSet that an operator's custom resource owns, and the operator's Deployment."""
@@ -316,7 +396,7 @@ class Operated:
 
 def operated(env: Environment, owner_kind: str, operator: str) -> Operated | None:
     """Return the StatefulSet a custom resource of `owner_kind` owns, with the operator; None without either."""
-    owned = (item for item in env.kube.items("statefulsets") if owner_kind in _owner_kinds(item))
+    owned = (item for item in env.kube.items("statefulsets") if owner_kind in owner_kinds(item))
     statefulset = next(map(metadata_name, owned), None)
     deployments = set(map(metadata_name, env.kube.items("deployments")))
     return Operated(statefulset, operator) if statefulset and operator in deployments else None
@@ -353,6 +433,15 @@ def replace_pod(env: Environment, pod: Item, timeout: float) -> None:
         return gone and len(current) == count and not unhealthy_pods(current)
 
     wait_until(is_replaced, timeout=timeout, description=f"a ready replacement of pod {metadata_name(pod)}")
+
+
+def wait_for_workloads(env: Environment, timeout: float) -> list[str]:
+    """Wait until every Deployment and StatefulSet is ready; return those still not ready after timeout."""
+    try:
+        wait_until(lambda: not unready_workloads(env.workloads()), timeout=timeout, description="every workload ready")
+    except WaitTimeoutError:
+        return unready_workloads(env.workloads())
+    return []
 
 
 def ready_endpoints(env: Environment, service: str) -> list[str]:
@@ -393,6 +482,19 @@ def component_variables(env: Environment, component: str) -> dict[str, set[str]]
     return variables
 
 
+# A Java app switches its OpenTelemetry SDK on with this system property, which the JVM reads from these variables.
+OTEL_JVM_ON = "-Dotel.sdk.disabled=false"
+JAVA_OPTION_VARIABLES = ("_JAVA_OPTIONS", "JAVA_TOOL_OPTIONS", "JAVA_OPTS")
+
+
+def is_otel_on(variables: Mapping[str, set[str]]) -> bool:
+    """Whether the variables switch OpenTelemetry on: OTEL_SDK_DISABLED false, or the JVM option OTEL_JVM_ON."""
+    if {value.lower() for value in variables.get("OTEL_SDK_DISABLED", set())} == {"false"}:
+        return True
+    options = [value for name in JAVA_OPTION_VARIABLES for value in variables.get(name, set())]
+    return any(OTEL_JVM_ON in value.split() for value in options)
+
+
 def database_pod(env: Environment) -> Item | None:
     """Return the one pod behind the in-cluster Service named by Open Zaak's DB_HOST; None for an outside database."""
     hosts = component_variables(env, "openzaak").get("DB_HOST", set())
@@ -424,12 +526,12 @@ def _set_env(container: dict[str, object], env: Variables) -> None:
 
 
 def run_cronjob(kube: Kube, cronjob: str, job: str, timeout: int = 300, env: Variables | None = None) -> None:
-    """Run the CronJob once now, as Job `job` (env: variables set in its containers); waits, then deletes the Job."""
-    if env:
-        template = kube.get_json("cronjob", cronjob)
-        kube.apply(one_off_job(template, job, env))
-    else:
-        kube.run("create", "job", job, f"--from=cronjob/{cronjob}")
+    """Run the CronJob once now, as Job `job` (env: variables set in its containers); waits, then deletes the Job.
+
+    The Job is not owned by the CronJob (as `kubectl create job --from` would make it): an owned Job counts for
+    the CronJob's history limit and pushes out its last successful Job.
+    """
+    kube.apply(one_off_job(kube.get_json("cronjob", cronjob), job, env or {}))
     _wait_then_delete(kube, job, timeout)
 
 
@@ -518,10 +620,68 @@ def _release_replicas(secret: Item, namespace: str) -> dict[str, int]:
     return found
 
 
+def _release(secret: Item) -> Item:
+    """Return the Helm release in this Secret."""
+    data = base64.b64decode(base64.b64decode(str(section(secret, "data").get("release", ""))))
+    return section({"release": json.loads(gzip.decompress(data))}, "release")
+
+
+# How long a deploy's pod restarts log start-up errors: measured 2 minutes after the Helm revision.
+ROLLOUT = timedelta(minutes=10)
+
+
+def deploy_windows(env: Environment) -> list[tuple[datetime, datetime]]:
+    """Return (start, start + ROLLOUT) of each Helm revision in the environment's namespaces; [] when unreadable.
+
+    A revision's start is the creation of its Helm Secret.
+    """
+    try:
+        secrets = [
+            secret
+            for namespace in env.namespaces
+            for secret in entries(env.kube.get_json("secrets", "-l", "owner=helm", namespace=namespace).get("items"))
+        ]
+    except KubeError:
+        return []
+    starts = [str(section(secret, "metadata").get("creationTimestamp", "")) for secret in secrets]
+    return sorted((start, start + ROLLOUT) for start in map(datetime.fromisoformat, filter(None, starts)))
+
+
+def helm_releases(env: Environment) -> list[dict[str, object]]:
+    """Return namespace, name, revision, chart and status of each Helm release in the environment's namespaces.
+
+    Its newest revision, as `helm list` shows it, sorted by namespace and name; [] when unreadable.
+    """
+    rows: list[dict[str, object]] = []
+    try:
+        for namespace in env.namespaces:
+            kept = env.kube.get_json("secrets", "-l", "owner=helm,status!=superseded", namespace=namespace)
+            rows += [_release_row(namespace, _release(secret)) for secret in entries(kept.get("items"))]
+    except KubeError:
+        return []
+    # A failed revision keeps its status after a later one: the highest revision of a release is its row.
+    newest = {_release_key(row)[:2]: row for row in sorted(rows, key=_release_key)}
+    return list(newest.values())
+
+
+def _release_key(row: dict[str, object]) -> tuple[str, str, int]:
+    return str(row["namespace"]), str(row["name"]), _int(row["revision"])
+
+
+def _release_row(namespace: str, release: Item) -> dict[str, object]:
+    chart = section(section(release, "chart"), "metadata")
+    return {
+        "namespace": namespace,
+        "name": release.get("name"),
+        "revision": _int(release.get("version")),
+        "chart": f"{chart.get('name')}-{chart.get('version')}",
+        "status": section(release, "info").get("status"),
+    }
+
+
 def _release_docs(secret: Item, namespace: str) -> list[tuple[str, Item]]:
     """(namespace, object) of each object in the manifest of the Helm release in this Secret."""
-    data = base64.b64decode(base64.b64decode(str(section(secret, "data").get("release", ""))))
-    release = section({"release": json.loads(gzip.decompress(data))}, "release")
+    release = _release(secret)
     docs = entries(list(yaml.safe_load_all(str(release.get("manifest", "")))))
     default = str(release.get("namespace") or namespace)
     return [(str(section(doc, "metadata").get("namespace") or default), doc) for doc in docs]
@@ -577,7 +737,7 @@ def unhealthy_pods(items: Sequence[Item]) -> list[str]:
 
 def _is_left_out(pod: Item) -> bool:
     deleted = bool(section(pod, "metadata").get("deletionTimestamp"))
-    return "Job" in _owner_kinds(pod) or deleted or _is_foreign(pod)
+    return "Job" in owner_kinds(pod) or deleted or _is_foreign(pod)
 
 
 def _pod_problems(pod: Item) -> list[str]:
@@ -603,7 +763,7 @@ class ClusterState:
 
 def cluster_state(env: Environment) -> ClusterState:
     """Return the pods (not of Jobs) and nodes now, to compare with a later state."""
-    long_running = [pod for pod in entries(env.items("pods")) if "Job" not in _owner_kinds(pod)]
+    long_running = [pod for pod in entries(env.items("pods")) if "Job" not in owner_kinds(pod)]
     pods = {str(section(pod, "metadata").get("uid")): pod for pod in long_running}
     return ClusterState(pods, frozenset(metadata_name(node) for node in env.kube.items("nodes")))
 
@@ -623,6 +783,11 @@ def pod_workload(pod: Item) -> str | None:
     return _owner_name(pod, "StatefulSet") or _owner_name(pod, "DaemonSet")
 
 
+def workload_pods(env: Environment, workload: str) -> list[Item]:
+    """Return the pods of a Deployment, StatefulSet or DaemonSet by its name."""
+    return [pod for pod in env.items("pods") if pod_workload(pod) == workload]
+
+
 def disruptions(before: ClusterState, after: ClusterState, besides: Collection[str] = ()) -> list[Disruption]:
     """Nodes and pods that came or went between two states, and containers that restarted.
 
@@ -640,7 +805,7 @@ def disruptions(before: ClusterState, after: ClusterState, besides: Collection[s
 
 
 def _started(pod: Item) -> Disruption:
-    created = str(section(pod, "metadata").get("creationTimestamp", ""))
+    created = _created(pod)
     return Disruption(created, f"pod {_where(pod)} started {created}")
 
 
@@ -707,27 +872,32 @@ def _is_expected_recreate(keycloak: Item, message: str) -> bool:
     return message.startswith(_MINOR_HOP_FAILURE) and is_condition_true(keycloak, "Ready")
 
 
-def failed_jobs(items: Sequence[Item], keycloaks: Sequence[Item] = ()) -> list[str]:
-    """Jobs that failed: every standalone Job, and the latest Job of each CronJob; not a `recreate_update_jobs` one."""
+def failed_jobs(items: Sequence[Item], keycloaks: Sequence[Item] = (), cronjobs: Sequence[Item] = ()) -> list[str]:
+    """Jobs that failed: every standalone Job, and the latest Job of each CronJob; not a `recreate_update_jobs` one.
+
+    A CronJob's failed Job from before its lastSuccessfulTime does not count: the successful Jobs after it are
+    cleaned up (history limit, TTL), so an old failed Job can be the latest one left.
+    """
+    succeeded = {metadata_name(cron): str(section(cron, "status").get("lastSuccessfulTime", "")) for cron in cronjobs}
     latest: dict[str, Item] = {}
-    standalone: list[Item] = []
     for job in items:
-        cronjob = _owner_name(job, "CronJob")
-        if cronjob is None:
-            standalone.append(job)
-            continue
-        created = str(section(job, "metadata").get("creationTimestamp", ""))
-        current = latest.get(cronjob)
-        if current is None or created > str(section(current, "metadata").get("creationTimestamp", "")):
+        cronjob = _owner_name(job, "CronJob") or ""
+        newest = _created(latest[cronjob]) if cronjob in latest else succeeded.get(cronjob, "")
+        if cronjob and _created(job) >= newest:
             latest[cronjob] = job
+    standalone = [job for job in items if _owner_name(job, "CronJob") is None]
     expected = recreate_update_jobs(keycloaks)
     counted = (*standalone, *latest.values())
     return sorted(metadata_name(job) for job in counted if _has_failed(job) and metadata_name(job) not in expected)
 
 
+def _created(item: Item) -> str:
+    return str(section(item, "metadata").get("creationTimestamp", ""))
+
+
 def is_keycloak_setup(job: Item) -> bool:
     """Whether a Job sets up Keycloak: by its name, or as the operator's realm import."""
-    return "keycloak" in metadata_name(job) or "KeycloakRealmImport" in _owner_kinds(job)
+    return "keycloak" in metadata_name(job) or "KeycloakRealmImport" in owner_kinds(job)
 
 
 def hanging_jobs(items: Sequence[Item], started_before: datetime) -> list[str]:

@@ -44,7 +44,7 @@ The batches that close the gaps of [`kiss-ita-scenario-gaps.md`](kiss-ita-scenar
   (browser; deferred).
 - Leftovers: KISS has no call to delete contactmomentdetails; one row per test run stays, run-tagged.
 - Finding: KISS names the medewerker by the token's `email` claim, else `preferred_username`
-  (`AuthenticationSetup.GetEmail`). On kees00 and minikube it gets no email claim although the client's default scopes
+  (`AuthenticationSetup.GetEmail`). On podiumd-infra (QA) and minikube it gets no email claim although the client's default scopes
   include `email`, so it uses the username and creates a second actor for the KCC user (objectId the username, code
   email) next to bootstrap's actor with the e-mail.
 
@@ -126,7 +126,7 @@ The batches that close the gaps of [`kiss-ita-scenario-gaps.md`](kiss-ita-scenar
   zaaknummer on the detail), a second zaak replaces it, an unknown zaaknummer is refused; `/logboek` lists toegewezen,
   zaak-gekoppeld, zaakkoppeling-gewijzigd, klantcontact and verwerkt.
 - Finding ita-3 (security): koppel-zaak works without a login (strict xfail `test_koppel_zaak_needs_a_login`).
-- ITA's ZGW secret must be at least 32 characters for HS256 (fixed on minikube; kees00 waits for podiumd-infra).
+- ITA's ZGW secret must be at least 32 characters for HS256 (fixed on minikube; podiumd-infra (QA) waits for podiumd-infra).
 - The reopen in the logboek: `test_beheerder_reopens_a_closed_contactverzoek` (newest entry `heropend`, reden, beheerder).
 
 ### I5: beheer and forward-form data (done: 2 tests, 3 cases)

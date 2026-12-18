@@ -10,6 +10,7 @@ from podiumd_tests.json_data import entries
 from podiumd_tests.wait import wait_until
 
 if TYPE_CHECKING:
+    from collections.abc import Iterable
     from collections.abc import Sequence
 
     from podiumd_tests.clients.api import ApiClient
@@ -23,31 +24,46 @@ CALLBACK_AUTH = "Bearer ptest-callback"
 
 
 def abonnement_body(
-    callback_url: str, kanaal: str, filters: dict[str, str], auth: str = CALLBACK_AUTH
+    callback_url: str, kanaal: str, filters: dict[str, str], auth: str = CALLBACK_AUTH, *, cloudevents: bool = False
 ) -> dict[str, object]:
-    """Return an abonnement on one kanaal; auth is the Authorization header the callback gets."""
-    return {"callbackUrl": callback_url, "auth": auth, "kanalen": [{"naam": kanaal, "filters": filters}]}
+    """Return an abonnement on one kanaal; auth is the Authorization header the callback gets.
+
+    cloudevents: Open Notificaties delivers each notificatie as a CloudEvent, when the publisher gave it a source.
+    """
+    body: dict[str, object] = {
+        "callbackUrl": callback_url,
+        "auth": auth,
+        "kanalen": [{"naam": kanaal, "filters": filters}],
+    }
+    return {**body, "sendCloudevents": True} if cloudevents else body
 
 
-def cloudevent_abonnement_body(callback_url: str, type_substring: str, auth: str) -> dict[str, object]:
-    """Return an abonnement on the CloudEvents whose type contains type_substring (Open VTB's, for example)."""
-    filters = [{"typeSubstring": type_substring}]
+def cloudevent_abonnement_body(callback_url: str, type_substrings: Iterable[str], auth: str) -> dict[str, object]:
+    """Return an abonnement on the CloudEvents whose type contains one of type_substrings (Open VTB's, for example)."""
+    filters = [{"typeSubstring": type_substring} for type_substring in type_substrings]
     return {"callbackUrl": callback_url, "auth": auth, "sendCloudevents": True, "cloudeventFilters": filters}
 
 
-def make_abonnement(
-    opennotificaties: ApiClient, registry: ResourceRegistry, callback_url: str, kanaal: str, filters: dict[str, str]
+def make_abonnement(  # noqa: PLR0913  # the abonnement's fields
+    opennotificaties: ApiClient,
+    registry: ResourceRegistry,
+    callback_url: str,
+    kanaal: str,
+    filters: dict[str, str],
+    *,
+    cloudevents: bool = False,
 ) -> JsonObject:
-    """Create an abonnement on one kanaal, sending to callback_url."""
-    return _subscribe(opennotificaties, registry, abonnement_body(callback_url, kanaal, filters))
+    """Create an abonnement on one kanaal, sending to callback_url; see abonnement_body."""
+    body = abonnement_body(callback_url, kanaal, filters, cloudevents=cloudevents)
+    return _subscribe(opennotificaties, registry, body)
 
 
 def make_cloudevent_abonnement(
-    opennotificaties: ApiClient, registry: ResourceRegistry, callback_url: str, type_substring: str
+    opennotificaties: ApiClient, registry: ResourceRegistry, callback_url: str, *type_substrings: str
 ) -> JsonObject:
-    """Create an abonnement on the CloudEvents whose type contains type_substring, sending to callback_url."""
+    """Create an abonnement on the CloudEvents whose type contains one of type_substrings, sending to callback_url."""
     return _subscribe(
-        opennotificaties, registry, cloudevent_abonnement_body(callback_url, type_substring, CALLBACK_AUTH)
+        opennotificaties, registry, cloudevent_abonnement_body(callback_url, type_substrings, CALLBACK_AUTH)
     )
 
 
@@ -71,14 +87,46 @@ def abonnementen(env: Environment) -> list[JsonObject]:
     return cast("list[JsonObject]", found)
 
 
+def delivery_statuses(
+    env: Environment, callback_suffix: str, *, resource_url: str = "", kanaal: str = "", last: int = 0
+) -> list[int | None]:
+    """Return the HTTP statuses of Open Notificaties' deliveries to the abonnement whose callback URL ends with
+    callback_suffix, oldest first; None for a failed connection.
+
+    resource_url and kanaal narrow them to one resource or kanaal; last keeps the most recent ones. Open Notificaties
+    logs deliveries only with LOG_NOTIFICATIONS_IN_DB.
+    """
+    params: dict[str, object] = {
+        "callback_suffix": callback_suffix,
+        "resource_url": resource_url,
+        "kanaal": kanaal,
+        "last": last,
+    }
+    found = run_snippet(env.kube, env.deployment_for("opennotificaties"), "opennotificaties_deliveries", params)
+    return cast("list[int | None]", found)
+
+
+def _sent_to(listed: Sequence[JsonObject], callback_path: str) -> list[JsonObject]:
+    return [abonnement for abonnement in listed if str(abonnement.get("callbackUrl", "")).endswith(callback_path)]
+
+
 def subscribed_kanalen(listed: Sequence[JsonObject], callback_path: str) -> set[str]:
     """Return the kanalen of the listed abonnementen whose callback URL ends with callback_path."""
     return {
         str(kanaal.get("naam"))
-        for abonnement in listed
-        if str(abonnement.get("callbackUrl", "")).endswith(callback_path)
+        for abonnement in _sent_to(listed, callback_path)
         for kanaal in entries(abonnement.get("kanalen"))
     }
+
+
+def is_sent_cloudevents(listed: Sequence[JsonObject], callback_path: str, event_type: str) -> bool:
+    """Whether a listed abonnement sends CloudEvents of event_type to a callback URL ending with callback_path."""
+    return any(
+        str(event_filter.get("typeSubstring")) in event_type
+        for abonnement in _sent_to(listed, callback_path)
+        if abonnement.get("sendCloudevents")
+        for event_filter in entries(abonnement.get("cloudeventFilters"))
+    )
 
 
 def delete_abonnement(opennotificaties: ApiClient, url: str) -> None:

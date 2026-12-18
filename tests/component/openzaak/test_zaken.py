@@ -14,6 +14,8 @@ from typing import TYPE_CHECKING
 import pytest
 
 from podiumd_tests.bootstrap.names import TEST_CATALOGUS_RSIN
+from podiumd_tests.defects import DefectSymptomError
+from podiumd_tests.defects import symptom
 from podiumd_tests.json_data import entries
 from podiumd_tests.json_data import section
 from podiumd_tests.json_data import unexpanded
@@ -62,10 +64,18 @@ def test_zaak_lifecycle(openzaak: ApiClient, registry: ResourceRegistry, test_za
     "TA regression/38-concurrency-uniqueness.spec.ts",
     "Under concurrent creates with one bronorganisatie and identificatie, Open Zaak keeps exactly one zaak.",
 )
+# 2 of 15 runs on kees00 (2026-12-03).
+@pytest.mark.xfail(
+    strict=False,
+    raises=DefectSymptomError,
+    reason="[open-zaak-24] Open Zaak 1.31.1 answers 500 instead of 400 to concurrent creates of zaken with the same"
+    " identificatie (unhandled IntegrityError); not yet reported upstream",
+)
 @pytest.mark.scenario("""
     When five zaken with the same identificatie are created in Open Zaak at the same time
     Then exactly one create succeeds
     And a search by the identificatie finds one zaak
+    And the other creates are refused without a server error
 """)
 def test_identificatie_is_unique_under_concurrent_creates(
     openzaak: ApiClient, registry: ResourceRegistry, parts: ZaaktypeParts
@@ -91,6 +101,8 @@ def test_identificatie_is_unique_under_concurrent_creates(
         statuses = list(pool.map(create, range(5)))
     assert statuses.count(HTTPStatus.CREATED) == 1, statuses
     assert len(openzaak.list(f"{ZAKEN}/zaken", {"identificatie": identificatie})) == 1
+    with symptom():
+        assert all(status < HTTPStatus.INTERNAL_SERVER_ERROR for status in statuses), statuses
 
 
 @pytest.mark.source(

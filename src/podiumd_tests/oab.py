@@ -11,7 +11,8 @@ from datetime import date
 from datetime import timedelta
 from http import HTTPStatus
 from typing import TYPE_CHECKING
-from typing import cast
+
+import pytest
 
 from playwright.sync_api import expect
 
@@ -19,19 +20,21 @@ from podiumd_tests.bootstrap.names import PREFIX
 from podiumd_tests.bootstrap.names import TEST_CATALOGUS_RSIN
 from podiumd_tests.bootstrap.steps import django_secret_key
 from podiumd_tests.django_snippets import run_snippet
+from podiumd_tests.django_snippets import set_solo_fields
 from podiumd_tests.json_data import entries
 from podiumd_tests.json_data import section
 from podiumd_tests.responses import expect_status
 from podiumd_tests.seed.openzaak import ZAKEN
 from podiumd_tests.seed.openzaak import delete_zaak
 from podiumd_tests.seed.openzaak import zaak_maker
+from podiumd_tests.seed.tagged_types import TaggedTypes
 from podiumd_tests.wait import wait_until
+from podiumd_tests.workloads import component_versions
 from podiumd_tests.workloads import expect_defect
 
 if TYPE_CHECKING:
     from collections.abc import Callable
 
-    import pytest
     import requests
 
     from playwright.sync_api import Page
@@ -48,10 +51,23 @@ if TYPE_CHECKING:
 API = "/api/v1"
 # Open Archiefbeheer from 2.1 runs on Django 5.2, whose admin logout accepts only POST.
 ADMIN_LOGOUT_POST_ONLY = (2, 1)
+# Open Archiefbeheer from 2.2 logs out with a form (open-archiefbeheer-7, #1147).
+LOGOUT_FORM = (2, 2)
+# Open Archiefbeheer from 2.2 writes its audit log through a buffered handler (open-archiefbeheer-15).
+AUDIT_LOG_BUFFERED = (2, 2)
+# Open Archiefbeheer from 2.2 queues the review response task on commit (open-archiefbeheer-1, PR #1135).
+REVIEW_QUEUED_ON_COMMIT = (2, 2)
+# Open Archiefbeheer from 2.2 deletes the documents of a destroyed zaak (open-archiefbeheer-8, #1124).
+DOCUMENTS_DESTROYED = (2, 2)
 # Zaken per Django shell: caching GETs each zaak from Open Zaak within run_snippet's timeout.
 CACHE_CHUNK = 200
 # Zaken created at a time.
 PARALLEL = 8
+# The global configs that set_config changes, by model name.
+CONFIG_MODELS = {
+    "ArchiveConfig": "openarchiefbeheer.config.models.ArchiveConfig",
+    "EmailConfig": "openarchiefbeheer.emails.models.EmailConfig",
+}
 
 
 def _credentials(env: Environment, role: str) -> dict[str, str]:
@@ -147,10 +163,12 @@ def forget_zaken(env: Environment, urls: list[str]) -> None:
 
 
 def set_config(env: Environment, model: str, fields: dict[str, object]) -> dict[str, object]:
-    """Set fields of OAB's global ArchiveConfig or EmailConfig; their old values, to set back."""
-    params: dict[str, object] = {"model": model, "fields": fields}
-    old = run_snippet(env.kube, env.deployment_for("openarchiefbeheer"), "oab_config", params)
-    return cast("dict[str, object]", old)
+    """Set fields of OAB's global ArchiveConfig or EmailConfig; the old values of those it changed, to set back.
+
+    ArchiveConfig: the destruction report goes to a zaak of zaaktype; zaaktypes in zaaktypes_short_process skip the
+    archivist. EmailConfig: OAB sends no mail whose subject or a body is empty.
+    """
+    return set_solo_fields(env.kube, env.deployment_for("openarchiefbeheer"), CONFIG_MODELS[model], fields)
 
 
 def destroy_now(env: Environment, lijst: str) -> None:
@@ -171,15 +189,56 @@ def process_review_response(env: Environment, lijst: str) -> bool:  # noqa: FNE0
     return bool(run_snippet(env.kube, env.deployment_for("openarchiefbeheer"), "oab_review_response", params))
 
 
-def expect_admin_logout_bug(request: pytest.FixtureRequest, env: Environment) -> None:
-    """Mark the test a strict xfail when the deployed Open Archiefbeheer is 2.1 or newer."""
+def expect_review_queue_race(request: pytest.FixtureRequest, env: Environment) -> None:
+    """Mark the test a strict xfail when the deployed Open Archiefbeheer is older than 2.2."""
     expect_defect(
         request,
         env,
         "openarchiefbeheer",
-        lambda version: version >= ADMIN_LOGOUT_POST_ONLY,
+        lambda version: version < REVIEW_QUEUED_ON_COMMIT,
+        reason="[open-archiefbeheer-1] Open Archiefbeheer before 2.2.0 queues process_review_response inside the"
+        " request's transaction (.delay without on_commit); a quick worker finds no ReviewResponse (DoesNotExist) and"
+        " the list stays changes_requested; open-archiefbeheer#1103, fixed in 2.2.0",
+    )
+
+
+def expect_documents_kept(request: pytest.FixtureRequest, env: Environment) -> None:
+    """Mark the test a strict xfail when the deployed Open Archiefbeheer is older than 2.2."""
+    expect_defect(
+        request,
+        env,
+        "openarchiefbeheer",
+        lambda version: version < DOCUMENTS_DESTROYED,
+        reason="[open-archiefbeheer-8] Open Archiefbeheer before 2.2.0 keeps the documents of a destroyed zaak"
+        " (resource_type enkelvoudiginformatieobject vs enkelvoudiginformatieobjecten); fixed in 2.2.0"
+        " (open-archiefbeheer#1124)",
+    )
+
+
+def expect_admin_logout_bug(request: pytest.FixtureRequest, env: Environment) -> None:
+    """Mark the test a strict xfail when the deployed Open Archiefbeheer is 2.1.x."""
+    expect_defect(
+        request,
+        env,
+        "openarchiefbeheer",
+        lambda version: ADMIN_LOGOUT_POST_ONLY <= version < LOGOUT_FORM,
         reason="[open-archiefbeheer-7] Open Archiefbeheer 2.1.2: the admin's 'Log out' link sends a GET,"
-        " which Django 5.2's logout answers with 405; not yet reported upstream",
+        " which Django 5.2's logout answers with 405; fixed in 2.2.0 (open-archiefbeheer#1147)",
+    )
+
+
+def expect_audit_log_lag(request: pytest.FixtureRequest, env: Environment) -> None:
+    """Mark the test a non-strict xfail when the deployed Open Archiefbeheer is 2.2 or newer."""
+    # Failed 2026-12-02 on minikube in 15 of 16 first destructions and 2 of 2 reassignments.
+    expect_defect(
+        request,
+        env,
+        "openarchiefbeheer",
+        lambda version: version >= AUDIT_LOG_BUFFERED,
+        reason="[open-archiefbeheer-15] Open Archiefbeheer 2.2.0 stores an audit log entry only with the 5th of its"
+        " uwsgi process (timeline_logger buffer_size 5): the report crashes on the missing 'deletion triggered' entry"
+        " and /logs lacks the newest change; not yet reported upstream",
+        strict=False,
     )
 
 
@@ -190,6 +249,13 @@ def user_pk(oab: Sessions, api: str, role: str, user: str | None = None) -> int:
     suffix = f"-{user or role}"
     found = (item for item in entries(users.json()) if str(item["username"]).endswith(suffix))
     return int(str(next(found)["pk"]))
+
+
+def assign_coreviewer(oab: Sessions, api: str, lijst: str, role: str = "recordmanager") -> None:
+    """Add the test co-reviewer to the list as the role's test user."""
+    add = {"comment": "podiumd-tests", "add": [{"user": user_pk(oab, api, "coreviewer")}]}
+    put = oab(role).put(f"{api}/destruction-lists/{lijst}/co-reviewers/", json=add)
+    expect_status(put, HTTPStatus.OK, HTTPStatus.CREATED, HTTPStatus.NO_CONTENT)
 
 
 def list_detail(oab: Sessions, api: str, lijst: str) -> JsonObject:
@@ -211,7 +277,12 @@ def mark_ready(oab: Sessions, api: str, lijst: str) -> None:
     )
 
 
-def new_list(
+# Lists of the tests: a list protects the users assigned to it, so unbootstrap needs them gone.
+DESTRUCTION_LISTS = TaggedTypes("vernietigingslijst", "openarchiefbeheer", "oab_destruction_lists")
+
+
+def new_list(  # noqa: PLR0913  # the list's zaken, where it goes and its cleanup
+    env: Environment,
     oab: Sessions,
     api: str,
     zaak: JsonObject | list[JsonObject],
@@ -221,9 +292,10 @@ def new_list(
 ) -> str:
     """Create a vernietigingslijst of the zaken for the test reviewer, by default ready to review; its uuid."""
     zaken = zaak if isinstance(zaak, list) else [zaak]
+    name = registry.tagged(f"vernietigingslijst-{secrets.token_hex(3)}")
     body = {
         # OAB requires unique names, and the run tag is shared by all workers.
-        "name": registry.tagged(f"vernietigingslijst-{secrets.token_hex(3)}"),
+        "name": name,
         "comment": "podiumd-tests",
         "containsSensitiveInfo": False,
         "add": [{"zaak": item["url"]} for item in zaken],
@@ -233,9 +305,21 @@ def new_list(
         oab("recordmanager").post(f"{api}/destruction-lists/", json=body), HTTPStatus.CREATED
     ).json()
     lijst = str(created["uuid"])
+    DESTRUCTION_LISTS.forget(env, registry, name)
     if ready:
         mark_ready(oab, api, lijst)
     return lijst
+
+
+# A review response takes a resultaattype with a new selectielijstklasse from this version on (changelog #1118).
+RESULTAATTYPE_FROM = (2, 2, 0)
+
+
+def skip_without_resultaattype(env: Environment) -> None:
+    """Skip the test where the deployed Open Archiefbeheer takes no resultaattype in a review response."""
+    version = component_versions(env, ["openarchiefbeheer"]).get("openarchiefbeheer", RESULTAATTYPE_FROM)
+    if version < RESULTAATTYPE_FROM:
+        pytest.skip("Open Archiefbeheer before 2.2.0 takes no resultaattype with a new selectielijstklasse (#1118)")
 
 
 def other_selectielijstklasse(session: requests.Session, api: str, zaak: str, current: str) -> str:
@@ -267,9 +351,11 @@ def review(oab: Sessions, api: str, role: str, lijst: str, **fields: object) -> 
     return expect_status(oab(role).post(f"{api}/destruction-list-reviews/", json=body), HTTPStatus.CREATED).json()
 
 
-def ready_to_delete(oab: Sessions, api: str, zaak: JsonObject | list[JsonObject], registry: ResourceRegistry) -> str:
+def ready_to_delete(
+    env: Environment, oab: Sessions, api: str, zaak: JsonObject | list[JsonObject], registry: ResourceRegistry
+) -> str:
     """Create a list of the zaken that the reviewer and the archivist accepted; its uuid."""
-    lijst = new_list(oab, api, zaak, registry)
+    lijst = new_list(env, oab, api, zaak, registry)
     review(oab, api, "reviewer", lijst, decision="accepted")
     expect_status(make_final(oab, api, lijst), HTTPStatus.CREATED, HTTPStatus.OK)
     review(oab, api, "archivist", lijst, decision="accepted")

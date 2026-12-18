@@ -84,3 +84,16 @@ def test_signalering_mail_searches_the_users_address_and_the_text(fake_http):
     assert mail == {"ID": "a", "HTML": "h"}
     assert "user%40example.invalid" in sent[0].url
     assert "ZAAK-1" in sent[0].url
+
+
+def test_dashboard_card_is_added_and_removed_at_cleanup(fake_http):
+    card = {"id": 3, "cardId": "MIJN_TAKEN", "column": 0, "row": 0}
+    url = "/rest/gebruikersvoorkeuren/dasboardcard"
+    sent = fake_http({f"PUT {url}": (200, [card]), f"DELETE {url}": (200, [])})
+    registry = ResourceRegistry("run")
+    zac_signaleringen.add_dashboard_card(requests.Session(), ZAC, registry, "MIJN_TAKEN")
+    assert registry.cleanup() == []
+    assert [(request.method, json.loads(request.body)) for request in sent] == [
+        ("PUT", {"cardId": "MIJN_TAKEN", "column": 0, "row": 0}),
+        ("DELETE", card),
+    ]

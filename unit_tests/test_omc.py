@@ -1,6 +1,11 @@
 """Unit tests for OMC's chain helpers."""
 
+import base64
+import gzip
 import json
+
+from datetime import UTC
+from datetime import datetime
 
 import pytest
 import requests
@@ -9,10 +14,13 @@ from podiumd_tests import omc
 from podiumd_tests.clients.api import ApiClient
 from podiumd_tests.mock_server import NAME
 from podiumd_tests.mock_server import NOTIFY_EMAIL
+from podiumd_tests.mock_server import NOTIFY_LETTER
 from podiumd_tests.mock_server import NOTIFY_MESSAGEBOX
 from podiumd_tests.omc import EMAIL
 from podiumd_tests.omc import make_inwoner_zaak
 from podiumd_tests.omc import notify_request
+from podiumd_tests.omc import portal_outcome
+from podiumd_tests.seed import opennotificaties as seed_opennotificaties
 from podiumd_tests.seed.openklant import onderwerpobjecten_about
 from podiumd_tests.seed.openklant import random_phone_number
 from podiumd_tests.seed.openzaak import ZaaktypeParts
@@ -82,6 +90,13 @@ def test_setting_skip_names_the_setting_and_its_value(env_factory, fake_runner):
     )
 
 
+@pytest.mark.parametrize(
+    ("value", "on"), [("true", True), (" True\n", True), ("1", True), ("false", False), ("", False)]
+)
+def test_is_switched_on_reads_a_boolean_setting(env_factory, fake_runner, value, on):
+    assert omc.is_switched_on(omc_env(env_factory, fake_runner, "FLAG", value), "FLAG") is on
+
+
 def test_expect_outcome_wants_the_status_and_the_reason(response_factory):
     answer = response_factory(status=206, json_body={"statusCode": 206, "statusDescription": "Dropped: why"})
     omc.expect_outcome(answer, 206, "Dropped")
@@ -98,16 +113,16 @@ def test_listen_posts_with_omcs_token(fake_http, env_factory, profile_factory, m
 
 
 def test_listen_answers_reads_open_notificaties_log_of_deliveries_to_omc(page_env):
-    env = page_env(omc)
+    env = page_env(seed_opennotificaties)
     env.snippet_result = [412, 202]
     assert omc.listen_answers(env, "https://oz.example.test/statussen/1") == [412, 202]
-    assert env.snippets == [
-        (
-            "opennotificaties",
-            "opennotificaties_deliveries",
-            {"resource_url": "https://oz.example.test/statussen/1", "callback_suffix": "/Events/Listen"},
-        )
-    ]
+    params = {
+        "callback_suffix": "/Events/Listen",
+        "resource_url": "https://oz.example.test/statussen/1",
+        "kanaal": "",
+        "last": 0,
+    }
+    assert env.snippets == [("opennotificaties", "opennotificaties_deliveries", params)]
 
 
 def test_zaak_notificatie_is_about_the_zaak_with_its_kenmerken():
@@ -159,6 +174,7 @@ def test_make_inwoner_gives_an_existing_partij_the_addresses_and_restores_its_vo
 def test_random_phone_number_is_a_dutch_mobile_number_in_international_form():
     number = random_phone_number()
     assert number.startswith("+316")
+    assert number[4] not in "079"
     assert len(number) == 12
     assert number[1:].isdigit()
 
@@ -199,3 +215,163 @@ def test_onderwerpobjecten_about_keep_only_the_object_and_cleanup_deletes_them(f
     omc.clean_up_klantcontacten(client, registry, "b1")
     registry.cleanup()
     assert deleted == [f"{API}/klantcontacten/k1"]
+
+
+def test_portal_outcome_waits_until_open_inwoner_handled_the_notification(monkeypatch, env_factory):
+    records = iter([None, {"status": "pending"}, {"status": "success"}])
+    monkeypatch.setattr(omc, "notification_outcome", lambda _env, _url: next(records))
+    monkeypatch.setattr(omc, "wait_until", lambda check, **_: next(filter(None, (check() for _ in range(3)))))
+    assert portal_outcome(env_factory(), "https://oz/statussen/1") == {"status": "success"}
+
+
+def omc_reference(text):
+    return base64.b64encode(gzip.compress(text.encode())).decode()
+
+
+def mock_lines(fake_runner, *lines):
+    fake_runner.answers[f"exec deploy/{NAME}"] = (0, "".join(f"{json.dumps(line)}\n" for line in lines))
+
+
+def test_is_about_reads_omcs_gzipped_reference():
+    body = {"reference": omc_reference('{"MessageId":"b1","Mobb":true}')}
+    assert omc.is_about(body, "b1")
+    assert not omc.is_about(body, "b2")
+    assert not omc.is_about({"reference": "not base64 gzip"}, "b1")
+
+
+def test_notify_request_about_waits_for_the_reference_naming_the_object(env_factory, fake_runner):
+    wanted = {"path": NOTIFY_LETTER, "body": {"reference": omc_reference("b1"), "content": "x"}}
+    mock_lines(fake_runner, {"path": NOTIFY_LETTER, "body": {"reference": omc_reference("b2")}}, wanted)
+    assert omc.notify_request_about(env_factory(), omc.LETTER, "b1") == wanted
+
+
+def test_notify_requests_about_lists_those_naming_the_object(env_factory, fake_runner):
+    wanted = {"path": NOTIFY_LETTER, "body": {"reference": omc_reference("b1")}}
+    mock_lines(fake_runner, {"path": NOTIFY_LETTER, "body": {"reference": omc_reference("b2")}}, wanted)
+    assert omc.notify_requests_about(env_factory(), omc.LETTER, "b1") == [wanted]
+    assert omc.notify_requests_about(env_factory(), omc.LETTER, "b3") == []
+
+
+def test_notify_bodies_without_template_are_the_berichtenbox_requests(env_factory, fake_runner):
+    berichtenbox = {"path": NOTIFY_MESSAGEBOX, "body": {"recipient": "999990019", "template_id": None}}
+    mock_lines(fake_runner, berichtenbox, {"path": NOTIFY_MESSAGEBOX, "body": {"template_id": "t"}})
+    assert omc.notify_bodies(env_factory(), omc.MESSAGEBOX) == [berichtenbox["body"]]
+
+
+def test_confirm_delivery_reports_the_given_status(fake_http, env_factory, profile_factory, monkeypatch):
+    monkeypatch.setattr(omc, "omc_token", lambda _env, _issued: "t")
+    sent = fake_http({"POST /Notify/Confirm": (200, {})})
+    env = env_factory(profile=profile_factory(urls={"omc": "https://omc.example.test"}))
+    record = {"id": "n1", "body": {"reference": "r"}}
+    omc.confirm_delivery(requests.Session(), env, record, "", "letter", status=omc.PERMANENT_FAILURE, reason="r")
+    receipt = json.loads(sent[0].body)
+    assert (receipt["status"], receipt["detailed_status_code"]) == ("permanent-failure", "r")
+
+
+def omc_klantcontact(name, kanaal, plaatsgevonden, gelukt):
+    return {
+        "url": f"{API}/klantcontacten/{name}",
+        "kanaal": kanaal,
+        "indicatieContactGelukt": gelukt,
+        "verdereActieOndernomen": not gelukt,
+        "inhoud": "tekst",
+        "plaatsgevondenOp": plaatsgevonden,
+        "hadBetrokkenActoren": [{"uuid": "a1"}],
+        "_expand": {"hadBetrokkenen": [{"wasPartij": {"uuid": "p1"}}]},
+    }
+
+
+def test_omc_klantcontacten_read_kanaal_outcome_partij_and_actor_oldest_first(fake_http, monkeypatch):
+    about = [
+        {"klantcontact": {"url": f"{API}/klantcontacten/{name}"}, "onderwerpobjectidentificator": {"objectId": "b1"}}
+        for name in ("k2", "k1")
+    ]
+    failed = omc_klantcontact("k1", "Mobb", "2026-12-03T10:00:00Z", gelukt=False)
+    mailed = omc_klantcontact("k2", "Email", "2026-12-03T10:01:00Z", gelukt=True)
+    fake_http(
+        {
+            "GET /onderwerpobjecten": (200, {"results": about, "next": None}),
+            "GET /klantcontacten/k1": (200, failed),
+            "GET /klantcontacten/k2": (200, mailed),
+        }
+    )
+    monkeypatch.setattr(omc, "wait_until", lambda probe, **_: probe())
+    found = omc.omc_klantcontacten(ApiClient(requests.Session(), API, {}), "b1", 2)
+    assert [(item.kanaal, item.gelukt, item.verdere_actie) for item in found] == [
+        ("Mobb", False, True),
+        ("Email", True, False),
+    ]
+    assert {(item.inhoud, item.partijen, item.actoren) for item in found} == {("tekst", ("p1",), ("a1",))}
+
+
+def berichtenbox_chain(monkeypatch, env_factory):
+    calls = {}
+
+    def recorder(name, result):
+        def record(*args, **kwargs):
+            calls[name] = (args, kwargs)
+            return result
+
+        return record
+
+    monkeypatch.setattr(omc, "make_inwoner", lambda *_: "999990019")
+    monkeypatch.setattr(omc, "own_address", lambda _registry: "a@example.invalid")
+    monkeypatch.setattr(omc, "random_bsn", lambda: "999990020")
+    monkeypatch.setattr(
+        omc, "make_document", recorder("make_document", {"url": f"{API}/d/doc1", "bronorganisatie": "1"})
+    )
+    monkeypatch.setattr(omc, "make_bericht", recorder("make_bericht", {"uuid": "b1"}))
+    monkeypatch.setattr(omc, "publish_bericht", recorder("publish_bericht", None))
+    client = ApiClient(requests.Session(), API, {})
+    parts = ZaaktypeParts("zt", [], {}, "iot", {}, "", [])
+    chain = omc.BerichtenboxChain(env_factory(), client, client, client, ResourceRegistry("ptest-x"), parts)
+    return chain, calls
+
+
+def test_publish_berichtenbox_bericht_attaches_the_brief_and_publishes(monkeypatch, env_factory):
+    chain, calls = berichtenbox_chain(monkeypatch, env_factory)
+    published = omc.publish_berichtenbox_bericht(chain)
+    assert (published.uuid, published.bsn, published.adres) == ("b1", "999990019", "a@example.invalid")
+    args, kwargs = calls["make_bericht"]
+    assert args[3] == "urn:nld:brp:bsn:999990019"
+    assert kwargs["bijlagen"] == [{"informatieObject": "urn:nld:oin:1:uuid:doc1", "omschrijving": "brief-1.pdf"}]
+    assert "publicatiedatum" not in kwargs
+    assert calls["publish_bericht"][0][1] == "b1"
+
+
+def test_publish_berichtenbox_bericht_names_each_brief(monkeypatch, env_factory):
+    chain, calls = berichtenbox_chain(monkeypatch, env_factory)
+    omc.publish_berichtenbox_bericht(chain, brieven=3)
+    _, kwargs = calls["make_bericht"]
+    assert [bijlage["omschrijving"] for bijlage in kwargs["bijlagen"]] == ["brief-1.pdf", "brief-2.pdf", "brief-3.pdf"]
+
+
+def test_publish_berichtenbox_bericht_gemeentelijk_without_bijlagen(monkeypatch, env_factory):
+    chain, calls = berichtenbox_chain(monkeypatch, env_factory)
+    omc.publish_berichtenbox_bericht(chain, brieven=0, berichtenbox=False)
+    _, kwargs = calls["make_bericht"]
+    assert (kwargs["berichtenbox"], kwargs["bijlagen"]) == (False, [])
+    assert "make_document" not in calls
+
+
+def test_publish_berichtenbox_bericht_without_partij_brief_or_publishing(monkeypatch, env_factory):
+    chain, calls = berichtenbox_chain(monkeypatch, env_factory)
+    published = omc.publish_berichtenbox_bericht(chain, partij=False, brief=False, via_openvtb=False)
+    assert (published.bsn, published.adres) == ("999990020", "")
+    _, kwargs = calls["make_bericht"]
+    assert kwargs["bijlagen"][0]["informatieObject"].startswith(f"urn:nld:oin:{omc.NO_ORGANISATIE}:uuid:")
+    assert kwargs["publicatiedatum"] > datetime.now(tz=UTC).isoformat()
+    assert "make_document" not in calls
+    assert "publish_bericht" not in calls
+
+
+@pytest.mark.parametrize("found", [[], [PARTIJ, f"{API}/partijen/p2"]])
+def test_only_partij_fails_without_exactly_one(monkeypatch, found):
+    monkeypatch.setattr(omc, "partijen_of", lambda *_: found)
+    with pytest.raises(AssertionError, match=f"{len(found)} partijen"):
+        omc.only_partij(ApiClient(requests.Session(), API, {}), "999990019")
+
+
+def test_only_partij_returns_the_uuid(monkeypatch):
+    monkeypatch.setattr(omc, "partijen_of", lambda *_: [PARTIJ])
+    assert omc.only_partij(ApiClient(requests.Session(), API, {}), "999990019") == "p1"

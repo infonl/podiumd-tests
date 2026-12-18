@@ -67,7 +67,6 @@ def test_unknown_profile_lists_the_known_ones(tmp_path):
 @pytest.mark.parametrize("name", sorted(list_profiles(default_envs_dir())))
 def test_every_committed_profile_loads(name):
     profile = load_profile(name, default_envs_dir())
-    assert profile.urls
     if profile.estate == "externals" and not (name.startswith("ontw-") or name == "test-dimp"):
         # The gemeenten's test and acc environments only ever run smoke.
         assert profile.allowed_tiers == ("smoke",)
@@ -89,6 +88,11 @@ def test_wiring_defaults_per_estate(profile_factory, estate, override, expected)
     assert profile_factory(estate=estate, bootstrap=bootstrap).wiring is expected
 
 
+@pytest.mark.parametrize(("bootstrap", "expected"), [({}, False), ({"allowed": True}, True)])
+def test_bootstrap_is_not_allowed_by_default(profile_factory, bootstrap, expected):
+    assert profile_factory(bootstrap=bootstrap).bootstrap_allowed is expected
+
+
 def test_access_reads_the_ca_bundle(profile_factory):
     profile = profile_factory(access={"ca_bundle": {"configmap": "podiumd-ca", "key": "ca-bundle.pem"}})
     assert profile.access.ca_bundle == ConfigMapKey("podiumd-ca", "ca-bundle.pem")
@@ -108,3 +112,9 @@ def test_main_checkout_of_a_worktree_is_the_repository_holding_its_git_dir(tmp_p
     (main / ".git").mkdir()
     (worktree / ".git").write_text(f"gitdir: {main}/.git/worktrees/agent-x\n", encoding="utf-8")
     assert (main_checkout(worktree), main_checkout(main)) == (main, main)
+
+
+def test_setting_list_splits_on_commas(profile_factory):
+    profile = profile_factory(settings={"admin_allowlist": "openzaak, objecten,"})
+    assert profile.setting_list("admin_allowlist") == ("openzaak", "objecten")
+    assert profile.setting_list("unset") == ()

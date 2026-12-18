@@ -20,6 +20,7 @@ from urllib.parse import urlsplit
 from playwright.sync_api import Error as PlaywrightError
 from playwright.sync_api import sync_playwright
 
+from podiumd_tests import vpn_routes
 from podiumd_tests.auth.keycloak import one_login_at_a_time
 from podiumd_tests.auth.keycloak import totp
 from podiumd_tests.oidc import CHALLENGE
@@ -28,6 +29,7 @@ from podiumd_tests.responses import url_host
 if TYPE_CHECKING:
     from collections.abc import Callable
     from collections.abc import Generator
+    from collections.abc import Mapping
 
     import requests
 
@@ -90,13 +92,19 @@ def platform_args(release: str | None = None) -> list[str]:
     return list(WSL1_ARGS) if kernel.endswith("-Microsoft") else []
 
 
-def launch_args(env: Environment) -> list[str]:
-    """Chromium arguments: the platform's, and in host-header mode every profile host mapped to the ingress IP."""
+def launch_args(env: Environment, environ: Mapping[str, str] | None = None) -> list[str]:
+    """Chromium arguments: the platform's, and every profile host mapped to the ingress IP (host-header mode) or,
+    in a run that uses IPv4 only, to its IPv4 address.
+    """
     ip = env.ingress_ip()
-    if ip is None:
-        return platform_args()
     hosts = sorted({url_host(url) for url in env.profile.urls.values()})
-    rules = ",".join(f"MAP {host} {ip}" for host in hosts)
+    if ip is None:
+        if not vpn_routes.is_ipv4_only(environ):
+            return platform_args()
+        mapped = {host: addresses[0] for host in hosts if (addresses := vpn_routes.ipv4_addresses(host))}
+    else:
+        mapped = dict.fromkeys(hosts, ip)
+    rules = ",".join(f"MAP {host} {address}" for host, address in mapped.items())
     return [*platform_args(), f"--host-resolver-rules={rules}"]
 
 
@@ -114,6 +122,16 @@ def headless_page(env: Environment) -> Generator[Page]:
             yield guard_navigation(browser.new_context(**context_args(env)).new_page())  # pyright: ignore[reportArgumentType]
         finally:
             browser.close()
+
+
+def start_problem(env: Environment) -> str:
+    """Why headless Chromium does not start here (the decisive line of Playwright's error); "" when it starts."""
+    try:
+        with headless_page(env):
+            return ""
+    except PlaywrightError as exc:
+        lines = [line.strip() for line in str(exc).splitlines() if line.strip()]
+        return next((line for line in lines if "error while loading shared libraries" in line), lines[0])
 
 
 def keycloak_login(page: Page, username: str, password: str) -> None:

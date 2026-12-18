@@ -60,6 +60,7 @@ pytestmark = [
 ]
 
 
+@pytest.mark.tc("KI-018", "KI-019")
 @pytest.mark.parametrize(
     ("objecttype", "source", "data"),
     [

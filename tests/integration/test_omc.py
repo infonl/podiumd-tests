@@ -31,6 +31,7 @@ from podiumd_tests.omc import listen_answers
 from podiumd_tests.omc import make_inwoner
 from podiumd_tests.omc import make_inwoner_zaak
 from podiumd_tests.omc import notify_request
+from podiumd_tests.omc import sent_status
 from podiumd_tests.responses import expect_status
 from podiumd_tests.seed.openklant import onderwerpobjecten_about
 from podiumd_tests.seed.openklant import random_phone_number
@@ -251,4 +252,4 @@ def test_initiator_added_after_the_first_status_still_gets_the_mail(
     )
     make_rol(openzaak, registry, zaak, parts.roltypen["initiator"], inpBsn=bsn)
     notify_request(podiumd_env, EMAIL, adres, "NOTIFY_TEMPLATEID_EMAIL_ZAAKCREATE")
-    assert listen_answers(podiumd_env, status)[-1] == HTTPStatus.ACCEPTED
+    assert listen_answers(podiumd_env, status)[-1] == sent_status(podiumd_env)

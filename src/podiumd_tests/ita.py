@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import uuid
 
+from datetime import datetime
 from http import HTTPStatus
 from typing import TYPE_CHECKING
 from typing import cast
@@ -14,6 +15,7 @@ from podiumd_tests.bootstrap.steps import KCC
 from podiumd_tests.json_data import entries
 from podiumd_tests.json_data import section
 from podiumd_tests.json_data import strings
+from podiumd_tests.kcc import add_klantcontact
 from podiumd_tests.kcc import kcc_login
 from podiumd_tests.responses import expect_status
 from podiumd_tests.responses import get_entries
@@ -44,6 +46,9 @@ POLLER_GROUP = "ita-poller"
 # ITA accepts page and pageSize from 1 to 100 on its paged lists.
 MAX_PAGES = 100
 PAGE_SIZE = 100
+
+# Query parameters of an ITA overview; a list repeats its parameter.
+type OverviewParams = Mapping[str, str | list[str]]
 
 
 @pytest.fixture(name="ita")
@@ -100,6 +105,12 @@ def assign_to_me(ita: requests.Session, ita_url: str, taak: JsonObject) -> None:
     expect_status(response, HTTPStatus.OK, HTTPStatus.CREATED, HTTPStatus.NO_CONTENT)
 
 
+def add_notitie(ita: requests.Session, ita_url: str, taak: JsonObject, notitie: str) -> None:
+    """Add an interne toelichting to the internetaak, as ITA's Notitie tab does."""
+    response = ita.post(f"{ita_url}/api/internetaken/{taak['uuid']}/notitie", json={"notitie": notitie})
+    expect_status(response, HTTPStatus.OK, HTTPStatus.CREATED, HTTPStatus.NO_CONTENT)
+
+
 def answer_body(taak: JsonObject, klantcontact: Mapping[str, object], partij: str | None = None) -> dict[str, object]:
     """Return the body of ITA's add-klantcontact and close-with-klantcontact: a klantcontact answering the internetaak.
 
@@ -121,12 +132,20 @@ def close_with_klantcontact(ita: requests.Session, ita_url: str, body: JsonObjec
     return cast("JsonObject", expect_status(response, HTTPStatus.CREATED).json())
 
 
+def register_contactmoment(ita: requests.Session, ita_url: str, body: JsonObject, *, close: bool) -> None:
+    """Register the klantcontact of answer_body; with close, also set the internetaak verwerkt."""
+    if close:
+        close_with_klantcontact(ita, ita_url, body)
+    else:
+        add_klantcontact(ita, ita_url, body)
+
+
 def my_internetaken(ita: requests.Session, ita_url: str, *, afgerond: bool = False) -> list[JsonObject]:
     """Return Aan mij toegewezen, or Mijn historie when afgerond, as ITA orders it."""
     return get_entries(ita, f"{ita_url}/api/internetaken/aan-mij-toegewezen?afgerond={str(afgerond).lower()}")
 
 
-def overview(ita: requests.Session, url: str, params: Mapping[str, str] | None = None) -> list[JsonObject]:
+def overview(ita: requests.Session, url: str, params: OverviewParams | None = None) -> list[JsonObject]:
     """Return all pages of an ITA overview: Alle contactverzoeken or Afdelings- and Groephistorie.
 
     LookupError when the list goes on past the last page ITA allows.
@@ -148,6 +167,12 @@ def afdeling_or_groep_historie(
     """Return the contactverzoeken of an afdeling or groep (by its actor's naam): Afdelings- and Groephistorie."""
     params = {"naamActor": naam, "afgerond": str(afgerond).lower()}
     return overview(ita, f"{ita_url}/api/internetaken/afdelingen-groepen", params)
+
+
+def afgehandeld(taak: JsonObject) -> tuple[str, datetime | None]:
+    """Return the uuid and afgehandeldOp of a contactverzoek, from Open Klant or from an ITA list item."""
+    moment = taak.get("afgehandeldOp")
+    return str(taak.get("uuid")), datetime.fromisoformat(str(moment)) if moment else None
 
 
 def my_afdelingen_and_groepen(ita: requests.Session, ita_url: str) -> list[str]:

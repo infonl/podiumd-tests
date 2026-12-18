@@ -1,4 +1,4 @@
-"""Archiving and accessibility properties of PDFs the platform generates."""
+"""Archiving and accessibility properties, and the text, of PDFs the platform generates."""
 
 from __future__ import annotations
 
@@ -12,6 +12,7 @@ from typing import TYPE_CHECKING
 from typing import cast
 
 import pikepdf
+import pypdf
 
 from podiumd_tests.json_data import entries
 from podiumd_tests.json_data import section
@@ -43,6 +44,11 @@ def pdfa_problems(content: bytes, part: str = "2", conformance: str = "B") -> li
     wrong = {key: value for key, value in wanted.items() if declared[key] != value}
     problems = [f"XMP {key} is {declared[key]!r}, not {value!r}" for key, value in wrong.items()]
     return problems + [f"font {name} is not embedded" for name in missing]
+
+
+def pdf_text(content: bytes) -> str:
+    """Return the text of every page of the PDF, pages joined by newlines."""
+    return "\n".join(page.extract_text() for page in pypdf.PdfReader(io.BytesIO(content)).pages)
 
 
 def claimed_flavours(content: bytes) -> list[str]:

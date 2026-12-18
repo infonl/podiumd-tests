@@ -30,6 +30,8 @@ CSRF = re.compile(r'name="csrfmiddlewaretoken" value="([^"]+)"')
 STEP = re.compile(r'name="admin_login_view-current_step" value="([^"]+)"')
 NEXT = re.compile(r'name="next" value="([^"]*)"')
 TOTP_STEP, TOTP_DIGITS = 30, 6
+# maykin-common's admin footer, shown to staff: "version v2.5.1", or in Dutch "versie 1.31.1".
+FOOTER_RELEASE = re.compile(r'class="version__release">\s*\S+ v?(\S+)\s*<')
 # Apps whose user model logs in with the email instead of a username.
 EMAIL_LOGIN = frozenset(("openinwoner",))
 
@@ -55,17 +57,24 @@ def _submit_step(
     session: requests.Session, base_url: str, page: requests.Response, fields: dict[str, str]
 ) -> requests.Response:
     """Post one step of the login wizard on page with fields."""
-    csrf, step = CSRF.search(page.text), STEP.search(page.text)
-    if not csrf or not step:
-        msg = f"{page.url}: no CSRF token or two-factor step field in the login form"
+    step = STEP.search(page.text)
+    if not step:
+        msg = f"{page.url}: no two-factor step field in the login form"
         raise AdminLoginError(msg)
     following = NEXT.search(page.text)
-    data = {
-        "csrfmiddlewaretoken": csrf.group(1),
-        "admin_login_view-current_step": step.group(1),
-        **fields,
-        "next": following.group(1) if following else "",
-    }
+    data = {"admin_login_view-current_step": step.group(1), **fields, "next": following.group(1) if following else ""}
+    return submit_form(session, base_url, page, data)
+
+
+def submit_form(
+    session: requests.Session, base_url: str, page: requests.Response, fields: dict[str, str]
+) -> requests.Response:
+    """Post the admin form on page back to its URL with its CSRF token and fields."""
+    csrf = CSRF.search(page.text)
+    if not csrf:
+        msg = f"{page.url}: no CSRF token in the form"
+        raise AdminLoginError(msg)
+    data = {"csrfmiddlewaretoken": csrf.group(1), **fields}
     return session.post(page.url, data=data, headers={"Referer": page.url, "Origin": base_url})
 
 
@@ -84,6 +93,12 @@ def totp(key_hex: str, now: float | None = None) -> str:
     return f"{code % 10**TOTP_DIGITS:0{TOTP_DIGITS}d}"
 
 
+def footer_release(page: str) -> str | None:
+    """Return the release a Maykin app's admin page names in its footer, without a leading v; None without one."""
+    found = FOOTER_RELEASE.search(page)
+    return found[1] if found else None
+
+
 def is_logged_in(response: requests.Response, username: str) -> bool:
     """Return True when the page shows the admin for username, and no login form."""
     body = re.sub(r"\s+", " ", response.text)
@@ -97,7 +112,7 @@ def superuser_login(
 
     Skips where the admin logs in through Keycloak only (settings.django_admin_sso_only).
     """
-    if component in env.profile.settings.get("django_admin_sso_only", "").split(","):
+    if component in env.profile.setting_list("django_admin_sso_only"):
         pytest.skip(f"{component}'s admin logs in through Keycloak only (settings.django_admin_sso_only)")
     step = DJANGO_ADMINS[component]
     need_bootstrap(step.name)

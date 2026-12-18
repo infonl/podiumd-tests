@@ -1,4 +1,4 @@
-"""ZAC's BRP protocollering headers, as ZAC's log shows them for each BRP call."""
+"""ZAC's BRP protocollering headers, as the BRP mock's log shows them for each BRP call."""
 
 from __future__ import annotations
 
@@ -10,6 +10,10 @@ from typing import TYPE_CHECKING
 import pytest
 
 from podiumd_tests.basisregistraties import EREBOS
+from podiumd_tests.basisregistraties import RAADPLEEG
+from podiumd_tests.basisregistraties import ZOEK_NAAM_GEBOORTEDATUM
+from podiumd_tests.basisregistraties import BrpCall
+from podiumd_tests.basisregistraties import wait_for_brp_call
 from podiumd_tests.json_data import section
 from podiumd_tests.responses import expect_status
 from podiumd_tests.seed.zac_zaaktype import make_zac_zaaktype
@@ -19,11 +23,8 @@ from podiumd_tests.zac import person_lookup
 from podiumd_tests.zac import save_zaakafhandelparameters
 from podiumd_tests.zac import search_personen
 from podiumd_tests.zac import zaaktype_header
-from podiumd_tests.zac_brp import RAADPLEEG
-from podiumd_tests.zac_brp import ZOEK_NAAM_GEBOORTEDATUM
 from podiumd_tests.zac_brp import Protocollering
 from podiumd_tests.zac_brp import protocollering
-from podiumd_tests.zac_brp import wait_for_brp_call
 from podiumd_tests.zac_brp import zaaktype_waarden
 
 if TYPE_CHECKING:
@@ -50,7 +51,7 @@ ZOEKVRAAG = {"geslachtsnaam": "Kierkegaard", "geboortedatum": "1931-07-06"}
 
 @pytest.fixture(name="settings")
 def fixture_settings(podiumd_env: Environment) -> Protocollering:
-    """Return ZAC's BRP protocollering settings; skips where ZAC's log does not show the headers."""
+    """Return ZAC's BRP protocollering settings; skips unless ZAC sends the headers to the BRP mock."""
     return protocollering(podiumd_env)
 
 
@@ -77,9 +78,9 @@ def test_brp_call_without_zaaktype_has_the_default_doelbinding(
     expect_status(search_personen(zac, zac_url, **ZOEKVRAAG), HTTPStatus.OK)
     person_lookup(zac, zac_url, EREBOS)
     zoek = settings.headers(settings.variables["BRP_DOELBINDING_ZOEKMET"], user)
-    wait_for_brp_call(podiumd_env, started, ZOEK_NAAM_GEBOORTEDATUM, zoek)
+    wait_for_brp_call(podiumd_env, started, BrpCall(ZOEK_NAAM_GEBOORTEDATUM, zoek))
     raadpleeg = settings.headers(settings.variables["BRP_DOELBINDING_RAADPLEEGMET"], user)
-    wait_for_brp_call(podiumd_env, started, RAADPLEEG, raadpleeg)
+    wait_for_brp_call(podiumd_env, started, BrpCall(RAADPLEEG, raadpleeg))
 
 
 @pytest.mark.requires("openzaak", "pabc")
@@ -110,7 +111,8 @@ def test_brp_call_for_a_zaaktype_has_its_doelbinding(
     started = time.monotonic()
     person_lookup(zac, zac_url, EREBOS, uuid)
     default = settings.variables["BRP_DOELBINDING_RAADPLEEGMET"]
-    wait_for_brp_call(podiumd_env, started, RAADPLEEG, settings.headers(default, user, zaaktype=omschrijving))
+    expected = BrpCall(RAADPLEEG, settings.headers(default, user, zaaktype=omschrijving))
+    wait_for_brp_call(podiumd_env, started, expected)
 
     doelbindingen = {**section(parameters, "brpDoelbindingen"), **waarden}
     save_zaakafhandelparameters(zac, zac_url, {**parameters, "brpDoelbindingen": doelbindingen})
@@ -121,7 +123,7 @@ def test_brp_call_for_a_zaaktype_has_its_doelbinding(
     expect_status(zac.get(person, headers=zaaktype_header(uuid)), HTTPStatus.OK)
     register = waarden["verwerkingregisterWaarde"]
     zoek = settings.headers(waarden["zoekWaarde"], user, register, omschrijving)
-    wait_for_brp_call(podiumd_env, started, ZOEK_NAAM_GEBOORTEDATUM, zoek)
+    wait_for_brp_call(podiumd_env, started, BrpCall(ZOEK_NAAM_GEBOORTEDATUM, zoek))
     raadpleeg = settings.headers(waarden["raadpleegWaarde"], user, register, omschrijving)
     # The lookup and the person's details.
-    wait_for_brp_call(podiumd_env, started, RAADPLEEG, raadpleeg, times=2)
+    wait_for_brp_call(podiumd_env, started, BrpCall(RAADPLEEG, raadpleeg), times=2)

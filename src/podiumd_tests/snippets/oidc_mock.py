@@ -1,14 +1,16 @@
-"""Wiring W1 in Open Inwoner or Open Formulieren: DigiD/eHerkenning login through Keycloak's mock.
+"""Wiring W1 in Open Inwoner or Open Formulieren: DigiD, eHerkenning and eIDAS login through Keycloak's mock.
 
-Actions: status, apply, remove. Params: action, endpoint (Keycloak's openid-connect base as the
-app calls it), client_id, secret (apply only), clients ({identifier: {provider, scopes, options}}),
-and app extras: eherkenning_site (Open Inwoner SiteConfiguration.eherkenning_enabled), identities
+Actions: status, apply, remove, enabled ({"clients": {identifier: authorization endpoint, "" when off}, "eherkenning_site": Open Inwoner's switch}). Params: action, endpoint (Keycloak's openid-connect base as the
+app calls it), client_id, secret (apply only), clients ({identifier: {provider, scopes, options,
+enabled (default true)}}), and app extras: eherkenning_site (Open Inwoner SiteConfiguration.eherkenning_enabled), identities
 (the test identities' numbers [{bsn} or {kvk}]), accounts (Open Inwoner accounts to prepare
 [{bsn, email, first, last}]), and record ({"clients": {identifier: old field values}, "providers":
 [created], "created": [client identifiers created], "eherkenning_enabled": old value, "accounts_before":
 [pks of the identities' accounts that existed before]}), which remove restores exactly. remove deletes every account of the identities except those that existed before: also
 the ones Open Inwoner creates itself at a login.
 """
+
+# include: _oi_accounts
 
 ENDPOINTS = {
     "oidc_op_authorization_endpoint": "auth",
@@ -27,11 +29,13 @@ def run(params):
     }
     if params["action"] == "status":
         return {"present": _present(params, clients)}
+    if params["action"] == "enabled":
+        return {"clients": _enabled(clients), "eherkenning_site": _site_present({"eherkenning_site": True})}
     record = params.get("record") or {}
     if params["action"] == "remove":
         _remove(record, clients)
         if params.get("identities") and "accounts_before" in record:
-            _delete(_accounts(params["identities"]).exclude(pk__in=record["accounts_before"]))
+            delete_accounts(_accounts(params["identities"]).exclude(pk__in=record["accounts_before"]))
         return {"present": False}
     for key, empty in (("clients", {}), ("created", []), ("providers", [])):
         record.setdefault(key, empty)
@@ -40,8 +44,17 @@ def run(params):
         _site(record)
     if params.get("identities"):
         record.setdefault("accounts_before", list(_accounts(params["identities"]).values_list("pk", flat=True)))
-        _create(params.get("accounts") or [])
+        create_prepared_accounts(params.get("accounts") or [])
     return {"present": True, "record": record}
+
+
+def _enabled(clients):
+    return {
+        identifier: client.oidc_provider.oidc_op_authorization_endpoint
+        if client.enabled and client.oidc_provider
+        else ""
+        for identifier, client in clients.items()
+    }
 
 
 def _clients(params, clients, record):
@@ -58,7 +71,7 @@ def _clients(params, clients, record):
         client.oidc_rp_sign_algo = "RS256"
         client.oidc_rp_scopes_list = wanted["scopes"]
         client.options = {**(client.options or {}), **wanted["options"]}
-        client.enabled = True
+        client.enabled = wanted.get("enabled", True)
         if not client.pk:
             record["created"].append(identifier)
         client.save()
@@ -103,57 +116,33 @@ def _accounts(identities):
     return User.objects.filter(query)
 
 
-def _delete(accounts):
-    # Rendering a page for a logged-in account creates CMS static alias Versions with
-    # created_by that account, a protected, non-null foreign key: hand them over to another user,
-    # a superuser when there is one (with SSO-only admins there is none).
-    from django.contrib.auth import get_user_model
-    from djangocms_versioning.models import Version
-
-    versions = Version.objects.filter(created_by__in=accounts)
-    if versions.exists():
-        others = get_user_model().objects.exclude(pk__in=accounts.values("pk"))
-        heir = others.order_by("-is_superuser", "-is_staff", "pk").first()
-        if heir is None:
-            msg = "no other Open Inwoner user to own the CMS versions of the test accounts"
-            raise LookupError(msg)
-        versions.update(created_by=heir)
-    accounts.delete()
-
-
-def _create(accounts):
-    from open_inwoner.accounts.choices import LoginTypeChoices
-    from open_inwoner.accounts.models import User
-
-    for user in accounts:
-        if User.objects.filter(bsn=user["bsn"]).exists():
-            continue
-        User.objects.create(
-            bsn=user["bsn"],
-            email=user["email"],
-            verified_email=user["email"],
-            first_name=user["first"],
-            last_name=user["last"],
-            login_type=LoginTypeChoices.digid,
-            is_active=True,
-        )
-
-
 def _present(params, clients):
     return _clients_present(params, clients) and _site_present(params) and _accounts_present(params)
 
 
 def _clients_present(params, clients):
-    from mozilla_django_oidc_db.models import OIDCProvider
+    wanted = params["clients"]
+    return all(_client_present(params, clients.get(name), wanted[name]) for name in wanted)
 
-    for identifier, wanted in params["clients"].items():
-        client = clients.get(identifier)
-        if client is None or not client.enabled or client.oidc_rp_client_id != params["client_id"]:
-            return False
-        provider = OIDCProvider.objects.filter(identifier=wanted["provider"]).first()
-        if provider is None or provider.oidc_op_token_endpoint != f"{params['endpoint']}/token":
-            return False
-    return True
+
+def _client_present(params, client, wanted):
+    """Return whether the client has the wanted enabled, provider at Keycloak, scopes and options."""
+    if client is None or client.enabled != wanted.get("enabled", True):
+        return False
+    if client.oidc_rp_client_id != params["client_id"]:
+        return False
+    options = client.options or {}
+    return (
+        _provider_present(params, client.oidc_provider, wanted["provider"])
+        and client.oidc_rp_scopes_list == wanted["scopes"]
+        and all(options.get(key) == value for key, value in wanted["options"].items())
+    )
+
+
+def _provider_present(params, provider, identifier):
+    if provider is None or provider.identifier != identifier:
+        return False
+    return provider.oidc_op_token_endpoint == f"{params['endpoint']}/token"
 
 
 def _site_present(params):

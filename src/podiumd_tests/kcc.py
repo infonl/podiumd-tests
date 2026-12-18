@@ -15,7 +15,9 @@ from urllib.parse import quote
 import pytest
 import yaml
 
+from podiumd_tests.auth.keycloak_admin import user_email
 from podiumd_tests.auth.zgw_jwt import hs256_jwt
+from podiumd_tests.basisregistraties import require_brp_mock
 from podiumd_tests.bootstrap.steps import KCC
 from podiumd_tests.browser import challenge_login
 from podiumd_tests.json_data import entries
@@ -34,6 +36,7 @@ from podiumd_tests.seed.openklant import random_kvk_nummer
 from podiumd_tests.seed.openklant import random_nummer
 from podiumd_tests.seed.openklant import random_vestigingsnummer
 from podiumd_tests.seed.openzaak import today
+from podiumd_tests.workloads import component_variables
 from podiumd_tests.workloads import expect_defect
 
 if TYPE_CHECKING:
@@ -51,11 +54,15 @@ if TYPE_CHECKING:
 KISS_KLANTINTERACTIES = "/api/klantinteracties/api/v1"
 # KISS's zaaksysteem proxy: the Zaken API of the register's zaaksysteem.
 KISS_ZAKEN = "/api/zaken"
+# KISS's proxy of the zaaksysteem's Documenten API.
+KISS_DOCUMENTEN = "/api/documenten"
 # KISS's own route for a new klantcontact: it links the logged-in medewerker as actor.
 KISS_POST_KLANTCONTACTEN = "/api/postklantcontacten"
 KISS_CONTACTMOMENTDETAILS = "/api/contactmomentdetails"
 # KISS's managementinformatie API: contactmomentdetails with bronnen, for reporting systems.
 KISS_RAPPORTAGE = "/api/contactmomentendetails"
+# KISS's static BRP headers: HAAL_CENTRAAL_CUSTOM_HEADERS__<header>, or __<header>__<zoektype> for one zoektype.
+KISS_BRP_HEADERS = "HAAL_CENTRAAL_CUSTOM_HEADERS__"
 KISS_POST_INTERNETAAK = "/api/postinternetaak"
 # The codeObjecttype KISS gives the actor of a contactverzoek (getActorConfig); ITA reads afd and grp.
 KISS_ACTOR_CODES = {"afdeling": "afd", "groep": "grp", "medewerker": "mdw"}
@@ -103,6 +110,48 @@ def kiss_brp_personen(kiss: requests.Session, kiss_url: str, query: JsonObject) 
         f"{kiss_url}/api/haalcentraal/brp/personen", data=body, headers={"Content-Type": "application/json"}
     )
     return entries(expect_status(found, HTTPStatus.OK).json()["personen"])
+
+
+def kiss_brp_headers(env: Environment, user: KeycloakUser, query_type: str) -> dict[str, str]:
+    """Return the protocollering headers KISS sends with a BRP query of this type for the user.
+
+    Skips where KISS sends none, or where its BRP calls end at no BRP mock, whose log shows the headers.
+    """
+    variables = {name: min(values) for name, values in component_variables(env, "kiss").items()}
+    headers = custom_brp_headers(variables, query_type)
+    gebruiker = variables.get("HAAL_CENTRAAL_USER_HEADER_NAME", "")
+    if gebruiker:
+        headers[gebruiker] = medewerker_identificatie(variables, user)
+    if not headers:
+        msg = "KISS sends no BRP protocollering headers: HAAL_CENTRAAL_USER_HEADER_NAME and _CUSTOM_HEADERS__ are unset"
+        pytest.skip(f"{msg} on {env.profile.name}")
+    require_brp_mock(env, "KISS")
+    return headers
+
+
+def custom_brp_headers(variables: dict[str, str], query_type: str) -> dict[str, str]:
+    """Return KISS's static BRP headers for a query type: a non-blank value for the zoektype over the general one."""
+    custom = {
+        name.removeprefix(KISS_BRP_HEADERS): value
+        for name, value in variables.items()
+        if name.startswith(KISS_BRP_HEADERS)
+    }
+    general = {name: value for name, value in custom.items() if "__" not in name}
+    suffix = f"__{query_type}"
+    own = {name.removesuffix(suffix): value for name, value in custom.items() if name.endswith(suffix)}
+    return general | {name: value for name, value in own.items() if value.strip()}
+
+
+def medewerker_identificatie(variables: dict[str, str], user: KeycloakUser) -> str:
+    """Return the user's value of the claim KISS identifies the medewerker by (OIDC_MEDEWERKER_IDENTIFICATIE_CLAIM)."""
+    claim = variables.get("OIDC_MEDEWERKER_IDENTIFICATIE_CLAIM") or "email"
+    if claim == "email":
+        return user_email(user.username)
+    if claim == "preferred_username":
+        return user.username
+    if claim not in user.attributes:
+        pytest.skip(f"the test user {user.username} has no attribute {claim}, KISS's medewerker identificatie claim")
+    return user.attributes[claim][0]
 
 
 def kiss_klantcontact(
@@ -238,9 +287,13 @@ def _kiss_create(kiss: requests.Session, kiss_url: str, resource: str, body: Jso
     return expect_status(kiss.post(url, json=body, headers=kiss_register(kiss, kiss_url)), HTTPStatus.CREATED).json()
 
 
+def kiss_get(kiss: requests.Session, kiss_url: str, path: str, **params: str) -> requests.Response:
+    """GET a path of KISS's API as its frontend does; KISS's answer."""
+    return kiss.get(kiss_url + path, params=params, headers=kiss_register(kiss, kiss_url))
+
+
 def _kiss_get(kiss: requests.Session, kiss_url: str, path: str, **params: str) -> JsonObject:
-    response = kiss.get(kiss_url + path, params=params, headers=kiss_register(kiss, kiss_url))
-    return expect_status(response, HTTPStatus.OK).json()
+    return expect_status(kiss_get(kiss, kiss_url, path, **params), HTTPStatus.OK).json()
 
 
 def kiss_klantcontacten(kiss: requests.Session, kiss_url: str, **params: str) -> list[JsonObject]:
@@ -259,6 +312,17 @@ def kiss_zaken(kiss: requests.Session, kiss_url: str, **params: str) -> list[Jso
 def kiss_zaak(kiss: requests.Session, kiss_url: str, zaak_uuid: str) -> JsonObject:
     """Return the zaak as KISS's zaak page reads it, with _zaaktype."""
     return _kiss_get(kiss, kiss_url, f"{KISS_ZAKEN}/zaken/{zaak_uuid}")
+
+
+def kiss_document_paths(kiss: requests.Session, kiss_url: str, zaak: JsonObject) -> list[str]:
+    """Return KISS's paths of the documents on the zaak's Documenten tab; GET <path>/download downloads one."""
+    response = expect_status(
+        kiss_get(kiss, kiss_url, f"{KISS_ZAKEN}/zaakinformatieobjecten", zaak=str(zaak["url"])), 200
+    )
+    return [
+        f"{KISS_DOCUMENTEN}/enkelvoudiginformatieobjecten/{str(link['informatieobject']).rpartition('/')[2]}"
+        for link in entries(response.json())
+    ]
 
 
 def kiss_actor(  # noqa: PLR0913, PLR0917  # the KISS session, cleanup and the actor
@@ -291,13 +355,15 @@ def kiss_contactverzoek(  # noqa: PLR0913, PLR0917  # one flow
     actoren: list[JsonObject],
     adres: str,
     partij: JsonObject | None = None,
+    **fields: object,
 ) -> JsonObject:
     """Register a contactverzoek as KISS's frontend does; its internetaak in Open Klant.
 
-    The klant leaves a phone number, or an e-mail address when adres has an @. Cleanup is the klantcontact's.
+    The klant leaves a phone number, or an e-mail address when adres has an @; fields override the klantcontact's
+    (klantcontact_body). Cleanup is the klantcontact's.
     """
     onderwerp = registry.tagged("contactverzoek")
-    body = klantcontact_body(registry, onderwerp=onderwerp, inhoud=f"Vraag {onderwerp}")
+    body = klantcontact_body(registry, onderwerp=onderwerp, inhoud=f"Vraag {onderwerp}", **fields)
     klantcontact = kiss_klantcontact(kiss, kiss_url, openklant, registry, body)
     betrokkene = kiss_betrokkene(kiss, kiss_url, klantcontact, partij)
     register = kiss_register(kiss, kiss_url)

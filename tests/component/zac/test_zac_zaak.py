@@ -19,7 +19,6 @@ import pytest
 from podiumd_tests import zac_documents
 from podiumd_tests.basisregistraties import EREBOS
 from podiumd_tests.bootstrap.steps import ADMIN
-from podiumd_tests.bootstrap.steps import IDENTITIES
 from podiumd_tests.defects import symptom
 from podiumd_tests.json_data import section
 from podiumd_tests.json_data import strings
@@ -31,6 +30,7 @@ from podiumd_tests.seed.openzaak import CATALOGI
 from podiumd_tests.seed.openzaak import DOCUMENTEN
 from podiumd_tests.seed.openzaak import ZAKEN
 from podiumd_tests.seed.openzaak import force_unlock
+from podiumd_tests.sources import regressietestscript
 from podiumd_tests.wait import wait_until
 from podiumd_tests.workloads import expect_defect
 from podiumd_tests.zac import BEVESTIGING_NIET_VERSTUURD
@@ -39,12 +39,14 @@ from podiumd_tests.zac import INDEX_TIMEOUT
 from podiumd_tests.zac import MANUAL
 from podiumd_tests.zac import assignment
 from podiumd_tests.zac import hervatten
+from podiumd_tests.zac import historie_toelichtingen
 from podiumd_tests.zac import opschorten
 from podiumd_tests.zac import read_zaak
 from podiumd_tests.zac import send_with_person
 from podiumd_tests.zac import verlengen
 from podiumd_tests.zac import wijzig_zaak
 from podiumd_tests.zac import zaak_historie
+from podiumd_tests.zac import zaak_status
 from podiumd_tests.zac_beheer import communicatiekanalen
 from podiumd_tests.zac_betrokkenen import wijzig_initiator
 from podiumd_tests.zac_search import is_zaak_listed
@@ -72,7 +74,6 @@ NATIVE_PDFA = (5, 12, 0)
 
 pytestmark = [pytest.mark.component, pytest.mark.requires("zac", "openzaak", "keycloak")]
 
-_, _, BEDRIJF = IDENTITIES
 SUSPENSION_DAYS = 5
 # ZAC's reden for the group and behandelaar it links to a zaak it creates.
 AANMAKEN_ZAAK = "Aanmaken zaak"
@@ -96,7 +97,7 @@ def _days(duration: object) -> int | None:
     return int(found.group(1)) if found else None
 
 
-@pytest.mark.tc("ZAC-006", "ZAC-010", "ZAC-019", "ZAC-022")
+@pytest.mark.tc("ZAC-005", "ZAC-006", "ZAC-010", "ZAC-019", "ZAC-022", "ZAC-023")
 @pytest.mark.source(
     "draaiboek ZAC-006",
     "A new zaak: the zaaktype, startdatum, communicatiekanaal and toelichting can be chosen (ZAC-006, -010, -019, -022).",
@@ -105,11 +106,13 @@ def _days(duration: object) -> int | None:
     "podiumd-tests",
     "ZAC team's regression scenarios: a new zaak with a group and behandelaar, and its historie.",
 )
+@pytest.mark.source(regressietestscript("ZAC"), "De zaak wordt, na afronding (van het aanmaken van de zaak) geopend.")
 @pytest.mark.scenario("""
     Given a behandelaar is logged in to ZAC
     When the behandelaar starts a zaak with a zaaktype, an earlier startdatum, a communicatiekanaal and a toelichting
     And assigns it to their group and to themselves
     Then the zaak has the chosen zaaktype, startdatum, communicatiekanaal, toelichting, group and behandelaar
+    And the zaak has the status Intake
     And its historie records that the zaak was created and linked to the group and the behandelaar
 """)
 def test_new_zaak_keeps_the_chosen_fields(
@@ -120,7 +123,7 @@ def test_new_zaak_keeps_the_chosen_fields(
     zac_group: str,
     registry: ResourceRegistry,
 ) -> None:
-    """A new zaak has its chosen fields and assignment; its historie has the zaak and both rollen linked at creation."""
+    """A new zaak has its chosen fields, assignment and status Intake; its historie has the zaak and both rollen linked."""
     startdatum = (date.today() - timedelta(days=3)).isoformat()  # noqa: DTZ011  # ZAC's dates are local dates
     toelichting = registry.tagged("toelichting")
     assigned = {"groep": {"id": zac_group, "naam": zac_group}, "behandelaar": {"id": ADMIN.username}}
@@ -129,6 +132,7 @@ def test_new_zaak_keeps_the_chosen_fields(
     assert {k: zaak.get(k) for k in chosen} == chosen
     assert section(zaak, "zaaktype")["uuid"] == section(zac_parameters, "zaaktype")["uuid"]
     assert assignment(zaak) == (zac_group, ADMIN.username)
+    assert zaak_status(zac, urls["zac"], zaak) == "Intake"
     historie = {
         (line.get("actie"), line.get("nieuweWaarde")): line.get("toelichting")
         for line in zaak_historie(zac, urls["zac"], zaak)
@@ -167,6 +171,7 @@ def test_status_change_unlinks_no_rol_in_the_historie(
     assert [line for line in lines if line.get("actie") == "ONTKOPPELD"] == []
 
 
+@pytest.mark.tc("ZAC-017", "ZAC-027")
 @pytest.mark.requires("opennotificaties")
 @pytest.mark.source(
     "podiumd-tests",
@@ -253,6 +258,10 @@ def test_zaak_without_startdatum_is_refused_or_starts_today(
             assert zaak.get("startdatum") == date.today().isoformat()  # noqa: DTZ011  # ZAC's dates are local dates
 
 
+@pytest.mark.source(
+    "ZAC src/e2e/bdd/@zaak/@cmmn/zaak-aanmaken.feature", "A behandelaar creates a zaak with an initiator."
+)
+@pytest.mark.tc("ZAC-007")
 @pytest.mark.requires("opennotificaties")
 @pytest.mark.source(
     "ZAC features/2-zaken-toevoegen.feature",
@@ -287,7 +296,7 @@ def test_zaak_with_an_initiator_is_in_the_werkvoorraad(
     wait_in_werkvoorraad(zac, urls["zac"], zaak)
 
 
-@pytest.mark.tc("ZAC-042", "ZAC-043")
+@pytest.mark.tc("ZAC-041", "ZAC-042", "ZAC-043")
 @pytest.mark.source(
     "draaiboek ZAC-042",
     "A suspended zaak can be resumed, and a resumed zaak cannot be suspended again (ZAC-042, -043).",
@@ -332,7 +341,7 @@ def test_suspended_zaak_resumes_and_cannot_be_suspended_again(
     assert _dates(openzaak_productaanvraag, urls, zaak) == before
     resumed = section(openzaak_productaanvraag.get(_zaak_url(urls, zaak)), "opschorting")
     assert (resumed.get("indicatie"), resumed.get("eerdereOpschorting")) == (False, True)
-    historie = {(line.get("attribuutLabel"), line.get("toelichting")) for line in zaak_historie(zac, urls["zac"], zaak)}
+    historie = historie_toelichtingen(zac, urls["zac"], zaak)
     reasons = ("Opschorting: podiumd-tests op", "Hervatting: podiumd-tests her")
     assert {(field, reason) for field in DUE_DATES for reason in reasons} <= historie, historie
     again = opschorten(zac, urls["zac"], zaak, SUSPENSION_DAYS, "nogmaals")
@@ -407,10 +416,15 @@ def test_zaak_suspended_with_a_blank_reden_is_not_suspended_again(
 
 @pytest.mark.tc("ZAC-044")
 @pytest.mark.source("draaiboek ZAC-044", "The streefdatum and fatale datum of a zaak can be extended, once.")
+@pytest.mark.source(
+    "ZAC src/e2e/bdd/@zaak/@cmmn/intake.feature",
+    "The zaak is extended by 10 days with a reden; the historie lists the extension (journey J3).",
+)
 @pytest.mark.scenario("""
     Given a zaak in ZAC of a zaaktype that allows verlenging
     When the behandelaar extends the zaak by 10 days with a reden
     Then its streefdatum and fatale datum are 10 days later, and Open Zaak records the verlenging
+    And the historie shows both dates moved, with the reden of the verlenging
     And ZAC refuses to extend it a second time
 """)
 def test_extension_moves_the_planned_and_final_dates(
@@ -421,7 +435,7 @@ def test_extension_moves_the_planned_and_final_dates(
     zac_parameters: JsonObject,
     zac_zaak: Callable[..., JsonObject],
 ) -> None:
-    """Verlengen moves both dates by its days, is stored in Open Zaak, and is allowed once."""
+    """Verlengen moves both dates by its days, is stored in Open Zaak and in the historie, and is allowed once."""
     zaaktype = openzaak.get(f"{CATALOGI}/zaaktypen/{section(zac_parameters, 'zaaktype')['uuid']}")
     if not zaaktype.get("verlengingMogelijk"):
         pytest.skip(f"zaaktype {zaaktype['identificatie']} allows no verlenging")
@@ -431,6 +445,8 @@ def test_extension_moves_the_planned_and_final_dates(
     assert _dates(openzaak_productaanvraag, urls, zaak) == (planned, final)
     verlenging = section(openzaak_productaanvraag.get(_zaak_url(urls, zaak)), "verlenging")
     assert (verlenging.get("reden"), verlenging.get("duur")) == ("podiumd-tests", "P10D")
+    historie = historie_toelichtingen(zac, urls["zac"], zaak)
+    assert {(field, "Verlenging: podiumd-tests") for field in DUE_DATES} <= historie, historie
     expect_status(verlengen(zac, urls["zac"], zaak, 5), HTTPStatus.FORBIDDEN, HTTPStatus.BAD_REQUEST)
 
 
@@ -474,15 +490,18 @@ def test_extension_beyond_the_verlengingstermijn_is_refused(
     assert _dates(openzaak_productaanvraag, urls, zaak) == before
 
 
+@pytest.mark.tc("ZAC-020")
 @pytest.mark.source(
     "podiumd-tests",
     "ZAC team's regression scenarios: the streefdatum and fatale datum come from the zaaktype's doorlooptijden.",
 )
+@pytest.mark.source(regressietestscript("ZAC"), "Vertrouwelijkheidsniveau wordt gevuld obv inrichting")
 @pytest.mark.scenario("""
     Given a zaaktype with a servicenorm and a doorlooptijd in days
-    When the behandelaar starts a zaak of it in ZAC
+    When the behandelaar starts a zaak of it in ZAC without a vertrouwelijkheidaanduiding
     Then its streefdatum is the startdatum plus the servicenorm
     And its fatale datum is the startdatum plus the doorlooptijd
+    And its vertrouwelijkheidaanduiding is the zaaktype's
 """)
 def test_new_zaak_dates_come_from_the_zaaktype(
     urls: dict[str, str],
@@ -491,21 +510,24 @@ def test_new_zaak_dates_come_from_the_zaaktype(
     zac_parameters: JsonObject,
     zac_zaak: Callable[..., JsonObject],
 ) -> None:
-    """einddatumGepland is startdatum + servicenorm, uiterlijkeEinddatumAfdoening startdatum + doorlooptijd."""
+    """Dates are startdatum + servicenorm and + doorlooptijd; the vertrouwelijkheidaanduiding is the zaaktype's."""
     zaaktype = openzaak.get(f"{CATALOGI}/zaaktypen/{section(zac_parameters, 'zaaktype')['uuid']}")
     servicenorm, doorlooptijd = (_days(zaaktype.get(field)) for field in ("servicenorm", "doorlooptijd"))
     if servicenorm is None or doorlooptijd is None:
         pytest.skip(f"zaaktype {zaaktype['identificatie']} has no servicenorm and doorlooptijd in days")
     zaak = zac_zaak()
-    start = date.fromisoformat(str(openzaak_productaanvraag.get(_zaak_url(urls, zaak))["startdatum"]))
+    in_open_zaak = openzaak_productaanvraag.get(_zaak_url(urls, zaak))
+    start = date.fromisoformat(str(in_open_zaak["startdatum"]))
     planned = start + timedelta(days=servicenorm)
     assert _dates(openzaak_productaanvraag, urls, zaak) == (planned, start + timedelta(days=doorlooptijd))
+    assert in_open_zaak["vertrouwelijkheidaanduiding"] == zaaktype["vertrouwelijkheidaanduiding"]
 
 
 @pytest.mark.tc("ZAC-056")
 @pytest.mark.source(
     "draaiboek ZAC-056", "A document can be edited directly; Word saves it automatically as the new version."
 )
+@pytest.mark.source(regressietestscript("ZAC"), "Een document kan direct bewerkt worden")
 @pytest.mark.parametrize(
     ("suffix", "app"), [("docx", "ms-word"), ("excel", "ms-excel"), ("powerpoint", "ms-powerpoint")]
 )
@@ -607,14 +629,14 @@ def test_word_document_is_converted_to_pdf(  # the zaak, Open Zaak and the suffi
 ) -> None:
     """A definitief Office document converted in ZAC becomes a PDF/A-2b, PDF/UA with embedded fonts, as ZAC requests."""
     if suffix == "large-word":
-        expect_defect(
-            request,
-            podiumd_env,
-            "zac",
-            lambda version: version >= NATIVE_PDFA,
-            reason="[zac-44] ZAC 5.12.0 sends the converted PDF inline; Gotenberg 9's 2.9 MB PDF of this document exceeds"
-            " Open Zaak 1.31.1's 2.5 MiB request limit (RequestDataTooBig); not yet reported upstream",
+        reason = (
+            "[zac-44] ZAC sends the converted PDF inline; a PDF of this document above about 1.9 MB exceeds Open Zaak"
+            " 1.31.1's 2.5 MiB request limit (RequestDataTooBig); not yet reported upstream"
         )
+        expect_defect(request, podiumd_env, "zac", lambda version: version >= NATIVE_PDFA, reason=reason)
+        # Below 5.12 ZAC asks for a plain PDF; its size depends on the converter: Gotenberg 8.38.1 crossed the
+        # limit on ontw-dimp (ZAC 5.9.1), an older Gotenberg 8 on QA did not.
+        expect_defect(request, podiumd_env, "zac", lambda version: version < NATIVE_PDFA, reason=reason, strict=False)
     zaak = zac_zaak()
     document = zac_documents.uploaded_document(zac, urls["zac"], zaak, registry, suffix=suffix)
     documents = zac_documents.document_url(urls["zac"], document)

@@ -17,10 +17,13 @@ from playwright.sync_api import expect
 
 from podiumd_tests.auth.keycloak_admin import user_email
 from podiumd_tests.bootstrap.kiss import KANALEN
+from podiumd_tests.bootstrap.kiss import KANALEN_BEHEER
 from podiumd_tests.bootstrap.steps import KCC
+from podiumd_tests.bootstrap.steps import KISS_KENNISBANK
 from podiumd_tests.json_data import entries
 from podiumd_tests.json_data import section
 from podiumd_tests.kcc import KENNIS_URL
+from podiumd_tests.kcc import KISS_KLANTINTERACTIES
 from podiumd_tests.kcc import kcc_login
 from podiumd_tests.kcc import kiss_betrokkene
 from podiumd_tests.kcc import kiss_contactmomentdetails
@@ -29,12 +32,14 @@ from podiumd_tests.kcc import kiss_klant
 from podiumd_tests.kcc import kiss_klantcontact
 from podiumd_tests.kcc import kiss_partijen
 from podiumd_tests.kcc import kiss_rapportage
+from podiumd_tests.kcc import kiss_search_hits
 from podiumd_tests.kcc import post_kiss_klantcontact
 from podiumd_tests.responses import expect_status
 from podiumd_tests.responses import get_entries
 from podiumd_tests.seed.openklant import clean_up_klantcontacten
 from podiumd_tests.seed.openklant import klantcontact_body
 from podiumd_tests.seed.openklant import klantcontacten_about
+from podiumd_tests.sources import regressietestscript
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -43,6 +48,7 @@ if TYPE_CHECKING:
 
     from playwright.sync_api import Page
 
+    from podiumd_tests.bootstrap.keycloak import KeycloakUser
     from podiumd_tests.clients.api import ApiClient
     from podiumd_tests.credentials import SecretResolver
     from podiumd_tests.environment import Environment
@@ -66,7 +72,7 @@ def fixture_kiss(page: Page, podiumd_env: Environment, need_bootstrap: Callable[
     return kcc_login(page, podiumd_env, "kiss")
 
 
-@pytest.mark.tc("KI-002")
+@pytest.mark.tc("KI-003")
 @pytest.mark.source(
     "TA smoke/113-kiss-kcc-login-flow.spec.ts",
     "Checks the KCC employee's login on KISS and that the BFF routes answer after it.",
@@ -83,6 +89,30 @@ def test_kcc_user_is_a_klantcontactmedewerker(kiss: requests.Session, urls: dict
     assert me["isKcm"]
 
 
+@pytest.mark.tc("KI-005")
+@pytest.mark.source(regressietestscript("Contact"), "Iemand met de rol Kennisbank kan succesvol inloggen.")
+@pytest.mark.scenario("""
+    Given a medewerker with only the KISS role Kennisbank
+    When the medewerker logs in to KISS
+    Then KISS knows the medewerker as logged in, not as klantcontactmedewerker
+    And the medewerker can search the sources
+    And KISS refuses the medewerker klantcontacten and the beheer of kanalen
+""")
+def test_kennisbank_user_may_only_search(
+    kiss_session: Callable[[KeycloakUser], requests.Session], urls: dict[str, str]
+) -> None:
+    """A Kennisbank-only user is no klantcontactmedewerker: KISS allows the search, refuses klantcontact and beheer."""
+    kiss, api = kiss_session(KISS_KENNISBANK), f"{urls['kiss']}/api"
+    me = expect_status(kiss.get(f"{api}/me"), HTTPStatus.OK).json()
+    assert (me["isLoggedIn"], me["isKcm"]) == (True, False)
+    kiss_search_hits(kiss, urls["kiss"], "podiumd")
+    refused = {
+        path: kiss.get(f"{urls['kiss']}{path}").status_code
+        for path in (f"{KISS_KLANTINTERACTIES}/klantcontacten", KANALEN_BEHEER)
+    }
+    assert set(refused.values()) <= {HTTPStatus.UNAUTHORIZED, HTTPStatus.FORBIDDEN}, refused
+
+
 @pytest.mark.tc("KI-001")
 @pytest.mark.source(
     "TA smoke/06-kiss-bff-healthz.spec.ts",
@@ -92,17 +122,31 @@ def test_kcc_user_is_a_klantcontactmedewerker(kiss: requests.Session, urls: dict
     "TA regression/100-kiss-frontend-basis.spec.ts",
     "Checks KISS's frontend and the BFF routes a KCC employee meets, such as /api/me, without a login.",
 )
+@pytest.mark.source(
+    "external Dimpact-Samenwerking/testscripts 113-kiss-kcc-login-flow.spec.ts",
+    "KISS's search pages open only during a contactmoment; opened directly, KISS sends the medewerker back to /.",
+)
 @pytest.mark.scenario("""
     Given the KCC medewerker is logged in to KISS
     When the medewerker opens KISS's home page
     Then the page shows the Zoeken button and the Uitloggen link
+    When the medewerker starts a new contactmoment
+    Then KISS's menu opens the pages Personen, Bedrijven, Zaken and Contactverzoeken
 """)
 @pytest.mark.usefixtures("kiss")  # logs the page in
 def test_kiss_renders_for_the_kcc_user(page: Page, urls: dict[str, str]) -> None:
-    """After the login KISS's single-page app renders its search and navigation (TA smoke 06, reg-100)."""
+    """KISS renders its search and navigation, and during a contactmoment each search page of its menu."""
     page.goto(f"{urls['kiss']}/")
     expect(page.get_by_role("banner").get_by_role("button", name="Zoeken")).to_be_visible()
     expect(page.get_by_role("link", name="Uitloggen")).to_be_visible()
+    page.get_by_role("button", name="Nieuw contactmoment").click()
+    menu = page.get_by_role("banner").get_by_role("navigation")
+    # A new contactmoment opens Personen, whose link then takes no click.
+    for name in ("Personen", "Bedrijven", "Zaken", "Contactverzoeken"):
+        if name != "Personen":
+            menu.get_by_role("link", name=name, exact=True).click()
+        expect(page).to_have_url(f"{urls['kiss']}/{name.lower()}")
+        expect(page.get_by_role("main").get_by_role("heading", name=name, level=1)).to_be_visible()
 
 
 @pytest.mark.xfail(
@@ -199,6 +243,7 @@ def test_contactmoment_saved_in_kiss_names_the_medewerker(
     assert [(actor.get("soortActor"), _is_the_kcc_medewerker(actor)) for actor in actoren] == [("medewerker", True)]
 
 
+@pytest.mark.tc("KI-010", "KI-016", "KI-026", "KI-027")
 @pytest.mark.parametrize("soort", ["persoon", "organisatie"])
 @pytest.mark.source(
     "upstream KISS-frontend Kiss.Bff.EndToEndTest ContactMomentCreation",
@@ -292,11 +337,12 @@ def test_kiss_reports_the_bronnen_of_a_contactmoment(
     assert next(r for r in report if r["id"] == saved["url"])["bronnen"] == bronnen
 
 
-@pytest.mark.tc("KI-053", "KI-054", "KI-055")
+@pytest.mark.tc("KI-032")
 @pytest.mark.parametrize("kanaal", KANALEN)
-@pytest.mark.source("draaiboek KI-053", "A contact on kanaal Balie arrives exactly as registered.")
-@pytest.mark.source("draaiboek KI-054", "A contact on kanaal Telefoon arrives exactly as registered.")
-@pytest.mark.source("draaiboek KI-055", "A contact on kanaal Internet arrives exactly as registered.")
+@pytest.mark.source(
+    "draaiboek KI-032",
+    "A klantcontact on kanaal Balie, Telefoon or Internet arrives in Open Klant exactly as registered.",
+)
 @pytest.mark.scenario("""
     Given the KCC medewerker is logged in to KISS
     And KISS offers the kanaal (Balie, Telefoon or Internet)

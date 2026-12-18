@@ -20,6 +20,7 @@ from podiumd_tests.sweep import Swept
 from podiumd_tests.sweep import is_stale
 from podiumd_tests.sweep import sweep_report
 from podiumd_tests.sweep import with_productaanvraag
+from podiumd_tests.workloads import SoloChange
 
 if TYPE_CHECKING:
     from podiumd_tests.json_data import JsonObject
@@ -96,6 +97,7 @@ def swept_env(env_factory, profile_factory, monkeypatch):
         env.__dict__["capabilities"] = Capabilities(frozenset(present), {})
         monkeypatch.setattr(sweep_module, "check", lambda *_: [Outcome("openklant-token", "present")])
         monkeypatch.setattr(sweep_module, "scaled_leftovers", lambda _env: [])
+        monkeypatch.setattr(sweep_module, "solo_leftovers", lambda _env: [])
         return env
 
     return build
@@ -130,7 +132,21 @@ def test_sweep_skips_scaled_workloads_without_cluster(swept_env, monkeypatch):
     monkeypatch.setattr(sweep_module, "FINDERS", ())
     monkeypatch.setattr(sweep_module, "SNIPPET_KINDS", ())
     swept = sweep_module.sweep(swept_env(set()), NOW, dry_run=True)
-    assert [(s.kind, s.action) for s in swept] == [("scaled workload", "skipped")]
+    assert [(s.kind, s.action) for s in swept] == [("scaled workload", "skipped"), ("changed configuration", "skipped")]
+
+
+def test_sweep_restores_stale_changed_configuration(swept_env, monkeypatch):
+    restored = []
+    monkeypatch.setattr(sweep_module, "FINDERS", ())
+    monkeypatch.setattr(sweep_module, "SNIPPET_KINDS", ())
+    env = swept_env({"cluster"})
+    record = {"old": {"timeout": 15}, "applied": {"timeout": 1}}
+    leftovers = [SoloChange("openinwoner", OLD, "a.Config", record), SoloChange("openzaak", FRESH, "b.Config", record)]
+    monkeypatch.setattr(sweep_module, "solo_leftovers", lambda _env: leftovers)
+    monkeypatch.setattr(sweep_module, "restore_solo", lambda _kube, *change: restored.append(change))
+    swept = sweep_module.sweep(env, NOW - timedelta(hours=24), dry_run=False)
+    assert [(s.action, s.name) for s in swept] == [("restored", "openinwoner a.Config"), ("kept", "openzaak b.Config")]
+    assert restored == [("openinwoner", "a.Config", record)]
 
 
 def test_sweep_deletes_stale_mails_and_forms_and_skips_what_it_cannot_reach(swept_env, fake_http, monkeypatch):

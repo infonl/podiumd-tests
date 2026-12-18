@@ -131,10 +131,15 @@ def test_started_task_is_in_mijn_taken(
     )
 
 
+@pytest.mark.tc("ZAC-032", "ZAC-033")
 @ZAAK_LIFECYCLE
 @THROWAWAY
 @TAKEN_ZAAKTYPE
 @pytest.mark.source(zac_app.MANUAL, "Intake afronden: offered only once every Aanvullende informatie taak is afgerond.")
+@pytest.mark.source(
+    "ZAC src/e2e/bdd/@zaak/@cmmn/intake.feature",
+    "A zaak waits for aanvullende informatie, opgeschort, then continues and finishes its intake.",
+)
 @pytest.mark.scenario("""
     Given a zaak in ZAC, gerelateerd to another zaak
     When the behandelaar starts the taak Aanvullende informatie with opschorten until its fatale datum
@@ -295,6 +300,7 @@ def _document(zac: requests.Session, zac_url: str, zaak: JsonObject, document: J
 
 
 # Intermittent: 2 in 12 tries on minikube.
+@pytest.mark.tc("ZAC-046")
 @pytest.mark.xfail(
     strict=False,
     reason="[zac-16] ZAC 5.9.1 indexes a completed taak again when a zaak update is indexed at the same moment, so it "
@@ -445,6 +451,10 @@ def test_advies_intern_offers_the_advies_referentietabel(  # fixtures
         assert sorted(strings(section(taak, "tabellen").get("ADVIES"))) == sorted(wanted)
 
 
+@pytest.mark.source(
+    "ZAC src/e2e/bdd/@zaak/@cmmn/taak-afhandelen.feature", "A behandelaar starts and completes a Goedkeuren task."
+)
+@pytest.mark.tc("ZAC-046")
 @ZAC_TEAM
 @THROWAWAY
 @TAKEN_ZAAKTYPE
@@ -477,10 +487,10 @@ def test_goedkeuren_signs_the_selected_document(
     assert "ONDERTEKEND" in strings(_document(zac, zac_url, behandeling, document).get("indicaties"))
 
     tweede = started_taak(zac, zac_url, behandeling, GOEDKEUREN, (zac_group, ADMIN.username), taakdata=vraag)
-    body = {**tweede, "taakdata": {**section(tweede, "taakdata"), **akkoord}}
-    expect_status(zac.patch(f"{zac_url}/rest/taken/complete", json=body), HTTPStatus.BAD_REQUEST)
+    expect_status(zac_taken.submit_task(zac, zac_url, tweede, akkoord), HTTPStatus.BAD_REQUEST)
 
 
+@pytest.mark.tc("ZAC-039", "ZAC-046")
 @ZAC_TEAM
 @THROWAWAY
 @TAKEN_ZAAKTYPE

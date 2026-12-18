@@ -162,3 +162,34 @@ ZAC's scenarios (29, in `src/e2e/features` and `src/e2e/bdd`), against `tests/co
 - Not ported: the SmartDocuments scenarios (`4-smartdocuments.feature` and the BPMN step that creates Word files):
   no environment has SmartDocuments. A second ZAC user receiving a task (Oscar in `5-taken-toevoegen.feature`) needs
   a second ZAC test user; the assignment itself is covered.
+
+## ZAC E2E journeys (src/e2e/bdd, ZAC 5.13/5.14)
+
+ZAC's team replaces its 30 old scenarios with 11 journeys and 2 live ones (Confluence PZW "E2E Journey Overview and
+Review Process for ZAC", feature files in `src/e2e/bdd/@login` and `src/e2e/bdd/@zaak/{@cmmn,@bpmn}`). ZAC 5.13.0 has
+J1 to J11; L1 (Open Formulieren) and L2 (SmartDocuments) come with ZAC 5.14. Upstream runs them in a browser on ZAC's
+kind stack, with WireMock for BRP, KvK, BAG and SmartDocuments and GreenMail for mail; here they run against a
+deployed PodiumD, mostly through the REST API ZAC's UI calls. Source marker: `ZAC src/e2e/bdd/<feature file>`.
+
+Scope: **PodiumD flow** (the journey crosses components PodiumD deploys), **partly** (part of it does),
+**ZAC-internal** (ZAC with Open Zaak, Flowable and Solr only), **not applicable**.
+
+| Journey | Scope | Our tests | Status |
+| --- | --- | --- | --- |
+| J1 Inloggen en uitloggen | PodiumD flow | `test_login_after_logout_shows_the_dashboard`, `test_refused_login_stays_on_the_login_form` | covered |
+| J2 Zaak aanmaken | partly: BRP, KvK and BAG are WireMock upstream | `test_zaak_aanmaken_screen_sends_what_the_behandelaar_chose` (persoon and bedrijf, default groep), `test_zaak_with_an_initiator_is_in_the_werkvoorraad` | covered |
+| J3 Intake | ZAC-internal | `test_aanvullende_informatie_with_opschorten_suspends_once_until_hervatten`, `test_extension_moves_the_planned_and_final_dates` (historie with reden) | covered |
+| J4 Documenten en ontvangstbevestiging | partly: GreenMail upstream, Mailpit here | `test_ontvangstbevestiging_is_sent_once_and_clears_the_indicatie` | covered |
+| J5 Taak afhandelen | ZAC-internal | `test_goedkeuren_signs_the_selected_document` | covered |
+| J6 Zaken koppelen | ZAC-internal | `test_hoofdzaak_closes_once_its_open_deelzaak_is_ontkoppeld_or_afgehandeld` | covered |
+| J7 Besluit, afhandelen, heropenen | ZAC-internal | `test_zaak_with_a_besluit_is_afgehandeld_and_heropend` (besluit with document, Afgehandelde zaken with resultaat), `test_besluit_links_a_document_of_the_zaak`, `test_heropend_zaak_loses_its_resultaat_and_can_be_closed_again` | covered; zac-62 |
+| J8 Werkvoorraad verdelen en vrijgeven | partly: the websocket passes the ingress | `test_zaken_from_the_list_are_assigned_and_released` (pushes over the websocket), `test_two_pages_of_taken_are_assigned_and_released`, `test_zaak_is_assigned_to_me_from_the_werkvoorraad` | covered |
+| J9 Zaakafhandelparameters | ZAC-internal | `test_saved_zaakafhandelparameters_are_read_back`, `test_new_zaaktype_version_keeps_the_zaakafhandelparameters` | covered; zac-61 |
+| J10 BPMN-proces | ZAC-internal | `test_summary_closes_the_zaak_with_its_resultaat` | covered |
+| J11 Productaanvraag via de inbox | PodiumD flow | `test_unhandled_productaanvraag_becomes_a_zaak_from_the_inbox` | covered |
+| L1 Open Formulieren | PodiumD flow | `test_form_pdf_and_bijlage_become_documents_of_the_zaak` (PDF, bijlage and photo) | covered on ZAC 5.13 |
+| L2 SmartDocuments | not applicable: no environment has SmartDocuments | none | not ported |
+
+J8's lists update from ZAC's websocket (`/websocket`, with the login session's cookie): the browser subscribes to the
+job's `screenEventResourceId` and to each zaak, and ZAC pushes `ZAKEN_VERDELEN`, `ZAKEN_VRIJGEVEN` and `ZAAK_ROLLEN`.
+The test opens the socket through the ingress, so an edge or WAF that drops the upgrade fails it.

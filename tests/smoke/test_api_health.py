@@ -16,9 +16,16 @@ import pytest
 
 from podiumd_tests.bootstrap.omc import notify_mock_missing
 from podiumd_tests.bootstrap.omc import omc_token
+from podiumd_tests.components import deployed_components
+from podiumd_tests.defects import symptom
+from podiumd_tests.opennotificaties import CALLBACKS
+from podiumd_tests.opennotificaties import WITHOUT_AC_SUBSCRIPTION
+from podiumd_tests.opennotificaties import expect_autorisaties_abonnement
+from podiumd_tests.opennotificaties import expect_callbacks_accepted
 from podiumd_tests.pytest_plugin import requiring
 from podiumd_tests.responses import REFUSED
 from podiumd_tests.responses import expect_status
+from podiumd_tests.seed.opennotificaties import delivery_statuses
 from podiumd_tests.zgw_services import VIEW_CONFIG_APPS
 from podiumd_tests.zgw_services import view_config_problems
 
@@ -41,6 +48,32 @@ HEALTH = [
     ("zgw-office-addin", "/proxy/health"),
 ]
 
+# Open Beheer's routes to Open Zaak's catalogi; the service slug and uuids need not exist.
+_OB_ZAAKTYPE = "service/catalogi-service/zaaktypen/00000000-0000-0000-0000-000000000000"
+OPENBEHEER_ROUTES = [
+    ("GET", "health-checks/"),
+    ("GET", "service/choices/"),
+    ("GET", "template/zaaktype/"),
+    ("GET", "selectielijst/resultaten/"),
+    ("GET", "service/catalogi-service/catalogi/choices/"),
+    ("GET", "service/catalogi-service/informatieobjecttypen/"),
+    ("GET", "service/catalogi-service/zaaktypen/"),
+    ("GET", f"{_OB_ZAAKTYPE}/"),
+    ("POST", f"{_OB_ZAAKTYPE}/publish/"),
+    *[
+        ("GET", f"{_OB_ZAAKTYPE}/{kind}/")
+        for kind in (
+            "besluittypen",
+            "eigenschappen",
+            "resultaattypen",
+            "roltypen",
+            "statustypen",
+            "zaakobjecttypen",
+            "zaaktypeinformatieobjecttypen",
+        )
+    ],
+]
+
 # (component, method, path, extra headers)
 ANONYMOUS = [
     ("openzaak", "GET", "/catalogi/api/v1/catalogussen", {}),
@@ -51,6 +84,7 @@ ANONYMOUS = [
     ("opennotificaties", "GET", "/api/v1/kanaal", {}),
     ("ita", "GET", "/api/kanalen", {}),
     ("openbeheer", "GET", "/api/v1/whoami/", {}),
+    *[("openbeheer", method, f"/api/v1/{path}", {}) for method, path in OPENBEHEER_ROUTES],
     ("omc", "POST", "/Events/Listen", {}),
     ("openvtb", "GET", "/verzoeken/api/v1/verzoeken", {}),
     ("openvtb", "GET", "/taken/api/v1/externetaken", {}),
@@ -96,21 +130,13 @@ def test_health_endpoint(http: requests.Session, urls: dict[str, str], component
     expect_status(http.get(urls[component] + path), HTTPStatus.OK)
 
 
-# The podiumd chart sets up no subscription of Open Notificaties on kanaal autorisaties (podiumd-chart-44).
-ON_WITHOUT_AC_SUBSCRIPTION = pytest.mark.xfail(
-    strict=True,
-    reason="[podiumd-chart-44] the podiumd chart (4.10.1) gives Open Notificaties no subscription on kanaal "
-    "autorisaties, so its cached applicaties never refresh (view-config: Listens to AC notifications? Nee)",
-)
-
-
 @pytest.mark.source(
     "upstream open-zaak/open-zaak docs/installation/post_install.rst",
     "After installation, /view-config/ shows whether the site domain and the Notificaties API are configured.",
 )
 @pytest.mark.parametrize(
     "component",
-    [requiring(c, c, marks=[ON_WITHOUT_AC_SUBSCRIPTION] if c == "opennotificaties" else []) for c in VIEW_CONFIG_APPS],
+    [requiring(c, c, marks=[WITHOUT_AC_SUBSCRIPTION] if c == "opennotificaties" else []) for c in VIEW_CONFIG_APPS],
 )
 @pytest.mark.scenario("""
     Given each deployed app with a configuration page (Open Zaak, Open Notificaties)
@@ -119,7 +145,39 @@ ON_WITHOUT_AC_SUBSCRIPTION = pytest.mark.xfail(
 """)
 def test_view_config_checks_pass(http: requests.Session, urls: dict[str, str], component: str) -> None:
     """The app's /view-config/ page marks no configuration check failed."""
-    assert view_config_problems(http, urls[component]) == []
+    problems = view_config_problems(http, urls[component])
+    with symptom():
+        assert problems == []
+
+
+@pytest.mark.requires("cluster")
+@pytest.mark.source(
+    "upstream maykinmedia/commonground-api-common vng_api_common/views.py",
+    "/view-config/ asks 'Listens to AC notifications?': an app needs an abonnement on kanaal autorisaties.",
+)
+@pytest.mark.scenario("""
+    Given Open Notificaties is deployed
+    When its abonnementen and its latest deliveries to its own callback are read
+    Then it has an abonnement on kanaal autorisaties with its own callback
+    And its own callback accepted the latest delivery
+""")
+def test_open_notificaties_receives_autorisatie_changes(
+    request: pytest.FixtureRequest, podiumd_env: Environment
+) -> None:
+    """Open Notificaties' own abonnement on kanaal autorisaties exists and its latest delivery got a 2xx.
+
+    Only the latest: refusals from before a fixed abonnement stay in the log until autorisaties change again.
+    """
+    if "opennotificaties" not in deployed_components(podiumd_env.deployment_names):
+        pytest.skip("Open Notificaties is not deployed")
+    expect_autorisaties_abonnement(request, podiumd_env)
+    statuses = delivery_statuses(podiumd_env, CALLBACKS, kanaal="autorisaties", last=1)
+    if not statuses:
+        pytest.skip(
+            "Open Notificaties logged no delivery on kanaal autorisaties: no autorisatie changed since the install,"
+            " or LOG_NOTIFICATIONS_IN_DB is off"
+        )
+    expect_callbacks_accepted(request, statuses)
 
 
 @pytest.mark.source(
@@ -165,6 +223,10 @@ def test_view_config_checks_pass(http: requests.Session, urls: dict[str, str], c
 @pytest.mark.source(
     "podiumd-tests",
     "Open Beheer and PodiumD 4.10's Open VTB and ZGW Office add-in hold zaak data; their APIs must refuse anonymous calls.",
+)
+@pytest.mark.source(
+    "upstream maykinmedia/open-beheer backend/src/openbeheer/zgw/zaaktype/tests/test_zaaktype_detail.py",
+    "test_not_authenticated, as in every view module's tests: each route refuses an anonymous client.",
 )
 @pytest.mark.parametrize(
     ("component", "method", "path", "headers"),

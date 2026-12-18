@@ -9,7 +9,7 @@ Rules for marking a test as a known defect (user, 2026-10-26).
 ## Who decides, where the id lives
 
 - The user decides when a defect becomes a known issue; the agent applies these rules.
-- Each id is registered in infonl/podiumd-known-issues: `issues/<component>-<n>-<slug>.md`, its `components/` file and a row in the README table. The id is the next free `<n>` for that component there.
+- Each id is registered in Dimpact-Samenwerking/PodiumD-Known-Issues: `issues/<component>-<n>-<slug>.md` (its header block) and a row in the README table. The id is the next free `<n>` for that component there.
 - A fault in podiumd-minikube's configuration is fixed there, never registered or marked xfail.
 
 ## Adding

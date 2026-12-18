@@ -26,6 +26,8 @@ from podiumd_tests.defects import DefectSymptomError
 from podiumd_tests.defects import symptom
 from podiumd_tests.json_data import entries
 from podiumd_tests.json_data import section
+from podiumd_tests.oab import assign_coreviewer
+from podiumd_tests.oab import expect_review_queue_race
 from podiumd_tests.oab import forget_zaken
 from podiumd_tests.oab import is_review_queued_after_commit
 from podiumd_tests.oab import list_detail
@@ -36,13 +38,18 @@ from podiumd_tests.oab import new_list
 from podiumd_tests.oab import other_selectielijstklasse
 from podiumd_tests.oab import process_review_response
 from podiumd_tests.oab import review
+from podiumd_tests.oab import skip_without_resultaattype
 from podiumd_tests.oab import ui_login
 from podiumd_tests.oab import user_pk
 from podiumd_tests.responses import REFUSED
 from podiumd_tests.responses import expect_status
+from podiumd_tests.seed.openzaak import after_period
+from podiumd_tests.seed.openzaak import audittrail
 from podiumd_tests.seed.openzaak import delete_zaak
+from podiumd_tests.sources import regressietestscript
 from podiumd_tests.wait import WaitTimeoutError
 from podiumd_tests.wait import wait_until
+from podiumd_tests.workloads import is_older_than
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -85,6 +92,8 @@ REG_169 = pytest.mark.source(
 )
 UPSTREAM_E2E = "upstream maykinmedia/open-archiefbeheer backend/src/openarchiefbeheer/destruction/tests/e2e"
 MANUAL = "upstream maykinmedia/open-archiefbeheer backend/docs/manual"
+# The Open Archiefbeheer release that refuses a zaak without archiefactiedatum on a list (CHANGELOG 2.1.0 #1032).
+REFUSES_UNDATED = (2, 1, 0)
 
 
 # What each role may do (whoami role flags).
@@ -201,10 +210,10 @@ def test_role_permissions(oab: Callable[[str], requests.Session], api: str, role
     Then the list is ready to delete
 """)
 def test_list_goes_through_both_reviews(
-    oab: Callable[[str], requests.Session], api: str, zaak: JsonObject, registry: ResourceRegistry
+    podiumd_env, oab: Callable[[str], requests.Session], api: str, zaak: JsonObject, registry: ResourceRegistry
 ) -> None:
     """Reviewer and archivist accept the list of the test's zaak, which then waits for destruction (TA 142, 143, 168)."""
-    lijst = new_list(oab, api, zaak, registry)
+    lijst = new_list(podiumd_env, oab, api, zaak, registry)
     assert zaken_on(oab, api, lijst) == [zaak["url"]]
     review(oab, api, "reviewer", lijst, decision="accepted")
     assert list_status(oab, api, lijst) == "internally_reviewed"
@@ -214,7 +223,7 @@ def test_list_goes_through_both_reviews(
     assert list_status(oab, api, lijst) == "ready_to_delete"
 
 
-@pytest.mark.tc("ABC-009", "ABC-016")
+@pytest.mark.tc("ABC-009", "ABC-011", "ABC-016")
 @REG_143
 @REG_169
 @pytest.mark.source(
@@ -232,10 +241,10 @@ def test_list_goes_through_both_reviews(
     And the record manager cannot hand it to the archivist
 """)
 def test_rejected_list_goes_back_to_the_record_manager(
-    oab: Callable[[str], requests.Session], api: str, zaak: JsonObject, registry: ResourceRegistry
+    podiumd_env, oab: Callable[[str], requests.Session], api: str, zaak: JsonObject, registry: ResourceRegistry
 ) -> None:
     """Only a rejection with zaak exceptions asks the record manager for changes; such a list cannot be made final."""
-    lijst = new_list(oab, api, zaak, registry)
+    lijst = new_list(podiumd_env, oab, api, zaak, registry)
     exceptions = [{"zaakUrl": zaak["url"], "feedback": "bewaren"}]
     for decision, zaken in (("accepted", exceptions), ("rejected", [])):
         body = {"destructionList": lijst, "listFeedback": "podiumd-tests", "decision": decision, "zakenReviews": zaken}
@@ -252,12 +261,6 @@ def test_rejected_list_goes_back_to_the_record_manager(
     )
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="[open-archiefbeheer-1] Open Archiefbeheer 2.0.0 queues process_review_response inside the request's transaction"
-    " (destruction/api/serializers.py: .delay without on_commit); a quick worker finds no ReviewResponse (DoesNotExist)"
-    " and the list stays changes_requested; open-archiefbeheer#1103",
-)
 @pytest.mark.source(
     "podiumd-tests", "OAB queues the review response task before its commit, so the worker can miss the response."
 )
@@ -266,9 +269,11 @@ def test_rejected_list_goes_back_to_the_record_manager(
     When Open Archiefbeheer stores the answer
     Then it hands the answer to its worker only once the answer is stored
 """)
-def test_review_response_is_queued_after_its_commit(podiumd_env: Environment) -> None:
+def test_review_response_is_queued_after_its_commit(request: pytest.FixtureRequest, podiumd_env: Environment) -> None:
     """ReviewResponseSerializer.create queues its task with transaction.on_commit, so the worker finds the response."""
-    assert is_review_queued_after_commit(podiumd_env)
+    expect_review_queue_race(request, podiumd_env)
+    with symptom():
+        assert is_review_queued_after_commit(podiumd_env)
 
 
 @pytest.mark.tc("ABC-015")
@@ -289,7 +294,7 @@ def test_record_manager_response_sends_the_list_back_to_review(
     podiumd_env: Environment,
 ) -> None:
     """The record manager declines the reviewer's proposal: the list goes back to the reviewer unchanged (TA 168, 169)."""
-    lijst = new_list(oab, api, zaak, registry)
+    lijst = new_list(podiumd_env, oab, api, zaak, registry)
     respond(
         oab,
         api,
@@ -302,55 +307,126 @@ def test_record_manager_response_sends_the_list_back_to_review(
     assert zaken_on(oab, api, lijst) == [zaak["url"]]
 
 
-@pytest.mark.tc("ABC-013")
-@pytest.mark.parametrize("change", ["bewaartermijn", "selectielijstklasse_and_bewaartermijn"])
+@pytest.mark.parametrize(
+    ("change", "agreed"),
+    [
+        pytest.param("bewaartermijn", "one", marks=pytest.mark.tc("ABC-014")),
+        pytest.param("selectielijstklasse_and_bewaartermijn", "one", marks=pytest.mark.tc("ABC-014")),
+        pytest.param("selectielijstklasse", "one", id="selectielijstklasse-one"),
+        pytest.param("bewaartermijn", "all", marks=pytest.mark.tc("ABC-013")),
+    ],
+)
+@pytest.mark.source(
+    "draaiboek ABC-014",
+    "The record manager agrees to one of the reviewer's proposals and declines the other; the list goes back for review.",
+)
 @pytest.mark.source(
     "draaiboek ABC-013",
-    "The record manager can agree with all of the reviewer's proposals; the list goes back for review.",
+    "The record manager agrees to all of the reviewer's proposals; the list goes back to the reviewer.",
 )
 @pytest.mark.source(
     f"{MANUAL}/1-record-manager/1.5-beoordeling-verwerken.rst",
     "A zaak whose selectielijstklasse or bewaartermijn the record manager changes leaves the list.",
 )
+@pytest.mark.source(
+    f"{UPSTREAM_E2E}/issues/test_1118_zaak_muteren.py",
+    "With another selectielijstklasse the record manager chooses a resultaattype; the zaak gets a resultaat of it.",
+)
+@pytest.mark.source(
+    f"{UPSTREAM_E2E}/issues/test_1118_zaak_muteren.py",
+    "Changing only the selectielijstklasse must not implicitly submit an archiefactiedatum.",
+)
+@pytest.mark.source(
+    regressietestscript("ABC"),
+    "De recordmanager kan akkoord gaan met enkele wijzigingsvoorstellen van de beoordelaar en deze verwerken",
+)
+@pytest.mark.source(
+    regressietestscript("ABC"),
+    "De recordmanager kan akkoord gaan met alle wijzigingsvoorstellen van de beoordelaar en deze verwerken",
+)
+@pytest.mark.source(
+    "POO Archief Beheer Component (ABC) architectuur onderlegger (Confluence 378471294)",
+    "ABC changes only exceptions to the selectielijst rule, and each change is logged.",
+)
+@pytest.mark.xfail(
+    strict=True,
+    raises=DefectSymptomError,
+    reason="[open-archiefbeheer-18] Open Archiefbeheer 2.2.0 changes zaken in Open Zaak with a token without user_id:"
+    " the audittrail names no gebruiker; not yet reported upstream",
+)
 @pytest.mark.scenario("""
-    Given a vernietigingslijst of two closed zaken
-    And the reviewer rejected it, proposing to keep one zaak
-    When the record manager agrees and gives that zaak a later archiefactiedatum, or also another selectielijstklasse
+    Given a vernietigingslijst of three closed zaken
+    And the reviewer rejected it, proposing to keep two of them
+    When the record manager agrees to one proposal and declines the other, or agrees to both
+    And gives each agreed zaak a later archiefactiedatum, another selectielijstklasse and its resultaattype, or both
     Then the list is ready for review again
-    And only the other zaak is on the list
-    And the zaak in Open Zaak has the new archiefactiedatum and selectielijstklasse
+    And only the third zaak and a declined zaak are on the list
+    And each agreed zaak in Open Zaak has the new archiefactiedatum, selectielijstklasse and resultaat
+    And a zaak given only another selectielijstklasse gets the archiefactiedatum of its new resultaat, not the old one
+    And Open Zaak's audittrail of each agreed zaak records the change and the replaced resultaat, and who made it
 """)
-def test_record_manager_takes_the_proposals_over(
+def test_record_manager_takes_the_proposals_over(  # fixtures and parameters
     oab: Callable[[str], requests.Session],
     api: str,
     closed_zaak: Callable[..., JsonObject],
     openzaak: ApiClient,
-    parts: ZaaktypeParts,
     registry: ResourceRegistry,
     podiumd_env: Environment,
+    request: pytest.FixtureRequest,
     change: str,
+    agreed: str,
 ) -> None:
-    """The record manager agrees to the reviewer's proposal: OAB changes the zaak, which leaves the list."""
-    kept, stays = closed_zaak(), closed_zaak()
-    lijst = new_list(oab, api, [kept, stays], registry)
-    zaak_change = dict(section(TAKE_OVER, "actionZaak"))
-    if change == "selectielijstklasse_and_bewaartermijn":
-        current = str(openzaak.get(parts.resultaattypen[0])["selectielijstklasse"])
-        zaak_change["selectielijstklasse"] = other_selectielijstklasse(
-            oab("recordmanager"), api, str(kept["url"]), current
-        )
+    """The record manager agrees to one or both of the reviewer's proposals: OAB changes those zaken; they leave the list.
+
+    The archief zaaktype has resultaattypen besides the one that closed the zaak, all of one selectielijstklasse; its
+    zaken start with another.
+    """
+    zaak_change = {} if change == "selectielijstklasse" else dict(section(TAKE_OVER, "actionZaak"))
+    if change == "bewaartermijn":
+        proposed, stays = [closed_zaak(), closed_zaak()], closed_zaak()
+    else:
+        skip_without_resultaattype(podiumd_env)
+        archief: ZaaktypeParts = request.getfixturevalue("archief_parts")
+        stays = closed_zaak(of=archief)
+        resultaattype = archief.resultaattypen[-1]
+        klasse = str(openzaak.get(resultaattype)["selectielijstklasse"])
+        before = other_selectielijstklasse(oab("recordmanager"), api, str(stays["url"]), klasse)
+        proposed = [closed_zaak(of=archief, selectielijstklasse=before) for _ in range(2)]
+        zaak_change |= {"selectielijstklasse": klasse, "resultaattype": resultaattype}
+    lijst = new_list(podiumd_env, oab, api, [*proposed, stays], registry)
+    taken = proposed if agreed == "all" else proposed[:1]
+    # OAB has no action type for the selectielijstklasse alone: its UI sends it without an archiefactiedatum.
+    action = "selectielijstklasse_and_bewaartermijn" if change == "selectielijstklasse" else change
+    take_over = {**TAKE_OVER, "actionZaakType": action, "actionZaak": zaak_change}
+    logged_before = {str(zaak["url"]): len(audittrail(podiumd_env, str(zaak["url"]))) for zaak in taken}
     respond(
         oab,
         api,
         podiumd_env,
         lijst,
-        reject(oab, api, "reviewer", lijst, [kept]),
-        {str(kept["url"]): {**TAKE_OVER, "actionZaakType": change, "actionZaak": zaak_change}},
+        reject(oab, api, "reviewer", lijst, proposed),
+        {str(zaak["url"]): take_over if zaak in taken else KEEP for zaak in proposed},
         "ready_to_review",
     )
-    assert zaken_on(oab, api, lijst) == [stays["url"]]
-    changed = openzaak.get(str(kept["url"]))
-    assert {field: changed.get(field) for field in zaak_change} == zaak_change
+    remaining = [str(zaak["url"]) for zaak in (*proposed, stays) if zaak not in taken]
+    assert sorted(map(str, zaken_on(oab, api, lijst))) == sorted(remaining)
+    for zaak in taken:
+        changed = openzaak.get(str(zaak["url"]))
+        found = {field: changed.get(field) for field in zaak_change if field != "resultaattype"}
+        if "resultaattype" in zaak_change:
+            found["resultaattype"] = openzaak.get(str(changed["resultaat"]))["resultaattype"]
+        assert found == zaak_change
+        if "archiefactiedatum" not in zaak_change:  # Open Zaak derives it from the new resultaat
+            new_type = openzaak.get(str(zaak_change["resultaattype"]))
+            assert section(new_type, "brondatumArchiefprocedure").get("afleidingswijze") == "afgehandeld"
+            derived = after_period(str(changed["einddatum"]), str(new_type["archiefactietermijn"]))
+            assert changed.get("archiefactiedatum") == derived
+        # Another resultaattype replaces the zaak's resultaat.
+        replaced = [("resultaat", "destroy"), ("resultaat", "create")] if "resultaattype" in zaak_change else []
+        logged = audittrail(podiumd_env, str(zaak["url"]))[logged_before[str(zaak["url"])] :]
+        assert [entry[:2] for entry in logged] == [*replaced, ("zaak", "partial_update")]
+        with symptom():
+            assert all(entry[3] for entry in logged), f"no gebruiker in Open Zaak's audittrail: {logged}"
 
 
 @pytest.mark.tc("ABC-012")
@@ -379,7 +455,7 @@ def test_keeping_forever_empties_the_archiefactiedatum(
 ) -> None:
     """Agreeing to keep a zaak forever leaves its archiefactiedatum empty in Open Zaak."""
     forever, stays = closed_zaak(), closed_zaak()
-    lijst = new_list(oab, api, [forever, stays], registry)
+    lijst = new_list(podiumd_env, oab, api, [forever, stays], registry)
     forever_action = {**TAKE_OVER, "actionZaak": {"archiefactiedatum": None}}
     respond(
         oab,
@@ -413,7 +489,7 @@ def test_archivist_rejection_goes_back_and_returns_to_the_archivist(
     podiumd_env: Environment,
 ) -> None:
     """The archivist's rejection goes back to the record manager; declined, the list returns to the archivist unchanged."""
-    lijst = new_list(oab, api, zaak, registry)
+    lijst = new_list(podiumd_env, oab, api, zaak, registry)
     review(oab, api, "reviewer", lijst, decision="accepted")
     expect_status(make_final(oab, api, lijst), HTTPStatus.CREATED, HTTPStatus.OK)
     rejection = reject(oab, api, "archivist", lijst, [zaak])
@@ -427,23 +503,29 @@ def test_archivist_rejection_goes_back_and_returns_to_the_archivist(
     "draaiboek ABC-021",
     "The record manager can agree with some of the archivist's proposals; the list returns to the archivist.",
 )
+@pytest.mark.source(
+    regressietestscript("ABC"),
+    "De recordmanager kan akkoord gaan met alle wijzigingsvoorstellen van de archivaris en deze verwerken",
+)
+@pytest.mark.parametrize("agreed", ["one", "both"])
 @pytest.mark.scenario("""
     Given a vernietigingslijst of three closed zaken, accepted by the reviewer and handed to the archivist
     And the archivist rejected it, proposing to keep two of the zaken
-    When the record manager agrees to one proposal and declines the other
+    When the record manager agrees to one proposal and declines the other, or agrees to both
     Then the list is back with the archivist
-    And only the declined zaak and the third zaak are on the list
+    And the third zaak and any declined zaak are on the list, the agreed zaken are not
 """)
-def test_record_manager_takes_some_archivist_proposals_over(
+def test_record_manager_takes_archivist_proposals_over(  # OAB, its zaken and the agreed proposals
     oab: Callable[[str], requests.Session],
     api: str,
     closed_zaak: Callable[[], JsonObject],
     registry: ResourceRegistry,
     podiumd_env: Environment,
+    agreed: str,
 ) -> None:
-    """Agreeing to one of the archivist's two proposals: that zaak leaves, the list returns to the archivist."""
+    """Agreeing to one or both of the archivist's two proposals: those zaken leave, the list returns to the archivist."""
     taken, declined, stays = closed_zaak(), closed_zaak(), closed_zaak()
-    lijst = new_list(oab, api, [taken, declined, stays], registry)
+    lijst = new_list(podiumd_env, oab, api, [taken, declined, stays], registry)
     review(oab, api, "reviewer", lijst, decision="accepted")
     expect_status(make_final(oab, api, lijst), HTTPStatus.CREATED, HTTPStatus.OK)
     rejection = reject(oab, api, "archivist", lijst, [taken, declined])
@@ -453,10 +535,11 @@ def test_record_manager_takes_some_archivist_proposals_over(
         podiumd_env,
         lijst,
         rejection,
-        {str(taken["url"]): TAKE_OVER, str(declined["url"]): KEEP},
+        {str(taken["url"]): TAKE_OVER, str(declined["url"]): TAKE_OVER if agreed == "both" else KEEP},
         "ready_for_archivist",
     )
-    assert sorted(map(str, zaken_on(oab, api, lijst))) == sorted([str(declined["url"]), str(stays["url"])])
+    left = [stays] if agreed == "both" else [declined, stays]
+    assert sorted(map(str, zaken_on(oab, api, lijst))) == sorted(str(zaak["url"]) for zaak in left)
 
 
 @pytest.mark.tc("ABC-004")
@@ -468,6 +551,10 @@ def test_record_manager_takes_some_archivist_proposals_over(
     f"{MANUAL}/1-record-manager/1.4-beoordelingsproces-afbreken.rst",
     "A list offered for review cannot be edited; aborting the review makes it new and editable again.",
 )
+@pytest.mark.source(
+    "upstream maykinmedia/open-archiefbeheer CHANGELOG 2.1.0 #1032",
+    "A zaak without archiefactiedatum cannot be put on a vernietigingslijst.",
+)
 @pytest.mark.xfail(
     strict=True,
     raises=DefectSymptomError,
@@ -476,6 +563,8 @@ def test_record_manager_takes_some_archivist_proposals_over(
 )
 @pytest.mark.scenario("""
     Given a vernietigingslijst of one closed zaak, not yet offered for review
+    When the record manager adds a closed zaak without archiefactiedatum
+    Then Open Archiefbeheer refuses it
     When the record manager adds a second closed zaak
     Then both zaken are on the list
     When the record manager offers the list for review and aborts the review
@@ -485,12 +574,19 @@ def test_record_manager_takes_some_archivist_proposals_over(
     Then Open Archiefbeheer refuses a change to the list
 """)
 def test_record_manager_adds_zaken_before_review(
-    oab: Callable[[str], requests.Session], api: str, closed_zaak: Callable[..., JsonObject], registry: ResourceRegistry
+    podiumd_env,
+    oab: Callable[[str], requests.Session],
+    api: str,
+    closed_zaak: Callable[..., JsonObject],
+    registry: ResourceRegistry,
 ) -> None:
-    """Only a new list can be changed: before review, and again after the review is aborted."""
+    """Only a new list can be changed, before review and after an aborted review; never with a zaak without archiefactiedatum."""
     first, second = closed_zaak(), closed_zaak()
-    lijst = new_list(oab, api, first, registry, ready=False)
+    lijst = new_list(podiumd_env, oab, api, first, registry, ready=False)
     url = f"{api}/destruction-lists/{lijst}/"
+    if not is_older_than(podiumd_env, "openarchiefbeheer", REFUSES_UNDATED):
+        undated = closed_zaak(archiefactiedatum=None)
+        expect_status(oab("recordmanager").patch(url, json={"add": [{"zaak": undated["url"]}]}), HTTPStatus.BAD_REQUEST)
     add = {"add": [{"zaak": second["url"]}]}
     expect_status(oab("recordmanager").patch(url, json=add), HTTPStatus.OK)
     assert sorted(map(str, zaken_on(oab, api, lijst))) == sorted([str(first["url"]), str(second["url"])])
@@ -513,13 +609,18 @@ def test_record_manager_adds_zaken_before_review(
     Then Open Archiefbeheer refuses the change
 """)
 def test_only_the_record_manager_changes_the_list(
-    oab: Callable[[str], requests.Session], api: str, zaak: JsonObject, registry: ResourceRegistry, role: str
+    podiumd_env,
+    oab: Callable[[str], requests.Session],
+    api: str,
+    zaak: JsonObject,
+    registry: ResourceRegistry,
+    role: str,
 ) -> None:
     """Reviewers, co-reviewers and the archivist cannot rename the list; that is the record manager's work.
 
     OAB answers 404 to a user who may not see the list, 403 to one who may see it.
     """
-    lijst = new_list(oab, api, zaak, registry)
+    lijst = new_list(podiumd_env, oab, api, zaak, registry)
     changed = oab(role).patch(f"{api}/destruction-lists/{lijst}/", json={"name": registry.tagged("hernoemd")})
     expect_status(changed, *REFUSED, HTTPStatus.NOT_FOUND)
 
@@ -529,6 +630,13 @@ def main_reviewer(oab: Callable[[str], requests.Session], api: str, lijst: str) 
     detail = list_detail(oab, api, lijst)
     reviewers = [a for a in entries(detail.get("assignees")) if a.get("role") == "main_reviewer"]
     return section(reviewers[0], "user").get("username") if reviewers else None
+
+
+def reviewer_of(extra: JsonObject) -> object:
+    """The username of the reviewer a reassignment log entry names."""
+    assignee = section(extra, "assignee")
+    # Open Archiefbeheer 2.0 nests the user under "user"; 2.2 logs the user itself.
+    return (section(assignee, "user") or assignee).get("username")
 
 
 @pytest.mark.source(
@@ -551,11 +659,12 @@ def main_reviewer(oab: Callable[[str], requests.Session], api: str, lijst: str) 
     Then the list asks the record manager for changes
     And the record manager can assign it back to the first reviewer
 """)
+@pytest.mark.usefixtures("audit_log_lags")
 def test_record_manager_assigns_another_reviewer(
-    oab: Callable[[str], requests.Session], api: str, zaak: JsonObject, registry: ResourceRegistry
+    podiumd_env, oab: Callable[[str], requests.Session], api: str, zaak: JsonObject, registry: ResourceRegistry
 ) -> None:
     """The record manager hands a list to another reviewer, which its audit log records, and back later."""
-    lijst = new_list(oab, api, zaak, registry)
+    lijst = new_list(podiumd_env, oab, api, zaak, registry)
     reason = registry.tagged("andere-beoordelaar")
 
     def assign(user: str) -> None:
@@ -571,22 +680,23 @@ def test_record_manager_assigns_another_reviewer(
     assert str(main_reviewer(oab, api, lijst)).endswith("-beheerder")
     params = {"destruction_list": lijst, "event": "destruction_list_updated_assignees"}
     logged = rows(oab("recordmanager").get(f"{api}/logs/", params=params))
-    assert [
-        {
-            "user": section(log, "user").get("username"),
-            "logged after the change began": datetime.fromisoformat(str(log["timestamp"])) >= before,
-            "reason": section(log, "extraData").get("comment"),
-            "reviewer": section(section(section(log, "extraData"), "assignee"), "user").get("username"),
-        }
-        for log in logged
-    ] == [
-        {
-            "user": f"{PREFIX}-recordmanager",
-            "logged after the change began": True,
-            "reason": reason,
-            "reviewer": f"{PREFIX}-beheerder",
-        }
-    ]
+    with symptom():
+        assert [
+            {
+                "user": section(log, "user").get("username"),
+                "logged after the change began": datetime.fromisoformat(str(log["timestamp"])) >= before,
+                "reason": section(log, "extraData").get("comment"),
+                "reviewer": reviewer_of(section(log, "extraData")),
+            }
+            for log in logged
+        ] == [
+            {
+                "user": f"{PREFIX}-recordmanager",
+                "logged after the change began": True,
+                "reason": reason,
+                "reviewer": f"{PREFIX}-beheerder",
+            }
+        ]
     reject(oab, api, "beheerder", lijst, [zaak])
     assert list_status(oab, api, lijst) == "changes_requested"
     assign("reviewer")
@@ -605,22 +715,26 @@ def test_record_manager_assigns_another_reviewer(
     And that list stays ready for review
 """)
 def test_only_a_new_list_can_be_deleted(
-    oab: Callable[[str], requests.Session], api: str, closed_zaak: Callable[[], JsonObject], registry: ResourceRegistry
+    podiumd_env,
+    oab: Callable[[str], requests.Session],
+    api: str,
+    closed_zaak: Callable[[], JsonObject],
+    registry: ResourceRegistry,
 ) -> None:
     """The record manager deletes a list that is still new; a list ready to review is refused."""
-    new = new_list(oab, api, closed_zaak(), registry, ready=False)
+    new = new_list(podiumd_env, oab, api, closed_zaak(), registry, ready=False)
     expect_status(oab("recordmanager").delete(f"{api}/destruction-lists/{new}/"), HTTPStatus.NO_CONTENT)
     expect_status(oab("recordmanager").get(f"{api}/destruction-lists/{new}/"), HTTPStatus.NOT_FOUND)
-    ready = new_list(oab, api, closed_zaak(), registry)
+    ready = new_list(podiumd_env, oab, api, closed_zaak(), registry)
     expect_status(oab("recordmanager").delete(f"{api}/destruction-lists/{ready}/"), *REFUSED)
     assert list_status(oab, api, ready) == "ready_to_review"
 
 
 @pytest.mark.xfail(
     strict=True,
-    reason="[open-archiefbeheer-6] Open Archiefbeheer 2.0.0 (also main): process_review_response reads item.zaak.url"
+    reason="[open-archiefbeheer-6] Open Archiefbeheer 2.0.0 to 2.2.0: process_review_response reads item.zaak.url"
     " of every suggested item (prepopulate_selection_after_review_response); an item whose zaak left the zaken cache"
-    " has zaak None, the task fails and the list stays changes_requested; open-archiefbeheer#1129",
+    " has zaak None, the task fails and the list stays changes_requested; open-archiefbeheer#1129 (closed without a fix)",
 )
 @pytest.mark.source(
     f"{UPSTREAM_E2E}/features/test_feature_list_process_review.py",
@@ -646,7 +760,7 @@ def test_review_is_processed_after_a_zaak_was_deleted_elsewhere(
     OAB keeps the list item with the zaak's URL and zaak empty; the list must still go back to review.
     """
     gone, stays = closed_zaak(), closed_zaak()
-    lijst = new_list(oab, api, [gone, stays], registry)
+    lijst = new_list(podiumd_env, oab, api, [gone, stays], registry)
     review_pk = reject(oab, api, "reviewer", lijst, [gone, stays])
     delete_zaak(openzaak, str(gone["url"]))
     forget_zaken(podiumd_env, [str(gone["url"])])
@@ -672,10 +786,10 @@ def test_review_is_processed_after_a_zaak_was_deleted_elsewhere(
     Then the list is internally reviewed
 """)
 def test_reviewer_forwards_without_the_coreviewer(
-    oab: Callable[[str], requests.Session], api: str, zaak: JsonObject, registry: ResourceRegistry
+    podiumd_env, oab: Callable[[str], requests.Session], api: str, zaak: JsonObject, registry: ResourceRegistry
 ) -> None:
     """With a co-reviewer assigned who has not reacted, the reviewer can still accept the list."""
-    lijst = new_list(oab, api, zaak, registry)
+    lijst = new_list(podiumd_env, oab, api, zaak, registry)
     assign_coreviewer(oab, api, lijst)
     review(oab, api, "reviewer", lijst, decision="accepted")
     assert list_status(oab, api, lijst) == "internally_reviewed"
@@ -694,9 +808,23 @@ def _compose_list(page: Page, identificatie: str, naam: str) -> None:
     dialog.get_by_role("button", name="Vernietigingslijst opstellen").click()
 
 
+def _expect_link_to_zac(page: Page, zac_url: str, zac: requests.Session, identificatie: str) -> None:
+    """The zaaknummer links to ZAC's route /zaken/<identificatie>, and ZAC finds the zaak by it.
+
+    ZAC answers 404 for an unknown identificatie; the test admin may lack rights on the test zaaktype (403).
+    """
+    expect(page.get_by_role("link", name=identificatie)).to_have_attribute("href", f"{zac_url}/zaken/{identificatie}")
+    expect_status(zac.get(f"{zac_url}/rest/zaken/zaak/id/{identificatie}"), HTTPStatus.OK, *REFUSED)
+
+
 @pytest.mark.ui
-@pytest.mark.tc("ABC-002")
+@pytest.mark.tc("ABC-001", "ABC-002", "ABC-037", "ABC-042")
+@pytest.mark.requires("zac")
 @REG_143
+@pytest.mark.source(
+    regressietestscript("ABC"),
+    "Vanuit een vernietigingslijst kan op een zaaknummer geklikt worden: het zaaksysteem opent die zaak (ZAC).",
+)
 @pytest.mark.scenario("""
     Given the record manager is logged in to Open Archiefbeheer
     When the record manager selects a closed zaak and makes a vernietigingslijst of it for the reviewer
@@ -704,16 +832,18 @@ def _compose_list(page: Page, identificatie: str, naam: str) -> None:
     And the list holds only that zaak
     When the record manager opens the list
     Then the page shows the list's name and the zaak
+    And the zaaknummer links to that zaak in ZAC
 """)
-def test_record_manager_creates_a_list_in_the_ui(
+def test_record_manager_creates_a_list_in_the_ui(  # fixtures
     page: Page,
     podiumd_env: Environment,
     oab: Callable[[str], requests.Session],
     api: str,
     zaak: JsonObject,
+    zac: requests.Session,
     registry: ResourceRegistry,
 ) -> None:
-    """The record manager selects the test's zaak in the UI and makes a list of it, which opens for editing (TA 143 ABC-001-003)."""
+    """The record manager makes a list of the test's zaak in the UI; its zaaknummer opens the zaak in ZAC (TA 143 ABC-001-003)."""
     oab("recordmanager")  # bootstraps the test user
     naam = registry.tagged(f"ui-lijst-{secrets.token_hex(3)}")
     ui_login(page, podiumd_env, "recordmanager")
@@ -728,11 +858,12 @@ def test_record_manager_creates_a_list_in_the_ui(
     assert zaken_on(oab, api, lijst) == [zaak["url"]]
     page.get_by_text(naam).click()
     expect(page.get_by_role("heading", name=naam)).to_be_visible()
-    expect(page.get_by_text(identificatie).first).to_be_visible()
+    # The zaak shows as its zaaknummer, a link.
+    _expect_link_to_zac(page, podiumd_env.profile.urls["zac"], zac, identificatie)
 
 
 @pytest.mark.ui
-@pytest.mark.tc("ABC-009", "ABC-010")
+@pytest.mark.tc("ABC-009", "ABC-010", "ABC-011")
 @REG_143
 @pytest.mark.scenario("""
     Given a vernietigingslijst that the reviewer rejected with a proposal for its zaak
@@ -749,7 +880,7 @@ def test_record_manager_sees_the_proposals_in_the_ui(
     registry: ResourceRegistry,
 ) -> None:
     """After a rejection, the list's page shows the record manager the reviewer's proposal for the zaak (TA 143 ABC-011)."""
-    lijst = new_list(oab, api, zaak, registry)
+    lijst = new_list(podiumd_env, oab, api, zaak, registry)
     feedback = registry.tagged("voorstel")
     review(
         oab, api, "reviewer", lijst, decision="rejected", zakenReviews=[{"zaakUrl": zaak["url"], "feedback": feedback}]
@@ -778,21 +909,13 @@ def test_reviewer_finds_the_assigned_list_in_the_ui(
     registry: ResourceRegistry,
 ) -> None:
     """The reviewer the list is assigned to sees it after logging in on OAB's own site."""
-    lijst = new_list(oab, api, zaak, registry)
+    lijst = new_list(podiumd_env, oab, api, zaak, registry)
     naam = str(list_detail(oab, api, lijst)["name"])
     ui_login(page, podiumd_env, "reviewer")
     expect(page.get_by_text(naam)).to_be_visible()
 
 
-def assign_coreviewer(
-    oab: Callable[[str], requests.Session], api: str, lijst: str, role: str = "recordmanager"
-) -> None:
-    """The role's test user adds the test co-reviewer to the list."""
-    add = {"comment": "podiumd-tests", "add": [{"user": user_pk(oab, api, "coreviewer")}]}
-    put = oab(role).put(f"{api}/destruction-lists/{lijst}/co-reviewers/", json=add)
-    expect_status(put, HTTPStatus.OK, HTTPStatus.CREATED, HTTPStatus.NO_CONTENT)
-
-
+@pytest.mark.tc("ABC-029")
 @REG_166
 @pytest.mark.source(
     f"{MANUAL}/2-beoordelaar-archivaris/2.2-medebeoordelaars-toewijzen.rst",
@@ -808,10 +931,10 @@ def assign_coreviewer(
     And the list is still ready for review
 """)
 def test_coreviewer_feedback_reaches_the_reviewer(
-    oab: Callable[[str], requests.Session], api: str, zaak: JsonObject, registry: ResourceRegistry
+    podiumd_env, oab: Callable[[str], requests.Session], api: str, zaak: JsonObject, registry: ResourceRegistry
 ) -> None:
     """The reviewer's co-reviewer gives feedback that the reviewer sees, but cannot decide on the list (TA reg-166)."""
-    lijst = new_list(oab, api, zaak, registry)
+    lijst = new_list(podiumd_env, oab, api, zaak, registry)
     assign_coreviewer(oab, api, lijst, "reviewer")
     feedback = registry.tagged("medebeoordeling")
     co_review = {"destructionList": lijst, "listFeedback": feedback}

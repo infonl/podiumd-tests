@@ -67,7 +67,6 @@ def test_internetaak_found_by_its_klantcontact(openklant: ApiClient, registry: R
     assert [t["uuid"] for t in found] == [taak["uuid"]]
 
 
-@pytest.mark.tc("KI-038", "KI-060")
 @pytest.mark.source(
     "TA regression/157-contact-haalcentraal-validatie.spec.ts",
     "An internetaak (contactverzoek) with an incomplete payload is refused with a validation error.",

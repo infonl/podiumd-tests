@@ -24,15 +24,30 @@ def test_findings_are_the_failing_prerequisites_and_the_failed_tests():
                 "AssertionError: unhealthy pods: zac",
                 group="platform",
                 fix="read its logs",
+                blocks=True,
             ),
+            Entry("tests.smoke.test_tls::test_certificate[zac]", "9 days left", group="security", fix="renew"),
             Entry("tests.component.test_x::test_y[a.b]", "ImportError: no module"),
+            Entry(
+                "tests.component.keycloak.test_realm::test_z",
+                "podiumd_tests.auth.keycloak.TokenError: token request for 'admin' failed: HTTP 403",
+                group="security",
+                fix="disable the account console",
+            ),
         ]
     )
     assert findings(checks, details, wiring=True) == [
-        Finding("prerequisites", "url zac", "https://zac.x: HTTP 503", "environment down?"),
+        Finding("prerequisites", "url zac", "https://zac.x: HTTP 503", "environment down?", blocks=True),
         Finding("prerequisites", "zac users", "no ZAC role: ptest-admin", ""),
-        Finding("platform", "test_cluster::test_pods_healthy", "unhealthy pods: zac", "read its logs"),
-        Finding("prerequisites", "test_x::test_y[a.b]", "ImportError: no module", ""),
+        Finding("platform", "test_cluster::test_pods_healthy", "unhealthy pods: zac", "read its logs", blocks=True),
+        Finding("security", "test_tls::test_certificate[zac]", "9 days left", "renew"),
+        Finding("prerequisites", "test_x::test_y[a.b]", "ImportError: no module", "", blocks=True),
+        Finding(
+            "prerequisites",
+            "test_realm::test_z",
+            "podiumd_tests.auth.keycloak.TokenError: token request for 'admin' failed: HTTP 403",
+            "",
+        ),
     ]
 
 
@@ -42,7 +57,7 @@ def test_bootstrap_is_a_finding_only_where_the_profile_allows_wiring():
         Check("zac users", "warn", "no ZAC role: ptest-admin"),
     ]
     users = Finding("prerequisites", "zac users", "no ZAC role: ptest-admin", "")
-    mock_server = Finding("prerequisites", "bootstrap infra-mock-server", "missing", "run bootstrap")
+    mock_server = Finding("prerequisites", "bootstrap infra-mock-server", "missing", "run bootstrap", blocks=True)
     assert findings(checks, Details(), wiring=True) == [mock_server, users]
     assert findings(checks, Details(), wiring=False) == [users]
 
@@ -50,8 +65,8 @@ def test_bootstrap_is_a_finding_only_where_the_profile_allows_wiring():
 def test_report_lists_the_findings_per_owner_then_known_defects_and_skip_reasons():
     found = [
         Finding("wiring", "test_oidc::test_keycloak_discovery", "issuer differs", "fix the client"),
-        Finding("certificates", "test_web_security::test_certificate_is_valid_long_enough[zac]", "9 days left", ""),
-        Finding("platform", "test_cluster::test_jobs_succeeded", "failed jobs: x", "rerun"),
+        Finding("security", "test_web_security::test_certificate_is_valid_long_enough[zac]", "9 days left", ""),
+        Finding("platform", "test_cluster::test_jobs_succeeded", "failed jobs: x", "rerun", blocks=True),
     ]
     skip = "requires: cluster (kubectl failed)"
     details = Details(
@@ -66,8 +81,8 @@ def test_report_lists_the_findings_per_owner_then_known_defects_and_skip_reasons
             "",
             "## hosting/platform",
             "",
-            "- Certificates and outbound links, `test_web_security::test_certificate_is_valid_long_enough[zac]`: 9 days left",
-            "- Platform, `test_cluster::test_jobs_succeeded`: failed jobs: x; fix: rerun",
+            "- Security and outbound links, `test_web_security::test_certificate_is_valid_long_enough[zac]`: 9 days left",
+            "- Platform, `test_cluster::test_jobs_succeeded`: failed jobs: x; fix: rerun; blocks the next tiers",
             "",
             "## functioneel beheer / platform",
             "",

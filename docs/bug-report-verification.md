@@ -1,7 +1,7 @@
 # Bug report verification
 
 How the known defects found by this suite are re-checked against a PodiumD version and ranked, so that
-anyone can repeat the check. The reports are in the private repository infonl/podiumd-known-issues; this
+anyone can repeat the check. The reports are in the private repository Dimpact-Samenwerking/PodiumD-Known-Issues; this
 document holds only the method.
 
 ## Scope

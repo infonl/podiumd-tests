@@ -11,6 +11,8 @@ from playwright.sync_api import expect
 
 from podiumd_tests.auth.django_admin import superuser_login
 from podiumd_tests.browser import share_cookies
+from podiumd_tests.defects import expect_environment_issue
+from podiumd_tests.defects import symptom
 from podiumd_tests.django_snippets import run_snippet
 
 if TYPE_CHECKING:
@@ -54,15 +56,22 @@ def test_admin_page_renders_its_javascript_bundle(
     "Reports form definitions with broken components (null defaults, bad minDate, bad translations) before an upgrade.",
 )
 @pytest.mark.scenario("""
-    Given the forms in Open Formulieren
-    When Open Formulieren's own checks for broken forms run
+    Given the active forms in Open Formulieren
+    When Open Formulieren's own checks of its forms run
     Then no check finds a broken form definition or form logic
+    And the run's report lists what to review before an upgrade of Open Formulieren
 """)
 @pytest.mark.check_env("configuration", "repair the named form definitions or logic in the Open Formulieren admin")
-def test_open_formulieren_finds_no_broken_forms(podiumd_env: Environment) -> None:
-    """Open Formulieren's bin/report_*.py checks find no broken form definitions or logic (as after an upgrade)."""
-    results = run_snippet(
-        podiumd_env.kube, podiumd_env.deployment_for("openformulieren"), "openformulieren_reports", {}
+def test_open_formulieren_finds_no_broken_forms(
+    request: pytest.FixtureRequest, podiumd_env: Environment, report_property: Callable[[str, object], None]
+) -> None:
+    """Open Formulieren's bin/report_*.py checks find no broken live form; their upgrade reviews go to the report."""
+    results = cast(
+        "dict[str, dict[str, str]]",
+        run_snippet(podiumd_env.kube, podiumd_env.deployment_for("openformulieren"), "openformulieren_reports", {}),
     )
-    failed = {name: output for name, (ok, output) in cast("dict[str, list[object]]", results).items() if not ok}
-    assert not failed, failed
+    for name, output in results["review"].items():
+        report_property("report", f"Review before an upgrade of Open Formulieren ({name}):\n\n```\n{output}\n```")
+    expect_environment_issue(request, podiumd_env, "externalspodiumd-7", "a form definition with a blank radio option")
+    with symptom():
+        assert not results["defects"], results["defects"]

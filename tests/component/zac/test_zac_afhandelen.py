@@ -23,9 +23,9 @@ from podiumd_tests.seed.openzaak import ZAKEN
 from podiumd_tests.seed.openzaak import after_period
 from podiumd_tests.seed.openzaak import expect_utc_date_defect
 from podiumd_tests.seed.openzaak import today
+from podiumd_tests.sources import regressietestscript
 from podiumd_tests.wait import wait_until
 from podiumd_tests.zac import HEROPEND
-from podiumd_tests.zac import INDEX_TIMEOUT
 from podiumd_tests.zac import LIST_TIMEOUT
 from podiumd_tests.zac import MANUAL
 from podiumd_tests.zac import NIET_ONTVANKELIJK_REDEN
@@ -48,7 +48,7 @@ from podiumd_tests.zac import zoned_brondatum
 from podiumd_tests.zac_documents import lock_document
 from podiumd_tests.zac_documents import unlock_document
 from podiumd_tests.zac_documents import uploaded_document
-from podiumd_tests.zac_search import is_zaak_listed
+from podiumd_tests.zac_search import wait_among_closed_zaken
 from podiumd_tests.zac_taken import human_tasks_offered
 
 if TYPE_CHECKING:
@@ -107,6 +107,7 @@ def _niet_ontvankelijk(zac: requests.Session, zac_url: str, zaak: JsonObject) ->
     return section(parameters, "zaakNietOntvankelijkResultaattype").get("id")
 
 
+@pytest.mark.tc("ZAC-040")
 @pytest.mark.scenario("""
     Given a new zaak in ZAC, in the intake
     When the behandelaar finishes the intake as ontvankelijk
@@ -147,12 +148,17 @@ def test_niet_ontvankelijk_intake_closes_the_zaak(
     assert section(section(closed, "resultaat"), "resultaattype")["id"] == expected
 
 
+@pytest.mark.tc("ZAC-059", "ZAC-062")
+@pytest.mark.source(
+    regressietestscript("ZAC"), "De hierboven afgehandelde zaak is zichtbaar in de voorraadlijst afgehandelde zaken"
+)
 @pytest.mark.scenario("""
     Given the resultaattypen of the zaaktype that need no besluit
     When the behandelaar afhandelt a zaak in behandeling with each of them
     Then each zaak is Afgerond and closed, with that resultaat
     And ZAC shows the archiefnominatie of the resultaattype and the archiefactiedatum Open Zaak derived
     And that archiefactiedatum is the archiefactietermijn after the brondatum
+    And each zaak appears among the closed zaken
 """)
 def test_afhandelen_closes_the_zaak_with_its_resultaat(
     zac: requests.Session,
@@ -162,7 +168,10 @@ def test_afhandelen_closes_the_zaak_with_its_resultaat(
     openzaak: ApiClient,
     openzaak_productaanvraag: ApiClient,
 ) -> None:
-    """ZAAK_AFHANDELEN per resultaattype sets status Afgerond, the resultaat, its archiefnominatie and -actiedatum."""
+    """ZAAK_AFHANDELEN per resultaattype sets status Afgerond, the resultaat, archiefnominatie and -actiedatum.
+
+    The search for closed zaken then lists each zaak.
+    """
     for resultaattype in resultaattypen(zac, urls["zac"], zac_parameters):
         if resultaattype.get("besluitVerplicht"):
             continue
@@ -178,13 +187,17 @@ def test_afhandelen_closes_the_zaak_with_its_resultaat(
         assert section(section(closed, "resultaat"), "resultaattype").get("id") == resultaattype["id"]
         in_open_zaak = openzaak_productaanvraag.get(f"{urls['openzaak']}/{ZAKEN}/zaken/{zaak['uuid']}")
         _assert_archief(openzaak, closed, in_open_zaak, brondatum)
+        wait_among_closed_zaken(zac, urls["zac"], zaak)
 
 
+@pytest.mark.source("ZAC src/e2e/bdd/@zaak/@cmmn/zaak-afronden.feature", "A recordmanager reopens a closed zaak.")
+@pytest.mark.tc("ZAC-060", "ZAC-061")
 @pytest.mark.source(MANUAL, "Zaak heropenen: no new taken, no opschorten or verlengen; documents can still be added.")
 @pytest.mark.scenario("""
     Given an afgehandelde zaak in ZAC
     When a user with the right to reopen heropent it with a reden
     Then the zaak is Heropend and open, without resultaat and archiefactiedatum
+    And it is gone from the list Afgehandelde zaken
     And ZAC offers no taken, and refuses to suspend or extend it
     But a document can still be added
     And it cannot be afgebroken
@@ -193,8 +206,8 @@ def test_afhandelen_closes_the_zaak_with_its_resultaat(
 def test_heropend_zaak_loses_its_resultaat_and_can_be_closed_again(
     zac: requests.Session, urls: dict[str, str], zac_zaak: Callable[..., JsonObject], registry: ResourceRegistry
 ) -> None:
-    """heropenen: status Heropend, resultaat and archiefActiedatum cleared; no taken, opschorten or verlengen; a
-    document is added; afbreken refused; afsluiten closes again.
+    """heropenen: status Heropend, resultaat and archiefActiedatum cleared, gone from Afgehandelde zaken; no taken,
+    opschorten or verlengen; a document is added; afbreken refused; afsluiten closes again.
     """
     zac_url = urls["zac"]
     zaak = zac_zaak()
@@ -202,9 +215,11 @@ def test_heropend_zaak_loses_its_resultaat_and_can_be_closed_again(
     closed = _afhandelen(zac, zac_url, zaak)
     if not section(closed, "rechten").get("heropenen"):
         pytest.skip("the test admin may not reopen zaken of this zaaktype in the estate's PABC dataset")
+    wait_among_closed_zaken(zac, zac_url, zaak)
     reopened = expect_status(heropenen(zac, zac_url, zaak), HTTPStatus.OK).json()
     assert (section(reopened, "status").get("naam"), reopened["isOpen"]) == (HEROPEND, True)
     assert (reopened.get("resultaat"), reopened.get("archiefActiedatum")) == (None, None)
+    wait_among_closed_zaken(zac, zac_url, zaak, listed=False)
     assert human_tasks_offered(zac, zac_url, reopened) == []
     expect_status(opschorten(zac, zac_url, reopened, DAYS), *REFUSED)
     expect_status(verlengen(zac, zac_url, reopened, DAYS), *REFUSED)
@@ -263,11 +278,7 @@ def test_afgebroken_zaak_is_afgerond_with_its_archiefactiedatum(
     assert section(section(closed, "resultaat"), "resultaattype")["id"] == _niet_ontvankelijk(zac, urls["zac"], closed)
     in_open_zaak = openzaak_productaanvraag.get(f"{urls['openzaak']}/{ZAKEN}/zaken/{zaak['uuid']}")
     _assert_archief(openzaak, closed, in_open_zaak, None)
-    wait_until(
-        lambda: is_zaak_listed(zac, urls["zac"], zaak, alleenAfgeslotenZaken=True),
-        timeout=INDEX_TIMEOUT,
-        description=f"zaak {zaak['identificatie']} among the closed zaken",
-    )
+    wait_among_closed_zaken(zac, urls["zac"], zaak)
 
 
 @pytest.mark.xfail(
@@ -324,6 +335,7 @@ def _dutch(day: str) -> str:
     return date.fromisoformat(day).strftime("%d-%m-%Y")
 
 
+@pytest.mark.tc("ZAC-028")
 @pytest.mark.scenario("""
     Given a new zaak in ZAC
     When the test admin verdeelt it to themselves, moves its fatale datum, finishes the intake, afhandelt and heropent it

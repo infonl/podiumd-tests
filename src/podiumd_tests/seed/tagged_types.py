@@ -1,4 +1,4 @@
-"""Run-tagged types whose API refuses to delete them once published: a Django snippet lists and deletes them.
+"""Run-tagged objects whose API refuses to delete them in some status: a Django snippet lists and deletes them.
 
 Each snippet takes action list (param prefix) or delete (param name) besides the params of the kind's scope.
 """
@@ -46,9 +46,9 @@ class TaggedTypes:
         deployment = env.deployment_for(self.component)
         registry.add_snippet(f"{self.kind} {name}", env.kube, deployment, self.snippet, params)
 
-    def remove(self, env: Environment, name: str) -> None:
-        """Delete a run-tagged type, published or not, with what belongs to it."""
-        params = self._deletion(name, self.scope(env))
+    def remove(self, env: Environment, name: str, **part: object) -> None:
+        """Delete a run-tagged type, published or not, with what belongs to it; part: snippet params for one part."""
+        params = {**self._deletion(name, self.scope(env)), **part}
         run_snippet(env.kube, env.deployment_for(self.component), self.snippet, params)
 
     def tagged(self, env: Environment) -> list[str]:

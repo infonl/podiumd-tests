@@ -9,8 +9,15 @@ from __future__ import annotations
 from contextlib import contextmanager
 from typing import TYPE_CHECKING
 
+import pytest
+
 if TYPE_CHECKING:
     from collections.abc import Generator
+
+    from podiumd_tests.environment import Environment
+
+# Profile setting: the known issues (ids) of an environment's own content, such as its theme or its forms.
+ENVIRONMENT_ISSUES = "environment_issues"
 
 
 class DefectSymptomError(AssertionError):
@@ -26,3 +33,12 @@ def symptom() -> Generator[None]:
         raise
     except AssertionError as error:
         raise DefectSymptomError(str(error)) from error
+
+
+def expect_environment_issue(request: pytest.FixtureRequest, env: Environment, issue: str, reason: str) -> None:
+    """Mark the test a non-strict xfail of the symptom where the profile lists the issue in environment_issues.
+
+    Non-strict: the environment's owner fixes its content without a suite change.
+    """
+    if issue in env.profile.setting_list(ENVIRONMENT_ISSUES):
+        request.applymarker(pytest.mark.xfail(strict=False, raises=DefectSymptomError, reason=f"[{issue}] {reason}"))

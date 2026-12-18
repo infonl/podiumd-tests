@@ -1,7 +1,8 @@
 """Wiring W6 and W8 in Open Inwoner: Open Klant 2 as klantensysteem, and the contact flow on it.
 
 TA seed-oi-openklant2.sh and seed-oi-contactflow.sh. Actions: status, apply, remove, and read (params
-fields: OpenKlant2Config field names; their values as text). Params:
+fields: OpenKlant2Config field names, dotted for a related object's such as service.auth_type; their values as
+text). Params:
 action, api_root, token (apply only), config (OpenKlant2Config fields: mijn_vragen_kanaal,
 mijn_vragen_actor, ...), subjects (ContactFormSubject names), group (the suite's
 ZGWApiGroupConfig, whose klant_backend takes a question about a zaak), record ({"service":
@@ -24,7 +25,7 @@ def run(params):
     klanten = KlantenSysteemConfig.get_solo()
     group = ZGWApiGroupConfig.objects.filter(name=params.get("group")).first()
     if params["action"] == "read":
-        return {field: str(getattr(config, field, "")) for field in params["fields"]}
+        return {field: str(_attribute(config, field)) for field in params["fields"]}
     if params["action"] == "status":
         return {"present": _present(params, config, klanten, group)}
     record = params.get("record") or {}
@@ -45,14 +46,26 @@ def run(params):
     return {"present": True, "record": record}
 
 
+def _attribute(config, path):
+    value = config
+    for name in path.split("."):
+        value = getattr(value, name, "")
+    return value
+
+
 def _present(params, config, klanten, group):
     service = None if config is None else config.service
     linked = service is not None and service.api_root == params.get("api_root")
     if linked and service.slug == SLUG:
         linked = service.secret == params.get("token")
     backend = group is None or group.klant_backend == BACKEND
-    klanten_set = all(getattr(klanten, field) == value for field, value in KLANTEN.items())
-    return bool(linked and backend and klanten_set)
+    klanten_set = _fields_set(klanten, KLANTEN)
+    config_set = config is not None and _fields_set(config, params["config"])
+    return bool(linked and backend and klanten_set and config_set)
+
+
+def _fields_set(config, wanted):
+    return all(getattr(config, field) == value for field, value in wanted.items())
 
 
 def _configure(params, record, config, *, existed):

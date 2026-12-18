@@ -24,8 +24,10 @@ from podiumd_tests.seed.objecten import created_notificatie
 from podiumd_tests.seed.objecten import make_productaanvraag
 from podiumd_tests.seed.objecten import objecttype_url
 from podiumd_tests.seed.opennotificaties import CALLBACK_AUTH
+from podiumd_tests.seed.opennotificaties import abonnementen
 from podiumd_tests.seed.opennotificaties import delivery_attempts
 from podiumd_tests.seed.opennotificaties import dispatch_deliveries
+from podiumd_tests.seed.opennotificaties import is_sent_cloudevents
 from podiumd_tests.seed.opennotificaties import make_abonnement
 from podiumd_tests.seed.opennotificaties import make_cloudevent_abonnement
 from podiumd_tests.seed.opennotificaties import scheduled_deliveries
@@ -76,6 +78,7 @@ def created(path: str) -> dict[str, _Answer]:
             "besluiten/api/v1/besluitinformatieobjecten",
         ),
         (lambda c, r: openzaak.make_concept_zaaktype(c, r, "cat"), "catalogi/api/v1/zaaktypen"),
+        (openzaak.make_applicatie, "autorisaties/api/v1/applicaties"),
         (openklant.make_partij, "partijen"),
         (openklant.make_organisatie, "partijen"),
         (lambda c, r: openklant.make_partij_identificator(c, r, {"uuid": "p"}, "bsn", "1"), "partij-identificatoren"),
@@ -89,6 +92,8 @@ def created(path: str) -> dict[str, _Answer]:
         (lambda c, r: make_abonnement(c, r, "https://cb.test/", "zaken", {}), "abonnement"),
         (lambda c, r: make_cloudevent_abonnement(c, r, "https://cb.test/", "nl.overheid.berichten."), "abonnement"),
         (lambda c, r: openvtb.make_taak(c, r, "betaaltaken"), "betaaltaken"),
+        (openvtb.make_verzoektype, "verzoektypen"),
+        (lambda c, r: openvtb.make_verzoek(c, r, "vt", {"diameter": 1}), "verzoeken"),
     ],
 )
 def test_factories_post_and_delete_at_cleanup(fake_http, factory, path):
@@ -114,7 +119,7 @@ def test_objecttype_is_run_tagged_and_deleted_by_its_snippet(fake_http, monkeypa
 
 
 @pytest.mark.parametrize(("notes", "error"), [([], None), (["1 granted key(s) are no Objecten token"], "no Objecten")])
-def test_granted_objecttype_is_published_with_write_rights_for_the_tokens(monkeypatch, notes, error):
+def test_granted_objecttype_is_published_with_rights_for_the_tokens(monkeypatch, notes, error):
     ran = []
 
     def run(_kube, deployment, name, params):
@@ -129,12 +134,12 @@ def test_granted_objecttype_is_published_with_write_rights_for_the_tokens(monkey
         with pytest.raises(AssertionError, match=error):
             objecten_module.make_granted_objecttype(env, registry, {"type": "object"}, ["t1", "t2"])  # pyright: ignore[reportArgumentType]
         return
-    name = objecten_module.make_granted_objecttype(env, registry, {"type": "object"}, ["t1", "t2"])  # pyright: ignore[reportArgumentType]
+    name = objecten_module.make_granted_objecttype(env, registry, {"type": "object"}, ["t1", "t2"], ["r1"])  # pyright: ignore[reportArgumentType]
     assert name.startswith("ptest-2611111200abcd-objecttype-")
     params = ran[0][2]
     assert (ran[0][:2], params["grants"], params["schema"]) == (
         ("objecttypen-deploy", "objecttypen_published"),
-        {"t1": "read_and_write", "t2": "read_and_write"},
+        {"r1": "read_only", "t1": "read_and_write", "t2": "read_and_write"},
         {"type": "object"},
     )
     registry.cleanup()
@@ -148,6 +153,7 @@ def test_make_tabel_creates_it_and_cleanup_deletes_it(monkeypatch):
     registry = ResourceRegistry("run1")
     env = SimpleNamespace(kube=object(), deployment_for=lambda component: f"{component}-deploy")
     referentielijsten.make_tabel(env, registry, "t", [{"code": "a", "naam": "A"}])  # pyright: ignore[reportArgumentType]
+    referentielijsten.make_tabel(env, registry, "u", [], einddatum="2026-01-01")  # pyright: ignore[reportArgumentType]
     registry.cleanup()
     assert ran == [
         (
@@ -155,6 +161,12 @@ def test_make_tabel_creates_it_and_cleanup_deletes_it(monkeypatch):
             "referentielijsten_tabel",
             {"action": "create", "code": "t", "naam": "t", "items": [{"code": "a", "naam": "A"}]},
         ),
+        (
+            "referentielijsten-deploy",
+            "referentielijsten_tabel",
+            {"action": "create", "code": "u", "naam": "u", "items": [], "einddatum": "2026-01-01"},
+        ),
+        ("referentielijsten-deploy", "referentielijsten_tabel", {"action": "delete", "code": "u"}),
         ("referentielijsten-deploy", "referentielijsten_tabel", {"action": "delete", "code": "t"}),
     ]
 
@@ -194,6 +206,31 @@ def test_chart_objecttype_schemas_are_the_json_files_of_the_charts_configmap(
     assert objecten_module.chart_objecttype_schemas(env_factory()) == expected
 
 
+def test_reply_is_a_klantcontact_of_the_partij_that_points_at_the_question(fake_http):
+    sent = fake_http({**created("klantcontacten"), **created("betrokkenen"), **created("onderwerpobjecten")})
+    openklant.make_reply(api(), ResourceRegistry("run1"), {"uuid": "q"}, {"uuid": "p"}, inhoud="Antwoord")
+    assert calls(sent) == [("POST", "/klantcontacten"), ("POST", "/betrokkenen"), ("POST", "/onderwerpobjecten")]
+    assert body(sent[0])["inhoud"] == "Antwoord"
+    assert section(body(sent[1]), "wasPartij") == {"uuid": "p"}
+    assert body(sent[2]) == {"klantcontact": {"uuid": "u-new"}, "wasKlantcontact": {"uuid": "q"}}
+
+
+def test_klantcontacten_about_an_object_are_deleted_with_their_trees_at_cleanup(fake_http):
+    about = {"klantcontact": {"url": f"{API}/klantcontacten/k1"}, "onderwerpobjectidentificator": {"objectId": "z1"}}
+    other = {"klantcontact": {"url": f"{API}/klantcontacten/k2"}, "onderwerpobjectidentificator": {"objectId": "z2"}}
+    sent = fake_http(
+        {
+            "GET /v1/onderwerpobjecten": results(about, other),
+            "GET /v1/klantcontacten/k1": (404, {}),
+        }
+    )
+    assert openklant.object_klantcontacten(api(), "z1") == [f"{API}/klantcontacten/k1"]
+    registry = ResourceRegistry("run1")
+    openklant.clean_up_object_klantcontacten(api(), registry, "z1")
+    registry.cleanup()
+    assert calls(sent)[-1] == ("GET", "/klantcontacten/k1")
+
+
 def test_digitaal_adres_of_a_partij_is_its_standard_address_unless_told_otherwise(fake_http):
     sent = fake_http(created("digitaleadressen"))
     registry = ResourceRegistry("run1")
@@ -230,6 +267,12 @@ def test_bericht_is_deleted_in_the_django_shell_before_its_berichttype(fake_http
     assert shell[0][0] == "openvtb-deploy"
     assert "uuid='b1'" in shell[0][1]
     assert calls(sent)[-1] == ("DELETE", "/berichttypen/new")
+
+
+def test_verzoektype_with_a_schema_gets_a_published_version(fake_http):
+    sent = fake_http(created("verzoektypen") | {"POST /v1/verzoektypen/new/versies": (201, {"versie": 1})})
+    openvtb.make_verzoektype(api(), ResourceRegistry("run1"), openvtb.AANVRAAG_SCHEMA)
+    assert body(sent[1]) == {"aanvraagGegevensSchema": openvtb.AANVRAAG_SCHEMA, "status": "published"}
 
 
 def test_taak_body_has_the_required_fields_and_drops_none():
@@ -308,8 +351,8 @@ def test_download_accepts_any_content_type(fake_http):
 
 def test_audittrail_reads_the_entries_of_the_hoofdobject(env_factory, fake_runner):
     fake_runner.answers["get deployments"] = (0, json.dumps({"items": [{"metadata": {"name": "openzaak"}}]}))
-    fake_runner.answers["exec -i deploy/openzaak"] = (0, 'PTEST_VALUE=[["zaak", "create", "ptest-id", "ptest"]]\n')
-    assert openzaak.audittrail(env_factory(), ZAAK) == [("zaak", "create", "ptest-id", "ptest")]
+    fake_runner.answers["exec -i deploy/openzaak"] = (0, 'PTEST_VALUE=[["zaak", "create", "ptest-id", "ptest", "t"]]\n')
+    assert openzaak.audittrail(env_factory(), ZAAK) == [("zaak", "create", "ptest-id", "ptest", "t")]
     assert json.dumps({"url": ZAAK}).strip("{}") in fake_runner.stdins[-1]
 
 
@@ -317,6 +360,18 @@ def test_delivery_attempts_are_the_first_one_plus_the_retries(env_factory, fake_
     fake_runner.answers["get deployments"] = (0, json.dumps({"items": [{"metadata": {"name": "opennotificaties"}}]}))
     fake_runner.answers["exec -i deploy/opennotificaties"] = (0, "PTEST_VALUE=5\n")
     assert delivery_attempts(env_factory()) == 6
+
+
+def test_abonnementen_are_read_in_the_cluster(env_factory, fake_runner):
+    fake_runner.answers["get deployments"] = (0, json.dumps({"items": [{"metadata": {"name": "opennotificaties"}}]}))
+    fake_runner.answers["exec -i deploy/opennotificaties"] = (0, 'PTEST_VALUE=[{"callbackUrl": "https://cb.test/"}]\n')
+    assert abonnementen(env_factory()) == [{"callbackUrl": "https://cb.test/"}]
+
+
+def test_substatus_names_the_zaak(fake_http):
+    sent = fake_http({"POST /v1/zaken/api/v1/substatussen": (201, {"url": "s1"})})
+    assert openzaak.make_substatus(api(), {"url": ZAAK}, "bezig", doelgroep="betrokkenen") == {"url": "s1"}
+    assert body(sent[0]) == {"zaak": ZAAK, "omschrijving": "bezig", "doelgroep": "betrokkenen"}
 
 
 def test_scheduled_deliveries_count_and_dispatch_return_the_ids(env_factory, fake_runner):
@@ -617,3 +672,82 @@ def test_subscribed_kanalen_of_the_callback_path():
         {"callbackUrl": "https://omc.example.test/Events/Listen", "kanalen": [{"naam": "besluiten"}]},
     ]
     assert subscribed_kanalen(listed, "/rest/notificaties") == {"zaken", "objecten", "documenten"}
+
+
+@pytest.mark.parametrize(
+    ("abonnement", "expected"),
+    [
+        ({"sendCloudevents": True, "cloudeventFilters": [{"typeSubstring": "nl.overheid.berichten."}]}, True),
+        ({"sendCloudevents": False, "cloudeventFilters": [{"typeSubstring": "nl.overheid.berichten."}]}, False),
+        ({"sendCloudevents": True, "cloudeventFilters": [{"typeSubstring": "nl.overheid.taken."}]}, False),
+        ({"kanalen": [{"naam": "zaken"}]}, False),
+    ],
+)
+def test_cloudevents_are_sent_by_an_abonnement_whose_filter_is_in_the_type(abonnement, expected):
+    listed = [{"callbackUrl": "https://omc.example.test/Events/Listen", **abonnement}]
+    event = "nl.overheid.berichten.bericht-gepubliceerd"
+    assert is_sent_cloudevents(listed, "/Events/Listen", event) is expected
+    assert not is_sent_cloudevents(listed, "/rest/notificaties", event)
+
+
+def test_abonnement_on_a_kanaal_can_take_cloudevents_and_filter_on_several_types(fake_http):
+    sent = fake_http(created("abonnement"))
+    registry = ResourceRegistry("run1")
+    make_abonnement(api(), registry, "https://cb.test/", "zaken", {}, cloudevents=True)
+    make_cloudevent_abonnement(api(), registry, "https://cb.test/", "a.", "b.")
+    assert body(sent[0])["sendCloudevents"] is True
+    assert body(sent[1])["cloudeventFilters"] == [{"typeSubstring": "a."}, {"typeSubstring": "b."}]
+
+
+def test_handelingen_post_one_call_each_and_clean_up(fake_http):
+    zaken, documenten, besluiten = "/v1/zaken/api/v1", "/v1/documenten/api/v1", "/v1/besluiten/api/v1"
+    rol = {"url": "r1", "uuid": "r1", "zaak": ZAAK, "roltype": "rt"}
+    answers: dict[str, _Answer] = {
+        f"POST {zaken}/zaak_registreren": (201, {"zaak": {"url": ZAAK, "uuid": "z1"}}),
+        f"POST {documenten}/document_registreren": (
+            201,
+            {"enkelvoudiginformatieobject": {"url": f"{API}/d1"}, "zaakinformatieobject": {"url": f"{API}/zio1"}},
+        ),
+        f"POST {besluiten}/besluit_verwerken": (201, {"besluit": {"url": f"{API}/b1"}}),
+        f"{zaken}/rollen": results(rol),
+        f"{besluiten}/besluitinformatieobjecten": results(),
+        **{f"POST {zaken}/{handeling}/z1": (200, {"zaak": {}}) for handeling in openzaak.HANDELINGEN},
+        **{f"DELETE /v1/{path}": (204, {}) for path in ("d1", "zio1", "b1", "zaken/api/v1/zaken/z1")},
+    }
+    sent = fake_http(answers)
+    registry = ResourceRegistry("run1")
+    parts = openzaak.ZaaktypeParts("zt", [{"url": "st1"}, {"url": "st9"}], {"initiator": "rt"}, "iot", {}, "bt", ["rs"])
+    zaak = section(openzaak.registreer_zaak(api(), registry, parts, {"url": "d0"}), "zaak")
+    openzaak.registreer_document(api(), registry, zaak, "iot")
+    openzaak.verwerk_besluit(api(), registry, zaak, "bt", {"url": "d1"})
+    assert list(openzaak.run_handelingen(api(), registry, zaak, parts)) == list(openzaak.HANDELINGEN)
+    posted = {request.url.removeprefix(API): body(request) for request in sent if request.method == "POST"}
+    registreren = posted["/zaken/api/v1/zaak_registreren"]
+    assert "zaak" not in section(registreren, "status")
+    assert registreren["zaakinformatieobjecten"] == [{"informatieobject": "d0", "titel": "run1-koppeling"}]
+    assert posted["/zaken/api/v1/zaak_bijwerken/z1"]["rollen"] == [{"url": "r1", "uuid": "r1", "roltype": "rt"}]
+    afsluiten = posted["/zaken/api/v1/zaak_afsluiten/z1"]
+    assert (section(afsluiten, "status")["statustype"], afsluiten["resultaat"]) == ("st9", {"resultaattype": "rs"})
+    assert section(posted["/besluiten/api/v1/besluit_verwerken"], "besluit")["zaak"] == ZAAK
+    sent.clear()
+    registry.cleanup()
+    assert [request.url.removeprefix(API) for request in sent if request.method == "DELETE"] == [
+        "/b1",
+        "/zio1",
+        "/d1",
+        "/zaken/api/v1/zaken/z1",
+    ]
+
+
+def test_cloudevents_off_reads_open_zaaks_setting():
+    asked = []
+
+    def variable(component, name, value):
+        asked.append((component, name))
+        return value
+
+    on = SimpleNamespace(variable=lambda component, name: variable(component, name, "True"))
+    off = SimpleNamespace(variable=lambda component, name: variable(component, name, "False"))
+    assert openzaak.cloudevents_off(on) is None  # pyright: ignore[reportArgumentType]
+    assert "enableCloudEvents is off" in str(openzaak.cloudevents_off(off))  # pyright: ignore[reportArgumentType]
+    assert set(asked) == {("openzaak", "ENABLE_CLOUD_EVENTS")}

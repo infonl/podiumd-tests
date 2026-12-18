@@ -19,7 +19,7 @@ class Tier:
 
 
 TIERS: dict[str, Tier] = {
-    "smoke": Tier(("tests/smoke",), "not destructive", "read-only: is it up and wired", read_only=True),
+    "smoke": Tier(("tests/smoke",), "not destructive", "read-only: is it up and wired", parallel=True, read_only=True),
     "core": Tier(
         ("tests/smoke", "tests/component", "tests/integration"),
         "(smoke or core) and not destructive",
@@ -51,6 +51,7 @@ SELECTIONS: dict[str, Tier] = {
         ("tests/smoke", "tests/component"),
         "check_env and not destructive",
         "read-only: is the environment healthy and set up right",
+        parallel=True,
         read_only=True,
     ),
 }

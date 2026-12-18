@@ -29,6 +29,7 @@ from podiumd_tests.clients.platform import opennotificaties_client
 from podiumd_tests.clients.platform import openzaak_client
 from podiumd_tests.json_data import entries
 from podiumd_tests.mailpit import delete_message
+from podiumd_tests.oab import DESTRUCTION_LISTS
 from podiumd_tests.openformulieren import remove_form
 from podiumd_tests.openformulieren import tagged_forms
 from podiumd_tests.process import ProcessError
@@ -44,7 +45,9 @@ from podiumd_tests.seed.openzaak import ZAKEN
 from podiumd_tests.seed.openzaak import delete_besluit
 from podiumd_tests.seed.openzaak import delete_zaak
 from podiumd_tests.workloads import restore
+from podiumd_tests.workloads import restore_solo
 from podiumd_tests.workloads import scaled_leftovers
+from podiumd_tests.workloads import solo_leftovers
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -272,6 +275,18 @@ def _sweep_scaled(env: Environment, cutoff: datetime, *, dry_run: bool) -> list[
     return _sweep_items("scaled workload", items, restore_one, cutoff, dry_run=dry_run, done="restored")
 
 
+def _sweep_solo(env: Environment, cutoff: datetime, *, dry_run: bool) -> list[Swept]:
+    """Set back the configuration fields a test left changed."""
+    leftovers = {f"{change.deployment} {change.model}": change for change in solo_leftovers(env)}
+    items: list[JsonObject] = [{"name": name, "tag": change.tag} for name, change in leftovers.items()]
+
+    def restore_one(item: JsonObject) -> None:
+        change = leftovers[str(item["name"])]
+        restore_solo(env.kube, change.deployment, change.model, change.record)
+
+    return _sweep_items("changed configuration", items, restore_one, cutoff, dry_run=dry_run, done="restored")
+
+
 def _skip_reason(env: Environment, finder: Finder, present: set[str]) -> str | None:
     """Why the finder cannot run: its component, bootstrap step or profile setting is missing; else None."""
     reason = env.capabilities.skip_reason(finder.component)
@@ -282,7 +297,7 @@ def _skip_reason(env: Environment, finder: Finder, present: set[str]) -> str | N
     return reason
 
 
-TAGGED_TYPES = {types.kind: types for types in (CATALOGUS_TYPES, OBJECTTYPES)}
+TAGGED_TYPES = {types.kind: types for types in (DESTRUCTION_LISTS, CATALOGUS_TYPES, OBJECTTYPES)}
 # Kinds the APIs cannot list or delete, with their component: listed and deleted with a Django snippet.
 SNIPPET_KINDS = (("form", "openformulieren"), *((types.kind, types.component) for types in TAGGED_TYPES.values()))
 
@@ -297,12 +312,15 @@ def _sweep_by_snippet(env: Environment, kind: str, cutoff: datetime, *, dry_run:
 
 
 def sweep(env: Environment, cutoff: datetime, *, dry_run: bool) -> list[Swept]:
-    """Restore (or with dry_run, list) the stale scaled workloads, then delete the stale run-tagged objects.
+    """Restore (or with dry_run, list) stale scaled workloads and configuration, then delete stale tagged objects.
 
     The objects of every finder, then the snippet kinds.
     """
     reason = env.capabilities.skip_reason("cluster")
-    swept = [Swept("scaled workload", "", "skipped", reason)] if reason else _sweep_scaled(env, cutoff, dry_run=dry_run)
+    if reason:
+        swept = [Swept(kind, "", "skipped", reason) for kind in ("scaled workload", "changed configuration")]
+    else:
+        swept = [*_sweep_scaled(env, cutoff, dry_run=dry_run), *_sweep_solo(env, cutoff, dry_run=dry_run)]
     present = {outcome.step for outcome in check(env, STEPS) if outcome.action == "present"}
     for finder in FINDERS:
         reason = _skip_reason(env, finder, present)

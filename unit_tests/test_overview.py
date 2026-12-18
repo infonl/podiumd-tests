@@ -9,7 +9,6 @@ FLOW = Flow(
     "A zaak informs",
     (("openzaak", "omc"), ("omc", "notify")),
     "tests/integration/test_omc.py::test_a",
-    ("Notify itself",),
 )
 
 
@@ -59,14 +58,6 @@ def _flow_case(function="test_omc.py::test_a", *, requires=("openzaak", "omc"), 
 def test_area_is_the_directory_under_the_tier_or_the_module():
     assert overview.area_of(("tests", "component", "zac", "test_zac_zaak.py")) == "zac"
     assert overview.area_of(("tests", "smoke", "test_api_health.py")) == "api_health"
-
-
-def test_known_issues_sort_by_their_number():
-    assert sorted(["open-zaak-10", "open-zaak-2", "kiss-1"], key=overview.issue_key) == [
-        "kiss-1",
-        "open-zaak-2",
-        "open-zaak-10",
-    ]
 
 
 def test_render_counts_cases_scenarios_and_expected_failures():
@@ -145,7 +136,7 @@ def test_flow_problems_name_a_marker_of_an_unknown_flow(monkeypatch):
     ]
 
 
-def test_render_flows_shows_the_chain_its_steps_tests_and_gaps(monkeypatch):
+def test_render_flows_shows_the_chain_its_steps_and_tests(monkeypatch):
     monkeypatch.setattr(overview, "FLOWS", {"zaak": FLOW})
     cases = [
         _flow_case(known_issues=("omc-4",)),
@@ -162,7 +153,6 @@ def test_render_flows_shows_the_chain_its_steps_tests_and_gaps(monkeypatch):
     link = "[test_omc.py::test_a](../tests/integration/test_omc.py)"
     assert f"| {link} | OMC mails \\| texts. | full | omc-4 |" in text
     assert "| chaos |  |" in text
-    assert "- A zaak informs:\n  - Notify itself." in text
     assert text.endswith(
         "## Integration modules without a test in a flow\n\n- [test_mail.py](../tests/integration/test_mail.py)\n"
     )
@@ -185,3 +175,11 @@ def test_render_flows_names_each_tier_of_a_parametrized_test(monkeypatch):
         requires=("openzaak", "omc"),
     )
     assert "| core, full |  |" in overview.render_flows([core, _flow_case()])
+
+
+def test_render_counts_each_component_in_every_tier():
+    text = overview.render([_case(requires=("omc",)), _flow_case()], unit_tests=0, perf_endpoints=0)
+    assert "| Component | component | integration | Tests | Scenarios |" in text
+    assert "| omc | 1 | 1 | 2 | 2 |" in text
+    assert "| openzaak | 0 | 1 | 1 | 1 |" in text
+    assert "\n| zac |" not in text

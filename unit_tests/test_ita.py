@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 
+from datetime import datetime
 from typing import TYPE_CHECKING
 from urllib.parse import parse_qs
 from urllib.parse import urlsplit
@@ -21,6 +22,13 @@ if TYPE_CHECKING:
 
 ITA = "https://ita.example.test"
 TAAK = {"uuid": "t-1", "aanleidinggevendKlantcontact": {"uuid": "k-1", "url": "https://ok/k-1"}}
+
+
+def test_add_notitie_posts_the_toelichting(fake_http):
+    sent = fake_http({"POST /api/internetaken/t-1/notitie": (204, {})})
+    ita.add_notitie(requests.Session(), ITA, TAAK, "terugbellen na 14:00")
+    assert sent[0].url == f"{ITA}/api/internetaken/t-1/notitie"
+    assert json.loads(sent[0].body) == {"notitie": "terugbellen na 14:00"}
 
 
 def test_assign_to_me_posts_to_the_internetaak(fake_http):
@@ -48,6 +56,16 @@ def test_close_with_klantcontact_expects_created(fake_http):
     fake_http({path: (409, {"code": "UNEXPECTED_ERROR"})})
     with pytest.raises(UnexpectedStatusError):
         ita.close_with_klantcontact(requests.Session(), ITA, {})
+
+
+@pytest.mark.parametrize(
+    ("close", "path"),
+    [(False, "/api/klantcontacten/add-klantcontact"), (True, "/api/internetaken/close-with-klantcontact")],
+)
+def test_register_contactmoment_closes_only_when_asked(fake_http, close, path):
+    sent = fake_http({path: (201, {})})
+    ita.register_contactmoment(requests.Session(), ITA, {"a": 1}, close=close)
+    assert [urlsplit(s.url).path for s in sent] == [path]
 
 
 @pytest.mark.parametrize(("afgerond", "query"), [(False, "afgerond=false"), (True, "afgerond=true")])
@@ -162,3 +180,9 @@ def test_koppel_zaak_and_logboek_call_itas_routes(fake_http):
         "internetaakId": "t-1",
     }
     assert ita.logboek(requests.Session(), ITA, TAAK) == [{"type": "toegewezen"}]
+
+
+def test_afgehandeld_reads_the_moment_of_open_klant_and_ita_alike():
+    moment = "2026-12-10T11:00:00+01:00"
+    assert ita.afgehandeld({"uuid": "u", "afgehandeldOp": moment}) == ("u", datetime.fromisoformat(moment))
+    assert ita.afgehandeld({"uuid": "u", "afgehandeldOp": None}) == ("u", None)

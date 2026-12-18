@@ -85,6 +85,7 @@ BETROKKENE_VELD = "zaak_betrokkene_"
 IN_BELGIE = "999993483"
 
 
+@pytest.mark.tc("ZAC-007")
 @TA_REG_193
 @pytest.mark.scenario("""
     Given a behandelaar is logged in to ZAC
@@ -99,6 +100,7 @@ def test_person_lookup(zac: requests.Session, urls: dict[str, str]) -> None:
     assert "Bultenaar" in str(personen[0]["naam"])
 
 
+@pytest.mark.tc("ZAC-024")
 @REGRESSIE
 # Persons of the BRP test set, each with one indication; ZAC adds OPSCHORTING_BIJHOUDING to each opschorting reden.
 @pytest.mark.parametrize(
@@ -242,6 +244,7 @@ def _bedrijf_identificatie(rol: JsonObject) -> JsonObject:
     return {key: value for key, value in section(rol, "betrokkeneIdentificatie").items() if value}
 
 
+@pytest.mark.tc("ZAC-008", "ZAC-009")
 @REGRESSIE
 @pytest.mark.requires("openzaak")
 @pytest.mark.scenario("""

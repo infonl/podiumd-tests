@@ -16,7 +16,9 @@ from podiumd_tests.bootstrap.names import OPENZAAK_TEST_KANAAL
 from podiumd_tests.bootstrap.names import TEST_CATALOGUS_RSIN
 from podiumd_tests.json_data import section
 from podiumd_tests.kube import MANAGE_PY
+from podiumd_tests.mock_server import cloudevent
 from podiumd_tests.mock_server import notification
+from podiumd_tests.responses import url_host
 from podiumd_tests.seed.objecten import make_object
 from podiumd_tests.seed.objecten import objecttype_url
 from podiumd_tests.seed.openklant import close_internetaak
@@ -24,11 +26,24 @@ from podiumd_tests.seed.openklant import make_internetaak
 from podiumd_tests.seed.openklant import make_klantcontact
 from podiumd_tests.seed.openklant import make_partij
 from podiumd_tests.seed.opennotificaties import make_abonnement
+from podiumd_tests.seed.opennotificaties import make_cloudevent_abonnement
+from podiumd_tests.seed.openzaak import BESLUIT_VERWERKT
+from podiumd_tests.seed.openzaak import DOCUMENT_GEREGISTREERD
+from podiumd_tests.seed.openzaak import HANDELINGEN
+from podiumd_tests.seed.openzaak import ZAAK_GEREGISTREERD
+from podiumd_tests.seed.openzaak import cloudevents_off
 from podiumd_tests.seed.openzaak import link_document
 from podiumd_tests.seed.openzaak import make_document
 from podiumd_tests.seed.openzaak import make_rol
 from podiumd_tests.seed.openzaak import make_status
+from podiumd_tests.seed.openzaak import make_substatus
 from podiumd_tests.seed.openzaak import make_zaak
+from podiumd_tests.seed.openzaak import registreer_document
+from podiumd_tests.seed.openzaak import registreer_zaak
+from podiumd_tests.seed.openzaak import run_handelingen
+from podiumd_tests.seed.openzaak import verwerk_besluit
+from podiumd_tests.sources import GEGEVENSLAAG
+from podiumd_tests.sources import SUBSTATUS
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -125,6 +140,7 @@ def test_every_subscriber_gets_the_notification(
     "TA regression/27-status-event-keten.spec.ts",
     "A subscriber on kanaal zaken gets both the zaak-create and the status-create event.",
 )
+@pytest.mark.source(SUBSTATUS, "Open Zaak announces a new substatus on kanaal zaken, so a portal can show it.")
 @pytest.mark.source(
     "TA regression/30-rol-event.spec.ts", "Adding a rol to a zaak publishes a rol-create event on kanaal zaken."
 )
@@ -140,7 +156,7 @@ def test_every_subscriber_gets_the_notification(
 )
 @pytest.mark.scenario("""
     Given a subscriber on kanaal zaken in Open Notificaties
-    When a zaak in Open Zaak gets a status, a rol, a change and a document, and loses the rol
+    When a zaak in Open Zaak gets a status, a substatus, a rol, a change and a document, and loses the rol
     Then the subscriber gets a notification of each change, naming the changed object
 """)
 def test_zaak_changes_are_notified_with_their_resource(
@@ -150,16 +166,18 @@ def test_zaak_changes_are_notified_with_their_resource(
     callback: Callback,
     parts: ZaaktypeParts,
 ) -> None:
-    """Status, rol, update, document link and rol removal of a zaak each reach kanaal zaken (TA reg-27, 30, 33, 34, 46)."""
+    """Status, substatus, rol, update, document link and rol removal each reach kanaal zaken (TA reg-27, 30, 33, 34, 46)."""
     make_abonnement(opennotificaties, registry, callback.url, "zaken", OWN)
     zaak = make_zaak(openzaak, registry, parts.zaaktype)
     status = make_status(openzaak, zaak, str(parts.statustypen[0]["url"]))
+    substatus = make_substatus(openzaak, zaak, registry.tagged("substatus"))
     rol = make_rol(openzaak, registry, zaak, parts.roltypen["initiator"], inpBsn="999990019")
     openzaak.patch(str(zaak["url"]), {"toelichting": registry.tagged("gewijzigd")})
     koppeling = link_document(openzaak, registry, zaak, make_document(openzaak, registry, parts.informatieobjecttype))
     openzaak.delete(str(rol["url"]))
     expected = [
         ("status", "create", status["url"]),
+        ("substatus", "create", substatus["url"]),
         ("rol", "create", rol["url"]),
         ("zaak", "partial_update", zaak["url"]),
         ("zaakinformatieobject", "create", koppeling["url"]),
@@ -168,6 +186,87 @@ def test_zaak_changes_are_notified_with_their_resource(
     for resource, actie, url in expected:
         body = notified(callback, notification("zaken", resource, actie, zaak["url"]), f"{resource} {actie}")
         assert body["resourceUrl"] == url
+
+
+def received_cloudevent(callback: Callback, event_type: str, subject: object) -> JsonObject:
+    """The first CloudEvent of this type about subject (a uuid) the callback got."""
+    entry = callback.wait_for(cloudevent(event_type, str(subject)), timeout=DELIVERY_TIMEOUT, description=event_type)
+    return section(entry, "body")
+
+
+@pytest.mark.requires("cluster")
+@pytest.mark.source(GEGEVENSLAAG, "In Open Notificaties an abonnement can take CloudEvents instead of notificaties.")
+@pytest.mark.scenario("""
+    Given a subscriber on kanaal zaken in Open Notificaties that takes CloudEvents
+    When a zaak is registered in Open Zaak, suspended, extended, updated and closed
+    Then the subscriber gets a CloudEvent of the new zaak, of each status and of the resultaat
+    And each names Open Zaak as its source and the zaak as its hoofdObject
+""")
+def test_cloudevent_subscriber_gets_the_zaak_notificaties(
+    podiumd_env: Environment,
+    openzaak: ApiClient,
+    opennotificaties: ApiClient,
+    registry: ResourceRegistry,
+    callback: Callback,
+    closable: ZaaktypeParts,
+) -> None:
+    """Open Notificaties delivers Open Zaak's notificaties as CloudEvents such as nl.overheid.zaken.zaak.create."""
+    make_abonnement(opennotificaties, registry, callback.url, "zaken", OWN, cloudevents=True)
+    created = registreer_zaak(
+        openzaak, registry, closable, make_document(openzaak, registry, closable.informatieobjecttype)
+    )
+    zaak = section(created, "zaak")
+    answers = run_handelingen(openzaak, registry, zaak, closable)
+    expected = [
+        ("zaak", zaak),
+        ("resultaat", section(answers["zaak_afsluiten"], "resultaat")),
+        *(("status", section(answer, "status")) for answer in (created, *answers.values())),
+    ]
+    source = podiumd_env.variable("openzaak", "NOTIFICATIONS_SOURCE")
+    for resource, made in expected:
+        event = received_cloudevent(callback, f"nl.overheid.zaken.{resource}.create", made["uuid"])
+        assert (event["source"], section(event, "data")["hoofdObject"]) == (source, zaak["url"]), resource
+
+
+@pytest.mark.requires("cluster")
+@pytest.mark.source(GEGEVENSLAAG, "Open Zaak sends a CloudEvent for each of its handelingen.")
+@pytest.mark.scenario("""
+    Given Open Zaak sends CloudEvents of its own
+    And a subscriber in Open Notificaties on Open Zaak's zaak, document and besluit events
+    When a zaak is registered, gets a document and a besluit, and is suspended, extended, updated and closed
+    Then the subscriber gets the CloudEvent of each handeling about its zaak, document or besluit, from Open Zaak
+""")
+def test_handelingen_send_their_cloudevents(
+    podiumd_env: Environment,
+    openzaak: ApiClient,
+    opennotificaties: ApiClient,
+    registry: ResourceRegistry,
+    callback: Callback,
+    closable: ZaaktypeParts,
+) -> None:
+    """Each handeling's CloudEvent arrives with its zaak, document or besluit as subject and Open Zaak as source."""
+    reason = cloudevents_off(podiumd_env)
+    if reason:
+        pytest.skip(reason)
+    filters = ("nl.overheid.zaken.zaak-", DOCUMENT_GEREGISTREERD, BESLUIT_VERWERKT)
+    make_cloudevent_abonnement(opennotificaties, registry, callback.url, *filters)
+    created = registreer_zaak(
+        openzaak, registry, closable, make_document(openzaak, registry, closable.informatieobjecttype)
+    )
+    zaak = section(created, "zaak")
+    document = section(
+        registreer_document(openzaak, registry, zaak, closable.informatieobjecttype), "enkelvoudiginformatieobject"
+    )
+    besluit = section(verwerk_besluit(openzaak, registry, zaak, closable.besluittype, document), "besluit")
+    run_handelingen(openzaak, registry, zaak, closable)
+    expected = [
+        (DOCUMENT_GEREGISTREERD, document["uuid"]),
+        (BESLUIT_VERWERKT, besluit["uuid"]),
+        *((event_type, zaak["uuid"]) for event_type in (ZAAK_GEREGISTREERD, *HANDELINGEN.values())),
+    ]
+    source = podiumd_env.variable("openzaak", "NOTIFICATIONS_SOURCE")
+    for event_type, subject in expected:
+        assert received_cloudevent(callback, event_type, subject)["source"] == source, event_type
 
 
 @pytest.mark.source(
@@ -275,12 +374,22 @@ CHANGES = ("update", "partial_update")
     "POO Externe Taak POC: JSON Schema en End-to-End Flow Demonstratie",
     "A form updates the task's object; Objecten's notification of the update is what the task's creator acts on.",
 )
+@pytest.mark.source(
+    "upstream maykinmedia/open-object src/objects/tests/v2/test_notifications_send.py",
+    "test_send_notif_delete_object: deleting an object is notified on kanaal objecten.",
+)
+@pytest.mark.source(
+    "Jira DS-7388",
+    "The objectType kenmerk of Objecten's notification names the objecttype at Objecten's own address.",
+)
 @pytest.mark.scenario("""
     Given a subscriber on kanaal objecten in Open Notificaties
     When an object is created in Objecten
-    Then the subscriber gets a notification that names the object's objecttype
+    Then the subscriber gets a notification that names the object's objecttype at Objecten's address
     When the object's data is changed
     Then the subscriber gets a notification of the change of that object
+    When the object is deleted
+    Then the subscriber gets a notification of its deletion
 """)
 def test_object_is_notified_on_kanaal_objecten(
     podiumd_env: Environment,
@@ -289,7 +398,7 @@ def test_object_is_notified_on_kanaal_objecten(
     registry: ResourceRegistry,
     callback: Callback,
 ) -> None:
-    """A new and a changed object reach kanaal objecten, the new one with its objecttype as kenmerk.
+    """A new, a changed and a deleted object reach kanaal objecten, the new one with its objecttype as kenmerk.
 
     Open Formulieren's objects API registration and the productaanvraag chain depend on it.
     """
@@ -299,7 +408,8 @@ def test_object_is_notified_on_kanaal_objecten(
     body = notified(
         callback, notification("objecten", "object", "create", created["url"]), "the object's create notification"
     )
-    assert section(body, "kenmerken").get("objectType") == afdeling
+    kenmerk = str(section(body, "kenmerken").get("objectType"))
+    assert (kenmerk, url_host(kenmerk)) == (afdeling, url_host(podiumd_env.profile.urls["objecten"]))
     record = section(created, "record")
     changed = {
         "typeVersion": record["typeVersion"],
@@ -311,6 +421,10 @@ def test_object_is_notified_on_kanaal_objecten(
         callback,
         lambda entry: any(notification("objecten", "object", actie, created["url"])(entry) for actie in CHANGES),
         "the object's change notification",
+    )
+    objecten.delete(str(created["url"]))
+    notified(
+        callback, notification("objecten", "object", "destroy", created["url"]), "the object's delete notification"
     )
 
 

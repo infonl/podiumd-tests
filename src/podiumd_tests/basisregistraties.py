@@ -2,26 +2,40 @@
 
 from __future__ import annotations
 
+import time
+
+from dataclasses import dataclass
 from http import HTTPStatus
 from typing import TYPE_CHECKING
 from typing import NamedTuple
 
+import pytest
+
 from podiumd_tests.json_data import entries
+from podiumd_tests.json_data import json_lines
+from podiumd_tests.json_data import section
+from podiumd_tests.json_data import strings
 from podiumd_tests.responses import expect_status
+from podiumd_tests.wait import wait_until
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
 
     import requests
 
+    from podiumd_tests.environment import Environment
     from podiumd_tests.json_data import JsonObject
 
 BRP_PERSONEN = "/haalcentraal/api/brp/personen"
+RAADPLEEG = "RaadpleegMetBurgerservicenummer"
+ZOEK_NAAM_GEBOORTEDATUM = "ZoekMetGeslachtsnaamEnGeboortedatum"
 BAG_ADRESSEN = "/lvbag/individuelebevragingen/v2/adressen"
 # The nummeraanduiding of Dam 1, Amsterdam: in the BAG and in podiumd-minikube's BAG mock.
 BAG_DAM = "0363200003761447"
 # Postcode and huisnummer of BAG_DAM, as Open Formulieren's address lookup takes them.
 BAG_DAM_ADRES = {"postcode": "1012JS", "house_number": "1"}
+# A search text that ZAC's BAG search answers with BAG_DAM, unless profile setting bag_zoektekst names another.
+BAG_DAM_ZOEKTEKST = "Dam 1 Amsterdam"
 KVK_ZOEKEN = "/api/v2/zoeken"
 KVK_BASISPROFIELEN = "/api/v1/basisprofielen"
 KVK_VESTIGINGSPROFIELEN = "/api/v1/vestigingsprofielen"
@@ -51,6 +65,8 @@ KVK_TEST_HOOFDVESTIGING = "000037178598"
 KVK_TEST_VESTIGING = "000037178601"
 # A vestiging of another company in the KvK test set (Test VOF Guus de 2e).
 KVK_ANDERE_VESTIGING = "000038509490"
+# The nevenvestiging of Regional Qvolane - MA (KVK_RECHTSVORMEN["vof"]).
+KVK_VOF_NEVENVESTIGING = "990000821206"
 KVK_TEST_ADRES = {"postcode": "8823SJ", "huisnummer": "3"}
 
 
@@ -101,7 +117,7 @@ def brp_gevonden(http: requests.Session, proxy_url: str, query: Mapping[str, obj
 
 def brp_persoon(http: requests.Session, proxy_url: str, bsn: str, fields: list[str]) -> JsonObject:
     """Return the fields of the one person the BRP has under a BSN."""
-    query = {"type": "RaadpleegMetBurgerservicenummer", "burgerservicenummer": [bsn], "fields": fields}
+    query = {"type": RAADPLEEG, "burgerservicenummer": [bsn], "fields": fields}
     found = brp_gevonden(http, proxy_url, query)
     if len(found) != 1:
         msg = f"BRP found {len(found)} personen under BSN {bsn}, expected 1"
@@ -132,3 +148,62 @@ def kvk_vestigingsprofiel(http: requests.Session, proxy_url: str, vestigingsnumm
 def kvk_foutcodes(response: requests.Response) -> set[str]:
     """Return the codes of a KvK error answer's fout list."""
     return {str(fout.get("code")) for fout in entries(response.json().get("fout"))}
+
+
+@dataclass(frozen=True)
+class BrpCall:
+    """A BRP call in the BRP mock's log: its query type and the protocollering headers sent."""
+
+    query_type: str
+    headers: Mapping[str, str]
+
+
+# podiumd's BRP stand-in; it logs each request with the headers it received.
+BRP_MOCK = "brp-personen-mock"
+LOG_TIMEOUT = 30
+# Seconds read back before the start, for a clock difference between this console and the node.
+LOG_MARGIN = 5
+
+
+def require_brp_mock(env: Environment, app: str) -> None:
+    """Skip the test where the environment has no BRP mock, whose log shows the headers the app sends."""
+    if BRP_MOCK not in env.deployment_names:
+        pytest.skip(f"no {BRP_MOCK} on {env.profile.name}: only its log shows the headers {app} sends to the BRP")
+
+
+def brp_mock_calls(log: str) -> list[BrpCall]:
+    """Return the BRP calls in the BRP mock's ECS log, with the request headers it received."""
+    calls: list[BrpCall] = []
+    for record in json_lines(log):
+        metadata = section(record, "metadata")
+        received = section(metadata, "request.headers")
+        if not received:
+            continue
+        headers = {name: _received(value) for name, value in received.items()}
+        query_type = str(section(metadata, "request.body").get("type", ""))
+        calls.append(BrpCall(query_type, headers))
+    return calls
+
+
+def _received(header: object) -> str:
+    """Return a received header's values joined, or the mask that replaced them."""
+    return ", ".join(strings(header)) or str(header)
+
+
+def wait_for_brp_call(env: Environment, started: float, call: BrpCall, *, times: int = 1) -> None:
+    """Wait until the BRP mock logs `times` calls of the query type with these headers since started (monotonic)."""
+    query_type, headers = call.query_type, call.headers
+
+    def has_logged() -> bool:
+        since = f"{int(time.monotonic() - started) + LOG_MARGIN}s"
+        calls = brp_mock_calls(env.kube.logs(BRP_MOCK, since=since))
+        # Only the expected headers: the others can hold the BRP API key.
+        sent = [(found.query_type, {name: found.headers.get(name) for name in headers}) for found in calls]
+        if sent.count((query_type, dict(headers))) >= times:
+            return True
+        msg = (
+            f"The BRP mock logged fewer than {times} {query_type} calls with headers {dict(headers)}; it logged {sent}"
+        )
+        raise AssertionError(msg)
+
+    wait_until(has_logged, timeout=LOG_TIMEOUT, description=f"the BRP mock's log of a BRP call {query_type}")

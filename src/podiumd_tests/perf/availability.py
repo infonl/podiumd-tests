@@ -31,6 +31,7 @@ from podiumd_tests.kubelet import container_values
 from podiumd_tests.kubelet import node_metrics
 from podiumd_tests.kubelet import quantity_bytes
 from podiumd_tests.kubelet import quantity_cores
+from podiumd_tests.perf import server_side
 from podiumd_tests.perf.stats import perf_settings
 from podiumd_tests.process import run_checked
 from podiumd_tests.process import run_process
@@ -127,6 +128,8 @@ class Watch:  # pylint: disable=too-many-instance-attributes  # one field per me
     unready_before: list[str] = field(default_factory=list[str])
     unready: list[str] = field(default_factory=list[str])
     recovered_s: float | None = None
+    # The jobs' server-side times in the load window, then the slowest request targets.
+    server: list[server_side.ServerTimes] = field(default_factory=list[server_side.ServerTimes])
     # What was not measured, and why.
     notes: list[str] = field(default_factory=list[str])
 
@@ -293,6 +296,9 @@ def watched(
         yield watch
     if cluster is not None:
         cluster.recover()
+    measured = server_side.measure(env, urls, watch.started, watch.ended)
+    watch.server = measured.rows
+    watch.notes += [measured.missing] if measured.missing else []
 
 
 def watched_run(

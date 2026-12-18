@@ -7,6 +7,7 @@ import re
 import secrets
 
 from http import HTTPStatus
+from itertools import starmap
 from typing import TYPE_CHECKING
 from typing import cast
 
@@ -14,19 +15,26 @@ import pytest
 
 from podiumd_tests.auth.keycloak import form_login
 from podiumd_tests.auth.keycloak_admin import for_environment
+from podiumd_tests.bootstrap.names import TEST_FORM
+from podiumd_tests.bootstrap.steps import NAW_DATA
 from podiumd_tests.bootstrap.steps import OF_REDACTEUR
 from podiumd_tests.bootstrap.steps import OF_REFERENTIELIJSTEN
 from podiumd_tests.bootstrap.steps import referentielijsten_api
+from podiumd_tests.django_snippets import read_solo_fields
 from podiumd_tests.django_snippets import run_snippet
 from podiumd_tests.json_data import entries
 from podiumd_tests.json_data import section
 from podiumd_tests.responses import expect_status
 from podiumd_tests.results import TAG_PREFIX
 from podiumd_tests.results import now_iso
+from podiumd_tests.seed.objecten import TYPE_VERSIONS
 from podiumd_tests.seed.openzaak import ZAKEN
 from podiumd_tests.seed.openzaak import delete_zaak
 from podiumd_tests.wait import Clock
 from podiumd_tests.wait import wait_until
+from podiumd_tests.zgw_services import OF_OBJECTS_GROUP
+from podiumd_tests.zgw_services import ServiceReference
+from podiumd_tests.zgw_services import service_key
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -42,6 +50,7 @@ if TYPE_CHECKING:
     from podiumd_tests.seed.registry import ResourceRegistry
 
 
+GLOBAL_CONFIGURATION = "openforms.config.models.GlobalConfiguration"
 # Seconds after a failed report download to try it again, for the failure message.
 REPORT_RETRIES = (2, 5, 10, 30)
 
@@ -180,6 +189,34 @@ def send_submission(
     return str(_json(completed, HTTPStatus.OK)["statusUrl"])
 
 
+# Bootstrap steps for the test form and its registration as a zaak in Open Zaak.
+KLACHT_STEPS = ("openformulieren-form", "openformulieren-zgw-group", "openzaak-of-autorisatie")
+
+type Sent = tuple[requests.Session, str, str]
+
+
+def send_klacht(env: Environment, registry: ResourceRegistry, *, timeout: float) -> Sent:
+    """Complete the test form anonymously with a tagged klacht; return its session, uuid and status URL.
+
+    Cleanup deletes the submission.
+    """
+    session = env.session()
+    submission, headers = start_submission(session, env.profile.urls["openformulieren"], TEST_FORM)
+    forget_submission(env, registry, str(submission["id"]))
+    data = {"klacht_omschrijving": registry.tagged("klacht"), **NAW_DATA}
+    return session, str(submission["id"]), send_submission(session, submission, headers, data, timeout=timeout)
+
+
+def klacht_zaak(
+    env: Environment, openzaak: ApiClient, registry: ResourceRegistry, sent: Sent, *, timeout: float
+) -> JsonObject:
+    """Return the zaak a sent klacht registered; cleanup deletes it."""
+    session, submission, status_url = sent
+    status = submission_result(session, status_url, submission, timeout=timeout)
+    wait_for_registration(env, submission, timeout=timeout)
+    return registered_zaak(env, openzaak, registry, status)
+
+
 def submission_result(http: requests.Session, status_url: str, submission: str, *, timeout: float) -> JsonObject:
     """Return the final status of a completed submission, with its uuid as `submission`."""
     return {**_processed(http, status_url, submission, timeout=timeout), "submission": submission}
@@ -282,15 +319,17 @@ def submission_action(  # noqa: PLR0913  # the action, its body and the session'
     return wait_until(attempt, timeout=timeout, interval=lambda: retry_after[0], description=f"{url} not throttled")[0]
 
 
-def wait_for_registration(env: Environment, submission: str, *, timeout: float) -> None:
+def wait_for_registration(env: Environment, submission: str, *, timeout: float, retried: bool = False) -> None:
     """Wait for Open Formulieren's own registration status of the submission; AssertionError when it failed.
 
     The public status reports success before the registration has finished, also when it fails.
+    retried: a failed registration is not final, as Open Formulieren retries it every 5 minutes.
     """
+    final = {"success"} if retried else {"success", "failed"}
 
     def finished() -> dict[str, str] | None:
         result = registration_state(env, submission)
-        return result if result["status"] in {"success", "failed"} else None
+        return result if result["status"] in final else None
 
     result = wait_until(finished, timeout=timeout, description=f"registration of submission {submission}")
     if result["status"] == "failed":
@@ -417,8 +456,14 @@ def make_form(  # noqa: PLR0913, PLR0917  # mirrors the snippet's parameters
     registry.add_snippet(f"form {slug}", env.kube, deployment, "openformulieren_form", _removal(slug))
 
 
-# The authenticated BSN in Open Formulieren's registration templates.
-AUTH_BSN = "{{ variables.auth_bsn }}"
+# Per login method, the logged-in user as betrokkene in Open Formulieren's registration templates.
+LOGIN_BETROKKENEN = {
+    "digid_oidc": {"inpBsn": "{{ variables.auth_bsn }}"},
+    "eherkenning_oidc": {
+        "kvkNummer": "{{ variables.auth_kvk }}",
+        "vestigingsNummer": "{{ variables.auth_context_branch_number }}",
+    },
+}
 
 
 # The productaanvraag's pdf and bijlagen: the documents Open Formulieren stored in the Documenten API.
@@ -430,22 +475,30 @@ def productaanvraag_registration(
     objecttype: str,
     aanvraagtype: str,
     *,
-    auth_initiator: bool = False,
+    login: str = "",
     documenttype: tuple[str, str, str] | None = None,
+    **fields: str,
 ) -> dict[str, object]:
     """Return a registration of a productaanvraag in Objecten, with Open Formulieren's productaanvraag template.
 
-    auth_initiator: the logged-in inwoner's BSN as initiator in betrokkenen, which ZAC 5.12 reads it from.
-    documenttype: (catalogus domein, rsin, informatieobjecttype omschrijving) of the form's PDF and uploads.
+    The objecttype's version is the one make_object uses (TYPE_VERSIONS), else 1.
+
+    login: the login method (LOGIN_BETROKKENEN) whose user is the initiator in betrokkenen, where ZAC 5.12 reads it.
+    documenttype: (catalogus domein, rsin, informatieobjecttype omschrijving) of the form's PDF and uploads; the rsin
+        is also their bronorganisatie.
+    fields: further fields of the productaanvraag, each the template of its JSON value (json_of_variables).
     """
-    initiator = [{"inpBsn": AUTH_BSN, "rolOmschrijvingGeneriek": "initiator"}]
-    betrokkenen = f', "betrokkenen": {json.dumps(initiator)}' if auth_initiator else ""
+    betrokkenen = ""
+    if login:
+        initiator = {**LOGIN_BETROKKENEN[login], "rolOmschrijvingGeneriek": "initiator"}
+        betrokkenen = f', "betrokkenen": {json.dumps([initiator])}'
     documenten = DOCUMENTEN if documenttype else ""
     domein, rsin, omschrijving = documenttype or ("", "", "")
+    further = "".join(starmap(_template_field, fields.items()))
     content = (
         '{"bron": {"naam": "Open Formulieren", "kenmerk": "{{ submission.public_reference }}"},'
         f' "type": {json.dumps(aanvraagtype)}, "aanvraaggegevens": {{% json_summary %}}, "taal": "nld"'
-        f"{betrokkenen}{documenten}}}"
+        f"{betrokkenen}{documenten}{further}}}"
     )
     return {
         "backend": "objects_api",
@@ -453,7 +506,7 @@ def productaanvraag_registration(
         "options": {
             "version": 1,
             "objecttype": objecttype.rstrip("/").rsplit("/", 1)[-1],
-            "objecttype_version": 1,
+            "objecttype_version": TYPE_VERSIONS.get(objecttype, 1),
             "content_json": content,
             "update_existing_object": False,
             "upload_submission_csv": False,
@@ -462,8 +515,20 @@ def productaanvraag_registration(
             "iot_submission_report": omschrijving,
             "iot_submission_csv": "",
             "iot_attachment": omschrijving,
+            # Without it Open Formulieren takes the Objects API group's RSIN.
+            **({"organisatie_rsin": rsin} if rsin else {}),
         },
     }
+
+
+def _template_field(name: str, value: str) -> str:
+    return f", {json.dumps(name)}: {value}"
+
+
+def json_of_variables(**keys: str) -> str:
+    """Return the registration template of a JSON object whose fields get the values of these form variables."""
+    fields = [f"{json.dumps(field)}: {{% as_json variables.{key} %}}" for field, key in keys.items()]
+    return f"{{{', '.join(fields)}}}"
 
 
 def remove_form(env: Environment, slug: str) -> None:
@@ -485,6 +550,20 @@ def tagged_forms(env: Environment) -> list[str]:
 
 # A Form.io text field, shown in the submission's summary.
 OMSCHRIJVING = {"type": "textfield", "key": "omschrijving", "label": "Omschrijving", "showInSummary": True}
+
+
+def map_component(interaction: str) -> dict[str, object]:
+    """Return a Form.io map component, key locatie, with one interaction: marker, polyline or polygon."""
+    interactions = dict.fromkeys(("marker", "polyline", "polygon"), False)
+    return {
+        "type": "map",
+        "key": "locatie",
+        "label": "Locatie",
+        "useConfigDefaultMapSettings": True,
+        "interactions": {**interactions, interaction: True},
+    }
+
+
 # A Form.io file field of one upload of at most 20 kB.
 BIJLAGE: dict[str, object] = {
     "type": "file",
@@ -498,11 +577,21 @@ BIJLAGE: dict[str, object] = {
 }
 
 
+# The smallest file libmagic, and so Open Formulieren's upload check, reads as image/jpeg: a JFIF header and its end.
+JPEG = bytes.fromhex("ffd8ffe000104a46494600010100000100010000ffd9")
+
+
 def upload_file(  # noqa: PLR0913, PLR0917  # one upload
-    http: requests.Session, base_url: str, submission: JsonObject, headers: dict[str, str], name: str, content: bytes
+    http: requests.Session,
+    base_url: str,
+    submission: JsonObject,
+    headers: dict[str, str],
+    name: str,
+    content: bytes,
+    content_type: str = "text/plain",
 ) -> requests.Response:
     """Upload a file for a submission, as the form's file field does; the temporary upload's response."""
-    files = {"file": (name, content, "text/plain")}
+    files = {"file": (name, content, content_type)}
     data = {"submission": str(submission["url"])}
     return http.post(f"{base_url}/api/v2/formio/fileupload", files=files, data=data, headers=headers)
 
@@ -552,10 +641,8 @@ def referentielijsten_service(env: Environment) -> str:
 
 def objects_token(env: Environment, api_root: str) -> str:
     """Return the Objecten token of Open Formulieren's Objects API group on the API root; "" when it has none."""
-    found = run_snippet(
-        env.kube, env.deployment_for("openformulieren"), "openformulieren_objects_token", {"api_root": api_root}
-    )
-    return str(cast("dict[str, object]", found)["token"])
+    group = ServiceReference(OF_OBJECTS_GROUP, "objects_service", (("objects_service__api_root", api_root),))
+    return service_key(env, "openformulieren", group)
 
 
 def redacteur_session(env: Environment) -> requests.Session:
@@ -574,3 +661,11 @@ def forget_submission(env: Environment, registry: ResourceRegistry, uuid: str) -
 
 def _json(response: requests.Response, *expected: int) -> JsonObject:
     return cast("JsonObject", expect_status(response, *expected).json())
+
+
+def is_virus_scan_enabled(env: Environment) -> bool:
+    """Return True when Open Formulieren scans uploads with ClamAV."""
+    fields = read_solo_fields(
+        env.kube, env.deployment_for("openformulieren"), GLOBAL_CONFIGURATION, "enable_virus_scan"
+    )
+    return bool(fields["enable_virus_scan"])

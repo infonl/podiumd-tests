@@ -9,6 +9,7 @@ from collections.abc import Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
 from types import SimpleNamespace
+from typing import final
 from typing import override
 
 import pytest
@@ -47,6 +48,33 @@ def fake_runner():
     return FakeRunner()
 
 
+type RecordUpdate = tuple[list[str], str]
+
+
+@final
+class RecordStub:
+    """Stands in for bootstrap.record in the runner: keeps what a bootstrap or unbootstrap would record."""
+
+    def __init__(self):
+        self.updates: list[RecordUpdate] = []
+
+    def update(self, _kube, outcomes, who):
+        self.updates.append(([f"{outcome.action} {outcome.step}" for outcome in outcomes], who))
+
+
+@pytest.fixture(autouse=True)
+def bootstrap_record(monkeypatch):
+    stub = RecordStub()
+    monkeypatch.setattr("podiumd_tests.bootstrap.runner.record", stub)
+    return stub
+
+
+@pytest.fixture(autouse=True)
+def browser_starts(monkeypatch):
+    """Doctor finds a browser that starts, unless a test sets another answer."""
+    monkeypatch.setattr("podiumd_tests.doctor.start_problem", lambda _env: "")
+
+
 def make_profile(**overrides):
     raw = {
         "estate": "podiumd-infra",
@@ -54,6 +82,7 @@ def make_profile(**overrides):
         "kube": {"context": "ctx", "namespace": "podiumd"},
         "urls": {"openzaak": "https://openzaak.example.test", "keycloak-admin": "https://kc-admin.example.test"},
         "secrets": {},
+        "bootstrap": {"allowed": True},
     }
     raw.update(overrides)
     return parse_profile(raw, name="test-env")
@@ -151,6 +180,9 @@ class FakeLocator:
     def click(self):
         self.page.actions.append(("click", self.key))
 
+    def wait_for(self):
+        self.page.actions.append(("wait", self.key))
+
     def select_option(self, label):
         self.page.actions.append(("select", self.key, label))
 
@@ -158,6 +190,9 @@ class FakeLocator:
         self.page.actions.append(("files", self.key, files))
 
     def inner_text(self):
+        return self.page.texts[self.key]
+
+    def text_content(self):
         return self.page.texts[self.key]
 
     def input_value(self):
@@ -184,7 +219,9 @@ class FakePage:  # pylint: disable=too-many-instance-attributes  # one per Page 
         self._evaluated: list[object] = list(evaluated)
         self.actions: list[tuple[object, ...]] = []
         self.waits: list[object] = []
-        self.context: SimpleNamespace = SimpleNamespace(cookies=lambda: list(cookies))
+        self.context: SimpleNamespace = SimpleNamespace(
+            cookies=lambda: list(cookies), clear_cookies=lambda: self.actions.append(("clear_cookies",))
+        )
 
     def locator(self, selector):
         return FakeLocator(self, selector)
@@ -194,6 +231,9 @@ class FakePage:  # pylint: disable=too-many-instance-attributes  # one per Page 
 
     def get_by_label(self, label):
         return FakeLocator(self, f"label:{label}")
+
+    def get_by_text(self, text):
+        return FakeLocator(self, f"text:{text}")
 
     def goto(self, url, **_kw):
         if self.errors:
@@ -215,8 +255,8 @@ class FakePage:  # pylint: disable=too-many-instance-attributes  # one per Page 
     def wait_for_timeout(self, ms):
         self.actions.append(("pause", ms))
 
-    def wait_for_load_state(self):
-        self.actions.append(("load",))
+    def wait_for_load_state(self, *state):
+        self.actions.append(("load", *state))
 
     def title(self):
         return self.texts.get("title", "")
@@ -382,3 +422,38 @@ class FakeMaster:
 def fake_master():
     """A FakeMaster, by default with Keycloak's built-in direct grant flow."""
     return FakeMaster
+
+
+@final
+class ConfigMapKube:
+    """Keeps one ConfigMap's data and applies merge patches like the API server."""
+
+    namespace: str = "podiumd"
+
+    def __init__(self) -> None:
+        self.data: dict[str, str] | None = None
+        self.applied: int = 0
+
+    def get_optional(self, _kind, _name):
+        return None if self.data is None else {"data": dict(self.data)}
+
+    def apply(self, _manifest):
+        self.applied += 1
+        self.data = self.data or {}
+
+    def run(self, *args):
+        assert args[:2] == ("patch", "configmap")
+        assert args[3:5] == ("--type", "merge")
+        assert self.data is not None
+        for key, value in json.loads(args[-1])["data"].items():
+            if value is None:
+                self.data.pop(key, None)
+            else:
+                self.data[key] = value
+
+
+@pytest.fixture
+def configmap_kube():
+    """A ConfigMapKube and the same object typed as Kube."""
+    fake = ConfigMapKube()
+    return fake, fake

@@ -24,6 +24,8 @@ if TYPE_CHECKING:
 _rng = random.SystemRandom()
 # A remainder of 10 has no single-digit check digit.
 _NO_CHECK_DIGIT = 10
+# Second digits of 06 numbers that libphonenumber accepts as Dutch mobile numbers; Open Inwoner refuses the others.
+_MOBILE_RANGES = "1234568"
 
 
 def random_bsn() -> str:
@@ -39,7 +41,7 @@ def random_bsn() -> str:
 
 def random_phone_number() -> str:
     """Return a random Dutch mobile number in international form, as OMC sends a national 06 number (+316)."""
-    return f"+316{secrets.randbelow(10**8):08d}"
+    return f"+316{secrets.choice(_MOBILE_RANGES)}{secrets.randbelow(10**7):07d}"
 
 
 def random_kvk_nummer() -> str:
@@ -173,8 +175,7 @@ def make_digitaal_adres(  # noqa: PLR0913  # the address and its owner
 def set_voorkeursadres(openklant: ApiClient, bsn: str, adres: str) -> None:
     """Make the digitaal adres with this value the voorkeursDigitaalAdres of the partij with this BSN."""
     partij = partijen_of(openklant, bsn)[0]
-    adressen = openklant.list("digitaleadressen", {"verstrektDoorPartij__url": partij})
-    found = next(digitaal for digitaal in adressen if digitaal["adres"] == adres)
+    found = next(digitaal for digitaal in digitale_adressen_of(openklant, partij) if digitaal["adres"] == adres)
     openklant.patch(partij, {"voorkeursDigitaalAdres": {"uuid": found["uuid"]}})
 
 
@@ -294,11 +295,37 @@ def make_onderwerpobject(
     return _create(openklant, registry, "onderwerpobjecten", body)
 
 
+def make_reply(
+    openklant: ApiClient, registry: ResourceRegistry, question: JsonObject, partij: JsonObject, **fields: object
+) -> JsonObject:
+    """Create a klantcontact of the partij replying to the question, as Open Inwoner reads an answer.
+
+    The reply's onderwerpobject points at the question (wasKlantcontact); fields override klantcontact_body's.
+    """
+    reply = make_klantcontact(openklant, registry, **fields)
+    make_betrokkene(openklant, registry, reply, partij)
+    _create(openklant, registry, "onderwerpobjecten", {"klantcontact": ref(reply), "wasKlantcontact": ref(question)})
+    return reply
+
+
 def onderwerpobjecten_about(openklant: ApiClient, object_id: str) -> list[JsonObject]:
     """Return the onderwerpobjecten in Open Klant whose objectId is object_id (a zaak, bericht or klantcontact uuid)."""
     found = openklant.list("onderwerpobjecten", {"onderwerpobjectidentificatorObjectId": object_id})
     # Checked here too: a filter the server ignored would match every onderwerpobject.
     return [item for item in found if section(item, "onderwerpobjectidentificator").get("objectId") == object_id]
+
+
+def object_klantcontacten(openklant: ApiClient, object_id: str) -> list[str]:
+    """URLs of the klantcontacten an onderwerpobject links to object_id, such as a zaak's uuid."""
+    return [str(section(found, "klantcontact")["url"]) for found in onderwerpobjecten_about(openklant, object_id)]
+
+
+def clean_up_object_klantcontacten(openklant: ApiClient, registry: ResourceRegistry, object_id: str) -> None:
+    """Delete, at cleanup, the klantcontacten about object_id with their trees."""
+    registry.add(
+        f"klantcontacten about {object_id}",
+        lambda: [delete_klantcontact_tree(openklant, url) for url in object_klantcontacten(openklant, object_id)],
+    )
 
 
 # What a klantcontact links to: its interne taken, onderwerpobjecten and betrokkenen.
@@ -353,10 +380,20 @@ def clean_up_klantcontacten(
     )
 
 
+def digitale_adressen_of(openklant: ApiClient, partij: str) -> list[JsonObject]:
+    """Return the digitale adressen the partij at this URL provided."""
+    return openklant.list("digitaleadressen", {"verstrektDoorPartij__uuid": partij.rsplit("/", 1)[-1]})
+
+
+def delete_digitale_adressen(openklant: ApiClient, partij: str) -> None:
+    """Delete the digitale adressen the partij at this URL provided."""
+    for adres in digitale_adressen_of(openklant, partij):
+        openklant.delete(str(adres["url"]))
+
+
 def delete_partij(openklant: ApiClient, partij: str) -> None:
     """Delete a partij with its digitale adressen and identificatoren."""
-    for adres in openklant.list("digitaleadressen", {"verstrektDoorPartij__uuid": partij.rsplit("/", 1)[-1]}):
-        openklant.delete(str(adres["url"]))
+    delete_digitale_adressen(openklant, partij)
     identificatoren = [
         openklant.get(str(ref["url"])) for ref in entries(openklant.get(partij).get("partijIdentificatoren"))
     ]

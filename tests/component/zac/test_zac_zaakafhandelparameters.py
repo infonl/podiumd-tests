@@ -20,6 +20,7 @@ from podiumd_tests.bootstrap.bpmn import uuid_of
 from podiumd_tests.bootstrap.names import BPMN_PRODUCTAANVRAAGTYPE
 from podiumd_tests.bootstrap.steps import ADMIN
 from podiumd_tests.bootstrap.zac import EMAIL_CONFIRMATION
+from podiumd_tests.defects import DefectSymptomError
 from podiumd_tests.defects import symptom
 from podiumd_tests.json_data import differences
 from podiumd_tests.json_data import entries
@@ -30,6 +31,7 @@ from podiumd_tests.seed import zac_zaaktype
 from podiumd_tests.seed.openzaak import CATALOGI
 from podiumd_tests.seed.openzaak import today
 from podiumd_tests.workloads import expect_defect
+from podiumd_tests.zac import INRICHTING_MANUAL
 from podiumd_tests.zac import PRODUCTAANVRAAG_FLOW
 from podiumd_tests.zac import assignment
 from podiumd_tests.zac import behandelaar_groups
@@ -195,6 +197,10 @@ def _fill_in(zac: requests.Session, zac_url: str, parameters: JsonObject) -> dic
     return wanted
 
 
+# The longest streefdatum waarschuwingsvenster in days (ZAC inrichting manual).
+WAARSCHUWINGSVENSTER_MAX = 31
+
+
 def _uuid(parameters: JsonObject) -> str:
     return str(section(parameters, "zaaktype")["uuid"])
 
@@ -206,19 +212,39 @@ def _uuid(parameters: JsonObject) -> str:
     "PZW Sprint 83 PZ-13072",
     "ZAC's new cache refresh: the zaakafhandelparameters still work, no regression.",
 )
+@pytest.mark.source(INRICHTING_MANUAL, "Streefdatum waarschuwingsvenster: at most 31 calendar days.")
+@pytest.mark.source(
+    "ZAC src/e2e/bdd/@zaak/@cmmn/zaakafhandelparameters.feature",
+    "The saved zaakafhandelparameters are read back when opened again.",
+)
+@pytest.mark.xfail(
+    strict=True,
+    raises=DefectSymptomError,
+    reason="[zac-61] ZAC 5.13.0 stores a streefdatum waarschuwingsvenster of 32 days (HTTP 200); only the UI checks "
+    "the maximum of 31; not yet reported upstream",
+)
 @pytest.mark.scenario("""
     Given a zaaktype configured in ZAC
     When the beheerder saves a default behandelaar, waarschuwingsvensters of 0 and 31 days and a zaakbeeindig reden
     And statusmails, an afzender with reply-to, the ontvangstbevestiging and the BRP and KvK koppelingen
     Then ZAC gives back every saved value when the zaakafhandelparameters are read again
+    When the beheerder saves a streefdatum waarschuwingsvenster of 32 days
+    Then ZAC refuses it
 """)
 def test_saved_zaakafhandelparameters_are_read_back(
     zac: requests.Session, urls: dict[str, str], zac_eigen_zaaktype: JsonObject
 ) -> None:
-    """Every part of the zaakafhandelparameters the beheerder saves is read back unchanged."""
-    uuid = _uuid(zac_eigen_zaaktype)
-    wanted = _fill_in(zac, urls["zac"], read_zaakafhandelparameters(zac, urls["zac"], uuid))
-    assert differences(wanted, read_zaakafhandelparameters(zac, urls["zac"], uuid)) == []
+    """Every part of the zaakafhandelparameters the beheerder saves is read back unchanged; a streefdatum
+    waarschuwingsvenster above WAARSCHUWINGSVENSTER_MAX days is refused."""
+    zac_url, uuid = urls["zac"], _uuid(zac_eigen_zaaktype)
+    wanted = _fill_in(zac, zac_url, read_zaakafhandelparameters(zac, zac_url, uuid))
+    assert differences(wanted, read_zaakafhandelparameters(zac, zac_url, uuid)) == []
+
+    te_ruim = {"einddatumGeplandWaarschuwing": WAARSCHUWINGSVENSTER_MAX + 1}
+    response = put_zaakafhandelparameters(zac, zac_url, {**read_zaakafhandelparameters(zac, zac_url, uuid), **te_ruim})
+    save_zaakafhandelparameters(zac, zac_url, {**read_zaakafhandelparameters(zac, zac_url, uuid), **wanted})
+    with symptom():
+        assert response.status_code == HTTPStatus.BAD_REQUEST, describe(response)
 
 
 def _zaak(
@@ -230,8 +256,12 @@ def _zaak(
     return zaak
 
 
+@pytest.mark.tc("FB-015", "FB-016", "FB-017")
 @ZAC_TEAM
 @THROWAWAY
+@pytest.mark.source(
+    "ZAC src/e2e/bdd/@zaak/@cmmn/zaakafhandelparameters.feature", "A changed default groep applies to new zaken."
+)
 @pytest.mark.scenario("""
     Given a zaaktype configured in ZAC with every part of its zaakafhandelparameters filled in, and a zaak of it
     When a new version of the zaaktype is published in Open Zaak, and the old one ends yesterday
@@ -472,6 +502,7 @@ def test_outdated_zaakafhandelparameters_are_refused(
     assert response.status_code in {HTTPStatus.BAD_REQUEST, HTTPStatus.CONFLICT}, describe(response)
 
 
+@pytest.mark.tc("FB-011")
 @ZAC_TEAM
 @THROWAWAY
 @pytest.mark.scenario("""

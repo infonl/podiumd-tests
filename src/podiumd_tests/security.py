@@ -13,6 +13,7 @@ import string
 
 from typing import TYPE_CHECKING
 from typing import cast
+from urllib.parse import urljoin
 
 from podiumd_tests.json_data import section
 
@@ -43,6 +44,9 @@ PASSWORD_CLASSES = {
 # A certificate that expires sooner needs renewing now.
 MIN_CERT_DAYS = 14
 SESSION_COOKIE = re.compile(r"session|auth|token", re.IGNORECASE)
+# A Django app's own session cookie, which also needs SameSite Lax or Strict; Keycloak's login cookies need None.
+APP_SESSION_COOKIE = re.compile(r"sessionid$", re.IGNORECASE)
+SAME_SITE_FLAGS = frozenset(("samesite=lax", "samesite=strict"))
 # A frontend reads the CSRF cookie (Django's CSRF_COOKIE_HTTPONLY is off), so it needs only Secure.
 CSRF_COOKIE = re.compile(r"csrf", re.IGNORECASE)
 # http.cookiejar keeps the HttpOnly attribute in the case the server sent.
@@ -145,24 +149,80 @@ def policy_breaking_passwords(policy: str) -> dict[str, str]:
     return {rule: _password(rules, rule) for rule in rules if rule != "maxLength"}
 
 
-def missing_security_headers(response: requests.Response) -> list[str]:
-    """Return the baseline headers the response lacks: HSTS and nosniff always, frame protection on an HTML page.
+# The headers a pentest of an estate (2026) asked for on every page and file, /media/ files included.
+PENTEST_HEADERS = (
+    "Content-Security-Policy",
+    "Strict-Transport-Security",
+    "X-Frame-Options",
+    "X-Content-Type-Options",
+    "Referrer-Policy",
+    "Permissions-Policy",
+)
+# The deprecated header the same pentest asked to remove.
+DEPRECATED_HEADERS = ("X-XSS-Protection",)
 
-    A redirect's HTML body is never rendered, so it cannot be framed: frame protection applies to 2xx only.
+
+# A static file a page links to, found in its HTML.
+STATIC_LINK = re.compile(r'(?:src|href)="([^"]*/static/[^"]+)"')
+
+
+def page_and_files(
+    http: requests.Session, root: str, media: str | None, page_path: str = "/"
+) -> dict[str, requests.Response]:
+    """Return the host's page at page_path, the first static file it links to and the media file at path media.
+
+    The pentest found its gaps on files: nginx serves /static/ and /media/ without the app's middleware.
     """
-    headers = {name.lower(): value for name, value in response.headers.items()}
-    missing: list[str] = []
-    if response.url.startswith("https://") and "strict-transport-security" not in headers:
-        missing.append("Strict-Transport-Security")
+    page = http.get(f"{root}{page_path}", allow_redirects=False)
+    found = {"page": page}
+    link = STATIC_LINK.search(page.text) if page.ok else None
+    if link:
+        found["static"] = http.get(urljoin(page.url, link.group(1)))
+    if media:
+        found["media"] = http.get(urljoin(page.url, media))
+    return found
+
+
+def header_problem(response: requests.Response, header: str) -> str:
+    """Why the response breaks the rule for this security header; "" when it keeps it.
+
+    HSTS applies to https, nosniff to every response, a deprecated header must be absent, and the other headers
+    apply to a 2xx that is no redirect: a redirect's body is never rendered.
+    """
+    value = response.headers.get(header)
+    if header in DEPRECATED_HEADERS:
+        return "" if value is None else f"sends {header}: {value}"
+    if header == "X-Content-Type-Options":
+        return _nosniff_problem(value)
+    if header == "X-Frame-Options" and _has_frame_ancestors(response):
+        # CSP frame-ancestors replaces X-Frame-Options: browsers ignore the latter when both are sent.
+        return ""
+    if header == "Strict-Transport-Security":
+        applies = response.url.startswith("https://")
+    else:
+        applies = response.ok and not response.is_redirect
+    return f"no {header}" if applies and not value else ""
+
+
+def office_frame_problem(response: requests.Response) -> str:
+    """Why Office on the web cannot frame the add-in page safely; "" when it can.
+
+    X-Frame-Options allows no other origin, so it breaks the add-in in Office on the web; CSP frame-ancestors names
+    the Office hosts that may frame it (Microsoft publishes no fixed list).
+    """
+    if "X-Frame-Options" in response.headers:
+        return f"sends X-Frame-Options: {response.headers['X-Frame-Options']}, which Office on the web cannot pass"
+    return "" if _has_frame_ancestors(response) else "no Content-Security-Policy frame-ancestors"
+
+
+def _has_frame_ancestors(response: requests.Response) -> bool:
+    return "frame-ancestors" in response.headers.get("Content-Security-Policy", "")
+
+
+def _nosniff_problem(value: str | None) -> str:
     # An app and its nginx may each send it: "nosniff, nosniff".
-    options = headers.get("x-content-type-options", "").split(",")
-    if {option.strip().lower() for option in options} != {"nosniff"}:
-        missing.append("X-Content-Type-Options: nosniff")
-    html = response.ok and not response.is_redirect and headers.get("content-type", "").startswith("text/html")
-    framed = "x-frame-options" in headers or "frame-ancestors" in headers.get("content-security-policy", "")
-    if html and not framed:
-        missing.append("X-Frame-Options or CSP frame-ancestors")
-    return missing
+    options = {option.strip().lower() for option in (value or "").split(",")}
+    return "" if options == {"nosniff"} else f"X-Content-Type-Options: {value or 'none'}"
 
 
 def insecure_session_cookies(response: requests.Response) -> list[str]:
@@ -182,6 +242,9 @@ def insecure_jar_cookies(jar: RequestsCookieJar) -> list[str]:
         flags: set[str] = {"secure"} if cookie.secure else set()
         if any(cookie.has_nonstandard_attr(spelling) for spelling in HTTPONLY_SPELLINGS):
             flags.add("httponly")
+        same_site = cookie.get_nonstandard_attr("SameSite")
+        if same_site:
+            flags.add(f"samesite={same_site}".lower())
         if _is_insecure(cookie.name, flags):
             found.append(cookie.name)
     return found
@@ -191,6 +254,8 @@ def _is_insecure(name: str, flags: set[str]) -> bool:
     """Return whether a cookie with lower-case flags lacks the ones its name needs."""
     if CSRF_COOKIE.search(name):
         return "secure" not in flags
+    if APP_SESSION_COOKIE.search(name) and not flags & SAME_SITE_FLAGS:
+        return True
     return bool(SESSION_COOKIE.search(name)) and not {"secure", "httponly"} <= flags
 
 
@@ -227,3 +292,90 @@ def tls_below_ncsc(agreed: Callable[[ssl.TLSVersion, str], str | None]) -> list[
 def has_api_version(response: requests.Response) -> bool:
     """Return whether the response's API-Version header holds an unprefixed SemVer version (ADR API-57)."""
     return SEMVER.fullmatch(response.headers.get("API-Version", "")) is not None
+
+
+# What a response header may not tell: a product version (nginx/1.30.6) or the framework behind the app.
+VERSION_IN_SERVER = re.compile(r"\d+\.\d+")
+FRAMEWORK_HEADERS = ("X-Powered-By", "X-AspNet-Version", "X-AspNetMvc-Version")
+# Input that a page showing it unencoded would run: HTML, a script, quotes and an SQL fragment.
+MARKUP = "<script>alert(1)</script><b>ptest</b><img src=x onerror=alert(1)>'\"&-- ' OR '1'='1"
+# Text that shows an app's internals in an error page.
+INTERNAL_DETAILS = (
+    "Traceback (most recent call last)",
+    "DEBUG = True",
+    "/site-packages/",
+    "django.db.utils",
+    ".svc.cluster.local",
+)
+# An RFC 1918 address: the inside of a cluster or network.
+PRIVATE_ADDRESS = re.compile(
+    r"(?<![\d.])"
+    r"(10(?:\.\d{1,3}){3}|172\.(?:1[6-9]|2\d|3[01])(?:\.\d{1,3}){2}|192\.168(?:\.\d{1,3}){2})"
+    r"(?![\d.])"
+)
+DIRECTORY_INDEX = re.compile(r"<title>\s*(Index of|Directory listing for)\b", re.IGNORECASE)
+
+
+def version_disclosures(response: requests.Response) -> list[str]:
+    """Return the headers of the response that name a product version or the framework behind the app."""
+    found = [f"{name}: {response.headers[name]}" for name in FRAMEWORK_HEADERS if name in response.headers]
+    server = response.headers.get("Server", "")
+    if VERSION_IN_SERVER.search(server):
+        found.insert(0, f"Server: {server}")
+    return found
+
+
+def internal_details(text: str) -> list[str]:
+    """Return the INTERNAL_DETAILS and the private network addresses the body shows."""
+    return [detail for detail in INTERNAL_DETAILS if detail in text] + sorted(set(PRIVATE_ADDRESS.findall(text)))
+
+
+def is_directory_index(text: str) -> bool:
+    """Return whether the body is a web server's generated directory index."""
+    return DIRECTORY_INDEX.search(text) is not None
+
+
+def csp_directives(policy: str) -> dict[str, list[str]]:
+    """Return the directives of a Content-Security-Policy with their sources, names in lower case."""
+    directives: dict[str, list[str]] = {}
+    for part in policy.split(";"):
+        words = part.split()
+        if words:
+            directives.setdefault(words[0].lower(), words[1:])
+    return directives
+
+
+def csp_problems(policy: str) -> list[str]:
+    """Where a page's Content-Security-Policy falls short of the baseline; empty when it does not.
+
+    The baseline: default-src 'self' or 'none'; frame-ancestors 'self' or 'none'; scripts without 'unsafe-eval', and
+    'unsafe-inline' only next to a nonce or hash (browsers then ignore it); no source over plain http.
+    """
+    directives = csp_directives(policy)
+    problems: list[str] = []
+    if directives.get("default-src") not in (["'self'"], ["'none'"]):
+        problems.append(f"default-src {directives.get('default-src')}")
+    if directives.get("frame-ancestors") not in (["'self'"], ["'none'"]):
+        problems.append(f"frame-ancestors {directives.get('frame-ancestors')}")
+    scripts = directives.get("script-src", directives.get("default-src", []))
+    if "'unsafe-eval'" in scripts:
+        problems.append("script-src allows 'unsafe-eval'")
+    has_nonce = any(source.startswith(("'nonce-", "'sha")) for source in scripts)
+    if "'unsafe-inline'" in scripts and not has_nonce:
+        problems.append("script-src allows 'unsafe-inline' without a nonce or hash")
+    problems.extend(
+        f"{name} loads over http: {source}"
+        for name, sources in directives.items()
+        for source in sources
+        if source.lower().startswith("http://")
+    )
+    return problems
+
+
+def script_blocking_problem(response: requests.Response) -> str:
+    """Why a served file could run scripts when opened; "" when a download or its CSP prevents that."""
+    if response.headers.get("Content-Disposition", "").lower().startswith("attachment"):
+        return ""
+    directives = csp_directives(response.headers.get("Content-Security-Policy", ""))
+    scripts = directives.get("script-src", directives.get("default-src"))
+    return "" if scripts == ["'none'"] else f"neither an attachment nor script-src 'none' ({scripts})"

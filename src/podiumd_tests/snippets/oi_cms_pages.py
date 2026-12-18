@@ -2,14 +2,16 @@
 
 TA seed-oi-cms-pages.sh. CMS 4 with djangocms-versioning: a page is published through its
 Version. An apphook with an app_config (ProfileApphook) answers 404 until a config with its
-namespace exists. Actions: status, apply, remove. Params: action, pages ([{slug, title, apphook,
-namespace, template, home, plugin}]), author (email of the inactive user that creates the
-pages; Version.created_by needs a user and a fresh Open Inwoner has none; remove deletes the
-pages it authored), contact_email (KlantenSysteemConfig.register_contact_email when empty), record
-({"app_configs": [[apphook, config pk]], "contact_email": old value}), which remove undoes.
+namespace exists. A redirect page (redirect: a URL name, reverse_id) is a side navigation entry for
+a view of another page's apphook, as Open Inwoner's setup_configuration makes it. Actions: status,
+apply, remove. Params: action, pages ([{slug, title, apphook, namespace, template, home, plugin ({slot, type,
+fields}), redirect, reverse_id}]; the home page first, the others its children, all in the navigation; apply moves a page
+of its author found elsewhere and leaves the environment's own pages as they are), author (email of the inactive user
+that creates the pages; Version.created_by needs a user and a fresh Open Inwoner has none; remove deletes the pages it
+authored), contact_email
+(KlantenSysteemConfig.register_contact_email when empty), record ({"app_configs": [[apphook, config pk]],
+"contact_email": old value}), which remove undoes.
 """
-
-from itertools import starmap
 
 HOME = "home"
 
@@ -31,8 +33,9 @@ def _run(params):
     config = KlantenSysteemConfig.get_solo()
     missing_configs = [wanted for wanted in params["pages"] if _missing_app_config(wanted)]
     if params["action"] == "status":
-        pairs = _pairs(params, existing)
-        pages = all(starmap(_in_place, pairs))
+        home = _home(params, existing)
+        author = params["author"]
+        pages = all(_in_place(wanted, page, home, author) for wanted, page in _pairs(params, existing))
         present = pages and not missing_configs and bool(config.register_contact_email)
         return {"present": present}
     record = params.get("record") or {}
@@ -47,10 +50,13 @@ def _run(params):
 
 
 def _apply(params, existing, missing_configs, config, record):
+    home = None
     for wanted, found in _pairs(params, existing):
-        page = _create(wanted, _author(params)) if found is None else found
-        if wanted.get("home") and not page.is_home:
-            page.set_as_homepage()
+        page = _create(wanted, _author(params), home) if found is None else found
+        if _authored(page, params["author"]):
+            _place(wanted, page, home)
+        if wanted.get("home"):
+            home = page
     record.setdefault("app_configs", [])
     for wanted in missing_configs:
         app_config = _app_config_model(wanted).objects.create(namespace=wanted["namespace"])
@@ -61,8 +67,48 @@ def _apply(params, existing, missing_configs, config, record):
         config.save()
 
 
-def _in_place(wanted, page):
-    return page and (page.is_home or not wanted.get("home"))
+def _place(wanted, page, home):
+    if not wanted.get("home"):
+        _put_under(page, home)
+    elif not page.is_home:
+        page.set_as_homepage()
+    _show_in_navigation(page)
+
+
+def _in_place(wanted, page, home, author):
+    if page is None:
+        return False
+    if not _authored(page, author):
+        return True
+    placed = page.is_home if wanted.get("home") else home is not None and page.parent_id == home.pk
+    return placed and not _contents(page).filter(in_navigation=False).exists()
+
+
+def _home(params, existing):
+    return next((existing[wanted["slug"]] for wanted in params["pages"] if wanted.get("home")), None)
+
+
+def _authored(page, author):
+    return _contents(page).filter(created_by=author).exists()
+
+
+def _contents(page):
+    from cms.models import PageContent
+
+    return PageContent.admin_manager.filter(page=page)
+
+
+def _put_under(page, home):
+    if page.parent_id != home.pk:
+        # Treebeard computes the new path from the stored tree fields, which an earlier move changed.
+        home.refresh_from_db()
+        page.refresh_from_db()
+        page.move_page(home, "last-child")
+
+
+def _show_in_navigation(page):
+    # A queryset update: published content of djangocms-versioning refuses a save.
+    _contents(page).filter(in_navigation=False).update(in_navigation=True)
 
 
 def _pairs(params, existing):
@@ -70,13 +116,16 @@ def _pairs(params, existing):
 
 
 def _find(page_model, wanted):
-    if wanted.get("apphook"):
-        return page_model.objects.filter(application_urls=wanted["apphook"]).first()
-    found = page_model.objects.filter(urls__slug=wanted["slug"]).first()
-    if found is None and wanted.get("home"):
-        # The environment's own home page under another slug: a second page with this reverse_id is refused.
-        return page_model.objects.filter(reverse_id=HOME).first()
+    found = page_model.objects.filter(application_urls=wanted["apphook"]).first() if wanted.get("apphook") else None
+    # The environment's own page with this slug or reverse_id: a second page with either is refused.
+    found = found or page_model.objects.filter(urls__slug=wanted["slug"]).first()
+    if found is None and _reverse_id(wanted):
+        return page_model.objects.filter(reverse_id=_reverse_id(wanted)).first()
     return found
+
+
+def _reverse_id(wanted):
+    return HOME if wanted.get("home") else wanted.get("reverse_id")
 
 
 def _app_config_model(wanted):
@@ -107,7 +156,7 @@ def _author(params):
     return user
 
 
-def _create(wanted, user):
+def _create(wanted, user, home):
     from cms import api
 
     kwargs = {
@@ -115,22 +164,30 @@ def _create(wanted, user):
         "template": wanted["template"],
         "language": "nl",
         "slug": wanted["slug"],
-        "in_navigation": not wanted.get("home"),
-        # The side navigation needs a home page with this reverse_id.
-        "reverse_id": HOME if wanted.get("home") else None,
+        # As Open Inwoner's setup_configuration: a home page outside the navigation hides its children too.
+        "in_navigation": True,
+        # The side navigation needs a home page with reverse_id HOME.
+        "reverse_id": _reverse_id(wanted),
         "created_by": user,
+        # The side navigation lists the home page's children.
+        "parent": home,
     }
+    if wanted.get("redirect"):
+        from cms.utils.apphook_reload import reload_urlconf
+        from django.urls import reverse
+
+        # The apphook page it points to may be new in this transaction.
+        reload_urlconf()
+        kwargs["redirect"] = reverse(wanted["redirect"])
     if wanted.get("apphook"):
         kwargs["apphook"] = wanted["apphook"]
         kwargs["apphook_namespace"] = wanted["namespace"]
     page = api.create_page(**kwargs)
     if wanted.get("plugin"):
-        from cms.models import PageContent
-
-        content = PageContent.admin_manager.filter(page=page, language="nl").latest("pk")
+        content = _contents(page).filter(language="nl").latest("pk")
         plugin = wanted["plugin"]
         placeholder = content.get_placeholders().get(slot=plugin["slot"])
-        api.add_plugin(placeholder, plugin["type"], "nl")
+        api.add_plugin(placeholder, plugin["type"], "nl", **plugin.get("fields", {}))
     _publish(page, user)
     return page
 
@@ -156,7 +213,8 @@ def _remove(page_model, params, record, config):
     for apphook, pk in record.get("app_configs", []):
         _app_config_model({"apphook": apphook}).objects.filter(pk=pk).delete()
     authored = PageContent.admin_manager.filter(created_by=params["author"]).values_list("page", flat=True)
-    for page in page_model.objects.filter(pk__in=list(authored)):
+    # Children first: deleting a page deletes its subtree.
+    for page in page_model.objects.filter(pk__in=list(authored)).order_by("-depth"):
         _versions(page).delete()
         page.delete()
     _author_users(params).delete()

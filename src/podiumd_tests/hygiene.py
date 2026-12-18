@@ -20,6 +20,7 @@ from podiumd_tests.kube import django_values
 from podiumd_tests.kube import metadata_name
 from podiumd_tests.kube import metadata_namespace
 from podiumd_tests.process import ProcessError
+from podiumd_tests.workloads import owner_kinds
 from podiumd_tests.workloads import pod_containers
 from podiumd_tests.workloads import pod_spec
 
@@ -31,6 +32,8 @@ if TYPE_CHECKING:
     from podiumd_tests.environment import Environment
     from podiumd_tests.json_data import JsonObject
 
+# Kinds with pods besides Environment.workloads.
+OTHER_POD_KINDS = ("daemonsets", "cronjobs", "jobs")
 # Capabilities the baseline level allows a container to add.
 BASELINE_CAPABILITIES = frozenset(
     (
@@ -94,16 +97,25 @@ def _is_unpinned(image: str) -> bool:
     return "@sha256:" not in image and (":" not in reference or reference.endswith(":latest"))
 
 
-def missing_requests(workload: JsonObject) -> list[str]:
+def missing_requests(workload: JsonObject, *, with_init: bool = False) -> list[str]:
     """Containers of the workload without a CPU or a memory request: the scheduler cannot place them by size."""
     found: list[str] = []
-    for container in pod_containers(workload, with_init=False):
+    for container in pod_containers(workload, with_init=with_init):
         asked = section(section(container, "resources"), "requests")
         missing = [resource for resource in ("cpu", "memory") if not asked.get(resource)]
         if missing:
             requests = " or ".join(missing)
             found.append(f"{metadata_name(workload)}/{container.get('name')}: no {requests} request")
     return found
+
+
+def missing_other_requests(env: Environment) -> list[str]:
+    """Return missing_requests of init containers and of DaemonSets, CronJobs and the Jobs no CronJob owns."""
+    workloads = env.workloads()
+    others = [item for kind in OTHER_POD_KINDS for item in env.items(kind) if "CronJob" not in owner_kinds(item)]
+    checked = {missing for workload in workloads for missing in missing_requests(workload)}
+    found = {missing for item in (*workloads, *others) for missing in missing_requests(item, with_init=True)}
+    return sorted(found - checked)
 
 
 def without_disruption_budget(workloads: Sequence[JsonObject], budgets: Sequence[JsonObject]) -> list[str]:
@@ -152,7 +164,8 @@ def _is_literal_secret(variable: JsonObject) -> bool:
     name, value = str(variable.get("name") or ""), variable.get("value")
     if not SECRET_NAME.search(name) or NOT_A_SECRET.search(name) or not isinstance(value, str):
         return False
-    return value.lower() not in {"", "true", "false"} and not value.isdigit()
+    # A switch such as Bitnami's RABBITMQ_UPDATE_PASSWORD=no holds no credential.
+    return value.lower() not in {"", "true", "false", "yes", "no"} and not value.isdigit()
 
 
 def _is_selected_by(service: JsonObject, workload: JsonObject) -> bool:

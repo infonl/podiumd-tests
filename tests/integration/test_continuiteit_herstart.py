@@ -27,8 +27,8 @@ from podiumd_tests.wait import wait_until
 from podiumd_tests.workloads import ROOT_TIMEOUT
 from podiumd_tests.workloads import cluster_state
 from podiumd_tests.workloads import disruptions
-from podiumd_tests.workloads import pod_workload
 from podiumd_tests.workloads import replace_pod
+from podiumd_tests.workloads import workload_pods
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -55,13 +55,16 @@ MAYKIN = (
 )
 # The components whose main Deployment serves a public root.
 RESTARTED = (*MAYKIN, "kiss", "ita", "pabc", "omc", "zaakbrug", "zac")
-# Intermittent: 14 of 70 rolling restarts on kees00 and minikube, 2026-11-26 and 2026-11-30.
+# Intermittent: 14 of 70 rolling restarts on kees00 and minikube, 2026-11-26 and 2026-11-30, and 5 of 33 with helm-charts
+# #824 (minikube, 2026-12-10); 2 of 33 pod deletes, 2026-11-30 to 2026-12-03.
 NO_PRESTOP = pytest.mark.xfail(
     strict=False,
     raises=DefectSymptomError,
-    reason="[podiumd-chart-56] the Maykin sub-charts of podiumd 4.10.2 have no preStop: a stopping pod resets a request"
-    " the gateway still sends it, which answers 502; not yet reported upstream",
+    reason="[maykin-charts-1] the Maykin charts (podiumd 4.11.0) have no preStop wait: a stopping pod gets new requests"
+    " until its endpoint is removed, and the gateway answers 502; not yet reported upstream",
 )
+# A stopping pod of a Maykin component can answer 502.
+STOPPED_PODS = [requiring(c, c, marks=[NO_PRESTOP] if c in MAYKIN else []) for c in RESTARTED]
 # Seconds a component gets to run a ready replacement pod (ZAC starts in about 3 minutes).
 RECOVERY = 420
 STANDARD = pytest.mark.source(
@@ -92,7 +95,7 @@ def _under_load(
     return failures(load.attempts, start), recovery_seconds(load.attempts, start), restarted
 
 
-@pytest.mark.parametrize("component", [requiring(c, c) for c in RESTARTED])
+@pytest.mark.parametrize("component", STOPPED_PODS)
 @STANDARD
 @pytest.mark.scenario("""
     Given a component answers while a light load asks its root
@@ -105,21 +108,22 @@ def test_component_survives_the_loss_of_a_pod(
     podiumd_env: Environment,
     http: requests.Session,
     component: str,
-    record_property: Callable[[str, object], None],
+    report_property: Callable[[str, object], None],
 ) -> None:
     """Deleting a pod of the main Deployment costs at most its own pod; with 2+ replicas no call fails."""
     deployment = podiumd_env.deployment_for(component)
-    pod = next(p for p in podiumd_env.items("pods") if pod_workload(p) == deployment)
+    pod = workload_pods(podiumd_env, deployment)[0]
     failed, recovered, restarted = _under_load(
         podiumd_env, http, component, lambda: replace_pod(podiumd_env, pod, RECOVERY)
     )
-    record_property("measured", {"recovery_seconds": recovered, "pod": metadata_name(pod)})
+    report_property("measured", {"recovery_seconds": recovered, "pod": metadata_name(pod)})
     assert restarted == []
     if _replicas(podiumd_env, deployment) >= 2:  # two replicas keep a component up
-        assert failed == []
+        with symptom():
+            assert failed == []
 
 
-@pytest.mark.parametrize("component", [requiring(c, c, marks=[NO_PRESTOP] if c in MAYKIN else []) for c in RESTARTED])
+@pytest.mark.parametrize("component", STOPPED_PODS)
 @pytest.mark.source(
     "hosting COMP006.2-upgrade-time-limit",
     "Any upgrade of a component SHOULD be able to be performed in a rolling manner, with zero downtime.",
@@ -134,7 +138,7 @@ def test_rolling_restart_has_no_downtime(
     podiumd_env: Environment,
     http: requests.Session,
     component: str,
-    record_property: Callable[[str, object], None],
+    report_property: Callable[[str, object], None],
 ) -> None:
     """A rolling restart of a Deployment with 2+ replicas loses no call of the load."""
     deployment = podiumd_env.deployment_for(component)
@@ -144,6 +148,6 @@ def test_rolling_restart_has_no_downtime(
     failed, recovered, _ = _under_load(
         podiumd_env, http, component, lambda: podiumd_env.kube.roll_out(deployment, RECOVERY, restart=True)
     )
-    record_property("measured", {"recovery_seconds": recovered, "replicas": replicas})
+    report_property("measured", {"recovery_seconds": recovered, "replicas": replicas})
     with symptom():
         assert failed == []

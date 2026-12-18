@@ -9,17 +9,11 @@ kube:
   namespace: podiumd
   monitoring_namespace: monitoring
 urls:
-  grafana: https://test-podiumd-logs.rotterdam.nl
-  keycloak: https://test-keycloak.rotterdam.nl
-  keycloak-admin: https://test-keycloak-admin.rotterdam.nl
-  objecten: https://test-objecten.rotterdam.nl
+  # The other components' URLs come from the cluster's Ingresses and HTTPRoutes.
+  # test-formulier.rotterdam.nl has no DNS record (2026-10-13); Deployments configure it. Ask Rotterdam.
+  # Not among the cluster's Ingress and HTTPRoute hosts (checked 2026-12-14).
   objecttypen: https://test-objecttypen.rotterdam.nl
-  openarchiefbeheer: https://test-abc.rotterdam.nl
-  openbeheer: https://test-openbeheer.rotterdam.nl
-  # No DNS record for this host (2026-10-13); Deployments configure it. Ask Rotterdam.
-  openformulieren: https://test-formulier.rotterdam.nl
-  openklant: https://test-openklant.rotterdam.nl
-  opennotificaties: https://test-notificaties.rotterdam.nl
-  openzaak: https://test-openzaak.rotterdam.nl
-  referentielijsten: https://test-referentielijsten.rotterdam.nl
+settings:
+  # No mock server on the externals environments for now (user, 2026-12-14); the tests that need it skip.
+  mock_server: "false"
 secrets: {}

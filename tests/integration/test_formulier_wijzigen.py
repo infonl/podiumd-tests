@@ -48,7 +48,7 @@ OMSCHRIJVING = {"type": "textfield", "key": "omschrijving", "label": "Omschrijvi
 KENTEKEN = {"type": "textfield", "key": "kenteken", "label": "Kenteken"}
 
 
-@pytest.mark.tc("OF-068", "OF-073", "FB-009")
+@pytest.mark.tc("FB-009", "OF-068", "OF-071", "OF-073")
 @pytest.mark.scenario("""
     Given a form in Open Formulieren that registers zaken in Open Zaak
     When the form editor adds a field kenteken mapped to the zaak eigenschap kenteken

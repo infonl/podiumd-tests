@@ -18,6 +18,8 @@ from podiumd_tests.zac import search_personen
 from podiumd_tests.zac import zac_session
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+
     from podiumd_tests.environment import Environment
     from podiumd_tests.seed.registry import ResourceRegistry
 
@@ -45,9 +47,10 @@ OTHER_GEMEENTE = "0518"
     Then ZAC refuses the search
 """)
 def test_brp_search_is_restricted_to_the_gemeenten_of_the_domain(
-    podiumd_env: Environment, urls: dict[str, str], registry: ResourceRegistry
+    podiumd_env: Environment, urls: dict[str, str], registry: ResourceRegistry, need_bootstrap: Callable[..., None]
 ) -> None:
     """personen/gemeenten lists the domain's gemeente; personen answers 200 there, 403 elsewhere (brp-rechten.rego)."""
+    need_bootstrap("keycloak-user-admin")
     group = make_other_domain_group(
         podiumd_env, registry, "brp_zoeken", gemeenten={EREBOS_GEMEENTE["code"]: EREBOS_GEMEENTE["naam"]}
     )

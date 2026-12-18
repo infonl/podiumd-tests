@@ -82,12 +82,15 @@ def is_task_open(http: requests.Session, zac_url: str, task_id: str) -> bool:
     return response.status_code == HTTPStatus.OK and response.json().get("status") != AFGEROND
 
 
+def submit_task(http: requests.Session, zac_url: str, task: JsonObject, data: JsonObject) -> requests.Response:
+    """Submit a form task with its form's data, as ZAC's UI does; ZAC's answer."""
+    body = {**task, "taakdata": {**section(task, "taakdata"), **data}}
+    return http.patch(f"{zac_url}/rest/taken/complete", json=body)
+
+
 def complete_task(http: requests.Session, zac_url: str, task: JsonObject, data: JsonObject) -> JsonObject:
     """Complete a form task with its form's data, as ZAC's UI submits it; the completed task."""
-    body = {**task, "taakdata": {**section(task, "taakdata"), **data}}
-    return cast(
-        "JsonObject", expect_status(http.patch(f"{zac_url}/rest/taken/complete", json=body), HTTPStatus.OK).json()
-    )
+    return cast("JsonObject", expect_status(submit_task(http, zac_url, task, data), HTTPStatus.OK).json())
 
 
 def activate_human_tasks(

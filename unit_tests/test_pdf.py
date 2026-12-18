@@ -1,4 +1,4 @@
-"""pdfa_problems, claimed_flavours and the veraPDF report on PDFs built in memory."""
+"""pdfa_problems, claimed_flavours, pdf_text and the veraPDF report on PDFs built in memory."""
 
 import io
 import json
@@ -8,6 +8,7 @@ import pikepdf
 
 from podiumd_tests.pdf import VERAPDF_IMAGE
 from podiumd_tests.pdf import claimed_flavours
+from podiumd_tests.pdf import pdf_text
 from podiumd_tests.pdf import pdfa_problems
 from podiumd_tests.pdf import verapdf_failures
 from podiumd_tests.pdf import verapdf_report
@@ -107,3 +108,27 @@ def test_verapdf_unavailable_names_the_missing_command():
 
     assert "not found on PATH" in verapdf_unavailable(missing)
     assert not verapdf_unavailable(Answering(0, "veraPDF 1.30.3"))
+
+
+def text_pdf(*pages: str) -> bytes:
+    pdf = pikepdf.new()
+    font = pikepdf.Dictionary(Type=pikepdf.Name.Font, Subtype=pikepdf.Name.Type1, BaseFont=pikepdf.Name.Helvetica)
+    for text in pages:
+        content = pdf.make_stream(f"BT /F1 12 Tf 72 720 Td ({text}) Tj ET".encode())
+        page = pikepdf.Dictionary(
+            Type=pikepdf.Name.Page,
+            MediaBox=[0, 0, 612, 792],
+            Contents=content,
+            Resources=pikepdf.Dictionary(Font=pikepdf.Dictionary(F1=font)),
+        )
+        pdf.pages.append(pikepdf.Page(page))
+    out = io.BytesIO()
+    pdf.save(out)
+    return out.getvalue()
+
+
+def test_pdf_text_joins_the_text_of_every_page():
+    assert pdf_text(text_pdf("Omschrijving: lekkage", "Achternaam: Testpersoon")).split("\n") == [
+        "Omschrijving: lekkage",
+        "Achternaam: Testpersoon",
+    ]

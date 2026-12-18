@@ -18,14 +18,12 @@ import pytest
 from podiumd_tests import openformulieren as forms
 from podiumd_tests.bootstrap.names import ITA_OBJECTTYPES
 from podiumd_tests.bootstrap.names import TEST_CATALOGUS_RSIN
-from podiumd_tests.bootstrap.names import TEST_FORM
-from podiumd_tests.bootstrap.steps import NAW_DATA
 from podiumd_tests.celery_broker import QUEUED_TIMEOUT
 from podiumd_tests.celery_broker import lose_task
 from podiumd_tests.celery_broker import worker_stopped
 from podiumd_tests.defects import DefectSymptomError
 from podiumd_tests.defects import symptom
-from podiumd_tests.json_data import section
+from podiumd_tests.mock_server import cloudevent
 from podiumd_tests.pytest_plugin import requiring
 from podiumd_tests.seed.objecten import make_object
 from podiumd_tests.seed.objecten import objecttype_url
@@ -142,13 +140,8 @@ def bericht_cloudevent(request: pytest.FixtureRequest) -> Work:
     berichten: ApiClient = request.getfixturevalue("openvtb_berichten")
     env: Environment = request.getfixturevalue("podiumd_env")
     uuid = str(make_bericht(env, berichten, registry, f"urn:nld:brp:bsn:{random_bsn()}")["uuid"])
-    event = f"{BERICHT_EVENTS}bericht-geregistreerd"
-
-    def is_done() -> bool:
-        bodies = [section(entry, "body") for entry in callback.received()]
-        return any(body.get("type") == event and body.get("subject") == uuid for body in bodies)
-
-    return Work(uuid, is_done)
+    match = cloudevent(f"{BERICHT_EVENTS}bericht-geregistreerd", uuid)
+    return Work(uuid, lambda: any(map(match, callback.received())))
 
 
 def delivery(request: pytest.FixtureRequest) -> Work:
@@ -177,16 +170,9 @@ def submission_registration(request: pytest.FixtureRequest) -> Work:
     Open Formulieren 4.0 retries only a submission with needs_on_completion_retry, which a lost message never sets.
     """
     env: Environment = request.getfixturevalue("podiumd_env")
-    request.getfixturevalue("need_bootstrap")(
-        "openformulieren-form", "openformulieren-zgw-group", "openzaak-of-autorisatie"
-    )
+    request.getfixturevalue("need_bootstrap")(*forms.KLACHT_STEPS)
     registry: ResourceRegistry = request.getfixturevalue("registry")
-    session = env.session()
-    submission, headers = forms.start_submission(session, env.profile.urls["openformulieren"], TEST_FORM)
-    uuid = str(submission["id"])
-    forms.forget_submission(env, registry, uuid)
-    data = {"klacht_omschrijving": registry.tagged("klacht"), **NAW_DATA}
-    forms.send_submission(session, submission, headers, data, timeout=QUEUED_TIMEOUT)
+    _, uuid, _ = forms.send_klacht(env, registry, timeout=QUEUED_TIMEOUT)
     return Work(
         int(forms.registration_state(env, uuid)["pk"]),
         lambda: forms.registration_state(env, uuid)["status"] == "success",
@@ -268,7 +254,7 @@ FLOWS = [
 def test_work_is_completed_although_its_task_message_was_lost(
     podiumd_env: Environment,
     request: pytest.FixtureRequest,
-    record_property: Callable[[str, object], None],
+    report_property: Callable[[str, object], None],
     component: str,
     task: str,
     start: Callable[[pytest.FixtureRequest], Work],
@@ -280,6 +266,6 @@ def test_work_is_completed_although_its_task_message_was_lost(
     back = time.time()
     with suppress(WaitTimeoutError):
         wait_until(work.is_done, timeout=RECOVERY_LIMIT, interval=10, description=f"the work of task {lost.id}")
-    record_property("completed_seconds_after_restart", round(time.time() - back))
+    report_property("completed_seconds_after_restart", round(time.time() - back))
     with symptom():
         assert work.is_done(), f"{component} did not complete {task} {lost.id} ({work.about}) within {RECOVERY_LIMIT} s"

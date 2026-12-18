@@ -8,22 +8,27 @@ from typing import TYPE_CHECKING
 import pytest
 
 from podiumd_tests.basisregistraties import BAG_DAM
+from podiumd_tests.defects import DefectSymptomError
+from podiumd_tests.defects import symptom
+from podiumd_tests.json_data import entries
 from podiumd_tests.json_data import section
 from podiumd_tests.responses import describe
 from podiumd_tests.responses import expect_status
-from podiumd_tests.zac import DAM
+from podiumd_tests.sources import regressietestscript
+from podiumd_tests.zac import MANUAL
 from podiumd_tests.zac import attempt_zaak
 from podiumd_tests.zac import attribuut_historie
-from podiumd_tests.zac import bag_object
 from podiumd_tests.zac import clean_up_zaak
-from podiumd_tests.zac import koppel_bag_object
-from podiumd_tests.zac import ontkoppel_bag_object
 from podiumd_tests.zac import read_zaak
 from podiumd_tests.zac import start_zaak
 from podiumd_tests.zac import wijzig_zaak
-from podiumd_tests.zac import zaak_bag_objecten
 from podiumd_tests.zac import zaak_body
-from podiumd_tests.zac import zaaklocatie
+from podiumd_tests.zac_bag import DAM
+from podiumd_tests.zac_bag import bag_object
+from podiumd_tests.zac_bag import koppel_bag_object
+from podiumd_tests.zac_bag import ontkoppel_bag_object
+from podiumd_tests.zac_bag import zaak_bag_objecten
+from podiumd_tests.zac_bag import zaaklocatie
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -42,11 +47,14 @@ ZAC_TEAM = pytest.mark.source(
 )
 # DAM as Open Zaak's historie shows it.
 DAM_WKT = "POINT(4.89 52.37)"
+DOM = {"type": "POINT", "point": {"latitude": 52.09, "longitude": 5.12}}
+DOM_WKT = "POINT(5.12 52.09)"
 
 # A BAG URL on a host that never resolves (RFC 2606).
 UNREACHABLE_BAG = "https://bag.example.invalid/adressen/0363200003761447"
 
 
+@pytest.mark.tc("ZAC-011", "ZAC-013", "ZAC-023")
 @pytest.mark.source(
     "podiumd-tests", "ZAC team's regression scenarios: a BAG object chosen when the zaak is created is linked to it."
 )
@@ -101,60 +109,99 @@ def test_refused_bag_object_leaves_no_zaak(
     assert left == []
 
 
+@pytest.mark.tc("ZAC-051", "ZAC-052", "ZAC-053")
 @ZAC_TEAM
+@pytest.mark.source(regressietestscript("ZAC"), "Locatie kan worden gewijzigd")
 @pytest.mark.scenario("""
     Given a zaak in ZAC
     When the behandelaar sets its locatie to a point on the map, with a reden
     Then the zaak has that locatie
     When the behandelaar changes another field of the zaak
     Then the zaak keeps its locatie
+    When the behandelaar sets the locatie to another point, with a reden
+    Then the zaak has only the other point
     When the behandelaar removes the locatie with a reden
     Then the zaak has no locatie
-    And the historie records the locatie set and removed, each with its reden
+    And the historie records the locatie set, changed and removed, each with its reden
 """)
 def test_locatie_is_set_kept_and_removed_with_a_reden(
     zac: requests.Session, urls: dict[str, str], zac_zaak: Callable[..., JsonObject]
 ) -> None:
-    """PATCH zaaklocatie sets and clears zaakgeometrie; another edit keeps it; the historie has both with the reden."""
+    """PATCH zaaklocatie sets, replaces and clears zaakgeometrie; another edit keeps it; the historie has each reden."""
     zac_url, zaak = urls["zac"], zac_zaak()
     expect_status(zaaklocatie(zac, zac_url, zaak, DAM, "podiumd-tests gezet"), HTTPStatus.OK)
     assert read_zaak(zac, zac_url, str(zaak["uuid"])).get("zaakgeometrie") == DAM
     expect_status(wijzig_zaak(zac, zac_url, zaak, toelichting="podiumd-tests"), HTTPStatus.OK)
     assert read_zaak(zac, zac_url, str(zaak["uuid"])).get("zaakgeometrie") == DAM
+    expect_status(zaaklocatie(zac, zac_url, zaak, DOM, "podiumd-tests gewijzigd"), HTTPStatus.OK)
+    assert read_zaak(zac, zac_url, str(zaak["uuid"])).get("zaakgeometrie") == DOM
     expect_status(zaaklocatie(zac, zac_url, zaak, None, "podiumd-tests weg"), HTTPStatus.OK)
     assert read_zaak(zac, zac_url, str(zaak["uuid"])).get("zaakgeometrie") is None
     assert attribuut_historie(zac, zac_url, zaak, "zaakgeometrie") == [
-        (DAM_WKT, None, "podiumd-tests weg"),
+        (DOM_WKT, None, "podiumd-tests weg"),
+        (DAM_WKT, DOM_WKT, "podiumd-tests gewijzigd"),
         (None, DAM_WKT, "podiumd-tests gezet"),
     ]
 
 
+def _part_of_dam(zac: requests.Session, zac_url: str, soort: str) -> str:
+    """Return the identificatie of the BAG object of this soort that the adres Dam 1 belongs to."""
+    adres = bag_object(zac, zac_url, "ADRES", BAG_DAM)
+    parts = {"ADRES": adres, "PAND": entries(adres.get("panden"))[0]}
+    parts |= {"NUMMERAANDUIDING": section(adres, "nummeraanduiding")}
+    parts |= {"OPENBARE_RUIMTE": section(adres, "openbareRuimte"), "WOONPLAATS": section(adres, "woonplaats")}
+    return str(parts[soort]["identificatie"])
+
+
+@pytest.mark.tc("ZAC-012", "ZAC-049", "ZAC-050")
 @ZAC_TEAM
+@pytest.mark.source(MANUAL, "BAG-objecten: nummeraanduiding, openbare ruimte, woonplaats and pand are offered.")
+@pytest.mark.parametrize(
+    "soort",
+    [
+        "ADRES",
+        "NUMMERAANDUIDING",
+        pytest.param(
+            "PAND",
+            marks=pytest.mark.xfail(
+                raises=DefectSymptomError,
+                reason="[open-zaak-23] Open Zaak 1.31.1 validates a zaakobject's pand URL with a GET without"
+                " Accept-Crs; the BAG answers 412, so linking a pand fails with 400; not yet reported upstream",
+            ),
+        ),
+        "OPENBARE_RUIMTE",
+        "WOONPLAATS",
+    ],
+)
 @pytest.mark.scenario("""
-    Given the adres Dam 1 in Amsterdam in the BAG, and a zaak in ZAC
-    When the behandelaar links the adres to the zaak, twice
-    Then the zaak lists the adres once among its BAG objects
+    Given the adres Dam 1 in Amsterdam in the BAG, its nummeraanduiding, pand, openbare ruimte or woonplaats, and a zaak
+    When the behandelaar links that BAG object to the zaak, twice
+    Then the zaak lists it once among its BAG objects
     When the behandelaar unlinks it with a reden
     Then the zaak lists no BAG object
-    And the historie records the adres linked once and unlinked with the reden
+    And the historie records it linked once and unlinked with the reden
 """)
-def test_bag_adres_is_linked_once_and_unlinked(
-    zac: requests.Session, urls: dict[str, str], zac_zaak: Callable[..., JsonObject]
+def test_bag_object_is_linked_once_and_unlinked(
+    zac: requests.Session, urls: dict[str, str], zac_zaak: Callable[..., JsonObject], soort: str
 ) -> None:
     """POST /rest/bag twice gives one zaakobject; DELETE with redenWijzigen removes it; the historie has both.
 
-    Open Zaak fetches the adres's URL from the BAG to validate the zaakobject.
+    Open Zaak fetches the BAG object's URL to validate the zaakobject.
     """
     zac_url, zaak = urls["zac"], zac_zaak()
-    adres = bag_object(zac, zac_url, "ADRES", BAG_DAM)
-    for _ in range(2):
-        expect_status(koppel_bag_object(zac, zac_url, zaak, adres), HTTPStatus.OK, HTTPStatus.NO_CONTENT)
+    identificatie = _part_of_dam(zac, zac_url, soort)
+    gekozen = bag_object(zac, zac_url, soort, identificatie)
+    with symptom():
+        expect_status(koppel_bag_object(zac, zac_url, zaak, gekozen), HTTPStatus.OK, HTTPStatus.NO_CONTENT)
+    expect_status(koppel_bag_object(zac, zac_url, zaak, gekozen), HTTPStatus.OK, HTTPStatus.NO_CONTENT)
     linked = zaak_bag_objecten(zac, zac_url, zaak)
-    assert [section(item, "zaakobject").get("identificatie") for item in linked] == [BAG_DAM]
+    assert [section(item, "zaakobject").get("identificatie") for item in linked] == [identificatie]
     unlinked = ontkoppel_bag_object(zac, zac_url, zaak, linked[0], "podiumd-tests")
     expect_status(unlinked, HTTPStatus.OK, HTTPStatus.NO_CONTENT)
     assert zaak_bag_objecten(zac, zac_url, zaak) == []
-    assert attribuut_historie(zac, zac_url, zaak, "objecttype.ADRES") == [
-        (BAG_DAM, None, "podiumd-tests"),
-        (None, BAG_DAM, ""),
+    # ZAC stores a nummeraanduiding as zaakobject of objectType overige, named in objectTypeOverige.
+    label = "nummeraanduiding" if soort == "NUMMERAANDUIDING" else soort
+    assert attribuut_historie(zac, zac_url, zaak, f"objecttype.{label}") == [
+        (identificatie, None, "podiumd-tests"),
+        (None, identificatie, ""),
     ]

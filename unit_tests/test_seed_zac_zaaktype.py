@@ -213,15 +213,17 @@ def test_make_zac_zaaktype_configures_the_granted_zaaktype_in_the_admins_group(m
     monkeypatch.setattr(zac_zaaktype, "user_session", lambda *_args: "zac")
     monkeypatch.setattr(zac_zaaktype, "user_groups", lambda _http, _url: ["g1", "g2"])
 
-    def configure(_http, _url, uuid, groep):
-        calls.append(("configure", uuid, groep))
+    def configure(_http, _url, uuid, groep, **fields):
+        calls.append(("configure", uuid, groep, fields))
         return {"id": 1}
 
     monkeypatch.setattr(zac_zaaktype, "configure_zaaktype", configure)
     registry = ResourceRegistry(RUN)
-    assert zac_zaaktype.make_zac_zaaktype(env(), None, registry, {}) == {"id": 1}  # pyright: ignore[reportArgumentType]
+    chosen = {"betrokkeneKoppelingen": {"brpKoppelen": True}}
+    made = zac_zaaktype.make_zac_zaaktype(env(), None, registry, {}, zaakafhandelparameters=chosen)  # pyright: ignore[reportArgumentType]
+    assert made == {"id": 1}
     registry.cleanup()
-    assert calls == [("grant", "o"), ("configure", "zt1", "g1")]
+    assert calls == [("grant", "o"), ("configure", "zt1", "g1", chosen)]
 
 
 def test_other_domain_group_holds_the_number_of_zaaktypen_and_forgets_them_at_once(monkeypatch):

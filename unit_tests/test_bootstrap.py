@@ -14,6 +14,7 @@ from typing import override
 import pytest
 
 from podiumd_tests import cli
+from podiumd_tests import lock
 from podiumd_tests.auth.keycloak_admin import KeycloakAdmin
 from podiumd_tests.bootstrap.keycloak import KeycloakRoles
 from podiumd_tests.bootstrap.keycloak import KeycloakUser
@@ -46,6 +47,7 @@ from podiumd_tests.bootstrap.steps import productaanvraag_zaaktypen
 from podiumd_tests.capabilities import Capabilities
 from podiumd_tests.components import COMPONENTS
 from podiumd_tests.credential_store import CredentialStore
+from podiumd_tests.credentials import SecretError
 from podiumd_tests.credentials import env_var_name
 from podiumd_tests.django_snippets import snippet_source
 from podiumd_tests.json_data import section
@@ -95,7 +97,9 @@ def test_smoke_only_profiles_are_refused(profile_factory):
     assert refusal(profile_factory(allowed_tiers=["smoke", "full"])) is None
 
 
-def test_bootstrap_applies_missing_steps_and_stores_credentials(env_factory, fake_runner, profile_factory):
+def test_bootstrap_applies_missing_steps_and_stores_credentials(
+    env_factory, fake_runner, profile_factory, bootstrap_record
+):
     env = cluster_env(env_factory, fake_runner, profile_factory)
     # One component: the steps run in order, so the last stdin is the credentials write of a.
     missing, present = FakeStep("a", ("openzaak",)), FakeStep("b", ("openzaak",), present=True)
@@ -103,6 +107,7 @@ def test_bootstrap_applies_missing_steps_and_stores_credentials(env_factory, fak
     assert [(o.step, o.action) for o in outcomes] == [("a", "created"), ("b", "present")]
     assert missing.log == ["apply"]
     assert present.log == []
+    assert bootstrap_record.updates == [(["created a", "present b"], lock.holder(f"bootstrap {env.profile.name}"))]
     assert "t0ken-value" in fake_runner.stdins[-1]
     assert "t0ken-value" not in " ".join(" ".join(c) for c in fake_runner.calls)
 
@@ -148,6 +153,25 @@ def test_unbootstrap_removes_in_reverse_order(env_factory, fake_runner, profile_
     assert [(o.step, o.action) for o in outcomes] == [("second", "absent"), ("first", "removed")]
 
 
+@dataclass
+class LoginGoneStep(FakeStep):
+    """A FakeStep whose removal needs a login an earlier unbootstrap removed."""
+
+    @override
+    def remove(self, _ctx):  # overrides FakeStep.remove
+        error = SecretError("admin_password missing")
+        error.missing = "admin_password"
+        raise error
+
+
+@pytest.mark.parametrize(("present", "action"), [(False, "absent"), (True, "failed")])
+def test_unbootstrap_reads_a_missing_login_as_absent_only_for_an_absent_step(
+    env_factory, fake_runner, profile_factory, present, action
+):
+    env = cluster_env(env_factory, fake_runner, profile_factory)
+    assert [o.action for o in unbootstrap(env, [LoginGoneStep(present=present)])] == [action]
+
+
 def test_check_changes_nothing(env_factory, fake_runner, profile_factory):
     env = cluster_env(env_factory, fake_runner, profile_factory)
     step = FakeStep()
@@ -171,6 +195,15 @@ def test_check_and_bootstrap_skip_a_step_the_profile_does_not_allow(env_factory,
     for outcome in (check(env, [step])[0], bootstrap(env, [step])[0]):
         assert (outcome.action, outcome.detail) == ("skipped", "profile setting fake_opt_in is off")
     assert step.log == []
+
+
+def test_check_skips_every_step_where_bootstrap_is_not_allowed(env_factory, fake_runner, profile_factory):
+    env = cluster_env(env_factory, fake_runner, profile_factory, bootstrap={})
+    outcome = check(env, [OptInStep()])[0]
+    assert (outcome.action, outcome.detail) == (
+        "skipped",
+        "test-env has bootstrap.allowed false",
+    )
 
 
 def test_unbootstrap_still_removes_a_step_the_profile_no_longer_allows(env_factory, fake_runner, profile_factory):
@@ -668,11 +701,11 @@ def test_openinwoner_partijen_remove_deletes_the_partijen_of_the_test_identities
     )
     assert OpenInwonerPartijen().remove(Context(env, CredentialStore(env.kube))) == ()
     searched = [r.url.split("ObjectId=")[1] for r in sent if "partijIdentificatorObjectId" in r.url]
-    assert searched == ["000037178601", "999990019", "999993653", "68750110"]
+    assert searched == ["000037178601", "999990019", "999993653", "68750110", "90005414"]
     # The vestiging's sub-identificator goes before the kvk_nummer it refers to.
     deletes = ["/partij-identificatoren/i2", "/partij-identificatoren/i1", "/partijen/p1"]
     assert [r.url.removeprefix(OK + api) for r in sent if r.method == "DELETE"] == [
-        path for _ in range(4) for path in deletes
+        path for _ in range(5) for path in deletes
     ]
 
 

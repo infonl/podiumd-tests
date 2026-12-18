@@ -14,7 +14,8 @@ Each recorded entry carries the status it got.
 It also stands in for Worldline's Hosted Checkout API (Open Formulieren's worldline plugin):
 POST /v2/<pspid>/hostedcheckouts writes the checkout to CHECKOUTS/<id>.json; GET
 /v2/<pspid>/hostedcheckouts/<id> answers with the payment status a test wrote to
-CHECKOUTS/<id>.status (IN_PROGRESS while there is none). These are not recorded.
+CHECKOUTS/<id>.status (IN_PROGRESS while there is none). While CHECKOUTS/<pspid>.down exists, a new checkout
+of that merchant gets 503: Worldline is down. These are not recorded.
 
 Standard library only. Tests read RECEIVED with `kubectl exec ... cat`; GET /healthz answers 200.
 """
@@ -37,7 +38,7 @@ WRITE_LOCK = Lock()
 FAILED_ONCE: set[str] = set()
 RECEIVED = Path(os.environ.get("RECEIVED_FILE", "/data/received.jsonl"))
 CHECKOUTS = Path(os.environ.get("CHECKOUTS_DIR", "/data/worldline"))
-HOSTED_CHECKOUT = re.compile(r"^/v2/[^/]+/hostedcheckouts(?:/([0-9a-f]+))?$")
+HOSTED_CHECKOUT = re.compile(r"^/v2/([^/]+)/hostedcheckouts(?:/([0-9a-f]+))?$")
 NOTIFICATION = re.compile(r"/v2/notifications/([0-9a-f-]{36})$")
 NOTIFICATION_LIST = re.compile(r"/v2/notifications$")
 PREVIEW = re.compile(r"/v2/template/([0-9a-f-]{36})/preview$")
@@ -50,7 +51,13 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self) -> None:  # http.server's method name
         length = int(self.headers.get("Content-Length") or 0)
         body = self.rfile.read(length).decode("utf-8", errors="replace")
-        if HOSTED_CHECKOUT.match(self.path):
+        checkout = HOSTED_CHECKOUT.match(self.path)
+        if checkout and (CHECKOUTS / f"{checkout[1]}.down").exists():
+            self.send_json(
+                503, {"errorId": "ptest-down", "errors": [{"httpStatusCode": 503, "id": "SERVICE_UNAVAILABLE"}]}
+            )
+            return
+        if checkout:
             self._create_checkout(json.loads(body))
             return
         try:
@@ -87,8 +94,8 @@ class Handler(BaseHTTPRequestHandler):
             self.send_json(200, {"notifications": _matching(parse_qs(url.query)), "links": {"current": self.path}})
             return
         found = HOSTED_CHECKOUT.match(self.path)
-        if found and found[1] and (CHECKOUTS / f"{found[1]}.json").exists():
-            self.send_json(200, _checkout_status(found[1]))
+        if found and found[2] and (CHECKOUTS / f"{found[2]}.json").exists():
+            self.send_json(200, _checkout_status(found[2]))
             return
         self.send_response(200 if self.path == "/healthz" else 404)
         self.end_headers()

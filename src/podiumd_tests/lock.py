@@ -17,7 +17,10 @@ podiumd-tests hold.
 
 With settings.env_ledger (env-ledger.py, relative to the directory that holds podiumd-tests), the hold is also a
 disruptive booking of the environment named as the profile in that ledger, kept alive by heartbeats and closed when
-the hold ends. The ledger skips the run's own locks (--ignore-lock-holder).
+the hold ends. The ledger skips the run's own locks (--ignore-lock-holder). Any conflicting booking refuses the run,
+except the one PODIUMD_TESTS_BOOKING names: a booking made by hand for this work, which the run joins.
+
+With PODIUMD_TESTS_STARTED_BY set, the holder ends with that text in brackets, e.g. a pipeline's run number.
 
 With PODIUMD_TESTS_HELD_BY set, an orchestrator holds the lease, lock file and booking for the run: the run only
 checks that the lease names that holder.
@@ -43,6 +46,7 @@ from datetime import UTC
 from datetime import datetime
 from datetime import timedelta
 from typing import TYPE_CHECKING
+from typing import cast
 
 from podiumd_tests.capabilities import CLUSTER
 from podiumd_tests.json_data import entries
@@ -54,6 +58,7 @@ from podiumd_tests.process import run_checked
 if TYPE_CHECKING:
     from collections.abc import Callable
     from collections.abc import Generator
+    from collections.abc import Sequence
     from pathlib import Path
     from typing import TextIO
 
@@ -65,6 +70,10 @@ if TYPE_CHECKING:
 HOLDER = "podiumd-tests"
 # The holderIdentity of the lease an orchestrator holds for the run.
 HELD_BY = "PODIUMD_TESTS_HELD_BY"
+# What started the run, e.g. "pipeline-148 run 41056"; holder() names it.
+FROM = "PODIUMD_TESTS_STARTED_BY"
+# The id of the env ledger booking, made by hand for this work, that the run joins.
+JOINS = "PODIUMD_TESTS_BOOKING"
 LEASE = "podiumd-tests-lock"
 LEASE_SECONDS = 600
 # Renewals per lease window: a missed renewal or two does not let the lease expire.
@@ -97,8 +106,13 @@ def _me() -> str:
 
 
 def holder(what: str) -> str:
-    """Who takes the lock and for what, e.g. "podiumd-tests kees@laptop pid 4242 run full kees00"."""
-    return f"{HOLDER} {_me()} pid {os.getpid()} {what}"
+    """Who takes the lock and for what, e.g. "podiumd-tests kees@laptop pid 4242 run full kees00".
+
+    The text of FROM follows in brackets: on a shared pipeline agent user@host names no run.
+    """
+    origin = os.environ.get(FROM, "").strip()
+    who = f"{HOLDER} {_me()} pid {os.getpid()} {what}"
+    return f"{who} ({origin})" if origin else who
 
 
 def is_stale(text: str, lock: Path | None = None) -> bool:
@@ -486,34 +500,51 @@ def book(env: Environment, who: str, what: str) -> Booking | None:
         print(f"not booked: env ledger {script} not found on this host", file=sys.stderr)
         return None
     ledger = env.profile.name
-    command = [
-        *(script, "book", ledger, "--what", what, "--for", _minutes(BOOKING), "--disruptive", "--start", "--json"),
+    arguments = [
+        *("book", ledger, "--what", what, "--for", _minutes(BOOKING), "--disruptive", "--start", "--json"),
         *("--ignore-lock-holder", who, "--agent", HOLDER),
     ]
-    result = env.kube.runner(command, LEDGER_TIMEOUT)
-    try:
-        answer: JsonObject = json.loads(result.stdout)
-    except json.JSONDecodeError:
-        answer = {"ok": False, "error": result.stderr.strip() or f"exit code {result.returncode}"}
+    # Exit 3: refused, with the conflicts on stdout.
+    answer = _ledger_answer(env, script, arguments, accept=(0, 1, 3))
+    if isinstance(answer, str):
+        answer = {"ok": False, "error": answer}
     end = datetime.now(tz=UTC) + BOOKING
     booking = Booking(script, ledger, env.kube.runner, str(answer.get("booking")), end)
-    return booking if answer.get("ok") else _join_own(booking, answer)
+    return booking if answer.get("ok") else _join_own(booking, answer, os.environ.get(JOINS))
 
 
-def _join_own(booking: Booking, answer: JsonObject) -> Booking:
-    """Join podiumd-tests' own booking (one booked by hand for this work) when it is the only conflict.
+def _ledger_answer(
+    env: Environment, script: str, arguments: Sequence[str], accept: tuple[int, ...]
+) -> JsonObject | str:
+    """Return the JSON object an env-ledger.py call printed; why it printed none, as text, when it did not."""
+    try:
+        out = run_checked(env.kube.runner, [script, *arguments], LEDGER_TIMEOUT, accept=accept)
+    except (ProcessError, OSError) as exc:
+        return str(exc)
+    try:
+        answer: object = json.loads(out)
+    except json.JSONDecodeError:
+        return out.strip() or "no JSON on stdout"
+    return cast("JsonObject", answer) if isinstance(answer, dict) else f"not a JSON object: {out.strip()}"
 
-    LockBusyError for any other refusal.
+
+def _join_own(booking: Booking, answer: JsonObject, own_id: str | None) -> Booking:
+    """Join the booking `own_id` names when it is the only conflict; LockBusyError for any other refusal.
+
+    The agent name does not identify the booking: every podiumd-tests session books as podiumd-tests.
     """
     conflicts = entries(answer.get("conflicts"))
-    own = [other for other in conflicts if other.get("agent") == HOLDER]
-    if answer.get("locks") or len(own) != 1 or len(conflicts) != 1:
-        msg = f"env ledger refused {booking.ledger}: {_refusal(answer)}"
+    if answer.get("locks") or not own_id or [other.get("id") for other in conflicts] != [own_id]:
+        msg = (
+            f"env ledger refused {booking.ledger}: {_refusal(answer)}; wait, or ask its holder"
+            f" (a booking of this work: set {JOINS} to its id)"
+        )
         raise LockBusyError(msg)
+    own = conflicts[0]
     booking.is_own = False
-    booking.booking = str(own[0]["id"])
-    booking.end = datetime.fromisoformat(str(own[0]["to"]))
-    if own[0].get("state") == "booked":
+    booking.booking = own_id
+    booking.end = datetime.fromisoformat(str(own["to"]))
+    if own.get("state") == "booked":
         # The ledger refuses a start that overlaps another agent's entry; the booking itself still holds the slot.
         try:
             booking.call("start")
@@ -523,10 +554,64 @@ def _join_own(booking: Booking, answer: JsonObject) -> Booking:
 
 
 def _refusal(answer: JsonObject) -> str:
-    """Return the ledger's error, conflicting bookings and lock holders in one line."""
+    """Return the ledger's error, conflicting bookings (id, agent, until, what) and lock holders in one line."""
     parts = [str(answer["error"])] if answer.get("error") else []
     conflicts = entries(answer.get("conflicts"))
-    parts += [f"{other['agent']}: {other['what']}" for other in conflicts]
+    parts += [_conflict(other) for other in conflicts]
     locks = entries(answer.get("locks"))
     parts += [f"{lock['lock']}: {lock['holder']}" for lock in locks]
     return "; ".join(parts) or "refused"
+
+
+def _conflict(other: JsonObject) -> str:
+    return f"{other['id']} {other['agent']} until {other['to']}: {other['what']}"
+
+
+def disruptive_windows(env: Environment) -> list[tuple[datetime, datetime]] | None:
+    """Return (start, end) of the environment's disruptive bookings of the last 7 days in settings.env_ledger.
+
+    [] without the setting or when the ledger answers it has none; None when the ledger gives no answer: the script
+    is not on this host, or env-ledger.py has no `status --json` yet.
+    """
+    path = env.profile.setting_path("env_ledger")
+    if path is None:
+        return []
+    if not path.exists():
+        return None
+    status = ["status", env.profile.name, "--all", "--json"]
+    answer = _ledger_answer(env, str(path), status, accept=(0, 1))
+    if isinstance(answer, str):
+        return None
+    return booking_windows(entries(answer.get("bookings"))) if answer.get("ok") else []
+
+
+# The end of a booking that still runs.
+OPEN_END = datetime.max.replace(tzinfo=UTC)
+
+
+def booking_windows(bookings: Sequence[JsonObject]) -> list[tuple[datetime, datetime]]:
+    """Return (start, end) of each disruptive booking that ran: to its close, last heartbeat when it expired, or open.
+
+    A booking ran when it has a heartbeat, or was closed by done: deploy agents close their bookings without starting.
+    """
+    windows = [_window(booking) for booking in bookings if booking.get("disruptive") and _has_run(booking)]
+    return [(start, end) for start, end in windows if end > start]
+
+
+def _has_run(booking: JsonObject) -> bool:
+    return bool(booking.get("heartbeat")) or booking.get("state") == "done"
+
+
+def _window(booking: JsonObject) -> tuple[datetime, datetime]:
+    start = _moment(booking["from"])
+    if booking.get("ended"):
+        return start, _moment(booking["ended"])
+    if booking.get("expired"):
+        return start, _moment(booking["heartbeat"])
+    return start, OPEN_END
+
+
+def _moment(stamp: object) -> datetime:
+    """Return the ledger's ISO 8601 time; UTC when it names no offset."""
+    moment = datetime.fromisoformat(str(stamp))
+    return moment if moment.tzinfo else moment.replace(tzinfo=UTC)

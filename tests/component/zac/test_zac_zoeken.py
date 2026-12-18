@@ -76,6 +76,7 @@ MANY_ZAAKTYPEN = 200
 SOLR_SPECIAL = ["+", "-", "&&", "||", "!", "(", ")", "{", "}", "[", "]", "^", '"', "~", "*", "?", ":", "\\", "/"]
 
 
+@pytest.mark.tc("ZAC-063")
 @pytest.mark.scenario("""
     Given a zaak in ZAC whose toelichting holds the kenmerk of an Open Formulieren form
     When the behandelaar searches for the kenmerk in all fields and in the toelichting
@@ -212,9 +213,10 @@ def test_werkvoorraad_shows_the_indicatie_of_the_zaak(
     Then ZAC answers each list
 """)
 def test_werklijsten_work_with_many_zaaktypen(
-    podiumd_env: Environment, urls: dict[str, str], registry: ResourceRegistry
+    podiumd_env: Environment, urls: dict[str, str], registry: ResourceRegistry, need_bootstrap: Callable[..., None]
 ) -> None:
     """ZAC sends its Solr query with every zaaktype of the user by POST (SearchService.search), not in a URL."""
+    need_bootstrap("keycloak-user-admin")
     group = make_other_domain_group(podiumd_env, registry, "raadpleger", zaaktypen=MANY_ZAAKTYPEN)
     user = zac_session(podiumd_env, *make_group_member(podiumd_env, registry, group))
     for flags in ({"alleenOpenstaandeZaken": True}, {"alleenMijnZaken": True}, {"alleenAfgeslotenZaken": True}):
@@ -231,6 +233,7 @@ def _found_by_kenmerk(zac: requests.Session, zac_url: str, kenmerk: str, count: 
     return wait_until(found, timeout=INDEX_TIMEOUT, description=f"{count} zaken with {kenmerk}")
 
 
+@pytest.mark.tc("ZAC-063")
 @pytest.mark.scenario("""
     Given two zaken in ZAC, one openbaar and one vertrouwelijk
     When the behandelaar searches for both

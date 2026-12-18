@@ -80,7 +80,9 @@ Port value (checked against `tests/component/zac/test_zac_bpmn*.py` and `ptestBp
   - automatic ontvangstbevestiging at process start (Mailpit; needs capability `mailpit`);
   - status changes at several points, with their order in Open Zaak;
   - a taak form select filled from a ZAC referentietabel;
-  - a besluit chosen in a taak form;
+  - a besluit chosen in a taak form: not feasible in ZAC 5.13, which has no besluit form component (`ZAC_TYPE`);
+    ZAC #8229 adds "Besluit vastleggen" to a BPMN zaak's action menu, not yet in a release. Once a ZAC release
+    contains #8229: a besluit recorded from a BPMN zaak's action menu;
   - assignment to the previous behandelaar (`taken:behandelaar(...)`).
 - Out of scope: SmartDocuments "Document aanmaken" (no environment has SmartDocuments).
 - Corpus test: upload each municipal process and its forms through ZAC's procesdefinitie beheer, check that ZAC
@@ -118,7 +120,8 @@ Port value:
     that a test makes itself.
   - OAB's plugin health check (`check_config`: plugin disabled, or no service) as a doctor or smoke check: both
     registers enabled with a service.
-  - 2.1.0 #1032: a zaak without an archiefactiedatum cannot be put on a list or queued for deletion.
+  - 2.1.0 #1032: a zaak without an archiefactiedatum cannot be put on a list (covered by
+    `test_record_manager_adds_zaken_before_review`) or queued for deletion (not covered).
 
 How to port: extend `tests/component/openarchiefbeheer/test_vernietiging.py`, using the existing list fixtures,
 `make_besluit` and `make_onderwerpobject`. These tests are tier chaos, like the module. Reimplement; do not copy
@@ -142,7 +145,7 @@ in any test):
 - `customerProfile` (OF 3.4+): after a DigiD login the component is prefilled with the inwoner's digitale adressen
   from Open Klant. A changed or new address is written back to Open Klant (5711; the `referentie` attribute, 6418;
   e-mail verification, 6426).
-  - Chain: OI profile e-mail (`test_profile_email_reaches_open_klant`) → OF prefill → submission writes the voorkeur.
+  - Chain: OI profile e-mail (`test_profile_contact_details_reach_open_klant`) → OF prefill → submission writes the voorkeur.
   - Downstream: ZAC's ontvangstbevestiging to the voorkeur address (`test_productaanvraag_bevestiging.py` already
     asserts the voorkeur rule) and OMC.
   - Nothing tests the OF ↔ Open Klant leg.
@@ -231,9 +234,12 @@ Port value:
 - Gap 2: chains that end in the e-Suite apply only to estates with an e-Suite (capability `kiss-adapter`-like); skip
   elsewhere.
 
-How to port: one test in `tests/component/openformulieren/test_formulier_api.py` calling
-`/api/v2/geo/address-autocomplete?postcode=…&house_number=…` with a BAG test address from `basisregistraties.py`.
-Verify that OF's BAG (Kadaster) configuration exists on the estates.
+Gap 1 is ported: `test_formulier_api.py` calls Open Formulieren's `/api/v2/geo/address-autocomplete`.
+
+Its Confluence page (PCP "End-to-end tests", read 2026-12-14) describes the setup, not more tests: nightly runs against
+Dimpact TEST and ACC, an e-Suite JWT, a DigiD test account and a form category `playwright_testscripts`. Its one bug,
+Ogone payments failing because TEST and ACC share one Ogone backend and generate the same order ids, does not apply:
+podiumd-tests plays the payment provider itself, and Open Formulieren 4.0 removed the Ogone (legacy) plugin.
 
 ### 7. Datamigratie (DMT) with its FakeDet (medium, conditional)
 

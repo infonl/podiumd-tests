@@ -34,6 +34,7 @@ from podiumd_tests.seed.openzaak import delete_zaak_at_cleanup
 from podiumd_tests.seed.openzaak import expect_utc_date_defect
 from podiumd_tests.seed.openzaak import today
 from podiumd_tests.wait import wait_until
+from podiumd_tests.workloads import component_versions
 from podiumd_tests.zac_api import PROCESS_DEFINITIONS
 from podiumd_tests.zac_api import bridge_names
 from podiumd_tests.zac_api import has_process_definitions
@@ -71,6 +72,10 @@ PRODUCTAANVRAAG_FLOW = (
 )
 # ZAC's user manual; a test names the section in the reason.
 MANUAL = "upstream infonl/dimpact-zaakafhandelcomponent docs/manuals/ZAC-gebruikershandleiding"
+INRICHTING_MANUAL = (
+    "upstream infonl/dimpact-zaakafhandelcomponent docs/manuals/inrichting-zaakafhandelcomponent/"
+    "inrichting-zaakafhandelcomponent.md"
+)
 # The communicatiekanaal of a zaak from a productaanvraag.
 E_FORMULIER = "E-formulier"
 # ZAC indexes a zaak in Solr after Open Notificaties tells it about the change.
@@ -410,7 +415,11 @@ def create_zaak(http: requests.Session, zac_url: str, parameters: JsonObject, **
 def start_zaak(http: requests.Session, zac_url: str, body: JsonObject) -> JsonObject:
     """Return the zaak ZAC starts for this request (RestZaakAanmaakGegevens), as ZAC shows it."""
     response = http.post(f"{zac_url}/rest/zaken/zaak", json=body)
-    created = cast("JsonObject", expect_status(response, HTTPStatus.OK).json())
+    return created_zaak(http, zac_url, cast("JsonObject", expect_status(response, HTTPStatus.OK).json()))
+
+
+def created_zaak(http: requests.Session, zac_url: str, created: JsonObject) -> JsonObject:
+    """Return ZAC's view of the zaak in its answer to POST /rest/zaken/zaak."""
     if "uuid" in created:
         return created
     # ZAC 5.9 answers only the identificatie.
@@ -423,11 +432,12 @@ def attempt_zaak(
 ) -> tuple[requests.Response, list[str]]:
     """Ask ZAC to start the zaak of this request; its answer and the identificaties of the zaken Open Zaak got.
 
-    The zaken are found by the request's omschrijving; cleanup deletes them.
+    The zaken are found by the request's omschrijving, without one by its toelichting; cleanup deletes them.
     """
+    fields = section(body, "zaak")
+    mark = next(field for field in ("omschrijving", "toelichting") if fields.get(field))  # StopIteration: neither
     response = http.post(f"{zac_url}/rest/zaken/zaak", json=body)
-    omschrijving = section(body, "zaak").get("omschrijving")
-    found = [zaak for zaak in recent_zaken(openzaak) if zaak.get("omschrijving") == omschrijving]
+    found = [zaak for zaak in recent_zaken(openzaak) if zaak.get(mark) == fields[mark]]
     for zaak in found:
         clean_up_zaak(http, zac_url, openzaak, registry, zaak)
     return response, [str(zaak["identificatie"]) for zaak in found]
@@ -463,40 +473,9 @@ def attribuut_historie(http: requests.Session, zac_url: str, zaak: JsonObject, l
     ]
 
 
-def bag_object(http: requests.Session, zac_url: str, soort: str, identificatie: str) -> JsonObject:
-    """ZAC's view of the BAG object of this soort (ADRES, PAND, ...), as a new zaak takes it in bagObjecten."""
-    response = http.get(f"{zac_url}/rest/bag/{soort}/{identificatie}")
-    return cast("JsonObject", expect_status(response, HTTPStatus.OK).json())
-
-
-def zaak_bag_objecten(http: requests.Session, zac_url: str, zaak: JsonObject) -> list[JsonObject]:
-    """Return the BAG objects linked to the zaak, each under zaakobject."""
-    return get_entries(http, f"{zac_url}/rest/bag/zaak/{zaak['uuid']}")
-
-
-def koppel_bag_object(http: requests.Session, zac_url: str, zaak: JsonObject, bag: JsonObject) -> requests.Response:
-    """Link the BAG object (bag_object) to the zaak; ZAC links one only once. ZAC's answer."""
-    return http.post(f"{zac_url}/rest/bag", json={"zaakUuid": zaak["uuid"], "zaakobject": bag})
-
-
-def ontkoppel_bag_object(
-    http: requests.Session, zac_url: str, zaak: JsonObject, linked: JsonObject, reden: str
-) -> requests.Response:
-    """Unlink a BAG object of zaak_bag_objecten from the zaak, with the reden; ZAC's answer."""
-    body = {**linked, "zaakUuid": zaak["uuid"], "redenWijzigen": reden}
-    return http.delete(f"{zac_url}/rest/bag", json=body)
-
-
-# The Dam in Amsterdam as ZAC's locatie of a zaak.
-DAM = {"type": "POINT", "point": {"latitude": 52.37, "longitude": 4.89}}
-
-
-def zaaklocatie(
-    http: requests.Session, zac_url: str, zaak: JsonObject, geometrie: JsonObject | None, reden: str
-) -> requests.Response:
-    """Set the zaak's locatie to the RestGeometry, or remove it with None, with the reden; ZAC's answer."""
-    body = {"geometrie": geometrie, "reden": reden}
-    return http.patch(f"{zac_url}/rest/zaken/{zaak['uuid']}/zaaklocatie", json=body)
+def historie_toelichtingen(http: requests.Session, zac_url: str, zaak: JsonObject) -> set[tuple[object, object]]:
+    """Return the zaak's historie lines as (attribuut, toelichting), such as a date with the reden that moved it."""
+    return {(line.get("attribuutLabel"), line.get("toelichting")) for line in zaak_historie(http, zac_url, zaak)}
 
 
 def user_events_offered(http: requests.Session, zac_url: str, zaak_uuid: str) -> list[JsonObject]:
@@ -642,8 +621,9 @@ WIJZIG_TIMEOUT = 60
 
 
 def wijzig_zaak(http: requests.Session, zac_url: str, zaak: JsonObject, **fields: object) -> requests.Response:
-    """Change these fields (RestZaakCreateData) of the zaak, with a reden; ZAC's answer."""
-    return _patch_zaak(http, zac_url, zaak, fields)
+    """Change these fields (RestZaakCreateData) of the zaak, with a reden field (default podiumd-tests); the answer."""
+    reden = fields.pop("reden", "podiumd-tests")
+    return _patch_zaak(http, zac_url, zaak, fields, reden=reden)
 
 
 def behandelaar_vrijgeven(http: requests.Session, zac_url: str, zaak: JsonObject, groep: str) -> requests.Response:
@@ -682,10 +662,13 @@ def verdelen(
 
 
 def vrijgeven(
-    http: requests.Session, zac_url: str, uuids: list[str], *, reden: str = "podiumd-tests"
+    http: requests.Session, zac_url: str, uuids: list[str], *, reden: str = "podiumd-tests", **fields: object
 ) -> requests.Response:
-    """Release the zaken from the werkvoorraad with the reden; ZAC's answer, before its background job."""
-    return http.put(f"{zac_url}/rest/zaken/lijst/vrijgeven", json={"uuids": uuids, "reden": reden})
+    """Release the zaken from the werkvoorraad with the reden; ZAC's answer, before its background job.
+
+    fields: more of ZAC's request, such as the screenEventResourceId its job pushes when done.
+    """
+    return http.put(f"{zac_url}/rest/zaken/lijst/vrijgeven", json={"uuids": uuids, "reden": reden, **fields})
 
 
 def toekennen_mij(http: requests.Session, zac_url: str, zaak: JsonObject, groep: str) -> requests.Response:
@@ -706,15 +689,30 @@ def taak_toekennen_mij(http: requests.Session, zac_url: str, taak: JsonObject) -
 
 # ZAC's access rules (OPA policies), the source of the expected rights per role.
 POLICIES = "upstream infonl/dimpact-zaakafhandelcomponent src/main/resources/policies"
+ZAAK_RECHTEN = f"{POLICIES}/zaak-rechten.rego"
+# ZAC's rights matrix per role and zaak state.
+ACCESS_CONTROL = "upstream infonl/dimpact-zaakafhandelcomponent docs/solution-architecture/accessControlPolicies.md"
 
 
-def rights_of(role: str, least_roles: Mapping[str, str | None]) -> dict[str, bool]:
-    """Each right of least_roles (right: the least base role with it, None for none) that the base role has.
+# The ZAC release whose zaak rechten have koppelen.
+KOPPELEN_FROM = (5, 12, 0)
+# Right: the least base role with it, None for none.
+type LeastRoles = Mapping[str, str | None]
 
-    A base role has the rights of the base roles before it in ZAC_BASE_ROLES.
+
+def rights_of(role: str, least_roles: LeastRoles, env: Environment | None = None) -> dict[str, bool]:
+    """Each right of least_roles that the base role has.
+
+    A base role has the rights of the base roles before it in ZAC_BASE_ROLES. With env, koppelen only from the
+    deployed ZAC's KOPPELEN_FROM on; an unknown version has it.
     """
     held = set(ZAC_BASE_ROLES[: ZAC_BASE_ROLES.index(role) + 1])
-    return {right: least in held for right, least in least_roles.items()}
+    version = component_versions(env, ["zac"]).get("zac") if env else None
+    has_koppelen = version is None or version >= KOPPELEN_FROM
+    rights = {right: least in held for right, least in least_roles.items()}
+    if not has_koppelen:
+        rights.pop("koppelen", None)
+    return rights
 
 
 def clear_ztc_cache(http: requests.Session, zac_url: str) -> None:

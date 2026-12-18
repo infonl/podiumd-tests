@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING
 from typing import cast
 
 from podiumd_tests.json_data import entries
+from podiumd_tests.json_data import strings
 
 if TYPE_CHECKING:
     from playwright.sync_api import Page
@@ -31,8 +32,16 @@ def wcag_violations(page: Page) -> list[JsonObject]:
     return entries(result.get("violations"))
 
 
+# Selectors a violation line names; the rest are counted only.
+_SHOWN_ELEMENTS = 3
+
+
 def violation_line(violation: JsonObject) -> str:
-    """One line per violation: rule, impact, number of elements and axe-core's help text."""
-    nodes = len(entries(violation.get("nodes")))
-    rule = f"{violation.get('id')} ({violation.get('impact')}, {nodes} elements)"
-    return f"{rule}: {violation.get('help')}"
+    """One line per violation: rule, impact, number of elements, axe-core's help text and the first elements."""
+    nodes = entries(violation.get("nodes"))
+    rule = f"{violation.get('id')} ({violation.get('impact')}, {len(nodes)} elements)"
+    line = f"{rule}: {violation.get('help')}"
+    targets = [" ".join(strings(node.get("target"))) for node in nodes[:_SHOWN_ELEMENTS]]
+    if any(targets):
+        line = f"{line} [{', '.join(targets)}]"
+    return line

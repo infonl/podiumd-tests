@@ -200,7 +200,7 @@ class OmcAbonnement:
         created = client.post("abonnement", abonnement_body(callback, "zaken", {}, auth=auth))
         record = {"url": created["url"], "expires": now + VALIDITY, "issuer_audience": _issuer_and_audience(ctx.env)}
         if is_reading_openvtb(ctx.env):
-            berichten = client.post("abonnement", cloudevent_abonnement_body(callback, BERICHT_EVENTS, auth))
+            berichten = client.post("abonnement", cloudevent_abonnement_body(callback, (BERICHT_EVENTS,), auth))
             record["berichten_url"] = berichten["url"]
         return {STORE_KEY: json.dumps(record)}
 

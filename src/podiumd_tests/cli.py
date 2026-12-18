@@ -3,6 +3,7 @@
 Exit codes: 0 pass, 1 test failures, 2 configuration or preflight error,
 3 tier not allowed for the environment, 4 another agent holds the environment's lock.
 check-env: 1 a finding.
+release-criteria: 1 the criteria are not met.
 estate-profile check and report: 1 action needed. estate-profile apply and restore: 2 invalid profile, refused
 environment or lock held, 3 Keycloak admin access failed, 4 state file missing or unreadable.
 """
@@ -12,7 +13,6 @@ from __future__ import annotations
 import argparse
 import json
 import os
-import re
 import sys
 
 from contextlib import nullcontext
@@ -26,30 +26,29 @@ import pytest
 import yaml
 
 from podiumd_tests import check_env
+from podiumd_tests import components
 from podiumd_tests import config
+from podiumd_tests import discovery
 from podiumd_tests import doctor
 from podiumd_tests import estate_profile
 from podiumd_tests import estate_settings
 from podiumd_tests import hygiene
 from podiumd_tests import json_data
 from podiumd_tests import lock
+from podiumd_tests import release_criteria
 from podiumd_tests import release_rules
 from podiumd_tests import results
+from podiumd_tests import selection
 from podiumd_tests import tiers
+from podiumd_tests import valid_results
+from podiumd_tests import vpn_routes
 from podiumd_tests import workloads
-from podiumd_tests.bootstrap.runner import bootstrap
-from podiumd_tests.bootstrap.runner import has_failure
-from podiumd_tests.bootstrap.runner import outcome_report
-from podiumd_tests.bootstrap.runner import refusal
-from podiumd_tests.bootstrap.runner import unbootstrap
+from podiumd_tests.bootstrap import runner
 from podiumd_tests.bootstrap.steps import STEPS
 from podiumd_tests.capabilities import CLUSTER
 from podiumd_tests.ci import group
 from podiumd_tests.ci import publish_summary
-from podiumd_tests.components import COMPONENTS
-from podiumd_tests.components import component_for_host
 from podiumd_tests.environment import Environment
-from podiumd_tests.kube import Kube
 from podiumd_tests.kube import KubeError
 from podiumd_tests.process import ProcessError
 from podiumd_tests.seed import volume
@@ -61,10 +60,9 @@ if TYPE_CHECKING:
     from collections.abc import Callable
     from collections.abc import Sequence
 
-    from podiumd_tests.bootstrap.runner import Outcome
-    from podiumd_tests.bootstrap.runner import Step
 
 type _AddParser = Callable[..., argparse.ArgumentParser]
+type _StepAction = Callable[[Environment, Sequence[runner.Step]], list[runner.Outcome]]
 
 # Options a pipeline sets in the environment: PODIUMD_TESTS_<OPTION> (secrets have their own prefix).
 ENV_OPTION_PREFIX = "PODIUMD_TESTS_"
@@ -73,14 +71,17 @@ EXIT_TESTS_FAILED = 1
 EXIT_CONFIG = 2
 EXIT_NOT_ALLOWED = 3
 EXIT_BUSY = 4
+# With --exit-5-on-findings: the run's outcome is results.ORANGE.
+EXIT_FINDINGS = 5
+# doctor --tier: only check "bootstrap" failed, as before a bootstrap.
+EXIT_BOOTSTRAP = 6
+# RunInfo.reason of a run during which a Helm release changed: its tests saw two builds.
+DEPLOY_DURING_RUN = "deploy during the run"
 # estate-profile check and report: a profile needs an action, or a fact to decide.
 EXIT_ACTION_NEEDED = 1
 # estate-profile apply and restore, a contract with podiumd-infra's Release Gate workflow: 2 is EXIT_CONFIG.
 EXIT_KEYCLOAK = 3
 EXIT_STATE = 4
-# pytest-xdist workers of a parallel tier at most: 8 need Open Zaak at 2 pods (the Maykin chart default) or 3 uWSGI
-# processes; one pod of 2 processes overloads at 8, so such a profile sets pytest_workers 6. 1 runs serially.
-MAX_WORKERS = 8
 # Niceness of a run outside CI: the workstation stays usable while runs of several environments overlap.
 WORKSTATION_NICE = 10
 
@@ -91,84 +92,43 @@ def lower_priority() -> None:
         os.nice(WORKSTATION_NICE)
 
 
-def default_workers(cpus: int | None) -> int:
-    """Workers for this machine: half its CPUs, at most MAX_WORKERS; the browsers and a local cluster share them."""
-    return max(1, min(MAX_WORKERS, (cpus or 2) // 2))
-
-
 def _load(args: argparse.Namespace) -> config.Profile:
     return config.load_profile(args.env, Path(args.envs_dir))
 
 
+def _environment(profile: config.Profile) -> Environment:
+    """Environment of the profile, with the URLs found in its cluster added."""
+    env = Environment(profile)
+    env.add_detected_urls()
+    return env
+
+
 def cmd_env_list(args: argparse.Namespace) -> int:
     """List all profiles."""
-    for name, path in config.list_profiles(Path(args.envs_dir)).items():
-        print(f"{name:20} {path.relative_to(Path(args.envs_dir))}")
+    envs_dir = Path(args.envs_dir)
+    for name, path in config.list_profiles(envs_dir).items():
+        print(f"{name:20} {path.relative_to(envs_dir)!s:36} {config.load_profile(name, envs_dir).summary}")
     return EXIT_OK
 
 
 def cmd_env_show(args: argparse.Namespace) -> int:
-    """Show one profile."""
-    profile = _load(args)
+    """Show one profile; with --json only what a pipeline reads, without the cluster."""
+    if args.json:
+        print(json.dumps(_load(args).pipeline_facts))
+        return EXIT_OK
+    env = _environment(_load(args))
+    profile = env.profile
     print(f"{profile.name} ({profile.estate}) context={profile.kube.context} namespace={profile.kube.namespace}")
     print(f"allowed tiers: {', '.join(profile.allowed_tiers)}")
+    print("urls (cluster: found in the cluster's Ingresses and HTTPRoutes):")
     for component, url in sorted(profile.urls.items()):
-        print(f"  {component:20} {url}")
+        print(f"  {component:20} {url}{' (cluster)' if component in env.detected_urls else ''}")
     print("secrets (a missing one skips its tests; PODIUMD_TESTS_SECRET_<NAME> overrides):")
     for name, spec in sorted(profile.secrets.items()):
         options = sorted(spec.options.items())
         where = " ".join(f"{option}={value}" for option, value in options)
         print(f"  {name:28} {spec.source} {where}".rstrip())
     return EXIT_OK
-
-
-def ingress_hosts(kube: Kube) -> list[str]:
-    """Hosts of all Ingresses and HTTPRoutes in the cluster; a kind the cluster lacks (no Gateway API) is skipped."""
-    hosts: list[str] = []
-    for kind in ("ingresses", "httproutes"):
-        try:
-            items = kube.items(kind, all_namespaces=True)
-        except KubeError as exc:
-            print(f"skipping {kind}: {exc}", file=sys.stderr)
-            continue
-        for item in items:
-            spec = json_data.section(item, "spec")
-            # Ingress rules are objects with a host; HTTPRoute hostnames are plain strings.
-            rule_hosts = json_data.strings([rule.get("host") for rule in json_data.entries(spec.get("rules"))])
-            hosts += rule_hosts + json_data.strings(spec.get("hostnames"))
-    return sorted(set(hosts))
-
-
-CONFIGURED_HOST = re.compile(r"https?://([a-z0-9-]+(?:\.[a-z0-9-]+){2,})")
-
-
-def configured_hosts(kube: Kube) -> list[str]:
-    """Hosts in the URLs that the namespace's Deployments and ConfigMaps configure.
-
-    For clusters whose routes this user may not list (Azure RBAC without Gateway API rights).
-    """
-    found: set[str] = set()
-    for kind in ("deployments", "configmaps"):
-        for item in kube.items(kind):
-            text = json.dumps([item.get("spec"), item.get("data")])
-            found.update(CONFIGURED_HOST.findall(text))
-    return sorted(host for host in found if ".svc" not in host)
-
-
-def draft_profile(estate: str, context: str, namespace: str, hosts: list[str], scheme: str) -> dict[str, object]:
-    """Draft profile from the cluster's hosts; smoke-only until reviewed."""
-    urls: dict[str, str] = {}
-    for host in hosts:
-        component = component_for_host(host)
-        if component and component not in urls:
-            urls[component] = f"{scheme}://{host}"
-    return {
-        "estate": estate,
-        "allowed_tiers": ["smoke"],
-        "kube": {"context": context, "namespace": namespace},
-        "urls": dict(sorted(urls.items())),
-        "secrets": {},
-    }
 
 
 def cmd_env_init(args: argparse.Namespace) -> int:
@@ -179,18 +139,31 @@ def cmd_env_init(args: argparse.Namespace) -> int:
     if target.exists() and not args.force:
         print(f"{target} exists; use --force to overwrite", file=sys.stderr)
         return EXIT_CONFIG
-    kube = Kube(args.context, args.namespace)
-    hosts = ingress_hosts(kube)
-    if not any(component_for_host(host) for host in hosts):
-        hosts = configured_hosts(kube)
-    draft = draft_profile(args.estate, args.context, args.namespace, hosts, args.scheme)
+    draft, unmapped = discovery.draft_profile(args.estate, args.context, args.namespace, args.scheme)
     header = "# Draft from `podiumd-tests env init`; review urls, add secrets and allowed_tiers.\n"
     target.parent.mkdir(parents=True, exist_ok=True)
     target.write_text(header + yaml.safe_dump(draft, sort_keys=False), encoding="utf-8")
-    unmapped = [host for host in hosts if component_for_host(host) is None]
     print(f"wrote {target} ({len(draft['urls'])} component URLs)")  # pyright: ignore[reportArgumentType]
     if unmapped:
         print(f"hosts not mapped to a component: {', '.join(unmapped)}")
+    return EXIT_OK
+
+
+def cmd_env_routes(args: argparse.Namespace) -> int:
+    """Print the route commands that send the profiles' VPN-only addresses through the VPN."""
+    envs_dir = Path(args.envs_dir)
+    profiles = [config.load_profile(name, envs_dir) for name in args.env or config.list_profiles(envs_dir)]
+    try:
+        plan = vpn_routes.plan_routes(profiles, args.device)
+    except ProcessError as exc:
+        print(exc, file=sys.stderr)
+        return EXIT_CONFIG
+    device = plan.device or "the VPN"
+    print("\n".join(plan.commands) or f"# every address already goes through {device}")
+    already = len(plan.targets) - len(plan.commands)
+    add = "; nothing changed yet: pipe this output to `sudo sh`" if plan.commands else ""
+    print(f"{len(plan.commands)} missing, {already} already through {device}{add}", file=sys.stderr)
+    print("".join(f"skipped {problem}\n" for problem in plan.problems), end="", file=sys.stderr)
     return EXIT_OK
 
 
@@ -207,18 +180,26 @@ def cmd_lock(args: argparse.Namespace) -> int:
 
 def cmd_doctor(args: argparse.Namespace) -> int:
     """Run the preflight checks and print them."""
-    env = Environment(_load(args))
+    profile = _load(args)
+    if args.tier and not _is_allowed(profile, args.tier):
+        return EXIT_NOT_ALLOWED
+    env = _environment(profile)
     checks = doctor.run_checks(env, infra=True)
+    if args.tier and not tiers.TIERS[args.tier].read_only:
+        checks = doctor.for_writing_tier(env, checks, STEPS)
     print(doctor.checklist(checks))
     if args.json:
         report = json.dumps([asdict(check) for check in checks], indent=2)
         Path(args.json).write_text(f"{report}\n", encoding="utf-8")
-    return EXIT_CONFIG if doctor.has_failure(checks) else EXIT_OK
+    failed = {check.name for check in checks if check.status == "fail"}
+    if failed == {doctor.BOOTSTRAP}:
+        return EXIT_BOOTSTRAP
+    return EXIT_CONFIG if failed else EXIT_OK
 
 
 def cmd_standards(args: argparse.Namespace) -> int:
     """Print, or write to --output, the matrix of the environment's workloads against the hosting standards."""
-    env = Environment(_load(args))
+    env = _environment(_load(args))
     found, objects = hygiene.hosting_scope(env)
     chart = workloads.chart_version(env) or "unknown"
     today = datetime.now(UTC).date().isoformat()
@@ -256,7 +237,7 @@ def cmd_estate_export(args: argparse.Namespace) -> int:
     """Write or print the environment's estate profile."""
     if not _is_duration(args.since, "--since"):
         return EXIT_CONFIG
-    env = Environment(_load(args))
+    env = _environment(_load(args))
     _write_or_print(estate_profile.dump(estate_profile.export(env, args.since)), args.out)
     return EXIT_OK
 
@@ -283,7 +264,7 @@ def cmd_estate_check(args: argparse.Namespace) -> int:
 def _estate_envs(args: argparse.Namespace) -> list[str]:
     """Return the profile names of --envs, or of every profile of --estate."""
     if args.envs:
-        return [name.strip() for name in args.envs.split(",") if name.strip()]
+        return list(config.comma_list(args.envs))
     envs_dir = Path(args.envs_dir)
     return [
         name for name in config.list_profiles(envs_dir) if config.load_profile(name, envs_dir).estate == args.estate
@@ -293,7 +274,7 @@ def _estate_envs(args: argparse.Namespace) -> list[str]:
 def _estate_row(name: str, args: argparse.Namespace, out: Path) -> tuple[str, int]:
     """Export and check one environment into out/<name>/; return its README row and exit code."""
     try:
-        profile = estate_profile.export(Environment(config.load_profile(name, Path(args.envs_dir))), args.since)
+        profile = estate_profile.export(_environment(config.load_profile(name, Path(args.envs_dir))), args.since)
     except (config.ProfileError, ProcessError) as exc:
         return f"| {name} | unknown | error: {estate_profile.reason(exc)} |", EXIT_CONFIG
     findings = release_rules.evaluate(profile, _target(args.target))
@@ -307,7 +288,7 @@ def _estate_row(name: str, args: argparse.Namespace, out: Path) -> tuple[str, in
 
 def _settings_env(args: argparse.Namespace) -> Environment | None:
     """Return the environment apply and restore may change, or None after printing why not."""
-    env = Environment(_load(args))
+    env = _environment(_load(args))
     reason = estate_settings.refusal(env.profile)
     if reason:
         print(f"refused: {reason}", file=sys.stderr)
@@ -375,78 +356,24 @@ def cmd_estate_report(args: argparse.Namespace) -> int:
     return max((code for _, code in rows), default=EXIT_OK)
 
 
-def _is_defined(node_id: str) -> bool:
-    """Whether the node id's file defines its test function; pytest on xdist runs nothing for an unknown one."""
-    name = node_id.rsplit("::", maxsplit=1)[-1].split("[", maxsplit=1)[0]
-    source = (config.REPO_ROOT / node_id.split("::", maxsplit=1)[0]).read_text(encoding="utf-8")
-    return re.search(rf"^\s*(?:async\s+)?def {re.escape(name)}\(", source, re.MULTILINE) is not None
-
-
-def _is_repo_path(arg: str) -> bool:
-    """Whether a pytest argument names a path in the repository; an option's value (a -k expression) is none."""
-    try:
-        return (config.REPO_ROOT / arg.split("::", 1)[0]).exists()
-    except OSError:  # longer than a file name may be
-        return False
-
-
-def pytest_selection(
-    profile: config.Profile, tier_name: str, run_id: str, junit: Path, args: argparse.Namespace
-) -> list[str]:
-    """Return the pytest arguments of a run: the tier's paths and markers, the run tag and the results files."""
-    tier = tiers.SELECTIONS[tier_name]
-    paths = [str(config.REPO_ROOT / path) for path in tier.paths if (config.REPO_ROOT / path).is_dir()]
-    positional = [arg for arg in args.pytest_args if not arg.startswith("-")]
-    given = [arg for arg in positional if _is_repo_path(arg)]
-    outside = [
-        arg for arg in given if not any((config.REPO_ROOT / arg).resolve().is_relative_to(path) for path in paths)
-    ]
-    if outside:
-        msg = f"not in tier {tier_name}: {', '.join(outside)} (its paths: {', '.join(tier.paths)})"
-        raise config.ProfileError(msg)
-    unknown = [arg for arg in given if "::" in arg and not _is_defined(arg)]
-    if unknown:
-        msg = (
-            f"no such test: {', '.join(unknown)} (a node id names a test function, without the report's @group suffix)"
-        )
-        raise config.ProfileError(msg)
-    # Paths after -- narrow the tier; pytest would otherwise run them and the tier's paths.
-    selection = [
-        *([] if given else paths),
-        "-m",
-        tier.marker_expression,
-        f"--podiumd-env={profile.name}",
-        f"--podiumd-envs-dir={args.envs_dir}",
-        f"--junitxml={junit}",
-        f"--podiumd-progress={junit.parent / 'progress.log'}",
-    ]
-    selection.append(f"--podiumd-run-tag={results.run_tag(run_id)}")
-    # A screenshot of each failed browser test in artifacts/<test-id>/. No Playwright traces:
-    # they record what a test types, test passwords included (R8).
-    selection += [f"--output={junit.parent / 'artifacts'}", "--screenshot=only-on-failure"]
-    selection += [f"--html={junit.parent / 'report.html'}", "--self-contained-html"]
-    if args.keep_data:
-        selection.append("--keep-data")
-    workers = int(profile.settings.get("pytest_workers", default_workers(os.cpu_count())))
-    if tier.parallel and workers > 1:
-        selection += ["-n", str(workers)]
-    return [*selection, *args.pytest_args]
-
-
-def _is_preflight_ok(env: Environment, args: argparse.Namespace, *, infra: bool = False) -> bool:
+def _doctor_checks(env: Environment, args: argparse.Namespace, *, infra: bool = False) -> list[doctor.Check]:
+    """Return doctor's checks, none with --skip-doctor; prints the failed ones."""
     if args.skip_doctor:
-        return True
+        return []
     checks = doctor.run_checks(env, infra=infra)
     if doctor.has_failure(checks):
         print(doctor.checklist([check for check in checks if check.status == "fail"]), file=sys.stderr)
-        return False
-    return True
+    return checks
+
+
+def _is_preflight_ok(env: Environment, args: argparse.Namespace, *, infra: bool = False) -> bool:
+    return not doctor.has_failure(_doctor_checks(env, args, infra=infra))
 
 
 def _bootstrap_env(args: argparse.Namespace) -> Environment | int:
     """Return the environment for bootstrap and unbootstrap, or the exit code that stops them."""
     profile = _load(args)
-    env = Environment(profile)
+    env = _environment(profile)
     if not _is_preflight_ok(env, args):
         return EXIT_CONFIG
     reason = env.capabilities.skip_reason(CLUSTER)
@@ -458,21 +385,19 @@ def _bootstrap_env(args: argparse.Namespace) -> Environment | int:
 
 def cmd_bootstrap(args: argparse.Namespace) -> int:
     """Create the test-only credentials and wiring."""
-    reason = refusal(_load(args))
+    reason = runner.refusal(_load(args), bootstrapping=True)
     if reason:
         print(f"refused: {reason}", file=sys.stderr)
         return EXIT_NOT_ALLOWED
-    return _apply_steps(args, "bootstrap", lambda env, steps: bootstrap(env, steps, rotate=args.rotate))
+    return _apply_steps(args, "bootstrap", lambda env, steps: runner.bootstrap(env, steps, rotate=args.rotate))
 
 
 def cmd_unbootstrap(args: argparse.Namespace) -> int:
     """Remove everything bootstrap created."""
-    return _apply_steps(args, "unbootstrap", unbootstrap)
+    return _apply_steps(args, "unbootstrap", runner.unbootstrap)
 
 
-def _apply_steps(
-    args: argparse.Namespace, verb: str, action: Callable[[Environment, Sequence[Step]], list[Outcome]]
-) -> int:
+def _apply_steps(args: argparse.Namespace, verb: str, action: _StepAction) -> int:
     """Run action on the selected steps while holding the environment's lock."""
     env = _bootstrap_env(args)
     if isinstance(env, int):
@@ -480,8 +405,8 @@ def _apply_steps(
     steps = selected_steps(args.step)
     with lock.held(env, f"{verb} {env.profile.name}"), env.kube.shells_kept():
         outcomes = action(env, steps)
-    print(outcome_report(outcomes))
-    return EXIT_CONFIG if has_failure(outcomes) else EXIT_OK
+    print(runner.outcome_report(outcomes))
+    return EXIT_CONFIG if runner.has_failure(outcomes) else EXIT_OK
 
 
 def cmd_sweep(args: argparse.Namespace) -> int:
@@ -489,11 +414,11 @@ def cmd_sweep(args: argparse.Namespace) -> int:
     if not _is_duration(args.older_than, "--older-than"):
         return EXIT_CONFIG
     cutoff = datetime.now(UTC) - parse_duration(args.older_than)
-    reason = refusal(_load(args))
+    reason = runner.refusal(_load(args))
     if reason:
         print(f"refused: {reason}", file=sys.stderr)
         return EXIT_NOT_ALLOWED
-    env = Environment(_load(args))
+    env = _environment(_load(args))
     if not _is_preflight_ok(env, args):
         return EXIT_CONFIG
     if args.dry_run:
@@ -511,7 +436,7 @@ def _volume_env(args: argparse.Namespace) -> Environment | int:
     if "perf" not in profile.allowed_tiers:
         print(f"refused: {profile.name} does not allow tier perf (allowed_tiers), so no volume data", file=sys.stderr)
         return EXIT_NOT_ALLOWED
-    env = Environment(profile)
+    env = _environment(profile)
     return env if _is_preflight_ok(env, args) else EXIT_CONFIG
 
 
@@ -538,7 +463,7 @@ def cmd_unseed_volume(args: argparse.Namespace) -> int:
     return EXIT_OK
 
 
-def selected_steps(names: list[str] | None) -> tuple[Step, ...]:
+def selected_steps(names: list[str] | None) -> tuple[runner.Step, ...]:
     """All steps, or only the named ones; ProfileError for an unknown name."""
     if not names:
         return STEPS
@@ -552,7 +477,7 @@ def selected_steps(names: list[str] | None) -> tuple[Step, ...]:
 def _versions(env: Environment) -> dict[str, str]:
     """Return the deployed components' versions for run.json; none when the cluster is unreachable."""
     try:
-        found = workloads.component_versions(env, sorted(COMPONENTS))
+        found = workloads.component_versions(env, sorted(components.COMPONENTS))
     except KubeError:
         return {}
     return {name: ".".join(map(str, version)) for name, version in found.items()}
@@ -568,19 +493,54 @@ def cmd_run(args: argparse.Namespace) -> int:
     return smoke if code == EXIT_OK else code
 
 
+def _is_allowed(profile: config.Profile, tier: str) -> bool:
+    """Whether the profile allows the tier; prints the refusal when not."""
+    if tier in profile.allowed_tiers:
+        return True
+    allowed = ", ".join(profile.allowed_tiers)
+    print(f"tier {tier!r} is not allowed for {profile.name} (allowed: {allowed})", file=sys.stderr)
+    return False
+
+
 def _run_tier(args: argparse.Namespace) -> int:
     profile = _load(args)
-    if args.tier not in profile.allowed_tiers:
-        allowed = ", ".join(profile.allowed_tiers)
-        print(f"tier {args.tier!r} is not allowed for {profile.name} (allowed: {allowed})", file=sys.stderr)
+    if not _is_allowed(profile, args.tier):
         return EXIT_NOT_ALLOWED
-    env = Environment(profile)
+    env = _environment(profile)
     with group("doctor"):
-        preflight = _is_preflight_ok(env, args, infra=not tiers.TIERS[args.tier].read_only)
-    if not preflight:
+        checks = _doctor_checks(env, args, infra=not tiers.TIERS[args.tier].read_only)
+    if doctor.is_run_blocked(checks):
         return EXIT_CONFIG
-    info, _, _ = _pytest_run(env, args, args.tier)
-    return _exit_code(info.exit_code)
+    info, _, _ = _pytest_run(env, args, args.tier, checks)
+    return _graded(args, _exit_code(info.exit_code), info)
+
+
+def _graded(args: argparse.Namespace, code: int, info: results.RunInfo) -> int:
+    """Return the run's exit code: code, or what the outcome of a run whose tests passed asks for.
+
+    Red (an unreachable component in a tier without the reachability test, a deploy during the run) is
+    EXIT_TESTS_FAILED; orange with --exit-5-on-findings is EXIT_FINDINGS.
+    """
+    if info.reason:
+        print(f"{info.env} {info.tier}: {info.reason}", file=sys.stderr)
+    if info.outcome == results.RED and code == EXIT_OK:
+        return EXIT_TESTS_FAILED
+    return EXIT_FINDINGS if args.exit_5_on_findings and info.outcome == results.ORANGE else code
+
+
+def _outcome(env: Environment, checks: list[doctor.Check], info: results.RunInfo, details: results.Details) -> str:
+    """Return the outcome of a finished run: check-env by its findings, a tier by its exit code."""
+    code = _exit_code(info.exit_code)
+    if info.reason:
+        return results.RED
+    # A known defect with a registered report is no news; one without a report id is.
+    unregistered = results.NO_REPORT_ID in results.defect_outcomes(details)
+    if info.tier != tiers.CHECK_ENV:
+        is_failed = code != EXIT_OK or bool(doctor.unreachable_components(checks))
+        return results.outcome(is_failed=is_failed, has_findings=unregistered)
+    found = check_env.findings(checks, details, wiring=env.profile.wiring)
+    is_failed = code == EXIT_CONFIG or any(finding.blocks for finding in found)
+    return results.outcome(is_failed=is_failed, has_findings=bool(found) or unregistered)
 
 
 def _exit_code(pytest_code: int) -> int:
@@ -590,10 +550,21 @@ def _exit_code(pytest_code: int) -> int:
     return EXIT_TESTS_FAILED if pytest_code == pytest.ExitCode.TESTS_FAILED else EXIT_CONFIG
 
 
+def _write_run(
+    env: Environment, sink: results.ResultsSink, directory: str, info: results.RunInfo, details: results.Details
+) -> None:
+    """Write the run's results, and keep it in the environment as its tier's latest run."""
+    results.write_run(sink, directory, info, details, env.redactor)
+    valid_results.record(env.kube, info)
+
+
 def _pytest_run(
-    env: Environment, args: argparse.Namespace, tier_name: str
+    env: Environment, args: argparse.Namespace, tier_name: str, checks: list[doctor.Check]
 ) -> tuple[results.RunInfo, results.Details, str]:
-    """Run pytest on the selection and write its results; return them and the run's directory in the sink."""
+    """Run pytest on the selection and write its results; return them and the run's directory in the sink.
+
+    checks: doctor's checks; the tests of a component they found unreachable skip.
+    """
     profile = env.profile
     tier = tiers.SELECTIONS[tier_name]
     info = results.RunInfo(
@@ -605,6 +576,7 @@ def _pytest_run(
         exit_code=0,
         selection=[],
         suite_commit=results.suite_commit(config.REPO_ROOT),
+        runner=results.runner_details(next(iter(profile.urls.values()), "")),
         chart_version=workloads.chart_version(env),
         build=workloads.deployed_build(env),
         capabilities=sorted(env.capabilities.present),
@@ -614,9 +586,12 @@ def _pytest_run(
     directory = results.run_dir(datetime.fromisoformat(info.started), profile.name, tier_name, info.run_id)
     junit = Path(sink.location(f"{directory}/junit.xml"))
     junit.parent.mkdir(parents=True, exist_ok=True)
-    info.selection = pytest_selection(profile, tier_name, info.run_id, junit, args)
+    unreachable = doctor.unreachable_components(checks)
+    skips = [f"--podiumd-unreachable={component}={reason}" for component, reason in unreachable.items()]
+    info.selection = [*skips, *selection.pytest_selection(profile, tier_name, info.run_id, junit, args)]
     # Policy drops are recorded by the tests that expect them (tests/component/platform/test_network_policy.py).
     before = _cluster_state(env)
+    info.helm["start"] = workloads.helm_releases(env)
     lower_priority()
     with (
         group(f"pytest {tier_name}"),
@@ -624,6 +599,9 @@ def _pytest_run(
     ):
         info.exit_code = int(pytest.main(info.selection))
     info.finished = results.now_iso()
+    info.helm["end"] = workloads.helm_releases(env)
+    info.helm_changed_during_run = info.helm["start"] != info.helm["end"]
+    info.reason = DEPLOY_DURING_RUN if info.helm_changed_during_run else ""
     details = results.Details()
     # pytest writes the failure texts as they are; mask secrets as write_run does.
     env.credentials.register_all()
@@ -631,23 +609,25 @@ def _pytest_run(
         if written.exists():
             written.write_text(env.redactor.redact(written.read_text(encoding="utf-8")), encoding="utf-8")
     if junit.exists():
+        results.write_viewer_junit(junit)
         counts, details = results.parse_junit(junit.read_text(encoding="utf-8"))
         info.counts = counts
     after = _cluster_state(env)
     if before and after:
         details.disruptions = [disruption.text for disruption in workloads.disruptions(before, after)]
-    results.write_run(sink, directory, info, details, env.redactor)
+    info.outcome = _outcome(env, checks, info, details)
+    _write_run(env, sink, directory, info, details)
     publish_summary(Path(sink.location(f"{directory}/summary.md")))
     print(f"results: {sink.location(directory)}")
     return info, details, directory
 
 
 def cmd_check_env(args: argparse.Namespace) -> int:
-    """Run the check-env checks and print their findings per owner; 1 when any."""
-    env = Environment(_load(args))
+    """Run the check-env checks and print their findings per owner; 1 when any, see _graded."""
+    env = _environment(_load(args))
     with group("doctor"):
         checks = doctor.run_checks(env, infra=True)
-    info, details, directory = _pytest_run(env, args, tiers.CHECK_ENV)
+    info, details, directory = _pytest_run(env, args, tiers.CHECK_ENV, checks)
     code = _exit_code(info.exit_code)
     if code == EXIT_CONFIG:
         return code
@@ -655,7 +635,21 @@ def cmd_check_env(args: argparse.Namespace) -> int:
     text = env.redactor.redact(check_env.report(env.profile.name, found, details))
     results.LocalDirSink(Path(args.results_dir)).write_text(f"{directory}/findings.md", text)
     print(text, end="")
-    return EXIT_TESTS_FAILED if found else EXIT_OK
+    return _graded(args, EXIT_TESTS_FAILED if found else EXIT_OK, info)
+
+
+def cmd_release_criteria(args: argparse.Namespace) -> int:
+    """Print whether the runs meet the Mastertestplan's acceptance criteria; 1 when not, 2 when undecided."""
+    try:
+        runs, index = release_criteria.read(args.runs, Path(args.results_dir), Path(args.known_issues))
+    except release_criteria.InputError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return EXIT_CONFIG
+    result = release_criteria.assess(runs, index)
+    render = release_criteria.render_markdown if args.format == "md" else release_criteria.render_text
+    print(render(runs, result), end="")
+    verdicts = {release_criteria.MEETS: EXIT_OK, release_criteria.FAILS: EXIT_TESTS_FAILED}
+    return verdicts.get(result.verdict, EXIT_CONFIG)
 
 
 def _cluster_state(env: Environment) -> workloads.ClusterState | None:
@@ -681,13 +675,23 @@ def _env_command(add_parser: _AddParser, name: str, help_text: str) -> argparse.
 
 
 def _add_profile_commands(add_parser: _AddParser) -> None:
-    """Add the env list, show and init subcommands."""
+    """Add the env list, show, init and routes subcommands."""
     env = add_parser("env", help="environment profiles").add_subparsers(dest="env_command", required=True)
     env.add_parser("list", help="list profiles").set_defaults(func=cmd_env_list)
     show = env.add_parser("show", help="show one profile")
     show.add_argument("env", help="profile name")
+    show.add_argument("--json", action="store_true", help="print what a pipeline reads as JSON; needs no cluster")
     show.set_defaults(func=cmd_env_show)
     _add_env_init_command(env.add_parser)
+    routes = env.add_parser(
+        "routes", help="print the route commands (Linux, macOS) for the VPN-only addresses; pipe to sudo sh"
+    )
+    routes.add_argument("--env", action="append", help="only this profile (repeatable; default: all)")
+    routes.add_argument(
+        "--device",
+        help="VPN device (default: the tun or utun device with an IPv4 address that routes the admin allowlist)",
+    )
+    routes.set_defaults(func=cmd_env_routes)
 
 
 def _add_env_init_command(add_parser: _AddParser) -> None:
@@ -706,6 +710,11 @@ def _add_doctor_command(add_parser: _AddParser) -> None:
     """Add the doctor subcommand."""
     doc = _env_command(add_parser, "doctor", "preflight checks for an environment")
     doc.add_argument("--json", help="also write the checks to this JSON file")
+    doc.add_argument(
+        "--tier",
+        choices=sorted(tiers.TIERS),
+        help="also check that this tier can start: allowed, and for a writing tier lock free and bootstrap in place",
+    )
     doc.set_defaults(func=cmd_doctor)
 
 
@@ -771,10 +780,35 @@ def _add_run_command(add_parser: _AddParser) -> None:
         "--tier", choices=sorted(tiers.TIERS), default=_from_env("tier", "smoke"), help="tier to run (default: smoke)"
     )
     _add_results_dir(run)
+    _add_exit_on_findings(run)
+    run.add_argument(
+        "--without-check-env",
+        action="store_true",
+        help="leave out the tests that check-env runs, after a check-env of the same build (default: run them)",
+    )
     run.add_argument("--keep-data", action="store_true", help="skip cleanup of created resources")
     run.add_argument("--skip-doctor", action="store_true")
-    run.add_argument("pytest_args", nargs=argparse.REMAINDER, help="extra pytest arguments after --")
+    _add_test_selection(run)
     run.set_defaults(func=cmd_run)
+
+
+def _add_test_selection(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument(
+        "--extra-tests",
+        action="append",
+        default=[],
+        metavar="DIR",
+        help="also run the tier's tests in DIR, outside this repository (repeatable; default: none)",
+    )
+    parser.add_argument("pytest_args", nargs=argparse.REMAINDER, help="extra pytest arguments after --")
+
+
+def _add_exit_on_findings(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument(
+        "--exit-5-on-findings",
+        action="store_true",
+        help="exit 5 when the run passed with findings or known defects (default: 0, check-env 1)",
+    )
 
 
 def _add_results_dir(parser: argparse.ArgumentParser) -> None:
@@ -789,7 +823,38 @@ def _add_check_env_command(add_parser: _AddParser) -> None:
     """Add the check-env subcommand."""
     check = _env_command(add_parser, "check-env", "read-only: is the environment healthy and set up right")
     _add_results_dir(check)
+    _add_exit_on_findings(check)
     check.set_defaults(func=cmd_check_env, keep_data=False, pytest_args=[])
+
+
+def cmd_valid(args: argparse.Namespace) -> int:
+    """Exit 0 when the tier's latest run still counts (valid_results.VALID_FOR), 1 when the tier must run."""
+    env = _environment(_load(args))
+    current = valid_results.deployment(workloads.helm_releases(env))
+    reason = valid_results.invalid_reason(env.kube, args.tier, current, datetime.now(UTC))
+    print(f"run {args.tier}: {reason}" if reason else f"{args.tier}: the latest run counts")
+    return EXIT_ACTION_NEEDED if reason else EXIT_OK
+
+
+def _add_valid_command(add_parser: _AddParser) -> None:
+    """Add the valid subcommand."""
+    valid = _env_command(add_parser, "valid", "read-only: does the tier's latest green run still count; 1: run it")
+    valid.add_argument("--tier", required=True, choices=list(tiers.TIERS), help="tier")
+    valid.set_defaults(func=cmd_valid)
+
+
+def _add_release_criteria_command(add_parser: _AddParser) -> None:
+    """Add the release-criteria subcommand."""
+    criteria = add_parser("release-criteria", help="do runs of a release candidate meet the Mastertestplan criteria")
+    criteria.add_argument("runs", nargs="+", metavar="RUN", help="results folder, or its run id under --results-dir")
+    _add_results_dir(criteria)
+    criteria.add_argument(
+        "--known-issues",
+        default=str(config.REPO_ROOT.parent / "podiumd-known-issues"),
+        help="podiumd-known-issues checkout (default: ../podiumd-known-issues)",
+    )
+    criteria.add_argument("--format", choices=("text", "md"), default="text", help="output format (default: text)")
+    criteria.set_defaults(func=cmd_release_criteria)
 
 
 def _add_estate_profile_commands(add_parser: _AddParser) -> None:
@@ -863,6 +928,8 @@ def build_parser() -> argparse.ArgumentParser:
         _add_sweep_command,
         _add_run_command,
         _add_check_env_command,
+        _add_valid_command,
+        _add_release_criteria_command,
         _add_estate_profile_commands,
     ):
         add_commands(add_parser)

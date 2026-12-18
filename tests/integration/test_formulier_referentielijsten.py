@@ -5,6 +5,9 @@ The chosen item's code reaches the zaak as eigenschap kenteken of the test zaakt
 
 from __future__ import annotations
 
+from datetime import UTC
+from datetime import datetime
+from datetime import timedelta
 from http import HTTPStatus
 from typing import TYPE_CHECKING
 
@@ -43,18 +46,23 @@ pytestmark = [
 
 TIMEOUT = 90
 ITEMS = [{"code": "rood", "naam": "Rood"}, {"code": "groen", "naam": "Groen"}]
+EXPIRED = "bruin"
 
 
 @pytest.mark.source(
     "upstream open-formulieren/open-forms src/openforms/contrib/reference_lists/tests",
     "A select field lists the items of a Referentielijsten tabel and refuses a value that is not one of them.",
 )
+@pytest.mark.source(
+    "upstream open-formulieren/open-forms src/openforms/formio/dynamic_config/reference_lists.py",
+    "An item whose einddatum has passed is not offered.",
+)
 @pytest.mark.scenario("""
-    Given a tabel in Referentielijsten with the items Rood and Groen
+    Given a tabel in Referentielijsten with the items Rood and Groen, and Bruin whose einddatum has passed
     And a form whose keuzelijst takes its options from that tabel
     When an inwoner opens the form
     Then the keuzelijst offers Rood and Groen
-    And the form refuses to save a value that is not in the tabel
+    And the form refuses to save Bruin or a value that is not in the tabel
     When the inwoner chooses Groen and submits
     Then the new zaak has Groen's code as eigenschap
 """)
@@ -66,10 +74,11 @@ def test_select_options_come_from_referentielijsten(
     registry: ResourceRegistry,
     need_bootstrap: Callable[..., None],
 ) -> None:
-    """The keuzelijst offers the tabel's items, refuses another value and registers the chosen item's code."""
+    """The keuzelijst offers the tabel's valid items, refuses another value and registers the chosen item's code."""
     need_bootstrap(OF_REFERENTIELIJSTEN.name, "openformulieren-zgw-group", "openzaak-of-autorisatie")
     tabel = registry.tagged("kleuren")
-    make_tabel(podiumd_env, registry, tabel, ITEMS)
+    ended = (datetime.now(UTC) - timedelta(days=1)).isoformat()
+    make_tabel(podiumd_env, registry, tabel, [*ITEMS, {"code": EXPIRED, "naam": "Bruin", "einddatum": ended}])
 
     keuzelijst = {
         "type": "select",
@@ -97,11 +106,12 @@ def test_select_options_come_from_referentielijsten(
         (item["code"], item["naam"]) for item in ITEMS
     )
 
-    refused = save_step(http, submission, headers, {"kleur": "paars", **NAW_DATA})
-    assert refused.status_code == HTTPStatus.BAD_REQUEST, refused.text
-    assert [(p["name"], p["code"]) for p in entries(refused.json()["invalidParams"])] == [
-        ("data.kleur", "invalid_choice")
-    ]
+    for value in ("paars", EXPIRED):
+        refused = save_step(http, submission, headers, {"kleur": value, **NAW_DATA})
+        assert refused.status_code == HTTPStatus.BAD_REQUEST, refused.text
+        assert [(p["name"], p["code"]) for p in entries(refused.json()["invalidParams"])] == [
+            ("data.kleur", "invalid_choice")
+        ], value
 
     status = complete_submission(
         podiumd_env, http, submission, headers, {"kleur": "groen", **NAW_DATA}, timeout=TIMEOUT

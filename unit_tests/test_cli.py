@@ -13,10 +13,14 @@ import pytest
 import yaml
 
 from podiumd_tests import cli
+from podiumd_tests import discovery
 from podiumd_tests import doctor
 from podiumd_tests import estate_profile
 from podiumd_tests import estate_settings
 from podiumd_tests import lock
+from podiumd_tests import valid_results
+from podiumd_tests import workloads
+from podiumd_tests.bootstrap import runner
 from podiumd_tests.bootstrap.runner import Outcome
 from podiumd_tests.capabilities import CLUSTER
 from podiumd_tests.capabilities import Capabilities
@@ -27,17 +31,11 @@ from podiumd_tests.lock import LockBusyError
 from podiumd_tests.process import ProcessError
 from podiumd_tests.responses import UnexpectedStatusError
 from podiumd_tests.seed import volume
+from podiumd_tests.selection import default_workers
+from podiumd_tests.selection import pytest_selection
 from podiumd_tests.sweep import Swept
 from podiumd_tests.tiers import CHECK_ENV
 from podiumd_tests.tiers import TIERS
-
-
-def test_draft_profile_keeps_the_first_host_per_component_and_smoke_only():
-    draft = cli.draft_profile(
-        "externals", "aks-blue-ontw-icat", "podiumd", ["ontw-contact.x.nl", "ontw-kiss.x.nl", "ontw-zac.x.nl"], "https"
-    )
-    assert draft["urls"] == {"kiss": "https://ontw-contact.x.nl", "zac": "https://ontw-zac.x.nl"}
-    assert draft["allowed_tiers"] == ["smoke"]
 
 
 def test_run_refuses_a_tier_the_profile_does_not_allow(tmp_path, capsys):
@@ -57,33 +55,9 @@ def test_profile_errors_exit_with_config_code(tmp_path, capsys):
 
 def test_env_list(capsys):
     assert cli.main(["env", "list"]) == cli.EXIT_OK
-    assert "minikube" in capsys.readouterr().out
-
-
-def test_ingress_hosts_from_ingress_rules_and_httproute_hostnames(fake_runner):
-    ingresses = {"items": [{"spec": {"rules": [{"host": "zac.example.test"}, {"http": {}}]}}, {"spec": None}]}
-    routes = {"items": [{"spec": {"hostnames": ["mijn.example.test", "zac.example.test"]}}]}
-    fake_runner.answers["get ingresses"] = (0, json.dumps(ingresses))
-    fake_runner.answers["get httproutes"] = (0, json.dumps(routes))
-    assert cli.ingress_hosts(Kube("ctx", "ns", fake_runner)) == ["mijn.example.test", "zac.example.test"]
-
-
-def test_ingress_hosts_skip_a_missing_gateway_api(fake_runner, capsys):
-    fake_runner.answers["get ingresses"] = (0, json.dumps({"items": [{"spec": {"rules": [{"host": "zac.local"}]}}]}))
-    fake_runner.answers["get httproutes"] = (1, 'error: the server doesn\'t have a resource type "httproutes"')
-    assert cli.ingress_hosts(Kube("ctx", "ns", fake_runner)) == ["zac.local"]
-    assert "skipping httproutes" in capsys.readouterr().err
-
-
-def test_configured_hosts_from_deployments_and_config_maps(fake_runner):
-    env = [{"name": "ALLOWED_HOSTS", "value": "openzaak.podiumd"}, {"name": "URL", "value": "https://test-zac.x.nl/"}]
-    deployments = {"items": [{"spec": {"template": {"spec": {"containers": [{"env": env}]}}}}]}
-    config_maps = {
-        "items": [{"data": {"a": "http://openzaak.podiumd.svc.cluster.local", "b": "https://test-mijn.x.nl"}}]
-    }
-    fake_runner.answers["get deployments"] = (0, json.dumps(deployments))
-    fake_runner.answers["get configmaps"] = (0, json.dumps(config_maps))
-    assert cli.configured_hosts(Kube("ctx", "ns", fake_runner)) == ["test-mijn.x.nl", "test-zac.x.nl"]
+    listed = capsys.readouterr().out
+    assert "minikube" in listed
+    assert "smoke, core, full, perf, chaos; mock server; wiring on; bootstrap allowed" in listed
 
 
 def test_unknown_bootstrap_step_is_a_profile_error():
@@ -95,13 +69,13 @@ def test_unknown_bootstrap_step_is_a_profile_error():
 def test_long_k_expression_is_no_path(tmp_path, profile_factory):
     expression = " or ".join(f"test_number_{n}" for n in range(40))
     args = argparse.Namespace(keep_data=False, envs_dir="envs", pytest_args=["-k", expression])
-    selection = cli.pytest_selection(profile_factory(), "smoke", "2610071230a3f1", tmp_path / "junit.xml", args)
+    selection = pytest_selection(profile_factory(), "smoke", "2610071230a3f1", tmp_path / "junit.xml", args)
     assert expression in selection
 
 
 def test_run_keeps_screenshots_of_failed_browser_tests_but_no_traces(tmp_path, profile_factory):
     args = argparse.Namespace(keep_data=False, envs_dir="envs", pytest_args=[])
-    selection = cli.pytest_selection(profile_factory(), "smoke", "2610071230a3f1", tmp_path / "junit.xml", args)
+    selection = pytest_selection(profile_factory(), "smoke", "2610071230a3f1", tmp_path / "junit.xml", args)
     assert f"--output={tmp_path / 'artifacts'}" in selection
     assert "--screenshot=only-on-failure" in selection
     assert not any(a.startswith("--tracing") for a in selection)
@@ -115,37 +89,46 @@ def test_run_keeps_screenshots_of_failed_browser_tests_but_no_traces(tmp_path, p
         ("full", {}, "8"),
         ("full", {"pytest_workers": "2"}, "2"),
         ("full", {"pytest_workers": "1"}, None),
-        ("smoke", {}, None),
+        ("smoke", {}, "8"),
+        ("smoke", {"pytest_workers": "1"}, None),
     ],
 )
 def test_parallel_tiers_run_on_xdist_workers(tmp_path, profile_factory, monkeypatch, tier, settings, workers):
     monkeypatch.setattr(os, "cpu_count", lambda: 24)
     args = cli.build_parser().parse_args(["run", "--env", "x", "--tier", tier])
-    selection = cli.pytest_selection(
-        profile_factory(settings=settings), tier, "2610071230a3f1", tmp_path / "j.xml", args
-    )
+    selection = pytest_selection(profile_factory(settings=settings), tier, "2610071230a3f1", tmp_path / "j.xml", args)
     found = selection[selection.index("-n") + 1] if "-n" in selection else None
     assert found == workers
 
 
-def test_check_env_selects_the_marked_tests_serially_on_any_profile(tmp_path, profile_factory):
+def test_check_env_selects_the_marked_tests_on_any_profile(tmp_path, profile_factory, monkeypatch):
+    monkeypatch.setattr(os, "cpu_count", lambda: 2)
     args = argparse.Namespace(keep_data=False, envs_dir="envs", pytest_args=[])
-    selection = cli.pytest_selection(profile_factory(), CHECK_ENV, "2610071230a3f1", tmp_path / "j.xml", args)
+    selection = pytest_selection(profile_factory(), CHECK_ENV, "2610071230a3f1", tmp_path / "j.xml", args)
     assert selection[selection.index("-m") + 1] == "check_env and not destructive"
-    assert "-n" not in selection
+    assert selection[selection.index("-n") + 1] == "4"  # a remote cluster, also from a 2-CPU pipeline agent
     assert CHECK_ENV not in TIERS  # no profile's allowed_tiers names it
+
+
+def test_without_check_env_leaves_the_check_env_tests_out_of_a_tier(tmp_path, profile_factory):
+    args = argparse.Namespace(keep_data=False, envs_dir="envs", pytest_args=[], without_check_env=True)
+    selection = pytest_selection(profile_factory(), "smoke", "2610071230a3f1", tmp_path / "j.xml", args)
+    marker = selection[selection.index("-m") + 1]
+    assert marker.startswith("(")
+    assert marker.endswith(") and not check_env")
 
 
 @pytest.mark.parametrize(("cpus", "workers"), [(24, 8), (16, 8), (12, 6), (8, 4), (4, 2), (2, 1), (1, 1), (None, 1)])
 def test_default_workers_are_half_the_cpus_at_most_eight(cpus, workers):
-    assert cli.default_workers(cpus) == workers
+    assert default_workers(cpus) == workers
+    assert default_workers(cpus, remote=True) == max(workers, 4)
 
 
 def test_a_path_after_dashes_narrows_the_tier(tmp_path, profile_factory):
     args = argparse.Namespace(
         keep_data=False, envs_dir="envs", pytest_args=["tests/integration/test_sso.py", "-k", "zac"]
     )
-    selection = cli.pytest_selection(profile_factory(), "full", "2610071230a3f1", tmp_path / "j.xml", args)
+    selection = pytest_selection(profile_factory(), "full", "2610071230a3f1", tmp_path / "j.xml", args)
     assert not any(a.endswith(("tests/smoke", "tests/component", "tests/integration")) for a in selection)
     assert selection[-3:] == ["tests/integration/test_sso.py", "-k", "zac"]
 
@@ -153,7 +136,7 @@ def test_a_path_after_dashes_narrows_the_tier(tmp_path, profile_factory):
 def test_a_node_id_narrows_the_tier(tmp_path, profile_factory):
     node = "tests/integration/test_continuiteit.py::test_stopped_component_harms_no_other[zac]"
     args = argparse.Namespace(keep_data=False, envs_dir="envs", pytest_args=[node])
-    assert cli.pytest_selection(profile_factory(), "full", "2610071230a3f1", tmp_path / "j.xml", args)[-1] == node
+    assert pytest_selection(profile_factory(), "full", "2610071230a3f1", tmp_path / "j.xml", args)[-1] == node
 
 
 @pytest.mark.parametrize(
@@ -166,13 +149,27 @@ def test_a_node_id_narrows_the_tier(tmp_path, profile_factory):
 def test_an_unknown_node_id_is_refused(tmp_path, profile_factory, node):
     args = argparse.Namespace(keep_data=False, envs_dir="envs", pytest_args=[node])
     with pytest.raises(ProfileError, match=r"no such test: "):
-        cli.pytest_selection(profile_factory(), "full", "2610071230a3f1", tmp_path / "j.xml", args)
+        pytest_selection(profile_factory(), "full", "2610071230a3f1", tmp_path / "j.xml", args)
+
+
+def test_extra_tests_run_with_the_tier_and_this_repository_configuration(tmp_path, profile_factory):
+    args = cli.build_parser().parse_args(["run", "--env", "x", "--extra-tests", str(tmp_path)])
+    selection = pytest_selection(profile_factory(), "smoke", "2610071230a3f1", tmp_path / "j.xml", args)
+    assert str(tmp_path) in selection
+    assert any(a.endswith("tests/smoke") for a in selection)
+    assert selection[selection.index("-c") + 1].endswith("pyproject.toml")
+
+
+def test_missing_extra_tests_directory_is_refused(tmp_path, profile_factory):
+    args = cli.build_parser().parse_args(["run", "--env", "x", "--extra-tests", str(tmp_path / "nope")])
+    with pytest.raises(ProfileError, match=r"--extra-tests: no such directory: .*nope"):
+        pytest_selection(profile_factory(), "smoke", "2610071230a3f1", tmp_path / "j.xml", args)
 
 
 def test_a_path_outside_the_tier_is_refused(tmp_path, profile_factory):
     args = argparse.Namespace(keep_data=False, envs_dir="envs", pytest_args=["tests/integration/test_sso.py"])
     with pytest.raises(ProfileError, match=r"not in tier smoke: tests/integration/test_sso\.py"):
-        cli.pytest_selection(profile_factory(), "smoke", "2610071230a3f1", tmp_path / "j.xml", args)
+        pytest_selection(profile_factory(), "smoke", "2610071230a3f1", tmp_path / "j.xml", args)
 
 
 def test_env_show_lists_where_each_secret_comes_from_but_no_value(tmp_path, capsys):
@@ -189,7 +186,7 @@ def test_env_show_lists_where_each_secret_comes_from_but_no_value(tmp_path, caps
 
 PROFILE = (
     "estate: externals\nallowed_tiers: [{tiers}]\nkube: {{context: c, namespace: podiumd}}\nurls: {{}}\n"
-    "secrets: {{a_password: {{k8s_secret: {{name: s, key: k}}}}}}\n"
+    "secrets: {{a_password: {{k8s_secret: {{name: s, key: k}}}}}}\nbootstrap: {{allowed: {allowed}}}\n"
 )
 
 
@@ -197,8 +194,8 @@ PROFILE = (
 def envs(tmp_path):
     """Writes profile e.yaml with the given allowed tiers; returns the CLI's leading arguments."""
 
-    def write(tiers="smoke, full, perf"):
-        (tmp_path / "e.yaml").write_text(PROFILE.format(tiers=tiers), encoding="utf-8")
+    def write(tiers="smoke, full, perf", allowed="true"):
+        (tmp_path / "e.yaml").write_text(PROFILE.format(tiers=tiers, allowed=allowed), encoding="utf-8")
         return ["--envs-dir", str(tmp_path)]
 
     return write
@@ -242,12 +239,13 @@ def test_env_init_writes_a_draft_and_names_the_unmapped_hosts(tmp_path, monkeypa
     routes = {"items": [{"spec": {"hostnames": ["ontw-zac.x.nl", "wiki.x.nl"]}}]}
     fake_runner.answers["get ingresses"] = (0, json.dumps({"items": []}))
     fake_runner.answers["get httproutes"] = (0, json.dumps(routes))
-    monkeypatch.setattr(cli, "Kube", lambda context, namespace: Kube(context, namespace, fake_runner))
+    monkeypatch.setattr(discovery, "Kube", lambda context, namespace: Kube(context, namespace, fake_runner))
     argv = ["--envs-dir", str(tmp_path), "env", "init", "ontw", "--estate", "externals", "--context", "aks"]
     assert cli.main(argv) == cli.EXIT_OK
     written = yaml.safe_load((tmp_path / "externals" / "ontw.yaml").read_text(encoding="utf-8"))
     assert written["urls"] == {"zac": "https://ontw-zac.x.nl"}
     assert written["kube"] == {"context": "aks", "namespace": "podiumd"}
+    assert written["allowed_tiers"] == ["smoke"]
     assert "hosts not mapped to a component: wiki.x.nl" in capsys.readouterr().out
     assert cli.main(argv) == cli.EXIT_CONFIG
     assert "use --force to overwrite" in capsys.readouterr().err
@@ -260,11 +258,26 @@ def test_env_init_falls_back_to_configured_hosts_and_writes_minikube_profiles_at
     fake_runner.answers["get httproutes"] = (0, json.dumps({"items": []}))
     fake_runner.answers["get deployments"] = (0, json.dumps({"items": []}))
     fake_runner.answers["get configmaps"] = (0, json.dumps({"items": [{"data": {"u": "https://zac.mk.local"}}]}))
-    monkeypatch.setattr(cli, "Kube", lambda context, namespace: Kube(context, namespace, fake_runner))
+    monkeypatch.setattr(discovery, "Kube", lambda context, namespace: Kube(context, namespace, fake_runner))
     argv = ["--envs-dir", str(tmp_path), "env", "init", "mk", "--estate", "minikube", "--context", "minikube"]
     assert cli.main([*argv, "--scheme", "http"]) == cli.EXIT_OK
     written = yaml.safe_load((tmp_path / "mk.yaml").read_text(encoding="utf-8"))
     assert written["urls"] == {"zac": "http://zac.mk.local"}
+
+
+def test_doctor_for_a_writing_tier_refuses_a_tier_the_profile_lacks_and_fails_on_a_held_lock(envs, offline, capsys):
+    assert cli.main([*envs("smoke"), "doctor", "--env", "e", "--tier", "full"]) == cli.EXIT_NOT_ALLOWED
+    assert "tier 'full' is not allowed for e" in capsys.readouterr().err
+    offline.checks = [Check("lock", "warn", "held by kees")]
+    assert cli.main([*envs(), "doctor", "--env", "e", "--tier", "full"]) == cli.EXIT_CONFIG
+    assert cli.main([*envs(), "doctor", "--env", "e", "--tier", "smoke"]) == cli.EXIT_OK
+
+
+def test_doctor_exits_6_when_only_the_bootstrap_check_failed(envs, offline):
+    offline.checks = [Check("bootstrap", "fail", "missing: openklant-token")]
+    assert cli.main([*envs(), "doctor", "--env", "e"]) == cli.EXIT_BOOTSTRAP
+    offline.checks = [Check("bootstrap", "fail", "missing"), Check("cluster", "fail", "no access")]
+    assert cli.main([*envs(), "doctor", "--env", "e"]) == cli.EXIT_CONFIG
 
 
 def test_doctor_writes_the_checks_as_json_and_fails_on_a_failed_check(envs, offline, tmp_path, capsys):
@@ -293,9 +306,32 @@ def test_standards_prints_or_writes_the_report(envs, fake_runner, tmp_path, caps
 
 
 @pytest.mark.usefixtures("offline")
-def test_bootstrap_refuses_a_smoke_only_environment(envs, capsys):
+def test_bootstrap_refuses_a_smoke_only_environment_and_one_that_does_not_allow_it(envs, capsys):
     assert cli.main([*envs("smoke"), "bootstrap", "--env", "e"]) == cli.EXIT_NOT_ALLOWED
     assert "refused: e is smoke-only" in capsys.readouterr().err
+    assert cli.main([*envs(allowed="false"), "bootstrap", "--env", "e"]) == cli.EXIT_NOT_ALLOWED
+    assert "refused: e has bootstrap.allowed false" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize(
+    ("reason", "code", "line"), [("", 0, "smoke: the latest run counts"), ("is red", 1, "run smoke: is red")]
+)
+def test_valid_exits_1_when_the_tier_must_run(envs, monkeypatch, capsys, reason, code, line):
+    monkeypatch.setattr(workloads, "helm_releases", lambda _env: [])
+    monkeypatch.setattr(valid_results, "invalid_reason", lambda _kube, _tier, _current, _now: reason)
+    assert cli.main([*envs(), "valid", "--env", "e", "--tier", "smoke"]) == code
+    assert capsys.readouterr().out == f"{line}\n"
+
+
+def test_env_show_json_prints_what_a_pipeline_reads_without_the_cluster(envs, capsys):
+    assert cli.main([*envs(allowed="true"), "env", "show", "e", "--json"]) == cli.EXIT_OK
+    assert json.loads(capsys.readouterr().out) == {
+        "name": "e",
+        "estate": "externals",
+        "allowed_tiers": ["smoke", "full", "perf"],
+        "bootstrap_allowed": True,
+        "wiring": False,
+    }
 
 
 def test_bootstrap_stops_on_a_failed_preflight_and_without_cluster_access(envs, offline, capsys):
@@ -316,7 +352,7 @@ def test_bootstrap_runs_the_selected_steps_under_the_lock(envs, offline, monkeyp
         calls.append(([s.name for s in steps], rotate))
         return [Outcome("openklant-token", "created")]
 
-    monkeypatch.setattr(cli, "bootstrap", fake_bootstrap)
+    monkeypatch.setattr(runner, "bootstrap", fake_bootstrap)
     argv = [*envs(), "bootstrap", "--env", "e", "--step", "openklant-token", "--rotate"]
     assert cli.main(argv) == cli.EXIT_OK
     assert calls == [(["openklant-token"], True)]
@@ -326,7 +362,7 @@ def test_bootstrap_runs_the_selected_steps_under_the_lock(envs, offline, monkeyp
 
 def test_unbootstrap_exits_with_config_code_when_a_step_fails(envs, offline, monkeypatch):
     offline.present = frozenset((CLUSTER,))
-    monkeypatch.setattr(cli, "unbootstrap", lambda _env, _steps: [Outcome("openklant-token", "failed", "403")])
+    monkeypatch.setattr(runner, "unbootstrap", lambda _env, _steps: [Outcome("openklant-token", "failed", "403")])
     assert cli.main([*envs(), "unbootstrap", "--env", "e"]) == cli.EXIT_CONFIG
     assert offline.locks == ["unbootstrap e"]
 
@@ -389,6 +425,15 @@ def test_run_stops_on_a_failed_preflight(envs, offline, tmp_path, monkeypatch):
     assert offline.infra == [False]  # a smoke run needs no bootstrapped infra
 
 
+def test_run_goes_on_without_the_components_doctor_could_not_reach(envs, offline, tmp_path, monkeypatch):
+    offline.checks = [Check("url openbao", "fail", "https://openbao.example.test: TLS error")]
+    selections = []
+    monkeypatch.setattr(pytest, "main", lambda args: selections.append(args) or pytest.ExitCode.OK)
+    monkeypatch.setattr(cli, "publish_summary", lambda _summary: None)
+    assert cli.main([*envs(), "run", "--env", "e", "--results-dir", str(tmp_path / "r")]) == cli.EXIT_TESTS_FAILED
+    assert selections[0][0] == "--podiumd-unreachable=openbao=not reachable: https://openbao.example.test: TLS error"
+
+
 JUNIT = (
     '<testsuites><testsuite name="pytest" tests="1" failures="1">'
     '<testcase classname="tests.smoke.test_a" name="test_a"><failure message="token s3cr3t">s3cr3t</failure>'
@@ -435,6 +480,47 @@ def test_run_records_redacted_results_under_the_lock(envs, offline, tmp_path, mo
     assert "s3cr3t" not in junit
 
 
+ON_FINDINGS = "--exit-5-on-findings"
+KNOWN_DEFECT_JUNIT = (
+    '<testsuites><testsuite name="pytest"><testcase classname="tests.smoke.test_up" name="test_known">'
+    '<skipped type="pytest.xfail" message="[x-1] symptom"/></testcase></testsuite></testsuites>'
+)
+
+
+@pytest.mark.usefixtures("offline")
+@pytest.mark.parametrize(
+    ("junit", "flags", "expected", "outcome"),
+    [
+        (KNOWN_DEFECT_JUNIT, [ON_FINDINGS], cli.EXIT_OK, "green"),
+        (KNOWN_DEFECT_JUNIT.replace("[x-1] ", ""), [], cli.EXIT_OK, "orange"),
+        (KNOWN_DEFECT_JUNIT.replace("[x-1] ", ""), [ON_FINDINGS], cli.EXIT_FINDINGS, "orange"),
+    ],
+    ids=["registered defect", "no report id", "no report id, exit 5 asked"],
+)
+def test_a_passed_run_is_orange_only_for_a_known_defect_without_a_report_id(
+    envs, tmp_path, monkeypatch, junit, flags, expected, outcome
+):
+    fake_pytest(monkeypatch, junit, pytest.ExitCode.OK)
+    assert cli.main([*envs(), "run", "--env", "e", "--results-dir", str(tmp_path), *flags]) == expected
+    run = json.loads(next(tmp_path.glob("*/*/run.json")).read_text(encoding="utf-8"))
+    assert run["outcome"] == outcome
+    assert f"- Outcome: {outcome}" in next(tmp_path.glob("*/*/summary.md")).read_text(encoding="utf-8")
+
+
+@pytest.mark.usefixtures("offline")
+def test_a_deploy_during_the_run_makes_it_red_and_exit_1(envs, tmp_path, monkeypatch, capsys):
+    release = {"namespace": "podiumd", "name": "podiumd", "revision": 12, "chart": "podiumd-4.11.0"}
+    seen = iter([[release], [{**release, "revision": 13}]])
+    monkeypatch.setattr(workloads, "helm_releases", lambda _env: next(seen))
+    fake_pytest(monkeypatch, "<testsuites/>", pytest.ExitCode.OK)
+    assert cli.main([*envs(), "run", "--env", "e", "--results-dir", str(tmp_path)]) == cli.EXIT_TESTS_FAILED
+    run = json.loads(next(tmp_path.glob("*/*/run.json")).read_text(encoding="utf-8"))
+    assert (run["outcome"], run["reason"], run["helm_changed_during_run"]) == ("red", "deploy during the run", True)
+    assert [row["revision"] for row in (*run["helm"]["start"], *run["helm"]["end"])] == [12, 13]
+    assert "e smoke: deploy during the run" in capsys.readouterr().err
+    assert "- Outcome: red (deploy during the run)" in next(tmp_path.glob("*/*/summary.md")).read_text("utf-8")
+
+
 CHECK_ENV_JUNIT = (
     '<testsuites><testsuite name="pytest">'
     '<testcase classname="tests.smoke.test_cluster" name="test_jobs_succeeded"><properties>'
@@ -459,21 +545,32 @@ def test_check_env_runs_on_a_smoke_only_profile_without_lock_and_reports_per_own
     assert text in capsys.readouterr().out
     assert "- Platform, `test_cluster::test_jobs_succeeded`: failed jobs: ***-job; fix: rerun the Job" in text
     assert "- Test prerequisites, `url zac`: HTTP 503; fix: environment down?" in text
+    run = json.loads(next(results.glob("*/*_e_check-env_*/run.json")).read_text(encoding="utf-8"))
+    assert run["selection"][0] == "--podiumd-unreachable=zac=not reachable: HTTP 503"
     assert "- requires: cilium (1)" in text
 
 
+WARNS = Check("zac users", "warn", "no ZAC role")
+
+
 @pytest.mark.parametrize(
-    ("checks", "exit_code", "expected"),
+    ("checks", "exit_code", "flags", "expected", "outcome"),
     [
-        ([], pytest.ExitCode.NO_TESTS_COLLECTED, cli.EXIT_OK),
-        ([Check("zac users", "warn", "no ZAC role")], pytest.ExitCode.OK, cli.EXIT_TESTS_FAILED),
-        ([], pytest.ExitCode.USAGE_ERROR, cli.EXIT_CONFIG),
+        ([], pytest.ExitCode.NO_TESTS_COLLECTED, [], cli.EXIT_OK, "green"),
+        ([WARNS], pytest.ExitCode.OK, [], cli.EXIT_TESTS_FAILED, "orange"),
+        ([WARNS], pytest.ExitCode.OK, [ON_FINDINGS], cli.EXIT_FINDINGS, "orange"),
+        ([Check("url zac", "fail", "HTTP 503")], pytest.ExitCode.OK, [ON_FINDINGS], cli.EXIT_TESTS_FAILED, "red"),
+        ([], pytest.ExitCode.USAGE_ERROR, [ON_FINDINGS], cli.EXIT_CONFIG, "red"),
     ],
 )
-def test_check_env_exits_1_on_any_finding(envs, offline, tmp_path, monkeypatch, checks, exit_code, expected):
+def test_check_env_exits_1_on_any_finding_or_5_on_one_that_does_not_block(
+    envs, offline, tmp_path, monkeypatch, checks, exit_code, flags, expected, outcome
+):
     offline.checks = checks
     fake_pytest(monkeypatch, "<testsuites/>", exit_code)
-    assert cli.main([*envs(), "check-env", "--env", "e", "--results-dir", str(tmp_path)]) == expected
+    assert cli.main([*envs(), "check-env", "--env", "e", "--results-dir", str(tmp_path), *flags]) == expected
+    run = json.loads(next(tmp_path.glob("*/*_e_check-env_*/run.json")).read_text(encoding="utf-8"))
+    assert run["outcome"] == outcome
 
 
 @pytest.mark.parametrize(
@@ -562,10 +659,10 @@ def test_estate_profile_check_exits_1_when_an_action_is_needed(tmp_path, capsys,
 @pytest.mark.usefixtures("offline")
 def test_estate_profile_report_writes_each_env_and_a_row_for_a_failing_one(envs, monkeypatch, tmp_path, capsys):
     argv = envs()
-    (tmp_path / "broken.yaml").write_text(PROFILE.format(tiers="smoke"), encoding="utf-8")
+    (tmp_path / "broken.yaml").write_text(PROFILE.format(tiers="smoke", allowed="false"), encoding="utf-8")
     (tmp_path / "podiumd-infra").mkdir()
     (tmp_path / "podiumd-infra" / "x.yaml").write_text(
-        PROFILE.format(tiers="smoke").replace("externals", "podiumd-infra"), encoding="utf-8"
+        PROFILE.format(tiers="smoke", allowed="false").replace("externals", "podiumd-infra"), encoding="utf-8"
     )
 
     def export(env, _since):
@@ -602,7 +699,9 @@ def test_estate_profile_report_writes_each_env_and_a_row_for_a_failing_one(envs,
 @pytest.fixture
 def test_env(tmp_path):
     """Writes profile t.yaml, a podiumd-infra test environment, and a profile file; returns the leading arguments."""
-    (tmp_path / "t.yaml").write_text(PROFILE.format(tiers="smoke, full").replace("externals", "podiumd-infra"))
+    (tmp_path / "t.yaml").write_text(
+        PROFILE.format(tiers="smoke, full", allowed="true").replace("externals", "podiumd-infra")
+    )
     (tmp_path / "profile.yaml").write_text("estate: x\nsource: manual\n", encoding="utf-8")
     return ["--envs-dir", str(tmp_path)]
 

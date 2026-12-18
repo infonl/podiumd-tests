@@ -13,6 +13,8 @@ import pytest
 from podiumd_tests.oab import API
 from podiumd_tests.oab import cache_for_test
 from podiumd_tests.oab import due_date
+from podiumd_tests.oab import expect_audit_log_lag
+from podiumd_tests.oab import expect_documents_kept
 from podiumd_tests.oab import login
 from podiumd_tests.oab import set_config
 from podiumd_tests.seed.openzaak import close_zaak
@@ -45,6 +47,18 @@ def fixture_oab(podiumd_env: Environment, need_bootstrap: Callable[..., None]) -
     return session
 
 
+@pytest.fixture(name="audit_log_lags")
+def fixture_audit_log_lags(request: pytest.FixtureRequest, podiumd_env: Environment) -> None:
+    """Expect open-archiefbeheer-15 from Open Archiefbeheer 2.2 on."""
+    expect_audit_log_lag(request, podiumd_env)
+
+
+@pytest.fixture(name="documents_kept")
+def fixture_documents_kept(request: pytest.FixtureRequest, podiumd_env: Environment) -> None:
+    """Expect open-archiefbeheer-8 below Open Archiefbeheer 2.2."""
+    expect_documents_kept(request, podiumd_env)
+
+
 @pytest.fixture(name="api")
 def fixture_api(urls: dict[str, str]) -> str:
     """OAB's API root."""
@@ -57,12 +71,12 @@ def fixture_closed_zaak(
 ) -> Callable[..., JsonObject]:
     """Makes a zaak of the test that ended two days ago with archiefnominatie vernietigen, in OAB's zaken cache.
 
-    Its archiefactiedatum is yesterday, not ten years ahead: queue_destruction accepts it. Keyword archiefactiedatum
-    sets another date.
+    Its archiefactiedatum is yesterday, not ten years ahead: queue_destruction accepts it. Keyword fields set other
+    zaak fields (archiefactiedatum None: none); of, the types of another zaaktype.
     """
     if not parts.resultaattypen:
         pytest.skip("test zaaktype has no resultaattype (Selectielijst API was unreachable at bootstrap)")
-    return lambda **fields: _closed_zaak(podiumd_env, openzaak, registry, parts, **fields)
+    return lambda of=None, **fields: _closed_zaak(podiumd_env, openzaak, registry, of or parts, **fields)
 
 
 @pytest.fixture(name="zaak")
@@ -76,12 +90,12 @@ def _closed_zaak(
     openzaak: ApiClient,
     registry: ResourceRegistry,
     parts: ZaaktypeParts,
-    archiefactiedatum: str | None = None,
+    **fields: object,
 ) -> JsonObject:
     gezet = datetime.now(UTC) - timedelta(days=2)
     zaak = close_zaak(openzaak, make_zaak(openzaak, registry, parts.zaaktype), parts, gezet)
-    datum = {"archiefactiedatum": archiefactiedatum or due_date()}
-    zaak = openzaak.request("PATCH", str(zaak["url"]), HTTPStatus.OK, json=datum).json()
+    changed = {"archiefactiedatum": due_date(), **fields}
+    zaak = openzaak.request("PATCH", str(zaak["url"]), HTTPStatus.OK, json=changed).json()
     cache_for_test(podiumd_env, registry, [str(zaak["url"])])
     return zaak
 

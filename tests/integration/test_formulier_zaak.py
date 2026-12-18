@@ -12,28 +12,34 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from podiumd_tests.bootstrap.names import TEST_FORM
 from podiumd_tests.bootstrap.steps import NAW
 from podiumd_tests.bootstrap.steps import NAW_DATA
 from podiumd_tests.bootstrap.steps import ZGW_REGISTRATION
 from podiumd_tests.json_data import section
 from podiumd_tests.openformulieren import BIJLAGE
 from podiumd_tests.openformulieren import COMPLETE
+from podiumd_tests.openformulieren import KLACHT_STEPS
+from podiumd_tests.openformulieren import OMSCHRIJVING
 from podiumd_tests.openformulieren import complete_submission
 from podiumd_tests.openformulieren import download_report
 from podiumd_tests.openformulieren import file_value
 from podiumd_tests.openformulieren import forget_submission
+from podiumd_tests.openformulieren import klacht_zaak
 from podiumd_tests.openformulieren import make_form
 from podiumd_tests.openformulieren import registered_zaak
 from podiumd_tests.openformulieren import save_step
+from podiumd_tests.openformulieren import send_klacht
 from podiumd_tests.openformulieren import start_submission
 from podiumd_tests.openformulieren import submission_action
+from podiumd_tests.openformulieren import submission_result
 from podiumd_tests.openformulieren import submission_summary
-from podiumd_tests.openformulieren import submit
 from podiumd_tests.openformulieren import upload_file
+from podiumd_tests.pdf import pdf_text
 from podiumd_tests.pdf import verapdf_report
 from podiumd_tests.responses import expect_status
+from podiumd_tests.security import MARKUP
 from podiumd_tests.seed.openzaak import ZAKEN
+from podiumd_tests.sources import regressietestscript
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -74,25 +80,27 @@ def _anonymous_submission(
     need_bootstrap: Callable[..., None],
 ) -> tuple[requests.Session, JsonObject, JsonObject]:
     """Submit the test form without a login; the inwoner's session, the submission's status and its zaak."""
-    need_bootstrap("openformulieren-form", "openformulieren-zgw-group", "openzaak-of-autorisatie")
-    session = podiumd_env.session()
-    data = {"klacht_omschrijving": registry.tagged("klacht"), **NAW_DATA}
-    status = submit(podiumd_env, session, registry, TEST_FORM, data, timeout=REGISTRATION_TIMEOUT)
-    return session, status, registered_zaak(podiumd_env, openzaak, registry, status)
+    need_bootstrap(*KLACHT_STEPS)
+    sent = send_klacht(podiumd_env, registry, timeout=REGISTRATION_TIMEOUT)
+    session, submission, status_url = sent
+    status = submission_result(session, status_url, submission, timeout=REGISTRATION_TIMEOUT)
+    return session, status, klacht_zaak(podiumd_env, openzaak, registry, sent, timeout=REGISTRATION_TIMEOUT)
 
 
 @pytest.mark.core
-@pytest.mark.tc("OF-007", "OF-020")
+@pytest.mark.tc("OF-005", "OF-007", "OF-008", "OF-015", "OF-016", "OF-020", "OF-049")
 @pytest.mark.source(
     "PZW Sprint 83 PZ-13316",
     "Open Formulieren 4.0.x: the test forms behave as before, a submission becomes a zaak.",
 )
+@pytest.mark.source(regressietestscript("Formulier"), "De PDF is correct, qua data en leesbaarheid.")
 @pytest.mark.scenario("""
     Given the test form in Open Formulieren
     When an anonymous inwoner submits it
     Then a zaak of the test zaaktype exists in Open Zaak with the form as document
     And the filled-in name is its initiator
     And the inwoner can download the form as PDF
+    And the PDF shows the filled-in klacht and name
 """)
 def test_submission_creates_a_zaak_with_the_form_pdf(
     podiumd_env: Environment,
@@ -103,14 +111,16 @@ def test_submission_creates_a_zaak_with_the_form_pdf(
 ) -> None:
     """An anonymous submission gives a zaak of the test zaaktype with the PDF and the filled-in name as initiator.
 
-    The inwoner downloads the PDF.
+    The inwoner downloads the PDF; its text holds the filled-in values.
     """
     session, status, zaak = _anonymous_submission(podiumd_env, openzaak, registry, need_bootstrap)
     assert zaak["zaaktype"] == test_zaaktype["url"]
     assert openzaak.list(f"{ZAKEN}/zaakinformatieobjecten", {"zaak": str(zaak["url"])})
     rollen = openzaak.list(f"{ZAKEN}/rollen", {"zaak": str(zaak["url"])})
     assert [section(r, "betrokkeneIdentificatie").get("geslachtsnaam") for r in rollen] == [NAW_DATA["achternaam"]]
-    assert download_report(podiumd_env, session, status).startswith(b"%PDF")
+    text = pdf_text(download_report(podiumd_env, session, status))
+    filled_in = [*NAW_DATA.values(), registry.tagged("klacht")]
+    assert [value for value in filled_in if value not in text] == []
 
 
 @pytest.mark.source(
@@ -132,6 +142,40 @@ def test_submission_report_passes_verapdf(
     """veraPDF finds the submission's PDF report compliant with the PDF/UA-1 it claims."""
     session, status, _ = _anonymous_submission(podiumd_env, openzaak, registry, need_bootstrap)
     assert verapdf_report(download_report(podiumd_env, session, status)) == {"ua1": []}
+
+
+@pytest.mark.requires("cluster")
+@pytest.mark.source("podiumd-tests", "Hardening baseline of a portal citizens log in to with DigiD.")
+@pytest.mark.scenario("""
+    Given a form whose confirmation page repeats the visitor's omschrijving
+    When a visitor submits markup, a script and an SQL fragment as omschrijving
+    Then the confirmation page shows them as text, not as HTML
+    And the PDF of the submission shows the markup as typed
+""")
+def test_markup_stays_text_on_the_confirmation_page_and_in_the_pdf(
+    http: requests.Session,
+    podiumd_env: Environment,
+    urls: dict[str, str],
+    openzaak: ApiClient,
+    registry: ResourceRegistry,
+    need_bootstrap: Callable[..., None],
+) -> None:
+    """The confirmation page HTML-encodes the omschrijving; the PDF report's text holds it with its tags."""
+    need_bootstrap(*KLACHT_STEPS)
+    slug = registry.tagged("markup")
+    template = "<p>{{ omschrijving }}</p>"
+    make_form(
+        podiumd_env, registry, slug, [*NAW, OMSCHRIJVING], ZGW_REGISTRATION, submission_confirmation_template=template
+    )
+    submission, headers = start_submission(http, urls["openformulieren"], slug)
+    status = complete_submission(
+        podiumd_env, http, submission, headers, {**NAW_DATA, "omschrijving": MARKUP}, timeout=REGISTRATION_TIMEOUT
+    )
+    registered_zaak(podiumd_env, openzaak, registry, status)
+    confirmation = str(status["confirmationPageContent"])
+    assert "&lt;script&gt;" in confirmation, confirmation
+    assert "<script>" not in confirmation, confirmation
+    assert "<b>ptest</b>" in pdf_text(download_report(podiumd_env, http, status))
 
 
 # A repeating group (Form.io editgrid) of at most three rows, each with a required naam.
