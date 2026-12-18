@@ -366,6 +366,10 @@ KNOWN_ERRORS = (
         "nginx logs each request for a file that does not exist (a 404), such as a scanner's GET /media/.env",
     ),
     KnownError(
+        r'directory index of "[^"]+" is forbidden',
+        "nginx logs each refused directory index (a 403), such as the directory-listing test's GET /media/",
+    ),
+    KnownError(
         r"connect\(\) (to \S+ )?failed \(11[13]: |recv\(\) failed \(104: ",
         "an nginx proxy whose app restarts or a continuity test stopped",
         while_disrupted=True,
