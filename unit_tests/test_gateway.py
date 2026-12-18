@@ -69,8 +69,25 @@ def test_serving_rule_takes_the_most_specific_hostname_before_the_path():
     assert gateway.serving_rule([ROUTES[1], *longer], "x.a.example.test", "/") == {"filters": [ALLOWLIST]}
 
 
-def test_serving_rule_refuses_rules_that_tie_on_the_path():
-    route: JsonObject = {"spec": {"hostnames": ["openzaak.example.test"], "rules": [{}, {"filters": []}]}}
+def test_serving_rule_takes_the_first_of_rules_that_tie_on_the_path():
+    route: JsonObject = {"spec": {"hostnames": ["openzaak.example.test"], "rules": [{"filters": [ALLOWLIST]}, {}]}}
+    assert gateway.serving_rule([route], "openzaak.example.test", "/") == {"filters": [ALLOWLIST]}
+
+
+def test_serving_rule_takes_the_oldest_route_of_routes_that_tie_on_the_path():
+    def route(created: str, name: str, rule: JsonObject) -> JsonObject:
+        meta = {"creationTimestamp": created, "namespace": "edge", "name": name}
+        return {"metadata": meta, "spec": {"hostnames": ["openzaak.example.test"], "rules": [rule]}}
+
+    newer, older = route("2026-12-02T00:00:00Z", "a", {}), route("2026-12-01T00:00:00Z", "b", {"filters": []})
+    assert gateway.serving_rule([newer, older], "openzaak.example.test", "/") == {"filters": []}
+    same_age = route("2026-12-01T00:00:00Z", "a", {})
+    assert gateway.serving_rule([older, same_age], "openzaak.example.test", "/") == {}
+
+
+def test_serving_rule_refuses_tied_rules_that_the_request_decides():
+    header: JsonObject = {"matches": [{"path": {"type": "PathPrefix", "value": "/"}, "headers": [{"name": "x"}]}]}
+    route: JsonObject = {"spec": {"hostnames": ["openzaak.example.test"], "rules": [header, {}]}}
     with pytest.raises(ValueError, match=r"2 HTTPRoute rules match openzaak\.example\.test/ equally"):
         gateway.serving_rule([route], "openzaak.example.test", "/")
 

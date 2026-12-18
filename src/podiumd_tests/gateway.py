@@ -85,33 +85,56 @@ def _prefix_length(match: JsonObject, path: str) -> int | None:
     return len(prefix) if path == prefix or path.startswith(f"{prefix}/") else None
 
 
-def _rules(routes: Sequence[JsonObject], host: str) -> list[JsonObject]:
-    """Return the rules of the routes whose hostnames take the host most specifically, as Gateway API orders them."""
+# Gateway API's order of rules that match equally: the oldest route, then namespace/name, then the rule's place.
+TieBreak = tuple[str, str, int]
+
+
+def _route_order(route: JsonObject) -> tuple[str, str]:
+    """Return the route's place in Gateway API's tie-break: its creation time, then namespace/name."""
+    meta = section(route, "metadata")
+    name = f"{meta.get('namespace', '')}/{meta.get('name', '')}"
+    return str(meta.get("creationTimestamp", "")), name
+
+
+def _rules(routes: Sequence[JsonObject], host: str) -> list[tuple[TieBreak, JsonObject]]:
+    """Return the rules of the routes that take the host most specifically, each with its tie-break key."""
     ranked = [(rank, route) for route in routes if (rank := _host_precedence(route, host)) is not None]
     best = max((rank for rank, _ in ranked), default=None)
     chosen = [route for rank, route in ranked if rank == best]
-    return [rule for route in chosen for rule in entries(section(route, "spec").get("rules"))]
+    rules: list[tuple[TieBreak, JsonObject]] = []
+    for route in chosen:
+        created, name = _route_order(route)
+        in_route = entries(section(route, "spec").get("rules"))
+        rules.extend(((created, name, index), rule) for index, rule in enumerate(in_route))
+    return rules
+
+
+def _is_conditional(rule: JsonObject) -> bool:
+    """Return True when a match of the rule also tests the method, headers or query: the request then decides."""
+    keys = ("method", "headers", "queryParams")
+    return any(match.get(key) for match in entries(rule.get("matches")) for key in keys)
 
 
 def serving_rule(routes: Sequence[JsonObject], host: str, path: str) -> JsonObject | None:
     """Return the HTTPRoute rule the edge picks for the host and path: an Exact match, else the longest PathPrefix.
 
-    Raises ValueError when rules tie on the path: the edge then picks by method, headers or the routes' age.
+    Rules that tie on the path go by Gateway API order (oldest route, namespace/name, first rule). Raises ValueError
+    when a tied rule also matches on method, headers or query: then the request decides.
     """
     taken = [
-        (length, rule)
-        for rule in _rules(routes, host)
+        (length, key, rule)
+        for key, rule in _rules(routes, host)
         for match in entries(rule.get("matches")) or [{}]
         if (length := _prefix_length(match, path)) is not None
     ]
-    longest = max((length for length, _ in taken), default=None)
+    longest = max((length for length, _, _ in taken), default=None)
     # A rule with several matches of that length is still one rule.
-    by_identity = {id(rule): rule for length, rule in taken if length == longest}
-    rules = list(by_identity.values())
-    if len(rules) > 1:
-        msg = f"{len(rules)} HTTPRoute rules match {host}{path} equally"
+    by_identity = {id(rule): (key, rule) for length, key, rule in taken if length == longest}
+    tied = sorted(by_identity.values(), key=lambda pair: pair[0])
+    if len(tied) > 1 and any(_is_conditional(rule) for _, rule in tied):
+        msg = f"{len(tied)} HTTPRoute rules match {host}{path} equally"
         raise ValueError(msg)
-    return rules[0] if rules else None
+    return tied[0][1] if tied else None
 
 
 def has_snippets_filter(rule: JsonObject, name: str) -> bool:
