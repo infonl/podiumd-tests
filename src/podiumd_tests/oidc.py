@@ -25,7 +25,8 @@ if TYPE_CHECKING:
 
     from podiumd_tests.environment import Environment
 
-AUTH_PATH = re.compile(r"^/realms/(?P<realm>[^/]+)/protocol/openid-connect/auth$")
+# A login with a pushed authorization request (request_uri) ends on login-actions/authenticate.
+AUTH_PATH = re.compile(r"^/realms/(?P<realm>[^/]+)/(protocol/openid-connect/auth|login-actions/authenticate)$")
 LOGIN_FORM = re.compile(r"(name|id)=[\"']username[\"']")
 
 # Where an app's login starts. A Django admin may log in through Keycloak or only locally.
@@ -84,7 +85,7 @@ def keycloak_login_realm(response: requests.Response, keycloak_url: str) -> str:
         raise LoginPageError(msg)
     match = AUTH_PATH.match(final.path)
     if not match:
-        msg = f"not an OIDC auth endpoint: {response.url}"
+        msg = f"not a Keycloak login endpoint: {response.url}"
         raise LoginPageError(msg)
     _check_login_form(response)
     return match["realm"]
