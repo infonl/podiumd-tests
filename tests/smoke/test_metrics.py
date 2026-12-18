@@ -580,6 +580,11 @@ KNOWN_ERRORS = (
         "[open-archiefbeheer-16] a destruction after a test restored the empty Archiefinstellingen fails on its report",
     ),
     KnownError(r'cycle while evaluating variable "csp_headers"', "[open-archiefbeheer-17] the nginx CSP map"),
+    KnownError(
+        r'msg="failed to search for dashboards" error="failed to get or create provisioning folder.*'
+        r"failed to update index to guarantee strong consistency",
+        "[grafana-1] Grafana 12.3.0's search index sometimes fails a dashboard provisioning run",
+    ),
     KnownError(r"name=frankgateway-alerts .*level=error", "[podiumd-chart-61] Grafana provider without its dashboard"),
     KnownError(
         r'msg="Failed to read response" err="read tcp \S+:3310: i/o timeout"',
