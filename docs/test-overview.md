@@ -12,12 +12,12 @@ component and integration, without and with the destructive tests; the test suit
 | Tier | Tests | Scenarios | Expected failures |
 | --- | --- | --- | --- |
 | smoke | 656 | 59 | 5 |
-| component | 1249 | 693 | 118 |
+| component | 1250 | 694 | 118 |
 | integration | 325 | 176 | 59 |
 | perf | 80 | 9 | 0 |
-| **full tier** | **2103** | **857** | **139** |
+| **full tier** | **2104** | **858** | **139** |
 | **chaos tier** | **127** | **71** | **43** |
-| **test suite** | **2310** | **937** | **182** |
+| **test suite** | **2311** | **938** | **182** |
 
 Unit tests (`unit_tests/`, functions): 1399. Perf endpoints (`perf/runs.py`): 32.
 
@@ -42,7 +42,7 @@ Unit tests (`unit_tests/`, functions): 1399. Perf endpoints (`perf/runs.py`): 32
 | component | ita | 46 | 31 |
 | component | keycloak | 28 | 17 |
 | component | kiss | 68 | 24 |
-| component | objecten | 28 | 14 |
+| component | objecten | 29 | 15 |
 | component | omc | 3 | 2 |
 | component | openarchiefbeheer | 44 | 34 |
 | component | openbeheer | 13 | 13 |
@@ -120,7 +120,7 @@ Tests that require the component (`@pytest.mark.requires`), in every test direct
 | keycloak-admin | 22 | 6 | 0 | 0 | 28 | 17 |
 | kiss | 25 | 74 | 35 | 10 | 144 | 67 |
 | mailpit | 1 | 105 | 38 | 0 | 144 | 111 |
-| objecten | 26 | 51 | 67 | 6 | 150 | 111 |
+| objecten | 26 | 52 | 67 | 6 | 151 | 112 |
 | objecttypen | 27 | 26 | 5 | 0 | 58 | 37 |
 | omc | 33 | 5 | 43 | 0 | 81 | 54 |
 | openarchiefbeheer | 24 | 52 | 5 | 0 | 81 | 60 |
@@ -147,7 +147,7 @@ The origin of each test's first source marker (`sources.ORIGINS`).
 | DS | 11 |
 | Dimpact | 147 |
 | EX | 16 |
-| Jira | 8 |
+| Jira | 9 |
 | MK | 45 |
 | PC | 3 |
 | PCP | 1 |

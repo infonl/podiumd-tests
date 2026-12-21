@@ -15,13 +15,17 @@ from typing import TYPE_CHECKING
 import pytest
 
 from podiumd_tests.bootstrap.bpmn import uuid_of
+from podiumd_tests.bootstrap.names import OBJECTEN_STORE_KEY
+from podiumd_tests.defects import symptom
 from podiumd_tests.json_data import entries
 from podiumd_tests.json_data import section
 from podiumd_tests.json_data import strings
 from podiumd_tests.responses import invalid_codes
+from podiumd_tests.seed.objecten import make_granted_objecttype
 from podiumd_tests.seed.objecten import make_object
 from podiumd_tests.seed.objecten import objecttype_url
 from podiumd_tests.seed.openzaak import today
+from podiumd_tests.workloads import expect_defect
 
 if TYPE_CHECKING:
     from podiumd_tests.clients.api import ApiClient
@@ -216,3 +220,45 @@ def test_objecttype_on_the_old_objecttypen_address_is_accepted(
     assert objecten.get(old)["name"] == OBJECTTYPE
     created = make_object(objecten, registry, old, {"identificatie": registry.tagged("afdeling"), "naam": "x"})
     assert created["type"] == afdeling_type
+
+
+# A valid draft-07 schema whose "items" is a list: each position of the array has its own schema.
+DRAFT_07_ITEMS_LIST = {
+    "$schema": "http://json-schema.org/draft-07/schema#",
+    "type": "object",
+    "properties": {"bijlagen": {"type": "array", "items": [{"type": "string"}]}},
+    "required": ["bijlagen"],
+}
+
+
+@pytest.mark.provokes_errors("objecten")
+@pytest.mark.source(
+    "Jira IN-3916",
+    "Open Object 4.3.0 answers 500 on an object of an objecttype whose draft-07 schema has items as a list.",
+)
+@pytest.mark.scenario("""
+    Given an objecttype whose draft-07 schema gives the first item of a list its own schema
+    When a client creates an object whose list meets that schema
+    Then Objecten stores the object
+    When a client creates an object whose first list item breaks it
+    Then Objecten refuses it as invalid
+""")
+def test_draft_07_schema_with_an_items_list_validates_objects(
+    request: pytest.FixtureRequest, podiumd_env: Environment, objecten: ApiClient, registry: ResourceRegistry
+) -> None:
+    """A valid object of a draft-07 items-list schema is created, an invalid one refused with 400; never a 500."""
+    expect_defect(
+        request,
+        podiumd_env,
+        "objecten",
+        lambda version: version >= (4, 3),
+        reason="[open-object-1] Open Object 4.3.0 validates every objecttype schema as draft 2020-12: an object of a"
+        " draft-07 schema with items as a list answers 500 (IN-3916); not yet reported upstream",
+    )
+    token = podiumd_env.credentials.get(OBJECTEN_STORE_KEY)
+    name = make_granted_objecttype(podiumd_env, registry, DRAFT_07_ITEMS_LIST, [token])
+    type_url = objecttype_url(podiumd_env, name)
+    with symptom():
+        make_object(objecten, registry, type_url, {"bijlagen": ["brief.pdf"]})
+        record = {"typeVersion": 1, "data": {"bijlagen": [1]}, "startAt": today()}
+        objecten.request("POST", "objects", HTTPStatus.BAD_REQUEST, json={"type": type_url, "record": record})

@@ -770,6 +770,12 @@ KNOWN_ERRORS = (
         "[omc-6] OMC's letter fallback without Keycloak and BRP settings",
         while_provoked="omc",
     ),
+    KnownError(
+        r"in _dollar_id\\n.*AttributeError: 'list' object has no attribute 'get'"
+        r'|"event": "Internal Server Error: /api/v2/objects"',
+        "[open-object-1] an object of a draft-07 schema with items as a list",
+        while_provoked="objecten",
+    ),
 )
 # Covers a tier run before this test; Loki on minikube answers a longer window too slowly.
 ERROR_WINDOW = "1h"
