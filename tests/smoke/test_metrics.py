@@ -378,6 +378,12 @@ KNOWN_ERRORS = (
         r"Cannot connect to redis://", "a Celery worker while a continuity test restarts Redis", while_disrupted=True
     ),
     KnownError(
+        r"in _connparams\\n +conninfo = self\.connection\.client"
+        r"|Couldn't apply scheduled task \S+: 'NoneType' object has no attribute 'client'",
+        "[open-zaak-26] a Celery publish while a continuity test restarts Redis",
+        while_disrupted=True,
+    ),
+    KnownError(
         r"Internal Server Error: /_healthz/readyz/|fail: Microsoft\.Extensions\.Diagnostics\.HealthChecks",
         "a readiness check while a continuity test stops a dependency",
         while_disrupted=True,
