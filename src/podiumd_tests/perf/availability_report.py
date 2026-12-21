@@ -137,8 +137,11 @@ def capacity(watch: Watch, component: str, per_vcpu: float, measured: EndpointSt
     return f"{rate}, {per_vcpu * cores:.0f}/s for the {cores:g} vCPU of {component}'s CPU limits"
 
 
-def problems(watch: Watch) -> list[str]:
-    """Return what the load did that perf.yaml's availability limits forbid; empty when nothing."""
+def problems(watch: Watch, *, steady: bool = True) -> list[str]:
+    """Return what the load did that perf.yaml's availability limits forbid; empty when nothing.
+
+    steady: the load stayed constant. Only then is RSS that keeps growing a finding; a rising load grows it by itself.
+    """
     limits = watch.limits
     found = [f"{disruption.text} during the load" for disruption in watch.disruptions]
     found += [f"{pod} not Ready {limits.recovery_s:g}s after the load" for pod in watch.unready]
@@ -150,7 +153,7 @@ def problems(watch: Watch) -> list[str]:
             peak = f"{_container(key)} peak RSS {watch.rss[key] / MIB:.0f} MiB"
             found.append(f"{peak} = {ratio:.0%} of its limit > {limits.max_memory_ratio:.0%}")
     growth_limit = limits.max_rss_growth_mib_per_min
-    for key, trend in sorted(memory_trends(watch).items()):
+    for key, trend in sorted(memory_trends(watch).items() if steady else ()):
         if min(trend.growth, trend.late_growth) > growth_limit:
             rates = f"{trend.growth:.1f} MiB/min after the warm-up, {trend.late_growth:.1f} in its last half"
             found.append(f"{_container(key)} RSS keeps growing: {rates} > {growth_limit:g}")
