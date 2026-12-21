@@ -325,6 +325,12 @@ def test_random_numbers_have_their_format():
     assert len(openklant.random_nummer()) == 10
 
 
+def test_random_bsn_draws_again_after_a_leading_zero(monkeypatch):
+    draws = iter("0000000010000000")
+    monkeypatch.setattr(openklant, "_rng", SimpleNamespace(randint=lambda *_: int(next(draws))))
+    assert openklant.random_bsn() == "100000009"
+
+
 def test_delete_zaak_with_documents_accepts_500_once_the_zaak_is_gone(fake_http):
     sent = fake_http(
         {
