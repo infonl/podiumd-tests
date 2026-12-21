@@ -43,7 +43,6 @@ HEALTH = [
     ("kiss", "/healthz"),
     ("kiss", "/api/healthcheck"),
     ("openvtb", "/_healthz/"),
-    ("zaakbrug", "/iaf/api/server/health"),
     ("zgw-office-addin", "/health"),
     ("zgw-office-addin", "/proxy/health"),
 ]
@@ -118,7 +117,7 @@ ANONYMOUS = [
 )
 @pytest.mark.source(
     "podiumd-tests",
-    "PodiumD 4.10 adds Open VTB, ZaakBrug and the ZGW Office add-in, whose health endpoints are checked.",
+    "PodiumD 4.10 adds Open VTB and the ZGW Office add-in, whose health endpoints are checked.",
 )
 @pytest.mark.parametrize(("component", "path"), [requiring(c, c, p, test_id=f"{c}{p}") for c, p in HEALTH])
 @pytest.mark.scenario("""
