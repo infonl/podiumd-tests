@@ -597,9 +597,17 @@ KNOWN_ERRORS = (
         "[externalspodiumd-12] the eSuite refuses Open Inwoner's client",
         environment_issue="externalspodiumd-12",
     ),
-    # The line has no status code: on such an environment any failure of the eSuite's questions is excused.
     KnownError(
-        r'"service_type": "esuite", "event": "Error fetching questions for service"',
+        r'"event": "eSuite failed during profile update".*401 Client Error: Unauthorized for url: '
+        r"https://[^/]+/klanten-api-provider/",
+        "[externalspodiumd-12] the eSuite refuses Open Inwoner's client",
+        environment_issue="externalspodiumd-12",
+    ),
+    # These lines have no status code: on such an environment any failure of the eSuite's questions or klant sync is
+    # excused.
+    KnownError(
+        r'"service_type": "esuite", "event": "Error fetching questions for service"|'
+        r'"event": "Error updating klant during post-registration sync"',
         "[externalspodiumd-12] the eSuite refuses Open Inwoner's client",
         environment_issue="externalspodiumd-12",
     ),
