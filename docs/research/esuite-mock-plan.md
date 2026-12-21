@@ -19,7 +19,8 @@ contract runs against a real eSuite (phase 5).
 | Open Inwoner 2.5.1 source and tests | The calls and fields it uses; the eSuite quirks it works around; example eSuite bodies | `src/open_inwoner/openklant/{services,clients}.py`, `openzaak/clients.py`; fixtures `openzaak/tests/files/submissions-esuite.yaml` (the OAS of `formulieren-provider`'s openstaande inzendingen), `openzaak/tests/mocks.py` (`ESuiteSubmissionData`, `ESuiteTaskData`), `openklant/tests/data.py` (klant, contactmoment, klantcontactmoment and objectcontactmoment bodies) |
 | KISS (KISS-frontend) source | The `OpenKlant1` register: its routes, fields and quirks | `src/services/openklant1/service.ts`, `src/services/contactmomenten/service.ts`, `src/features/zaaksysteem/service.ts`, `Kiss.Bff/Extern/RegistryConfigExtensions.cs`, `docs/decision-record/contactmomenten/` |
 | Open Formulieren 4.0.9 source | The ZGW APIs and Objects API registrations' calls on a ZGW zaaksysteem | `registrations/contrib/zgw_apis/plugin.py`, `contrib/zgw/clients/{catalogi,zaken,documenten}.py` |
-| Dimpact Confluence | How an estate connects PodiumD and the eSuite | "Volledige ketenconfiguratie", "Koppeling PodiumD Contact > e-Suite", attachment "Mapping eSuite - PodiumD 24-03-26.xlsx" |
+| podiumd-adapter 0.6.7 (ICATT, in PodiumD) | KISS reaches the eSuite through it: URL rewriting for Zaken, Catalogi, Documenten, Klanten and Contactmomenten; KISS's interne taak (`/api/v2/objects`) becomes an eSuite contactmoment of a type in `CONTACTVERZOEK_TYPES`; its tests show the eSuite paths it calls | github.com/ICATT-Menselijk-Digitaal/podiumd-adapter, `src/PodiumdAdapter.Web/Endpoints/`, `test/PodiumdAdapter.Web.Test/` |
+| Dimpact Confluence | How an estate connects PodiumD and the eSuite; the rights of Open Inwoner's eSuite client (Klanten: `klanten.lezen`, `klanten.bijwerken`; Contactmomenten: `contactmomenten.lezen`, `contactmomenten.aanmaken`); the eSuite's Contactmomenten API is "op maat gemaakt voor KISS" | "Keten configuratie", "Volledige ketenconfiguratie", "Koppeling PodiumD Contact > e-Suite", "PodiumD Contact Architectuur". The attachment "Mapping eSuite - PodiumD" maps the eSuite's database to the ZGW APIs for the data migration tool, not the API providers |
 | ExternalsPodiumD environments with an eSuite | Real eSuites to check the mock against | test-dimp, ontw-icat, ontw-info (and ontw-dimp, which shares ontw-icat's eSuite host); see "Validation against a real eSuite" |
 
 ## What PodiumD asks of the eSuite
@@ -107,16 +108,28 @@ have a real eSuite or none.
 | Open Inwoner, open forms | The `orc` Service `formulieren-provider` of the mock in its open-forms configuration | No: unset today |
 | Open Inwoner, klanten and contactmomenten | `KlantenSysteemConfig.primary_backend = esuite` with `ESuiteKlantConfig` on the mock's Klanten and Contactmomenten Services | **Yes**: one backend at a time, and the suite's Open Klant 2 tests (wiring W6, W8) need `openklant2`. See "The klantensysteem switch" |
 | Open Formulieren | Run-tagged forms whose ZGW APIs registration uses a ZGW API group on the mock, and an Objects API group whose Documenten and Catalogi are the mock's | No: per form |
-| KISS | A second register `REGISTRY_VERSION=OpenKlant1` (not the default) on the mock's Klanten, Contactmomenten and zaaksysteem URLs; tests select it with the `systemIdentifier` header (`kcc.kiss_register` gets a parameter for the version) | No. But `REGISTERS__N__*` are KISS environment variables, set by the deploy: podiumd-minikube's and podiumd-infra's values, through their handoff files |
+| podiumd-adapter | `ESUITE_BASE_URL` on the mock (today `http://esuite.invalid` on minikube), `ESUITE_CLIENT_ID`/`_SECRET` from the bootstrap step; so the adapter's translations are tested too | No: unused today. It is the adapter's ConfigMap and Secret, set by the deploy |
+| KISS | A second register `REGISTRY_VERSION=OpenKlant1` (not the default) on podiumd-adapter, as on an estate; tests select it with the `systemIdentifier` header (`kcc.kiss_register` gets a parameter for the version) | No. But `REGISTERS__N__*` are KISS environment variables, set by the deploy: podiumd-minikube's and podiumd-infra's values, through their handoff files |
 
 #### The klantensysteem switch
 
-Open Inwoner has one `primary_backend`. Running its eSuite klanten tests in parallel with its Open Klant 2 tests would
-make both flaky ("shared configuration would affect parallel tests"). Plan: the tests that need Open Inwoner's eSuite
-klantensysteem get marker `oi_klantensysteem("esuite")`; the CLI runs them as a second pytest session after the
-tier's main session, with bootstrap substep `openinwoner-esuite-klanten` switched on before and restored after. The
-results of both sessions go into one run (one `junit.xml`, one `report.html`). Decision for the integration team:
-this second session, or keeping these tests out of the parallel tiers in a tier of their own.
+Open Inwoner keeps contact data and contactmomenten in one klantensysteem at a time:
+`KlantenSysteemConfig.primary_backend` is `openklant2` or `esuite`, for the whole installation. Bootstrap sets
+`openklant2` today (wiring W6 and W8, bootstrap step `openinwoner-openklant`), and the tests of the profile, the
+contact form, questions on a zaak, Mijn contactmomenten and e-mail verification depend on it (in
+`test_portaal_openklant.py`, and parts of `test_portaal_zaken.py`, `test_portaal_inwoner.py`, `test_portaal_login.py`,
+`test_portaal_zichtbaarheid.py` and `test_continuiteit.py`). The eSuite cases of the same scenarios need `esuite`.
+
+The suite runs tests in parallel (8 workers). If one test switched the setting while another ran, the other would
+read or write the wrong system and fail at random. Three ways out:
+
+| Option | How | Cost |
+| --- | --- | --- |
+| A: second session (chosen) | The tests that need the eSuite klantensysteem get marker `oi_klantensysteem("esuite")` and are left out of the tier's main session. After it, the CLI switches Open Inwoner to the mock (substep `openinwoner-esuite-klanten`), runs only those tests (about 15, in parallel among themselves), and switches back. Both sessions write into one run: one `junit.xml`, one `report.html`, one verdict | The run takes a few minutes longer; the switch is recorded and restored like every bootstrap change, also when the second session fails |
+| B: a tier of its own | Same marker, but the tests run only with `podiumd-tests run --tier esuite`, by hand or in a pipeline step | Easy to forget: the eSuite cases would not be in the full tier's result |
+| C: one serial group | All tests that touch Open Inwoner's klantensysteem, both values, in one xdist group that switches per test | Those tests run one after another instead of in parallel; every switch empties Open Inwoner's caches and makes failures harder to read |
+
+Proposed: A. The integration team decides.
 
 ## Porting the tests
 
@@ -145,7 +158,7 @@ first) and the draaiboek ids; each test gets both as `source` markers and `tc` m
 | 1740, 1747, 1753 (KI-061 to KI-063): afdelingen and groepen of the eSuite in KISS | phase 4: the mock writes afdeling, groep and medewerker objects into Objecten as the eSuite's synchronisation does; KISS offers them | 4 |
 | 474, 480 (OF-052, OF-053): eSuite workflow and its correction | not feasible: eSuite behaviour | - |
 | 512 (OF-058): payment status visible in the eSuite | partly: the PATCH of `betalingsindicatie` in the journal; the eSuite screen stays out | 3 |
-| 1510, 1516 (KI-021, KI-022): VAC and Kennisbank from the eSuite | to check in phase 0: which source KISS uses on the estates | 0 |
+| 1510, 1516 (KI-021, KI-022): VAC and Kennisbank from the eSuite | question 8 | 0 |
 | 2673 (FB-007), OF-070, OF-072: a form built for the eSuite | covered by phase 3's run-tagged forms; the beheer screens stay as they are | 3 |
 | 3206 (INT-015): eSuite logging | not feasible: eSuite behaviour | - |
 
@@ -157,7 +170,7 @@ change with each phase.
 
 | Phase | Work | Tests | Days |
 | --- | --- | --- | --- |
-| 0 | Vendor the specs (done for ZGW, see `esuite-specs/`); vendor VNG Klanten 1.0 and Contactmomenten 1.0; check KISS's VAC and Kennisbank source and its `INTERNE_TAAK_BASE_URL` on the estates; agreements below | - | 1 |
+| 0 | Vendor the specs (done for ZGW, see `esuite-specs/`); vendor VNG Klanten 1.0 and Contactmomenten 1.0 and podiumd-adapter's eSuite paths; the questions below | - | 1 |
 | 1 | Mock core: store, auth, test API, contract unit tests; ZGW read path and upload; Formulieren; bootstrap step without the klantensysteem switch; Open Inwoner zaken group; KISS register (handoff to podiumd-minikube) | Mijn zaken, documents, upload, open forms, KISS zaak | 6 |
 | 2 | Klanten and Contactmomenten in the mock; the klantensysteem switch (CLI second session); KISS eSuite register in the contact tests | Open Inwoner profile, contact, questions, history; KISS contactmoment and contactverzoek | 7 |
 | 3 | Open Formulieren: ZGW APIs registration and Objects API documents on the mock | form to zaak, documents, payment, co-signing, company | 4 |
@@ -177,10 +190,26 @@ The mock is only as good as its likeness to the eSuite. Three checks:
 2. **Recorded answers**: once, a read-only recording of real eSuite answers (zaken, statussen, documents, klanten,
    contactmomenten, openstaande inzendingen) for one test person on an environment with an eSuite; the mock's seed
    bodies are checked against them, and the differences become deviations in the table or fixes in the mock.
-3. **Same tests, real eSuite**: the tests of phases 1 to 3 take their eSuite from a profile capability `esuite`: the
-   mock where bootstrap deployed it, the real one on an ExternalsPodiumD environment that has an eSuite and allows the
-   tests. Read tests run there unchanged; write tests only with the integration team's yes, because they create data
-   in that eSuite.
+3. **Same tests, real eSuite, read only**: the read tests of phases 1 to 3 take their eSuite from a profile
+   capability `esuite`: the mock where bootstrap deployed it, the real one on an ExternalsPodiumD environment that
+   has an eSuite and a fixed test set (below). Write tests run only against the mock.
+
+### Why write tests stay on the mock
+
+Every test leaves no data behind after unbootstrap. A real eSuite does not allow that:
+
+- Its Zaken API has no DELETE for zaken, statussen, zaakinformatieobjecten, zaakobjecten or resultaten (the spec in
+  `esuite-specs/zrc.yaml`); only rollen and documents (`esuite-specs/drc.yaml`) can be deleted.
+- Open Inwoner's eSuite client has no delete right on contactmomenten and no create right on klanten (Confluence
+  "Keten configuratie"); klanten are made in the eSuite's own screens.
+
+So a test that registers a form, adds a contactmoment or makes a klant in a real eSuite would leave data there.
+Against the mock, unbootstrap removes the mock and all its data, and `/_mock/reset` drops a run's data before that.
+
+For the read tests on a real eSuite, the eSuite's beheer makes a fixed test set once, through its screens: a test
+person (a BSN of the BRP test set) and a test company (KvK and vestigingsnummer) as klanten, with contact data; a few
+zaken of one zaaktype with statussen, a resultaat and documents; contactmomenten with an answer and one linked to a
+zaak; an open form and an open task. The set stays; tests only read it, and their profile names its identifiers.
 
 Today on the environments with an eSuite (measured 2026-12-21):
 
@@ -190,15 +219,40 @@ Today on the environments with an eSuite (measured 2026-12-21):
 | ontw-icat, ontw-dimp (one eSuite) | ontw-dimp: yes, it refuses Open Inwoner's client (401, externalspodiumd-12) | no answer | Open Inwoner's client to renew |
 | ontw-info | no (externalspodiumd-9) | no DNS entry | needed |
 
-## Agreements needed before phase 1
+## Agreements
 
-1. **podiumd-minikube**: yes for the opt-in step `esuite-mock` and its wiring of Open Inwoner and Open Formulieren;
-   the KISS register `OpenKlant1` on the mock in its KISS values.
-2. **podiumd-infra (QA)**: the same KISS register in its values; the profile setting `esuite_mock` there.
-3. **Integration team**: the klantensysteem switch (second session or own tier); read-only access to one real eSuite
-   for the recording (which environment, which client); whether write tests may run against a real eSuite.
-4. **Open question for phase 0**: is there a document for the eSuite's Klanten, Contactmomenten and Formulieren
-   providers beyond the VNG standards (the "Mapping eSuite - PodiumD" sheet may cover the fields)?
+| Agreement | State |
+| --- | --- |
+| Integration team: the plan, with the mock on minikube and podiumd-infra (QA) | yes (2026-12-21) |
+| Integration team: the klantensysteem switch, option A | open, see "The klantensysteem switch" |
+| Integration team: write tests only against the mock; a real eSuite only read, on a fixed test set | follows from the clean-up rule (2026-12-21) |
+| podiumd-minikube: the opt-in step `esuite-mock` and its wiring of Open Inwoner and Open Formulieren; podiumd-adapter's `ESUITE_BASE_URL` and the KISS register `OpenKlant1` in its values | to ask at the start of phase 1 |
+| podiumd-infra (QA): the same adapter and KISS settings in its values; profile setting `esuite_mock` | to ask at the start of phase 1 |
+
+## Questions for the integration team
+
+Answers change the mock, the test set or the validation; none blocks phase 1.
+
+1. Is there an OpenAPI spec or other description of the eSuite's `klanten-api-provider`,
+   `contactmomenten-api-provider` (made for KISS, so not plain VNG Contactmomenten 1.0) and `formulieren-provider`?
+   They publish none at `.../schema/openapi.yaml`, unlike `zgw-apis-provider`. Exxellence (or Atos) would have it.
+2. Does the eSuite's Klanten API accept `POST /klanten`? Open Inwoner (at registration) and KISS (a person unknown in
+   the eSuite) call it, while Open Inwoner's client on the estates has only `klanten.lezen` and `klanten.bijwerken`.
+   What happens on an estate when that POST is refused?
+3. Which deletes does the eSuite support for an API client: zaken, contactmomenten, klantcontactmomenten,
+   objectcontactmomenten, klanten? Is there a purge or "test data" procedure in the eSuite's beheer?
+4. Can the eSuite's beheer make the fixed test set (section "Why write tests stay on the mock") on one environment,
+   and keep it? Which environment: test-dimp's eSuite answers from the suite over the VPN; ontw-icat's and
+   ontw-info's do not.
+5. A read-only client (an applicatie in "ZGW API's provider beheer" with only read rights) for podiumd-tests on that
+   environment, and its secret in that environment's Key Vault.
+6. On test-dimp, ontw-icat and ontw-info the pods cannot reach the eSuite (externalspodiumd-9). Needed only if the
+   components themselves should read the real eSuite in a test; the suite's own contract check works without it.
+7. On the estates: does KISS's `OpenKlant1` register point at podiumd-adapter, and where does
+   `INTERNE_TAAK_BASE_URL` point (podiumd-adapter or Objecten)?
+8. Do KI-021 and KI-022 ("Overnemen informatie uit VAC / Kennisbank") involve the eSuite, or KISS's own sources?
+9. Which eSuite version runs on the estates, and do the deviations in the table still hold for it (spec release
+   1.6.0 on test-dimp and ontw-dimp)?
 
 ## Risks
 
