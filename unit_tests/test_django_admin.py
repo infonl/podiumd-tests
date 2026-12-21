@@ -60,3 +60,14 @@ def test_the_token_step_gets_the_totp_of_the_password(response_factory, monkeypa
     django_admin.admin_login(session, "https://x.test", "admin", "pw")  # pyright: ignore[reportArgumentType]
     assert [data["admin_login_view-current_step"] for data in posted] == ["auth", "token"]
     assert posted[1]["token-otp_token"] == f"code-{django_admin.password_totp_key('pw')}"
+
+
+def test_the_form_goes_to_the_host_the_login_redirected_to(response_factory):
+    form = '<input name="csrfmiddlewaretoken" value="c"><input name="admin_login_view-current_step" value="auth">'
+    posted = []
+    session = SimpleNamespace(
+        get=lambda _: response_factory(body=form.encode(), url="https://objecten.test/admin/login/"),
+        post=lambda url, headers, **_: posted.append((url, headers["Origin"])) or response_factory(body=b"", url=url),
+    )
+    django_admin.admin_login(session, "https://objecttypen.test", "admin", "pw")  # pyright: ignore[reportArgumentType]
+    assert posted == [("https://objecten.test/admin/login/", "https://objecten.test")]

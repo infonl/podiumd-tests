@@ -118,7 +118,7 @@ def test_unpublished_page_version_can_be_discarded(
     portal = podiumd_env.profile.urls["openinwoner"]
     discard = f"{portal}/admin/djangocms_versioning/pagecontentversion/{draft}/discard/"
     confirm = expect_status(http.get(discard), HTTPStatus.OK)
-    expect_status(submit_form(http, portal, confirm, {"discard": "1"}), HTTPStatus.OK)
+    expect_status(submit_form(http, confirm, {"discard": "1"}), HTTPStatus.OK)
     assert list(section(page_versions(podiumd_env, slug, "read"), "versions").values()) == ["published"]
 
 
