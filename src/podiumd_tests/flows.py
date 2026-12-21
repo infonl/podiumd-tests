@@ -2,7 +2,13 @@
 
 from __future__ import annotations
 
+import json
+
 from dataclasses import dataclass
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    import pytest
 
 
 @dataclass(frozen=True)
@@ -261,3 +267,28 @@ FLOWS = {
         "tests/component/openarchiefbeheer/test_vernietiging.py::test_destruction_deletes_the_zaak_and_leaves_a_report",
     ),
 }
+
+
+def flows_of(item: pytest.Item) -> tuple[str, ...]:
+    """Return the names in a test's flow markers."""
+    return tuple(str(marker.args[0]) for marker in item.iter_markers("flow") if marker.args)
+
+
+def nodes(flow: Flow) -> list[str]:
+    """Return the flow's nodes in the order of its hops."""
+    return list(dict.fromkeys(node for hop in flow.hops for node in hop))
+
+
+def node_id(node: str) -> str:
+    """Return a node's Mermaid id."""
+    return node.replace("-", "_")
+
+
+def mermaid(flow: Flow) -> list[str]:
+    """Return the flow as the lines of a Mermaid flowchart, without fences."""
+    lines = ["flowchart LR"]
+    for node in nodes(flow):
+        label = json.dumps(LABELS[node])
+        lines.append(f"    {node_id(node)}[{label}]")
+    lines += [f"    {node_id(source)} --> {node_id(target)}" for source, target in flow.hops]
+    return lines

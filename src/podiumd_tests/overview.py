@@ -25,6 +25,9 @@ from podiumd_tests.components import COMPONENTS
 from podiumd_tests.config import REPO_ROOT
 from podiumd_tests.flows import FLOWS
 from podiumd_tests.flows import LABELS
+from podiumd_tests.flows import flows_of
+from podiumd_tests.flows import mermaid
+from podiumd_tests.flows import nodes
 from podiumd_tests.markdown import markdown_table
 from podiumd_tests.perf.runs import ENDPOINTS
 from podiumd_tests.results import REPORT_ID
@@ -124,7 +127,7 @@ def case_of(item: pytest.Item) -> Case:
         module="/".join(parts),
         doc=doc.partition("\n")[0],
         core=item.get_closest_marker("core") is not None,
-        flows=tuple(str(marker.args[0]) for marker in item.iter_markers("flow") if marker.args),
+        flows=flows_of(item),
         requires=frozenset(required(item)),
     )
 
@@ -156,8 +159,8 @@ def unit_test_count(directory: Path) -> int:
     """Return the number of test functions in the unit tests (a parametrized one counts once)."""
     count = 0
     for path in sorted(directory.glob("test_*.py")):
-        nodes = ast.walk(ast.parse(path.read_text(encoding="utf-8")))
-        count += sum(isinstance(node, ast.FunctionDef) and node.name.startswith("test_") for node in nodes)
+        walked = ast.walk(ast.parse(path.read_text(encoding="utf-8")))
+        count += sum(isinstance(node, ast.FunctionDef) and node.name.startswith("test_") for node in walked)
     return count
 
 
@@ -248,10 +251,6 @@ def _test_id(case: Case) -> str:
     return f"{case.module}::{case.function.partition('::')[2]}"
 
 
-def _nodes(flow: Flow) -> list[str]:
-    return list(dict.fromkeys(node for hop in flow.hops for node in hop))
-
-
 def _of_flows(cases: list[Case]) -> dict[str, list[Case]]:
     return {name: [case for case in cases if name in case.flows] for name in FLOWS}
 
@@ -271,18 +270,14 @@ def flow_problems(cases: list[Case]) -> list[str]:
         needed = {capability for case in of_flow for capability in case.requires}
         problems += [
             f"flow {name}: hop node {node} is a component that no test of the flow requires"
-            for node in _nodes(flow)
+            for node in nodes(flow)
             if node in COMPONENTS and node not in needed
         ]
     return problems
 
 
 def _unlabelled(flow: Flow) -> list[str]:
-    return [node for node in _nodes(flow) if node not in LABELS]
-
-
-def _node_id(node: str) -> str:
-    return node.replace("-", "_")
+    return [node for node in nodes(flow) if node not in LABELS]
 
 
 def _test_row(runs: list[Case]) -> tuple[object, ...]:
@@ -295,17 +290,13 @@ def _test_row(runs: list[Case]) -> tuple[object, ...]:
 
 def _flow_section(name: str, of_flow: list[Case]) -> list[str]:
     flow = FLOWS[name]
-    nodes = _nodes(flow)
     steps = next(case.scenario for case in of_flow if _test_id(case) == flow.steps)
     by_test: dict[tuple[str, str], list[Case]] = {}
     for case in of_flow:
         by_test.setdefault((case.module, case.function), []).append(case)
-    passed = ", ".join(LABELS[node] for node in nodes)
+    passed = ", ".join(LABELS[node] for node in nodes(flow))
     lines = [f"## {flow.title}", "", f"Marker `flow({json.dumps(name)})`. Passes: {passed}.", ""]
-    lines += ["```mermaid", "flowchart LR"]
-    lines += [f"    {_node_id(node)}[{json.dumps(LABELS[node])}]" for node in nodes]
-    lines += [f"    {_node_id(source)} --> {_node_id(target)}" for source, target in flow.hops]
-    lines += ["```", "", f"Steps, the scenario of `{flow.steps}`:", ""]
+    lines += ["```mermaid", *mermaid(flow), "```", "", f"Steps, the scenario of `{flow.steps}`:", ""]
     lines += [f"- {line.strip()}" for line in steps.splitlines() if line.strip()]
     lines.append("")
     rows = [_test_row(runs) for _, runs in sorted(by_test.items())]
