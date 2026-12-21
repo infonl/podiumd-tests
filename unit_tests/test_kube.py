@@ -94,9 +94,11 @@ def test_invalid_json_error_shows_the_command_that_ran(fake_runner):
     assert info.value.command == "kubectl --context ctx --namespace other get pods -o json"
 
 
-def test_apply_sends_the_manifest_on_stdin(fake_runner):
-    fake_runner.answers["apply -f -"] = (0, "secret/x configured")
-    Kube("ctx", "ns", fake_runner).apply({"kind": "Secret", "stringData": {"k": "s3cret"}})
+@pytest.mark.parametrize("verb", ["apply", "replace"])
+def test_apply_and_replace_send_the_manifest_on_stdin(fake_runner, verb):
+    fake_runner.answers[f"{verb} -f -"] = (0, "secret/x configured")
+    getattr(Kube("ctx", "ns", fake_runner), verb)({"kind": "Secret", "stringData": {"k": "s3cret"}})
+    assert verb in fake_runner.calls[0]
     assert "s3cret" not in " ".join(fake_runner.calls[0])
     assert '"s3cret"' in fake_runner.stdins[0]
 
