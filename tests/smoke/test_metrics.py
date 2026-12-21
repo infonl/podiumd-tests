@@ -612,6 +612,12 @@ KNOWN_ERRORS = (
         environment_issue="externalspodiumd-12",
     ),
     KnownError(
+        r'"event": "Failed to update klant via eSuite during registration".*'
+        r"ValueError: You must specify `user_kvk_or_rsin` if `vestigingsnummer` is set",
+        "[open-inwoner-20] Open Inwoner 2.5 makes no eSuite klant for a vestiging whose company has no RSIN; "
+        "not yet reported upstream",
+    ),
+    KnownError(
         r'"event": "Callback failed for instrument [^"]+", "exc_info": \["<class .django\.db\.utils\.OperationalError.>", '
         r'"OperationalError\(.the connection is closed.\)"',
         "[maykin-common-2] the OTEL gauge callbacks of web, worker and beat pods keep a closed database connection until a restart",
