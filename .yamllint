@@ -13,3 +13,7 @@ rules:
   octal-values:
     forbid-implicit-octal: true
     forbid-explicit-octal: true
+
+# The eSuite's own OpenAPI specs, vendored unchanged (docs/research/esuite-mock-plan.md).
+ignore: |
+  docs/research/esuite-specs/

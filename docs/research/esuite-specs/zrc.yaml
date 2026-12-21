@@ -1,0 +1,3027 @@
+openapi: 3.0.1
+info:
+  description: Deze implementatie is niet 'compliant' maar streeft er naar 'compatible'
+    te zijn met de ZGW API's specificatie.
+  title: E-Suite implementatie van een deel van de ZGW Zaken API versie 1.0.2
+  version: 1.6.0
+servers:
+- url: /api/v1
+security:
+- JWT-Claims: []
+paths:
+  /resultaten:
+    post:
+      operationId: resultaat_create
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/Resultaat"
+        required: true
+      responses:
+        "201":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Resultaat"
+          description: Created
+          headers:
+            API-version:
+              description: Versie van de gedeeltelijk ondersteunde ZGW API's
+              schema:
+                type: string
+              style: simple
+            Location:
+              description: URL waar de resource leeft.
+              schema:
+                type: string
+                format: uri
+              style: simple
+        "400":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ValidatieFout"
+          description: Bad request
+          headers:
+            API-version:
+              description: Versie van de gedeeltelijk ondersteunde ZGW API's
+              schema:
+                type: string
+              style: simple
+        "401":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Fout"
+          description: Unauthorized
+          headers:
+            API-version:
+              description: Versie van de gedeeltelijk ondersteunde ZGW API's
+              schema:
+                type: string
+              style: simple
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Fout"
+          description: Forbidden
+          headers:
+            API-version:
+              description: Versie van de gedeeltelijk ondersteunde ZGW API's
+              schema:
+                type: string
+              style: simple
+        "500":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Fout"
+          description: Internal server error
+          headers:
+            API-version:
+              description: Versie van de gedeeltelijk ondersteunde ZGW API's
+              schema:
+                type: string
+              style: simple
+      security:
+      - JWT-Claims:
+        - (zaken.bijwerken | zaken.geforceerd-bijwerken)
+      summary: Maak een resultaat aan voor een zaak
+      tags:
+      - resultaten
+  /resultaten/{uuid}:
+    get:
+      operationId: resultaat_read
+      parameters:
+      - description: Unieke resource identifier (UUID4)
+        in: path
+        name: uuid
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Resultaat"
+          description: OK
+          headers:
+            API-version:
+              description: Versie van de gedeeltelijk ondersteunde ZGW API's
+              schema:
+                type: string
+              style: simple
+        "400":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ValidatieFout"
+          description: Bad request
+          headers:
+            API-version:
+              description: Versie van de gedeeltelijk ondersteunde ZGW API's
+              schema:
+                type: string
+              style: simple
+        "401":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Fout"
+          description: Unauthorized
+          headers:
+            API-version:
+              description: Versie van de gedeeltelijk ondersteunde ZGW API's
+              schema:
+                type: string
+              style: simple
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Fout"
+          description: Forbidden
+          headers:
+            API-version:
+              description: Versie van de gedeeltelijk ondersteunde ZGW API's
+              schema:
+                type: string
+              style: simple
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Fout"
+          description: Not found
+          headers:
+            API-version:
+              description: Versie van de gedeeltelijk ondersteunde ZGW API's
+              schema:
+                type: string
+              style: simple
+        "500":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Fout"
+          description: Internal server error
+          headers:
+            API-version:
+              description: Versie van de gedeeltelijk ondersteunde ZGW API's
+              schema:
+                type: string
+              style: simple
+      security:
+      - JWT-Claims:
+        - zaken.lezen
+      summary: Een specifieke resultaat van een zaak opvragen
+      tags:
+      - resultaten
+  /rollen:
+    get:
+      description: "Alle rollen bij een zaak opvragen. Deze lijst moet worden gefilterd\
+        \ op zaak of op bedrijf, maar niet op beiden."
+      operationId: rol_list
+      parameters:
+      - description: URL-referentie naar een zaak
+        in: query
+        name: zaak
+        schema:
+          type: string
+          format: uri
+      - description: KvK nummer van een bedrijf in e-Suite
+        in: query
+        name: betrokkeneIdentificatie__nietNatuurlijkPersoon__innNnpId
+        schema:
+          type: string
+      - description: Vestigingsnummer van een bedrijf in e-Suite
+        in: query
+        name: betrokkeneIdentificatie__vestiging__vestigingsNummer
+        schema:
+          type: string
+      - description: BSN van een persoon in e-Suite
+        in: query
+        name: betrokkeneIdentificatie__natuurlijkPersoon__inpBsn
+        schema:
+          type: string
+      - description: URL referentie naar een roltype
+        in: query
+        name: roltype
+        schema:
+          type: string
+          format: uri
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RolResults"
+          description: OK
+          headers:
+            API-version:
+              description: Versie van de gedeeltelijk ondersteunde ZGW API's
+              schema:
+                type: string
+              style: simple
+        "400":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ValidatieFout"
+          description: Bad request
+          headers:
+            API-version:
+              description: Versie van de gedeeltelijk ondersteunde ZGW API's
+              schema:
+                type: string
+              style: simple
+        "401":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Fout"
+          description: Unauthorized
+          headers:
+            API-version:
+              description: Versie van de gedeeltelijk ondersteunde ZGW API's
+              schema:
+                type: string
+              style: simple
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Fout"
+          description: Forbidden
+          headers:
+            API-version:
+              description: Versie van de gedeeltelijk ondersteunde ZGW API's
+              schema:
+                type: string
+              style: simple
+        "500":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Fout"
+          description: Internal server error
+          headers:
+            API-version:
+              description: Versie van de gedeeltelijk ondersteunde ZGW API's
+              schema:
+                type: string
+              style: simple
+      security:
+      - JWT-Claims:
+        - zaken.lezen
+      tags:
+      - rollen
+    post:
+      description: Maak een rol aan bij een zaak.
+      operationId: rol_create
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/Rol"
+        required: true
+      responses:
+        "201":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Rol"
+          description: Created
+          headers:
+            API-version:
+              description: Versie van de gedeeltelijk ondersteunde ZGW API's
+              schema:
+                type: string
+              style: simple
+            Location:
+              description: URL waar de resource leeft.
+              schema:
+                type: string
+                format: uri
+              style: simple
+        "400":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ValidatieFout"
+          description: Bad request
+          headers:
+            API-version:
+              description: Versie van de gedeeltelijk ondersteunde ZGW API's
+              schema:
+                type: string
+              style: simple
+        "401":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Fout"
+          description: Unauthorized
+          headers:
+            API-version:
+              description: Versie van de gedeeltelijk ondersteunde ZGW API's
+              schema:
+                type: string
+              style: simple
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Fout"
+          description: Forbidden
+          headers:
+            API-version:
+              description: Versie van de gedeeltelijk ondersteunde ZGW API's
+              schema:
+                type: string
+              style: simple
+        "500":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Fout"
+          description: Internal server error
+          headers:
+            API-version:
+              description: Versie van de gedeeltelijk ondersteunde ZGW API's
+              schema:
+                type: string
+              style: simple
+      security:
+      - JWT-Claims:
+        - (zaken.bijwerken | zaken.geforceerd-bijwerken)
+      tags:
+      - rollen
+  /rollen/{uuid}:
+    delete:
+      operationId: rol_delete
+      parameters:
+      - description: Unieke resource identifier (UUID4)
+        in: path
+        name: uuid
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        "204":
+          description: No content
+          headers:
+            API-version:
+              description: Versie van de gedeeltelijk ondersteunde ZGW API's
+              schema:
+                type: string
+              style: simple
+        "400":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ValidatieFout"
+          description: Bad request
+          headers:
+            API-version:
+              description: Versie van de gedeeltelijk ondersteunde ZGW API's
+              schema:
+                type: string
+              style: simple
+        "401":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Fout"
+          description: Unauthorized
+          headers:
+            API-version:
+              description: Versie van de gedeeltelijk ondersteunde ZGW API's
+              schema:
+                type: string
+              style: simple
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Fout"
+          description: Forbidden
+          headers:
+            API-version:
+              description: Versie van de gedeeltelijk ondersteunde ZGW API's
+              schema:
+                type: string
+              style: simple
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Fout"
+          description: Not found
+          headers:
+            API-version:
+              description: Versie van de gedeeltelijk ondersteunde ZGW API's
+              schema:
+                type: string
+              style: simple
+        "500":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Fout"
+          description: Internal server error
+          headers:
+            API-version:
+              description: Versie van de gedeeltelijk ondersteunde ZGW API's
+              schema:
+                type: string
+              style: simple
+      security:
+      - JWT-Claims:
+        - (zaken.bijwerken | zaken.geforceerd-bijwerken)
+      summary: Verwijder een rol van een zaak.
+      tags:
+      - rollen
+    get:
+      description: Een specifieke rol bij een zaak opvragen. Er wordt gecontroleerd
+        of de betreffende rol nog overeenkomt met de actuele toestand van de zaak.
+        Indien dat niet het geval is wordt een 404 status geretourneerd.
+      operationId: rol_read
+      parameters:
+      - description: Unieke resource identifier (UUID4)
+        in: path
+        name: uuid
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Rol"
+          description: OK
+          headers:
+            API-version:
+              description: Versie van de gedeeltelijk ondersteunde ZGW API's
+              schema:
+                type: string
+              style: simple
+        "400":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ValidatieFout"
+          description: Bad request
+          headers:
+            API-version:
+              description: Versie van de gedeeltelijk ondersteunde ZGW API's
+              schema:
+                type: string
+              style: simple
+        "401":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Fout"
+          description: Unauthorized
+          headers:
+            API-version:
+              description: Versie van de gedeeltelijk ondersteunde ZGW API's
+              schema:
+                type: string
+              style: simple
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Fout"
+          description: Forbidden
+          headers:
+            API-version:
+              description: Versie van de gedeeltelijk ondersteunde ZGW API's
+              schema:
+                type: string
+              style: simple
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Fout"
+          description: Not found
+          headers:
+            API-version:
+              description: Versie van de gedeeltelijk ondersteunde ZGW API's
+              schema:
+                type: string
+              style: simple
+        "500":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Fout"
+          description: Internal server error
+          headers:
+            API-version:
+              description: Versie van de gedeeltelijk ondersteunde ZGW API's
+              schema:
+                type: string
+              style: simple
+      security:
+      - JWT-Claims:
+        - zaken.lezen
+      tags:
+      - rollen
+  /statussen:
+    get:
+      description: Deze lijst moet gefilterd worden met query-string parameters.
+      operationId: status_list
+      parameters:
+      - description: URL-referentie naar een zaak
+        in: query
+        name: zaak
+        required: true
+        schema:
+          type: string
+          format: uri
+      - description: URI van een statustype. Binnen de e-Suite is dat een zaak status.
+        in: query
+        name: statustype
+        schema:
+          type: string
+          format: uri
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StatusResults"
+          description: OK
+          headers:
+            API-version:
+              description: Versie van de gedeeltelijk ondersteunde ZGW API's
+              schema:
+                type: string
+              style: simple
+        "400":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ValidatieFout"
+          description: Bad request
+          headers:
+            API-version:
+              description: Versie van de gedeeltelijk ondersteunde ZGW API's
+              schema:
+                type: string
+              style: simple
+        "401":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Fout"
+          description: Unauthorized
+          headers:
+            API-version:
+              description: Versie van de gedeeltelijk ondersteunde ZGW API's
+              schema:
+                type: string
+              style: simple
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Fout"
+          description: Forbidden
+          headers:
+            API-version:
+              description: Versie van de gedeeltelijk ondersteunde ZGW API's
+              schema:
+                type: string
+              style: simple
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Fout"
+          description: Not found
+          headers:
+            API-version:
+              description: Versie van de gedeeltelijk ondersteunde ZGW API's
+              schema:
+                type: string
+              style: simple
+        "500":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Fout"
+          description: Internal server error
+          headers:
+            API-version:
+              description: Versie van de gedeeltelijk ondersteunde ZGW API's
+              schema:
+                type: string
+              style: simple
+      security:
+      - JWT-Claims:
+        - zaken.lezen
+      summary: Statussen van een zaak opvragen. Deze informatie wordt verkregen uit
+        de historie van een zaak in de e-Suite.
+      tags:
+      - statussen
+    post:
+      operationId: status_create
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/Status"
+        required: true
+      responses:
+        "201":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Status"
+          description: Created
+          headers:
+            API-version:
+              description: Versie van de gedeeltelijk ondersteunde ZGW API's
+              schema:
+                type: string
+              style: simple
+            Location:
+              description: URL waar de resource leeft.
+              schema:
+                type: string
+                format: uri
+              style: simple
+        "400":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ValidatieFout"
+          description: Bad request
+          headers:
+            API-version:
+              description: Versie van de gedeeltelijk ondersteunde ZGW API's
+              schema:
+                type: string
+              style: simple
+        "401":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Fout"
+          description: Unauthorized
+          headers:
+            API-version:
+              description: Versie van de gedeeltelijk ondersteunde ZGW API's
+              schema:
+                type: string
+              style: simple
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Fout"
+          description: Forbidden
+          headers:
+            API-version:
+              description: Versie van de gedeeltelijk ondersteunde ZGW API's
+              schema:
+                type: string
+              style: simple
+        "500":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Fout"
+          description: Internal server error
+          headers:
+            API-version:
+              description: Versie van de gedeeltelijk ondersteunde ZGW API's
+              schema:
+                type: string
+              style: simple
+      security:
+      - JWT-Claims:
+        - (zaken.aanmaken | zaken.statussen.toevoegen | zaken.heropenen)
+      summary: Maak een status aan voor een zaak
+      tags:
+      - statussen
+  /statussen/{uuid}:
+    get:
+      operationId: status_read
+      parameters:
+      - description: Unieke resource identifier (UUID4)
+        in: path
+        name: uuid
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Status"
+          description: OK
+          headers:
+            API-version:
+              description: Versie van de gedeeltelijk ondersteunde ZGW API's
+              schema:
+                type: string
+              style: simple
+        "400":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ValidatieFout"
+          description: Bad request
+          headers:
+            API-version:
+              description: Versie van de gedeeltelijk ondersteunde ZGW API's
+              schema:
+                type: string
+              style: simple
+        "401":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Fout"
+          description: Unauthorized
+          headers:
+            API-version:
+              description: Versie van de gedeeltelijk ondersteunde ZGW API's
+              schema:
+                type: string
+              style: simple
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Fout"
+          description: Forbidden
+          headers:
+            API-version:
+              description: Versie van de gedeeltelijk ondersteunde ZGW API's
+              schema:
+                type: string
+              style: simple
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Fout"
+          description: Not found
+          headers:
+            API-version:
+              description: Versie van de gedeeltelijk ondersteunde ZGW API's
+              schema:
+                type: string
+              style: simple
+        "500":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Fout"
+          description: Internal server error
+          headers:
+            API-version:
+              description: Versie van de gedeeltelijk ondersteunde ZGW API's
+              schema:
+                type: string
+              style: simple
+      security:
+      - JWT-Claims:
+        - zaken.lezen
+      summary: Een specifieke status van een zaak opvragen
+      tags:
+      - statussen
+  /zaakinformatieobjecten:
+    get:
+      description: Deze lijst moet worden gefilterd met de url referentie naar een
+        zaak
+      operationId: zaakinformatieobject_list
+      parameters:
+      - description: URL-referentie naar een zaak
+        in: query
+        name: zaak
+        required: true
+        schema:
+          type: string
+          format: uri
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/ZaakInformatieobject"
+          description: OK
+          headers:
+            API-version:
+              description: Versie van de gedeeltelijk ondersteunde ZGW API's
+              schema:
+                type: string
+              style: simple
+        "400":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ValidatieFout"
+          description: Bad request
+          headers:
+            API-version:
+              description: Versie van de gedeeltelijk ondersteunde ZGW API's
+              schema:
+                type: string
+              style: simple
+        "401":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Fout"
+          description: Unauthorized
+          headers:
+            API-version:
+              description: Versie van de gedeeltelijk ondersteunde ZGW API's
+              schema:
+                type: string
+              style: simple
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Fout"
+          description: Forbidden
+          headers:
+            API-version:
+              description: Versie van de gedeeltelijk ondersteunde ZGW API's
+              schema:
+                type: string
+              style: simple
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Fout"
+          description: Not found
+          headers:
+            API-version:
+              description: Versie van de gedeeltelijk ondersteunde ZGW API's
+              schema:
+                type: string
+              style: simple
+        "500":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Fout"
+          description: Internal server error
+          headers:
+            API-version:
+              description: Versie van de gedeeltelijk ondersteunde ZGW API's
+              schema:
+                type: string
+              style: simple
+      security:
+      - JWT-Claims:
+        - zaken.lezen
+      summary: Documenten opvragen bij een zaak.
+      tags:
+      - zaakinformatieobjecten
+    post:
+      operationId: zaakinformatieobject_create
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ZaakInformatieobject"
+        required: true
+      responses:
+        "201":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ZaakInformatieobject"
+          description: Created
+          headers:
+            API-version:
+              description: Versie van de gedeeltelijk ondersteunde ZGW API's
+              schema:
+                type: string
+              style: simple
+        "400":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ValidatieFout"
+          description: Bad request
+          headers:
+            API-version:
+              description: Versie van de gedeeltelijk ondersteunde ZGW API's
+              schema:
+                type: string
+              style: simple
+        "401":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Fout"
+          description: Unauthorized
+          headers:
+            API-version:
+              description: Versie van de gedeeltelijk ondersteunde ZGW API's
+              schema:
+                type: string
+              style: simple
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Fout"
+          description: Forbidden
+          headers:
+            API-version:
+              description: Versie van de gedeeltelijk ondersteunde ZGW API's
+              schema:
+                type: string
+              style: simple
+        "500":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Fout"
+          description: Internal server error
+          headers:
+            API-version:
+              description: Versie van de gedeeltelijk ondersteunde ZGW API's
+              schema:
+                type: string
+              style: simple
+      security:
+      - JWT-Claims:
+        - (zaken.aanmaken | zaken.bijwerken | zaken.geforceerd-bijwerken)
+      summary: Koppel een nieuw aangemaakt enkelvoudigInformatieobject (inbox document)
+        aan een zaak. Het inbox document wordt daarbij omgezet naar een zaak document
+        waardoor het aangemaakte enkelvoudigInformatieobject niet nogmaals aan een
+        zaak gekoppeld kan worden.
+      tags:
+      - zaakinformatieobjecten
+  /zaakinformatieobjecten/{uuid}:
+    get:
+      operationId: zaakinformatieobject_read
+      parameters:
+      - description: Unieke resource identifier (UUID4)
+        in: path
+        name: uuid
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ZaakInformatieobject"
+          description: OK
+          headers:
+            API-version:
+              description: Versie van de gedeeltelijk ondersteunde ZGW API's
+              schema:
+                type: string
+              style: simple
+        "400":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ValidatieFout"
+          description: Bad request
+          headers:
+            API-version:
+              description: Versie van de gedeeltelijk ondersteunde ZGW API's
+              schema:
+                type: string
+              style: simple
+        "401":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Fout"
+          description: Unauthorized
+          headers:
+            API-version:
+              description: Versie van de gedeeltelijk ondersteunde ZGW API's
+              schema:
+                type: string
+              style: simple
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Fout"
+          description: Forbidden
+          headers:
+            API-version:
+              description: Versie van de gedeeltelijk ondersteunde ZGW API's
+              schema:
+                type: string
+              style: simple
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Fout"
+          description: Not found
+          headers:
+            API-version:
+              description: Versie van de gedeeltelijk ondersteunde ZGW API's
+              schema:
+                type: string
+              style: simple
+        "500":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Fout"
+          description: Internal server error
+          headers:
+            API-version:
+              description: Versie van de gedeeltelijk ondersteunde ZGW API's
+              schema:
+                type: string
+              style: simple
+      security:
+      - JWT-Claims:
+        - zaken.lezen
+      summary: Een document opvragen.
+      tags:
+      - zaakinformatieobjecten
+  /zaakobjecten:
+    get:
+      description: Alle aan een zaak gekoppelde BAG objecten opvragen. Deze lijst
+        moet worden gefilterd op zaak.
+      operationId: zaakobject_list
+      parameters:
+      - description: URL-referentie naar een zaak
+        in: query
+        name: zaak
+        required: true
+        schema:
+          type: string
+          format: uri
+      - description: Beschrijft het type object
+        in: query
+        name: objectType
+        schema:
+          type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ZaakObjectResults"
+          description: OK
+          headers:
+            API-version:
+              description: Versie van de gedeeltelijk ondersteunde ZGW API's
+              schema:
+                type: string
+              style: simple
+        "400":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ValidatieFout"
+          description: Bad request
+          headers:
+            API-version:
+              description: Versie van de gedeeltelijk ondersteunde ZGW API's
+              schema:
+                type: string
+              style: simple
+        "401":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Fout"
+          description: Unauthorized
+          headers:
+            API-version:
+              description: Versie van de gedeeltelijk ondersteunde ZGW API's
+              schema:
+                type: string
+              style: simple
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Fout"
+          description: Forbidden
+          headers:
+            API-version:
+              description: Versie van de gedeeltelijk ondersteunde ZGW API's
+              schema:
+                type: string
+              style: simple
+        "500":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Fout"
+          description: Internal server error
+          headers:
+            API-version:
+              description: Versie van de gedeeltelijk ondersteunde ZGW API's
+              schema:
+                type: string
+              style: simple
+      security:
+      - JWT-Claims:
+        - zaken.lezen
+      tags:
+      - zaakobjecten
+    post:
+      description: Koppel een BAG object aan een zaak.
+      operationId: zaakobject_create
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/BAGZaakObject"
+        required: true
+      responses:
+        "201":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BAGZaakObject"
+          description: Created
+          headers:
+            API-version:
+              description: Versie van de gedeeltelijk ondersteunde ZGW API's
+              schema:
+                type: string
+              style: simple
+            Location:
+              description: URL waar de resource leeft.
+              schema:
+                type: string
+                format: uri
+              style: simple
+        "400":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ValidatieFout"
+          description: Bad request
+          headers:
+            API-version:
+              description: Versie van de gedeeltelijk ondersteunde ZGW API's
+              schema:
+                type: string
+              style: simple
+        "401":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Fout"
+          description: Unauthorized
+          headers:
+            API-version:
+              description: Versie van de gedeeltelijk ondersteunde ZGW API's
+              schema:
+                type: string
+              style: simple
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Fout"
+          description: Forbidden
+          headers:
+            API-version:
+              description: Versie van de gedeeltelijk ondersteunde ZGW API's
+              schema:
+                type: string
+              style: simple
+        "500":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Fout"
+          description: Internal server error
+          headers:
+            API-version:
+              description: Versie van de gedeeltelijk ondersteunde ZGW API's
+              schema:
+                type: string
+              style: simple
+      security:
+      - JWT-Claims:
+        - (zaken.aanmaken | zaken.bijwerken | zaken.geforceerd-bijwerken)
+      tags:
+      - zaakobjecten
+  /zaakobjecten/{uuid}:
+    get:
+      description: Een aan een zaak gekoppeld BAG object opvragen. Er wordt gecontroleerd
+        of het betreffende BAG object nog gekoppeld is aan de zaak. Indien dat niet
+        het geval is wordt een 404 status geretourneerd.
+      operationId: zaakobject_read
+      parameters:
+      - description: Unieke resource identifier (UUID4)
+        in: path
+        name: uuid
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BAGZaakObject"
+          description: OK
+          headers:
+            API-version:
+              description: Versie van de gedeeltelijk ondersteunde ZGW API's
+              schema:
+                type: string
+              style: simple
+        "400":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ValidatieFout"
+          description: Bad request
+          headers:
+            API-version:
+              description: Versie van de gedeeltelijk ondersteunde ZGW API's
+              schema:
+                type: string
+              style: simple
+        "401":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Fout"
+          description: Unauthorized
+          headers:
+            API-version:
+              description: Versie van de gedeeltelijk ondersteunde ZGW API's
+              schema:
+                type: string
+              style: simple
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Fout"
+          description: Forbidden
+          headers:
+            API-version:
+              description: Versie van de gedeeltelijk ondersteunde ZGW API's
+              schema:
+                type: string
+              style: simple
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Fout"
+          description: Not found
+          headers:
+            API-version:
+              description: Versie van de gedeeltelijk ondersteunde ZGW API's
+              schema:
+                type: string
+              style: simple
+        "500":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Fout"
+          description: Internal server error
+          headers:
+            API-version:
+              description: Versie van de gedeeltelijk ondersteunde ZGW API's
+              schema:
+                type: string
+              style: simple
+      security:
+      - JWT-Claims:
+        - zaken.lezen
+      tags:
+      - zaakobjecten
+  /zaken:
+    get:
+      description: "Deze lijst kan gefilterd worden met query-string parameters. identificatie\
+        \ kan alleen worden gebruikt in combinatie met rol__omschrijvingGeneriek plus\
+        \ rol__betrokkeneIdentificatie__natuurlijkPersoon__inpBsn, rol__betrokkeneIdentificatie__nietNatuurlijkPersoon__innNnpId\
+        \ of rol__betrokkeneIdentificatie__vestiging__vestigingsNummer. rol__betrokkeneIdentificatie__natuurlijkPersoon__inpBsn\
+        \ kan niet worden gebruikt in combinatie met rol__betrokkeneIdentificatie__vestiging__vestigingsNummer\
+        \ of rol__betrokkeneIdentificatie__nietNatuurlijkPersoon__innNnpId. Wanneer\
+        \ alleen rol__betrokkeneIdentificatie__vestiging__vestigingsNummer gevuld\
+        \ is wordt gezocht naar een bedrijf met dit vestigingsnummer; als er meerdere\
+        \ bedrijven gevonden worden resulteert dat in een Bad request. Wanneer alleen\
+        \ rol__betrokkeneIdentificatie__nietNatuurlijkPersoon__innNnpId gevuld is\
+        \ wordt gezocht naar een bedrijf met dit KvK nummer en zonder vestigingsnummer.\
+        \ Wanneer zowel rol__betrokkeneIdentificatie__vestiging__vestigingsNummer\
+        \ als rol__betrokkeneIdentificatie__nietNatuurlijkPersoon__innNnpId gevuld\
+        \ zijn wordt gezocht naar een bedrijf met een gelijke waarde voor beide attributen. "
+      operationId: zaak_list
+      parameters:
+      - description: "Gebruikersnaam van bestaande gebruiker in e-Suite. Wordt gebruikt\
+          \ voor controleren van rechten en voor aanmaken historie gegevens. Is alleen\
+          \ effectief indien gebruikt samen met parameters 'identificatie', 'rol__betrokkeneIdentificatie__natuurlijkPersoon__inpBsn',\
+          \ 'rol__betrokkeneIdentificatie__nietNatuurlijkPersoon__innNnpId' of 'rol__betrokkeneIdentificatie__vestiging__vestigingsNummer'"
+        in: header
+        name: X-Esuite-Request-User-Id
+        schema:
+          type: string
+      - description: Het gewenste Coordinate Reference System (CRS) van de geometrie
+          in het antwoord (response body).
+        in: header
+        name: Accept-Crs
+        schema:
+          type: string
+          default: RD_NEW
+          enum:
+          - RD_NEW
+      - description: Externe identificatie van zaak of functionele identificatie van
+          zaak zoals gebruikt binnen e-Suite.
+        in: query
+        name: identificatie
+        schema:
+          type: string
+          maxLength: 40
+      - description: URI van het zaaktype.
+        in: query
+        name: zaaktype
+        schema:
+          type: string
+          format: uri
+      - description: URI van een statustype. Binnen de e-Suite is dat een zaak status.
+        in: query
+        name: statustype
+        schema:
+          type: string
+          format: uri
+      - description: Burgerservicenummer van persoon die initiator is van een zaak
+        in: query
+        name: rol__betrokkeneIdentificatie__natuurlijkPersoon__inpBsn
+        schema:
+          type: string
+          maxLength: 9
+          minLength: 9
+      - description: Vestigingsnummer van bedrijf welke initiator is van een zaak
+        in: query
+        name: rol__betrokkeneIdentificatie__vestiging__vestigingsNummer
+        schema:
+          type: string
+          maxLength: 12
+          minLength: 12
+      - description: KVK nummer van bedrijf welke initiator is van een zaak
+        in: query
+        name: rol__betrokkeneIdentificatie__nietNatuurlijkPersoon__innNnpId
+        schema:
+          type: string
+          maxLength: 8
+          minLength: 8
+      - description: "Omschrijving generiek overgenomen uit roltype. Deze parameter\
+          \ kan alleen worden gebruikt wanneer tevens wordt gefilterd op BSN, KVK\
+          \ of Vestigingsnummer"
+        in: query
+        name: rol__omschrijvingGeneriek
+        schema:
+          type: string
+          enum:
+          - belanghebbende
+          - initiator
+      - description: Startdatum van een zaak
+        in: query
+        name: startdatum
+        schema:
+          type: string
+          format: date
+      - description: Startdatum van een zaak vanaf
+        in: query
+        name: startdatum__gte
+        schema:
+          type: string
+          format: date
+      - description: Startdatum van een zaak tot en met
+        in: query
+        name: startdatum__lte
+        schema:
+          type: string
+          format: date
+      - description: De einddatum is leeg. Hiermee kan gefilterd worden op alleen
+          open (einddatum__isnull=true) of gesloten (einddatum__isnull=false) zaken.
+        example: einddatum__isnull=false
+        in: query
+        name: einddatum__isnull
+        schema:
+          type: string
+      - description: Veld waarop het resultaat gesorteerd wordt.
+        in: query
+        name: ordering
+        schema:
+          type: string
+          default: startdatum_aflopend
+          enum:
+          - omschrijving_oplopend
+          - omschrijving_aflopend
+          - toelichting_oplopend
+          - toelichting_aflopend
+          - zaaktype
+          - startdatum_oplopend
+          - startdatum_aflopend
+          - einddatum_oplopend
+          - einddatum_aflopend
+          - einddatumGepland_oplopend
+          - einddatumGepland_aflopend
+          - uiterlijkeEinddatumAfdoening_oplopend
+          - uiterlijkeEinddatumAfdoening_aflopend
+          - status
+      - description: Een pagina binnen de gepagineerde set resultaten.
+        in: query
+        name: page
+        schema:
+          type: string
+          format: int32
+          minimum: 1
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ZaakResults"
+          description: OK
+          headers:
+            API-version:
+              description: Versie van de gedeeltelijk ondersteunde ZGW API's
+              schema:
+                type: string
+              style: simple
+            Content-Crs:
+              description: Het Coordinate Reference System (CRS) van de geometrie
+                in het antwoord (response body).
+              schema:
+                type: string
+                default: RD_NEW
+                enum:
+                - RD_NEW
+              style: simple
+        "400":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ValidatieFout"
+          description: Bad request
+          headers:
+            API-version:
+              description: Versie van de gedeeltelijk ondersteunde ZGW API's
+              schema:
+                type: string
+              style: simple
+        "401":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Fout"
+          description: Unauthorized
+          headers:
+            API-version:
+              description: Versie van de gedeeltelijk ondersteunde ZGW API's
+              schema:
+                type: string
+              style: simple
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Fout"
+          description: Forbidden
+          headers:
+            API-version:
+              description: Versie van de gedeeltelijk ondersteunde ZGW API's
+              schema:
+                type: string
+              style: simple
+        "500":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Fout"
+          description: Internal server error
+          headers:
+            API-version:
+              description: Versie van de gedeeltelijk ondersteunde ZGW API's
+              schema:
+                type: string
+              style: simple
+      security:
+      - JWT-Claims:
+        - zaken.lezen
+      summary: Alle zaken opvragen.
+      tags:
+      - zaken
+    post:
+      description: "Indien geen identificatie gegeven is, dan wordt deze automatisch\
+        \ gegenereerd."
+      operationId: zaak_create
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/Zaak"
+        required: true
+      responses:
+        "201":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Zaak"
+          description: Created
+          headers:
+            API-version:
+              description: Versie van de gedeeltelijk ondersteunde ZGW API's
+              schema:
+                type: string
+              style: simple
+            Location:
+              description: URL waar de resource leeft.
+              schema:
+                type: string
+                format: uri
+              style: simple
+        "400":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ValidatieFout"
+          description: Bad request
+          headers:
+            API-version:
+              description: Versie van de gedeeltelijk ondersteunde ZGW API's
+              schema:
+                type: string
+              style: simple
+        "401":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Fout"
+          description: Unauthorized
+          headers:
+            API-version:
+              description: Versie van de gedeeltelijk ondersteunde ZGW API's
+              schema:
+                type: string
+              style: simple
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Fout"
+          description: Forbidden
+          headers:
+            API-version:
+              description: Versie van de gedeeltelijk ondersteunde ZGW API's
+              schema:
+                type: string
+              style: simple
+        "500":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Fout"
+          description: Internal server error
+          headers:
+            API-version:
+              description: Versie van de gedeeltelijk ondersteunde ZGW API's
+              schema:
+                type: string
+              style: simple
+      security:
+      - JWT-Claims:
+        - zaken.aanmaken
+      summary: Maak een ZAAK aan.
+      tags:
+      - zaken
+  /zaken/{uuid}:
+    get:
+      operationId: zaak_read
+      parameters:
+      - description: Gebruikersnaam van bestaande gebruiker in e-Suite. Wordt gebruikt
+          voor controleren van rechten en voor aanmaken historie gegevens.
+        in: header
+        name: X-Esuite-Request-User-Id
+        schema:
+          type: string
+      - description: Het gewenste Coordinate Reference System (CRS) van de geometrie
+          in het antwoord (response body).
+        in: header
+        name: Accept-Crs
+        schema:
+          type: string
+          default: RD_NEW
+          enum:
+          - RD_NEW
+      - description: Unieke resource identifier (UUID4)
+        in: path
+        name: uuid
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Zaak"
+          description: OK
+          headers:
+            API-version:
+              description: Versie van de gedeeltelijk ondersteunde ZGW API's
+              schema:
+                type: string
+              style: simple
+            Content-Crs:
+              description: Het Coordinate Reference System (CRS) van de geometrie
+                in het antwoord (response body).
+              schema:
+                type: string
+                default: RD_NEW
+                enum:
+                - RD_NEW
+              style: simple
+        "400":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ValidatieFout"
+          description: Bad request
+          headers:
+            API-version:
+              description: Versie van de gedeeltelijk ondersteunde ZGW API's
+              schema:
+                type: string
+              style: simple
+        "401":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Fout"
+          description: Unauthorized
+          headers:
+            API-version:
+              description: Versie van de gedeeltelijk ondersteunde ZGW API's
+              schema:
+                type: string
+              style: simple
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Fout"
+          description: Forbidden
+          headers:
+            API-version:
+              description: Versie van de gedeeltelijk ondersteunde ZGW API's
+              schema:
+                type: string
+              style: simple
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Fout"
+          description: Not found
+          headers:
+            API-version:
+              description: Versie van de gedeeltelijk ondersteunde ZGW API's
+              schema:
+                type: string
+              style: simple
+        "500":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Fout"
+          description: Internal server error
+          headers:
+            API-version:
+              description: Versie van de gedeeltelijk ondersteunde ZGW API's
+              schema:
+                type: string
+              style: simple
+      security:
+      - JWT-Claims:
+        - zaken.lezen
+      summary: Een specifieke zaak opvragen.
+      tags:
+      - zaken
+    patch:
+      operationId: zaak_partial_update
+      parameters:
+      - description: Unieke resource identifier (UUID4)
+        in: path
+        name: uuid
+        required: true
+        schema:
+          type: string
+          format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/Zaak"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Zaak"
+          description: OK
+          headers:
+            API-version:
+              description: Versie van de gedeeltelijk ondersteunde ZGW API's
+              schema:
+                type: string
+              style: simple
+        "400":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ValidatieFout"
+          description: Bad request
+          headers:
+            API-version:
+              description: Versie van de gedeeltelijk ondersteunde ZGW API's
+              schema:
+                type: string
+              style: simple
+        "401":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Fout"
+          description: Unauthorized
+          headers:
+            API-version:
+              description: Versie van de gedeeltelijk ondersteunde ZGW API's
+              schema:
+                type: string
+              style: simple
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Fout"
+          description: Forbidden
+          headers:
+            API-version:
+              description: Versie van de gedeeltelijk ondersteunde ZGW API's
+              schema:
+                type: string
+              style: simple
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Fout"
+          description: Not found
+          headers:
+            API-version:
+              description: Versie van de gedeeltelijk ondersteunde ZGW API's
+              schema:
+                type: string
+              style: simple
+        "500":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Fout"
+          description: Internal server error
+          headers:
+            API-version:
+              description: Versie van de gedeeltelijk ondersteunde ZGW API's
+              schema:
+                type: string
+              style: simple
+      security:
+      - JWT-Claims:
+        - (zaken.bijwerken | zaken.geforceerd-bijwerken)
+      summary: Werk een zaak deels bij
+      tags:
+      - zaken
+    put:
+      operationId: zaak_update
+      parameters:
+      - description: Unieke resource identifier (UUID4)
+        in: path
+        name: uuid
+        required: true
+        schema:
+          type: string
+          format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/Zaak"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Zaak"
+          description: OK
+          headers:
+            API-version:
+              description: Versie van de gedeeltelijk ondersteunde ZGW API's
+              schema:
+                type: string
+              style: simple
+        "400":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ValidatieFout"
+          description: Bad request
+          headers:
+            API-version:
+              description: Versie van de gedeeltelijk ondersteunde ZGW API's
+              schema:
+                type: string
+              style: simple
+        "401":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Fout"
+          description: Unauthorized
+          headers:
+            API-version:
+              description: Versie van de gedeeltelijk ondersteunde ZGW API's
+              schema:
+                type: string
+              style: simple
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Fout"
+          description: Forbidden
+          headers:
+            API-version:
+              description: Versie van de gedeeltelijk ondersteunde ZGW API's
+              schema:
+                type: string
+              style: simple
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Fout"
+          description: Not found
+          headers:
+            API-version:
+              description: Versie van de gedeeltelijk ondersteunde ZGW API's
+              schema:
+                type: string
+              style: simple
+        "500":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Fout"
+          description: Internal server error
+          headers:
+            API-version:
+              description: Versie van de gedeeltelijk ondersteunde ZGW API's
+              schema:
+                type: string
+              style: simple
+      security:
+      - JWT-Claims:
+        - (zaken.bijwerken | zaken.geforceerd-bijwerken)
+      summary: Werk een zaak in zijn geheel bij
+      tags:
+      - zaken
+  /zaken/{uuid}/zaakeigenschappen:
+    get:
+      operationId: zaakeigenschap_list
+      parameters:
+      - description: Unieke resource identifier (UUID4)
+        in: path
+        name: uuid
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/ZaakEigenschap"
+          description: OK
+          headers:
+            API-version:
+              description: Versie van de gedeeltelijk ondersteunde ZGW API's
+              schema:
+                type: string
+              style: simple
+        "400":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ValidatieFout"
+          description: Bad request
+          headers:
+            API-version:
+              description: Versie van de gedeeltelijk ondersteunde ZGW API's
+              schema:
+                type: string
+              style: simple
+        "401":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Fout"
+          description: Unauthorized
+          headers:
+            API-version:
+              description: Versie van de gedeeltelijk ondersteunde ZGW API's
+              schema:
+                type: string
+              style: simple
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Fout"
+          description: Forbidden
+          headers:
+            API-version:
+              description: Versie van de gedeeltelijk ondersteunde ZGW API's
+              schema:
+                type: string
+              style: simple
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Fout"
+          description: Not found
+          headers:
+            API-version:
+              description: Versie van de gedeeltelijk ondersteunde ZGW API's
+              schema:
+                type: string
+              style: simple
+        "500":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Fout"
+          description: Internal server error
+          headers:
+            API-version:
+              description: Versie van de gedeeltelijk ondersteunde ZGW API's
+              schema:
+                type: string
+              style: simple
+      security:
+      - JWT-Claims:
+        - zaken.lezen
+      summary: Zaakeigenschappen van een zaak opvragen.
+      tags:
+      - zaken
+    post:
+      operationId: zaakeigenschap_create
+      parameters:
+      - description: Unieke resource identifier (UUID4)
+        in: path
+        name: uuid
+        required: true
+        schema:
+          type: string
+          format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ZaakEigenschap"
+        required: true
+      responses:
+        "201":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ZaakEigenschap"
+          description: Created
+          headers:
+            API-version:
+              description: Versie van de gedeeltelijk ondersteunde ZGW API's
+              schema:
+                type: string
+              style: simple
+        "400":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ValidatieFout"
+          description: Bad request
+          headers:
+            API-version:
+              description: Versie van de gedeeltelijk ondersteunde ZGW API's
+              schema:
+                type: string
+              style: simple
+        "401":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Fout"
+          description: Unauthorized
+          headers:
+            API-version:
+              description: Versie van de gedeeltelijk ondersteunde ZGW API's
+              schema:
+                type: string
+              style: simple
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Fout"
+          description: Forbidden
+          headers:
+            API-version:
+              description: Versie van de gedeeltelijk ondersteunde ZGW API's
+              schema:
+                type: string
+              style: simple
+        "500":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Fout"
+          description: Internal server error
+          headers:
+            API-version:
+              description: Versie van de gedeeltelijk ondersteunde ZGW API's
+              schema:
+                type: string
+              style: simple
+      security:
+      - JWT-Claims:
+        - (zaken.bijwerken | zaken.geforceerd-bijwerken)
+      summary: Maak een zaakeigenschap aan.
+      tags:
+      - zaken
+components:
+  schemas:
+    BAGObjectIdentificatie:
+      type: object
+      properties:
+        identificatie:
+          type: string
+          description: Unieke identificatie van een BAG object in e-Suite
+          maxLength: 100
+          title: Identificatie
+      required:
+      - identificatie
+    BAGZaakObject:
+      type: object
+      properties:
+        objectIdentificatie:
+          $ref: "#/components/schemas/BAGObjectIdentificatie"
+        objectType:
+          type: string
+          description: "Beschrijft het type object. Als er geen passend type is, dan\
+            \ moet het type worden opgegeven onder objectTypeOverige"
+          enum:
+          - buurt
+          - gemeente
+          - openbare_ruimte
+          - pand
+          - wijk
+          - woonplaats
+          - overige
+          title: Object type
+        objectTypeOverige:
+          type: string
+          description: Beschrijft het type object als objectType de waarde overige
+            heeft.
+          maxLength: 100
+          pattern: "[a-z\\_]+"
+          title: Object type overige
+        url:
+          type: string
+          format: uri
+          description: URL-referentie naar dit object.
+          readOnly: true
+          title: Url
+        uuid:
+          type: string
+          format: uuid
+          description: Unieke resource identifier (UUID4)
+          readOnly: true
+          title: Uuid
+        zaak:
+          type: string
+          format: uri
+          description: URI van een zaak.
+          title: Zaak
+      required:
+      - objectIdentificatie
+      - objectType
+      - zaak
+    FieldValidationError:
+      type: object
+      properties:
+        code:
+          type: string
+          description: Systeemcode die het type fout aangeeft
+          enum:
+          - INVALID
+          title: Code
+        name:
+          type: string
+          description: Naam van het veld met ongeldige gegevens
+          minLength: 1
+          title: Name
+        reason:
+          type: string
+          description: Uitleg wat er precies fout is met de gegevens
+          minLength: 1
+          title: Reason
+      required:
+      - code
+      - name
+      - reason
+    Fout:
+      type: object
+      properties:
+        code:
+          type: string
+          description: Systeemcode die het type fout aangeeft
+          enum:
+          - INTERNAL
+          - VALIDATION
+          - ERROR
+          - NOT_FOUND
+          - NOT_AUTHORISED
+          - DUPLICATE
+          - CLIENT
+          - FORBIDDEN
+          title: Code
+        detail:
+          type: string
+          description: "Extra informatie bij de fout, indien beschikbaar"
+          minLength: 1
+          title: Detail
+        instance:
+          type: string
+          description: "URI met referentie naar dit specifiek voorkomen van de fout.\
+            \ Deze kan gebruikt worden in combinatie met server logs, bijvoorbeeld."
+          minLength: 1
+          title: Instance
+        status:
+          type: integer
+          format: int32
+          description: De HTTP status code
+          title: Status
+        title:
+          type: string
+          description: Generieke titel voor het type fout
+          minLength: 1
+          title: Title
+        type:
+          type: string
+          description: "URI referentie naar het type fout, bedoeld voor developers"
+          title: Type
+      required:
+      - code
+      - instance
+      - status
+      - title
+    Geometry:
+      type: object
+      description: Alleen het ophalen van een Punt geometrie wordt ondersteund.
+      discriminator:
+        propertyName: type
+      properties:
+        type:
+          type: string
+          description: The geometry type
+          enum:
+          - Point
+      readOnly: true
+      required:
+      - type
+    Medewerker:
+      type: object
+      properties:
+        achternaam:
+          type: string
+          description: Volledige naam van medewerker.
+          readOnly: true
+          title: Achternaam
+        identificatie:
+          type: string
+          description: Gebruikersnaam van medewerker.
+          maxLength: 24
+          title: Identificatie
+        volledigeNaam:
+          type: string
+          description: Volledige naam van medewerker.
+          readOnly: true
+          title: Volledige naam
+      required:
+      - identificatie
+    MedewerkerRol:
+      type: object
+      allOf:
+      - $ref: "#/components/schemas/Rol"
+      - type: object
+        properties:
+          betrokkeneIdentificatie:
+            $ref: "#/components/schemas/Medewerker"
+      required:
+      - betrokkeneIdentificatie
+      - betrokkeneType
+      - roltype
+      - zaak
+    NatuurlijkPersoon:
+      type: object
+      properties:
+        anpIdentificatie:
+          type: string
+          description: Het door de gemeente uitgegeven unieke nummer voor een Ander
+            Natuurlijk Persoon
+          maxLength: 17
+          readOnly: true
+          title: Anp identificatie
+        geboortedatum:
+          type: string
+          description: Formaat is dd-mm-jjjj. Dit kan een onvolledige datum zijn waarbij
+            dd = 00 of mm = 00 of jjjj = 0000
+          pattern: "[0-9]{1,2}-[0-9]{1,2}-[0-9]{4}"
+          title: Geboortedatum
+        geslachtsaanduiding:
+          type: string
+          enum:
+          - m
+          - v
+          - o
+          title: Geslachtsaanduiding
+        geslachtsnaam:
+          type: string
+          description: De stam van de geslachtsnaam
+          maxLength: 200
+          title: Geslachtsnaam
+        inpA_nummer:
+          type: string
+          description: Het Administratienummer van de persoon
+          maxLength: 10
+          pattern: "^[1-9][0-9]{9}$"
+          title: Inp a nummer
+        inpBsn:
+          type: string
+          description: burgerservicenummer
+          maxLength: 9
+          minLength: 9
+          title: Inp BSN
+        subVerblijfBuitenland:
+          $ref: "#/components/schemas/SubVerblijfBuitenland"
+        verblijfsadres:
+          $ref: "#/components/schemas/VerblijfAdres"
+        voorletters:
+          type: string
+          maxLength: 20
+          title: Voorletters
+        voornamen:
+          type: string
+          maxLength: 200
+          title: Voornamen
+        voorvoegselGeslachtsnaam:
+          type: string
+          maxLength: 80
+          title: Voorvoegsel geslachtsnaa
+    NatuurlijkPersoonRol:
+      type: object
+      allOf:
+      - $ref: "#/components/schemas/Rol"
+      - type: object
+        properties:
+          betrokkeneIdentificatie:
+            $ref: "#/components/schemas/NatuurlijkPersoon"
+      required:
+      - betrokkeneIdentificatie
+      - betrokkeneType
+      - roltype
+      - zaak
+    NietNatuurlijkPersoon:
+      type: object
+      properties:
+        bezoekadres:
+          type: string
+          description: Vestigings adres
+          readOnly: true
+          title: Bezoekadres
+        innNnpId:
+          type: string
+          description: KVK nummer of (alleen bij opvragen) buitenlands handelsregisternummer
+            van niet natuurlijk persoon
+          maxLength: 9
+          title: Inn nnp id
+        innRechtsvorm:
+          type: string
+          description: De rechtsvorm zoals bekend in e-Suite
+          readOnly: true
+          title: Inn rechtsvorm
+        statutaireNaam:
+          type: string
+          description: Naam van de niet-natuurlijke persoon
+          readOnly: true
+          title: Statutaire naam
+        subVerblijfBuitenland:
+          $ref: "#/components/schemas/SubVerblijfBuitenland"
+      required:
+      - innNnpId
+    NietNatuurlijkPersoonRol:
+      type: object
+      allOf:
+      - $ref: "#/components/schemas/Rol"
+      - type: object
+        properties:
+          betrokkeneIdentificatie:
+            $ref: "#/components/schemas/NietNatuurlijkPersoon"
+      required:
+      - betrokkeneIdentificatie
+      - betrokkeneType
+      - roltype
+      - zaak
+    Point:
+      type: object
+      allOf:
+      - $ref: "#/components/schemas/Geometry"
+      - type: object
+        properties:
+          coordinates:
+            type: array
+            description: A 2D point
+            items:
+              type: number
+            maxItems: 2
+            minItems: 2
+      description: GeoJSON point geometry
+      required:
+      - coordinates
+      - type
+    RelevanteZaak:
+      type: object
+      properties:
+        aardRelatie:
+          type: string
+          description: Soort relatie van zaak ten opzichte van andere zaak.
+          enum:
+          - vervolg
+          - gerelateerde
+          title: Aard relatie
+        url:
+          type: string
+          format: uri
+          description: URL-referentie naar dit object.
+          title: Url
+      required:
+      - url
+    Resultaat:
+      type: object
+      properties:
+        resultaattype:
+          type: string
+          format: uri
+          description: URI van een resultaattype.
+          title: Resultaattype
+        toelichting:
+          type: string
+          description: Toelichting op zetten van resultaat.
+          maxLength: 1000
+          title: Toelichting
+        url:
+          type: string
+          format: uri
+          description: URL-referentie naar dit object.
+          readOnly: true
+          title: Url
+        uuid:
+          type: string
+          format: uuid
+          description: Unieke resource identifier (UUID4)
+          readOnly: true
+          title: Uuid
+        zaak:
+          type: string
+          format: uri
+          description: URI van een zaak.
+          title: Zaak
+      required:
+      - resultaattype
+      - zaak
+    Rol:
+      type: object
+      discriminator:
+        propertyName: betrokkeneType
+      properties:
+        betrokkeneType:
+          type: string
+          description: Type betrokkene
+          enum:
+          - natuurlijk_persoon
+          - niet_natuurlijk_persoon
+          - vestiging
+          - medewerker
+          title: Betrokkene type
+        indicatieMachtiging:
+          type: string
+          enum:
+          - gemachtigde
+          readOnly: true
+          title: Indicatie machtiging
+        omschrijving:
+          type: string
+          description: Omschrijving overgenomen uit roltype
+          enum:
+          - behandelaar
+          - initiator
+          - belanghebbende
+          - gemachtigde
+          - medeaanvrager
+          - melder
+          - plaatsvervanger
+          - overig
+          readOnly: true
+          title: Omschrijving
+        omschrijvingGeneriek:
+          type: string
+          description: Omschrijving generiek overgenomen uit roltype
+          enum:
+          - behandelaar
+          - belanghebbende
+          - initiator
+          readOnly: true
+          title: Omschrijving generiek
+        roltoelichting:
+          type: string
+          description: Toelichting bij een zaak betrokkene in e-Suite
+          maxLength: 1000
+          title: Roltoelichting
+        roltype:
+          type: string
+          format: uri
+          description: URL referentie naar een roltype
+          title: Roltype
+        url:
+          type: string
+          format: uri
+          description: URL-referentie naar dit object.
+          readOnly: true
+          title: Url
+        uuid:
+          type: string
+          format: uuid
+          description: Unieke resource identifier (UUID4)
+          readOnly: true
+          title: Uuid
+        zaak:
+          type: string
+          format: uri
+          description: URI van een zaak.
+          title: Zaak
+      required:
+      - betrokkeneType
+      - roltype
+      - zaak
+    RolResults:
+      type: object
+      properties:
+        count:
+          type: integer
+          format: int32
+        next:
+          type: string
+          format: uri
+          nullable: true
+        previous:
+          type: string
+          format: uri
+          nullable: true
+        results:
+          type: array
+          items:
+            $ref: "#/components/schemas/Rol"
+      required:
+      - count
+      - results
+    Status:
+      type: object
+      properties:
+        datumStatusGezet:
+          type: string
+          format: date-time
+          description: Tijdstip waarop de zaak de status heeft verkregen.
+          readOnly: true
+          title: Tijdstip status gezet
+        statustoelichting:
+          type: string
+          description: Toelichting bij wijziging zaak status.
+          maxLength: 1000
+          title: Statustoelichting
+        statustype:
+          type: string
+          format: uri
+          description: URI van een statustype. Binnen de e-Suite is dat een zaak status.
+          title: Statustype
+        url:
+          type: string
+          format: uri
+          description: URL-referentie naar dit object.
+          readOnly: true
+          title: Url
+        uuid:
+          type: string
+          format: uuid
+          description: Unieke resource identifier (UUID4)
+          readOnly: true
+          title: Uuid
+        zaak:
+          type: string
+          format: uri
+          description: URI van een zaak.
+          title: Zaak
+      required:
+      - statustype
+      - zaak
+    StatusResults:
+      type: object
+      properties:
+        count:
+          type: integer
+          format: int32
+        next:
+          type: string
+          format: uri
+          nullable: true
+        previous:
+          type: string
+          format: uri
+          nullable: true
+        results:
+          type: array
+          items:
+            $ref: "#/components/schemas/Status"
+      required:
+      - count
+      - results
+    SubVerblijfBuitenland:
+      type: object
+      description: Vestigings adres in buitenland
+      properties:
+        lndLandcode:
+          type: string
+          description: "De code, behorende bij de landnaam, zoals opgenomen in de\
+            \ Land/Gebied-tabel van de BSP"
+          maxLength: 4
+          title: Lnd landcode
+        lndLandnaam:
+          type: string
+          description: "De naam van het land, zoals opgenomen in de Land/Gebied-tabel\
+            \ van de BRP"
+          maxLength: 40
+          title: Lnd landnaam
+        subAdresBuitenland_1:
+          type: string
+          maxLength: 35
+          title: Sub adres buitenland 1
+        subAdresBuitenland_2:
+          type: string
+          maxLength: 35
+          title: Sub adres buitenland 2
+        subAdresBuitenland_3:
+          type: string
+          maxLength: 35
+          title: Sub adres buitenland 3
+      readOnly: true
+      required:
+      - lndLandcode
+      - lndLandnaam
+      - subAdresBuitenland_1
+      title: Verblijfsadres buitenland
+    ValidatieFout:
+      type: object
+      properties:
+        code:
+          type: string
+          description: Systeemcode die het type fout aangeeft
+          enum:
+          - INTERNAL
+          - VALIDATION
+          - ERROR
+          - NOT_FOUND
+          - NOT_AUTHORISED
+          - DUPLICATE
+          - CLIENT
+          - FORBIDDEN
+          title: Code
+        detail:
+          type: string
+          description: "Extra informatie bij de fout, indien beschikbaar"
+          minLength: 1
+          title: Detail
+        instance:
+          type: string
+          description: "URI met referentie naar dit specifiek voorkomen van de fout.\
+            \ Deze kan gebruikt worden in combinatie met server logs, bijvoorbeeld."
+          minLength: 1
+          title: Instance
+        invalid-params:
+          type: array
+          items:
+            $ref: "#/components/schemas/FieldValidationError"
+        status:
+          type: integer
+          format: int32
+          description: De HTTP status code
+          title: Status
+        title:
+          type: string
+          description: Generieke titel voor het type fout
+          minLength: 1
+          title: Title
+        type:
+          type: string
+          description: "URI referentie naar het type fout, bedoeld voor developers"
+          title: Type
+      required:
+      - code
+      - instance
+      - invalid-params
+      - status
+      - title
+    VerblijfAdres:
+      type: object
+      description: Vestigings adres
+      properties:
+        aoaHuisletter:
+          type: string
+          maxLength: 1
+          title: Aoa huisletter
+        aoaHuisnummer:
+          type: integer
+          format: int32
+          maximum: 99999
+          minimum: 0
+          title: Aoa huisnummer
+        aoaHuisnummertoevoeging:
+          type: string
+          maxLength: 4
+          title: Aoa huisnummertoevoeging
+        aoaPostcode:
+          type: string
+          maxLength: 7
+          title: Aoa postcode
+        wplWoonplaatsNaam:
+          type: string
+          maxLength: 80
+          title: Wpl woonplaats naam
+      readOnly: true
+      title: Verblijfsadres
+    Vestiging:
+      type: object
+      properties:
+        handelsnaam:
+          type: array
+          description: De naam van de vestiging waaronder gehandeld wordt
+          items:
+            type: string
+            title: Handelsnaam
+          readOnly: true
+        subVerblijfBuitenland:
+          $ref: "#/components/schemas/SubVerblijfBuitenland"
+        verblijfsadres:
+          $ref: "#/components/schemas/VerblijfAdres"
+        vestigingsNummer:
+          type: string
+          maxLength: 24
+          title: Vestigingsnummer
+      required:
+      - vestigingsNummer
+    VestigingRol:
+      type: object
+      allOf:
+      - $ref: "#/components/schemas/Rol"
+      - type: object
+        properties:
+          betrokkeneIdentificatie:
+            $ref: "#/components/schemas/Vestiging"
+      required:
+      - betrokkeneIdentificatie
+      - betrokkeneType
+      - roltype
+      - zaak
+    Zaak:
+      type: object
+      properties:
+        betalingsindicatie:
+          type: string
+          description: Betaalgegevens van de zaak.
+          enum:
+          - nvt
+          - nog_niet
+          - geheel
+          title: Betalingsindicatie
+        betalingsindicatieWeergave:
+          type: string
+          description: Alle beschikbare betaalgegevens.
+          readOnly: true
+          title: Betalingsindicatie weergave
+        bronorganisatie:
+          type: string
+          description: Het RSIN van de gemeeente.
+          title: Bronorganisatie
+        communicatiekanaal:
+          type: string
+          description: Naam van het kanaal via welke de zaak is aangemaakt.
+          title: Communicatiekanaal
+        deelzaken:
+          type: array
+          description: Deelzaken van zaak in e-Suite
+          items:
+            type: string
+            format: uri
+          readOnly: true
+          uniqueItems: true
+        einddatum:
+          type: string
+          format: date
+          description: Einddatum van zaak.
+          readOnly: true
+          title: Einddatum
+        einddatumGepland:
+          type: string
+          format: date
+          description: Streefdatum van zaak.
+          title: Einddatum gepland
+        hoofdzaak:
+          type: string
+          format: uri
+          description: Hoofdzaak van zaak in e-Suite
+          nullable: true
+          title: Is deelzaak van
+        identificatie:
+          type: string
+          description: Externe identificatie van zaak.
+          maxLength: 40
+          minLength: 5
+          title: Identificatie
+        identificatieIntern:
+          type: string
+          description: Functionele identificatie van zaak zoals gebruikt binnen e-Suite.
+          readOnly: true
+          title: Identificatie intern
+        laatsteBetaaldatum:
+          type: string
+          format: date-time
+          description: Transactie datum van betaalgegevens van zaak
+          nullable: true
+          title: Laatste betaaldatum
+        omschrijving:
+          type: string
+          default: Zaak aangemaakt via ZGW API's provider.
+          description: Omschrijving van zaak.
+          maxLength: 80
+          title: Omschrijving
+        registratiedatum:
+          type: string
+          format: date
+          description: Creatiedatum van zaak.
+          readOnly: true
+          title: Registratiedatum
+        relevanteAndereZaken:
+          type: array
+          items:
+            $ref: "#/components/schemas/RelevanteZaak"
+          title: Andere gerelateerde zaken van zaak in e-Suite. Alleen vervolg zaken
+            worden ondersteund.
+        resultaat:
+          type: string
+          format: uri
+          description: Resultaat van zaak.
+          readOnly: true
+          title: Resultaat
+        startdatum:
+          type: string
+          format: date
+          description: Startdatum van zaak.
+          title: Startdatum
+        status:
+          type: string
+          format: uri
+          description: Status van zaak.
+          readOnly: true
+          title: Status
+        toelichting:
+          type: string
+          description: Reden start zaak.
+          maxLength: 1000
+          title: Toelichting
+        uiterlijkeEinddatumAfdoening:
+          type: string
+          format: date
+          description: Fatale datum van zaak.
+          title: Uiterlijke einddatum afdoening
+        url:
+          type: string
+          format: uri
+          description: URL-referentie naar dit object.
+          readOnly: true
+          title: Url
+        uuid:
+          type: string
+          format: uuid
+          description: Unieke resource identifier (UUID4)
+          readOnly: true
+          title: Uuid
+        verantwoordelijkeOrganisatie:
+          type: string
+          description: RSIN van de organisatie die eindverantwoordelijk is voor de
+            behandeling van de zaak.
+          title: Verantwoordelijke organisatie
+        vertrouwelijkheidaanduiding:
+          type: string
+          description: Indicatie vertrouwelijk van zaak in e-Suite. Waarde 'openbaar'
+            betekend niet vertrouwelijk. Alle andere waarden impliceren vertrouwelijk
+          enum:
+          - openbaar
+          - beperkt_openbaar
+          - intern
+          - zaakvertrouwelijk
+          - vertrouwelijk
+          - confidentieel
+          - geheim
+          - zeer_geheim
+          title: Vertrouwlijkheidaanduiding
+        zaakgeometrie:
+          $ref: "#/components/schemas/Geometry"
+        zaaktype:
+          type: string
+          format: uri
+          description: URI van het zaaktype.
+          title: Zaaktype
+      required:
+      - bronorganisatie
+      - identificatieIntern
+      - startdatum
+      - verantwoordelijkeOrganisatie
+      - zaaktype
+    ZaakEigenschap:
+      type: object
+      properties:
+        eigenschap:
+          type: string
+          format: uri
+          description: URI van de eigenschap.
+          title: Eigenschap
+        naam:
+          type: string
+          description: Id van het input veld in e-Suite.
+          maxLength: 255
+          readOnly: true
+          title: Naam
+        waarde:
+          type: string
+          description: Waarde van het input veld in e-Suite.
+          title: Waarde
+        zaak:
+          type: string
+          format: uri
+          description: URI van een zaak.
+          readOnly: true
+          title: Zaak
+      required:
+      - eigenschap
+    ZaakInformatieobject:
+      type: object
+      properties:
+        beschrijving:
+          type: string
+          description: Beschrijving van het document.
+          title: Beschrijving
+        informatieobject:
+          type: string
+          format: uri
+          description: URL-referentie naar het informatieobject
+          title: Informatieobject
+        registratiedatum:
+          type: string
+          format: date-time
+          description: Creatiedatum van de laatste versie van het document in e-Suite
+          readOnly: true
+          title: Registratiedatum
+        titel:
+          type: string
+          description: Titel van het document.
+          maxLength: 200
+          title: Titel
+        url:
+          type: string
+          format: uri
+          description: URL-referentie naar dit object.
+          readOnly: true
+          title: Url
+        uuid:
+          type: string
+          format: uuid
+          description: Unieke resource identifier (UUID4)
+          readOnly: true
+          title: Uuid
+        zaak:
+          type: string
+          format: uri
+          description: URL-referentie naar een zaak
+          title: Zaak
+      required:
+      - informatieobject
+      - zaak
+    ZaakObjectResults:
+      type: object
+      properties:
+        count:
+          type: integer
+          format: int32
+        next:
+          type: string
+          format: uri
+          nullable: true
+        previous:
+          type: string
+          format: uri
+          nullable: true
+        results:
+          type: array
+          items:
+            $ref: "#/components/schemas/BAGZaakObject"
+      required:
+      - count
+      - results
+    ZaakResults:
+      type: object
+      properties:
+        count:
+          type: integer
+          format: int32
+        next:
+          type: string
+          format: uri
+          nullable: true
+        previous:
+          type: string
+          format: uri
+          nullable: true
+        results:
+          type: array
+          items:
+            $ref: "#/components/schemas/Zaak"
+      required:
+      - count
+      - results
+  securitySchemes:
+    JWT-Claims:
+      bearerFormat: JWT
+      scheme: bearer
+      type: http

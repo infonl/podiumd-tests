@@ -1,0 +1,897 @@
+openapi: 3.0.1
+info:
+  description: Deze implementatie is niet 'compliant' maar streeft er naar 'compatible'
+    te zijn met de specificatie.
+  title: E-Suite implementatie van een deel van de ZGW Autorisaties API versie 1.0.0
+  version: 1.1.0
+servers:
+- url: /api/v1
+security:
+- JWT-Claims: []
+paths:
+  /applicaties:
+    get:
+      operationId: applicatie_list
+      parameters:
+      - description: Multiple values may be separated by commas.
+        in: query
+        name: clientIds
+        schema:
+          type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApplicatieResults"
+          description: OK
+          headers:
+            API-version:
+              description: Versie van de gedeeltelijk ondersteunde ZGW API's
+              schema:
+                type: string
+              style: simple
+        "401":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Fout"
+          description: Unauthorized
+          headers:
+            API-version:
+              description: Versie van de gedeeltelijk ondersteunde ZGW API's
+              schema:
+                type: string
+              style: simple
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Fout"
+          description: Forbidden
+          headers:
+            API-version:
+              description: Versie van de gedeeltelijk ondersteunde ZGW API's
+              schema:
+                type: string
+              style: simple
+        "500":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Fout"
+          description: Internal server error
+          headers:
+            API-version:
+              description: Versie van de gedeeltelijk ondersteunde ZGW API's
+              schema:
+                type: string
+              style: simple
+      security:
+      - JWT-Claims:
+        - autorisaties.lezen
+      summary: "Geef een collectie van applicaties, met ingesloten autorisaties."
+      tags:
+      - applicaties
+    post:
+      operationId: applicatie_create
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/Applicatie"
+        required: true
+      responses:
+        "201":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Applicatie"
+          description: Created
+          headers:
+            API-version:
+              description: Versie van de gedeeltelijk ondersteunde ZGW API's
+              schema:
+                type: string
+              style: simple
+            Location:
+              description: URL waar de resource leeft.
+              schema:
+                type: string
+                format: uri
+              style: simple
+        "400":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ValidatieFout"
+          description: Bad request
+          headers:
+            API-version:
+              description: Versie van de gedeeltelijk ondersteunde ZGW API's
+              schema:
+                type: string
+              style: simple
+        "401":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Fout"
+          description: Unauthorized
+          headers:
+            API-version:
+              description: Versie van de gedeeltelijk ondersteunde ZGW API's
+              schema:
+                type: string
+              style: simple
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Fout"
+          description: Forbidden
+          headers:
+            API-version:
+              description: Versie van de gedeeltelijk ondersteunde ZGW API's
+              schema:
+                type: string
+              style: simple
+        "500":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Fout"
+          description: Internal server error
+          headers:
+            API-version:
+              description: Versie van de gedeeltelijk ondersteunde ZGW API's
+              schema:
+                type: string
+              style: simple
+      security:
+      - JWT-Claims:
+        - autorisaties.bijwerken
+      summary: Registreer een applicatie met een bepaalde set van autorisaties.
+      tags:
+      - applicaties
+  /applicaties/consumer:
+    get:
+      operationId: applicatie_consumer
+      parameters:
+      - description: Geef het client ID op waarvoor je de applicatie wil opvragen.
+        in: query
+        name: clientId
+        required: true
+        schema:
+          type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Applicatie"
+          description: OK
+          headers:
+            API-version:
+              description: Versie van de gedeeltelijk ondersteunde ZGW API's
+              schema:
+                type: string
+              style: simple
+        "400":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ValidatieFout"
+          description: Bad request
+          headers:
+            API-version:
+              description: Versie van de gedeeltelijk ondersteunde ZGW API's
+              schema:
+                type: string
+              style: simple
+        "401":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Fout"
+          description: Unauthorized
+          headers:
+            API-version:
+              description: Versie van de gedeeltelijk ondersteunde ZGW API's
+              schema:
+                type: string
+              style: simple
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Fout"
+          description: Forbidden
+          headers:
+            API-version:
+              description: Versie van de gedeeltelijk ondersteunde ZGW API's
+              schema:
+                type: string
+              style: simple
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Fout"
+          description: Not found
+          headers:
+            API-version:
+              description: Versie van de gedeeltelijk ondersteunde ZGW API's
+              schema:
+                type: string
+              style: simple
+        "500":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Fout"
+          description: Internal server error
+          headers:
+            API-version:
+              description: Versie van de gedeeltelijk ondersteunde ZGW API's
+              schema:
+                type: string
+              style: simple
+      security:
+      - JWT-Claims:
+        - autorisaties.lezen
+      summary: "Vraag een applicatie op, op basis van clientId."
+      tags:
+      - applicaties
+  /applicaties/{uuid}:
+    delete:
+      operationId: applicatie_delete
+      parameters:
+      - description: Unieke resource identifier (UUID4)
+        in: path
+        name: uuid
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        "204":
+          description: No content
+          headers:
+            API-version:
+              description: Versie van de gedeeltelijk ondersteunde ZGW API's
+              schema:
+                type: string
+              style: simple
+        "400":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ValidatieFout"
+          description: Bad request
+          headers:
+            API-version:
+              description: Versie van de gedeeltelijk ondersteunde ZGW API's
+              schema:
+                type: string
+              style: simple
+        "401":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Fout"
+          description: Unauthorized
+          headers:
+            API-version:
+              description: Versie van de gedeeltelijk ondersteunde ZGW API's
+              schema:
+                type: string
+              style: simple
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Fout"
+          description: Forbidden
+          headers:
+            API-version:
+              description: Versie van de gedeeltelijk ondersteunde ZGW API's
+              schema:
+                type: string
+              style: simple
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Fout"
+          description: Not found
+          headers:
+            API-version:
+              description: Versie van de gedeeltelijk ondersteunde ZGW API's
+              schema:
+                type: string
+              style: simple
+        "500":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Fout"
+          description: Internal server error
+          headers:
+            API-version:
+              description: Versie van de gedeeltelijk ondersteunde ZGW API's
+              schema:
+                type: string
+              style: simple
+      security:
+      - JWT-Claims:
+        - autorisaties.bijwerken
+      summary: Verwijder een applicatie met de bijhorende autorisaties.
+      tags:
+      - applicaties
+    get:
+      operationId: applicatie_read
+      parameters:
+      - description: Unieke resource identifier (UUID4)
+        in: path
+        name: uuid
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Applicatie"
+          description: OK
+          headers:
+            API-version:
+              description: Versie van de gedeeltelijk ondersteunde ZGW API's
+              schema:
+                type: string
+              style: simple
+        "400":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ValidatieFout"
+          description: Bad request
+          headers:
+            API-version:
+              description: Versie van de gedeeltelijk ondersteunde ZGW API's
+              schema:
+                type: string
+              style: simple
+        "401":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Fout"
+          description: Unauthorized
+          headers:
+            API-version:
+              description: Versie van de gedeeltelijk ondersteunde ZGW API's
+              schema:
+                type: string
+              style: simple
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Fout"
+          description: Forbidden
+          headers:
+            API-version:
+              description: Versie van de gedeeltelijk ondersteunde ZGW API's
+              schema:
+                type: string
+              style: simple
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Fout"
+          description: Not found
+          headers:
+            API-version:
+              description: Versie van de gedeeltelijk ondersteunde ZGW API's
+              schema:
+                type: string
+              style: simple
+        "500":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Fout"
+          description: Internal server error
+          headers:
+            API-version:
+              description: Versie van de gedeeltelijk ondersteunde ZGW API's
+              schema:
+                type: string
+              style: simple
+      security:
+      - JWT-Claims:
+        - autorisaties.lezen
+      summary: "Vraag een applicatie op, met ingesloten autorisaties."
+      tags:
+      - applicaties
+    patch:
+      operationId: applicatie_partial_update
+      parameters:
+      - description: Unieke resource identifier (UUID4)
+        in: path
+        name: uuid
+        required: true
+        schema:
+          type: string
+          format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/Applicatie"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Applicatie"
+          description: OK
+          headers:
+            API-version:
+              description: Versie van de gedeeltelijk ondersteunde ZGW API's
+              schema:
+                type: string
+              style: simple
+        "400":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ValidatieFout"
+          description: Bad request
+          headers:
+            API-version:
+              description: Versie van de gedeeltelijk ondersteunde ZGW API's
+              schema:
+                type: string
+              style: simple
+        "401":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Fout"
+          description: Unauthorized
+          headers:
+            API-version:
+              description: Versie van de gedeeltelijk ondersteunde ZGW API's
+              schema:
+                type: string
+              style: simple
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Fout"
+          description: Forbidden
+          headers:
+            API-version:
+              description: Versie van de gedeeltelijk ondersteunde ZGW API's
+              schema:
+                type: string
+              style: simple
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Fout"
+          description: Not found
+          headers:
+            API-version:
+              description: Versie van de gedeeltelijk ondersteunde ZGW API's
+              schema:
+                type: string
+              style: simple
+        "500":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Fout"
+          description: Internal server error
+          headers:
+            API-version:
+              description: Versie van de gedeeltelijk ondersteunde ZGW API's
+              schema:
+                type: string
+              style: simple
+      security:
+      - JWT-Claims:
+        - autorisaties.bijwerken
+      summary: Werk (een deel van) de applicatie bij
+      tags:
+      - applicaties
+    put:
+      operationId: applicatie_update
+      parameters:
+      - description: Unieke resource identifier (UUID4)
+        in: path
+        name: uuid
+        required: true
+        schema:
+          type: string
+          format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/Applicatie"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Applicatie"
+          description: OK
+          headers:
+            API-version:
+              description: Versie van de gedeeltelijk ondersteunde ZGW API's
+              schema:
+                type: string
+              style: simple
+        "400":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ValidatieFout"
+          description: Bad request
+          headers:
+            API-version:
+              description: Versie van de gedeeltelijk ondersteunde ZGW API's
+              schema:
+                type: string
+              style: simple
+        "401":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Fout"
+          description: Unauthorized
+          headers:
+            API-version:
+              description: Versie van de gedeeltelijk ondersteunde ZGW API's
+              schema:
+                type: string
+              style: simple
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Fout"
+          description: Forbidden
+          headers:
+            API-version:
+              description: Versie van de gedeeltelijk ondersteunde ZGW API's
+              schema:
+                type: string
+              style: simple
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Fout"
+          description: Not found
+          headers:
+            API-version:
+              description: Versie van de gedeeltelijk ondersteunde ZGW API's
+              schema:
+                type: string
+              style: simple
+        "500":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Fout"
+          description: Internal server error
+          headers:
+            API-version:
+              description: Versie van de gedeeltelijk ondersteunde ZGW API's
+              schema:
+                type: string
+              style: simple
+      security:
+      - JWT-Claims:
+        - autorisaties.bijwerken
+      summary: Werk de applicatie bij.
+      tags:
+      - applicaties
+components:
+  schemas:
+    Applicatie:
+      type: object
+      properties:
+        autorisaties:
+          type: array
+          items:
+            $ref: "#/components/schemas/AutorisatieBase"
+        clientIds:
+          type: array
+          description: Lijst van consumer identifiers (hun 'client_id'). Een `client_id`
+            mag slechts bij 1 applicatie-object voorkomen.
+          items:
+            type: string
+            maxLength: 50
+            title: client Id
+          title: client Ids
+          uniqueItems: true
+        heeftAlleAutorisaties:
+          type: boolean
+          description: "Indien alle autorisaties gegeven zijn, dan hoeven deze niet\
+            \ individueel opgegeven te worden. Gebruik dit alleen als je de consumer\
+            \ helemaal vertrouwt."
+          title: Heeft alle autorisaties
+        label:
+          type: string
+          description: "Een leesbare representatie van de applicatie, voor eindgebruikers."
+          maxLength: 100
+          title: Label
+        url:
+          type: string
+          format: uri
+          description: URL-referentie naar dit object.
+          readOnly: true
+          title: Url
+      required:
+      - clientIds
+      - label
+    ApplicatieResults:
+      type: object
+      properties:
+        count:
+          type: integer
+          format: int32
+        next:
+          type: string
+          format: uri
+          nullable: true
+        previous:
+          type: string
+          format: uri
+          nullable: true
+        results:
+          type: array
+          items:
+            $ref: "#/components/schemas/Applicatie"
+      required:
+      - count
+      - results
+    AutorisatieBase:
+      type: object
+      discriminator:
+        propertyName: component
+      properties:
+        component:
+          type: string
+          description: Component waarop autorisatie van toepassing is.
+          enum:
+          - ac
+          - nrc
+          - zrc
+          - ztc
+          - drc
+          - klanten
+          - contactmomenten
+          - formulieren
+          title: Component
+        componentWeergave:
+          type: string
+          description: Omschrijving van `component`.
+          readOnly: true
+          title: Component weergave
+        scopes:
+          type: array
+          description: "Lijst van scope labels. Elke scope geeft toegang tot een set\
+            \ van acties/operaties, zoals gedocumenteerd bij betreffende component."
+          items:
+            type: string
+            enum:
+            - autorisaties.lezen
+            - autorisaties.bijwerken
+            - catalogi.lezen
+            - documenten.aanmaken
+            - documenten.bijwerken
+            - documenten.verwijderen
+            - documenten.lezen
+            - documenten.lock
+            - documenten.geforceerd-unlock
+            - notificaties.publiceren
+            - notificaties.consumeren
+            - zaken.lezen
+            - zaken.aanmaken
+            - zaken.statussen.toevoegen
+            - zaken.heropenen
+            - zaken.bijwerken
+            - zaken.geforceerd-bijwerken
+            - klanten.lezen
+            - klanten.bijwerken
+            - klanten.aanmaken
+            - contactmomenten.lezen
+            - contactmomenten.aanmaken
+            - formulieren.lezen
+            title: Scope
+          title: Scopes
+          uniqueItems: true
+      required:
+      - component
+      - scopes
+    FieldValidationError:
+      type: object
+      properties:
+        code:
+          type: string
+          description: Systeemcode die het type fout aangeeft
+          enum:
+          - INVALID
+          title: Code
+        name:
+          type: string
+          description: Naam van het veld met ongeldige gegevens
+          minLength: 1
+          title: Name
+        reason:
+          type: string
+          description: Uitleg wat er precies fout is met de gegevens
+          minLength: 1
+          title: Reason
+      required:
+      - code
+      - name
+      - reason
+    Fout:
+      type: object
+      properties:
+        code:
+          type: string
+          description: Systeemcode die het type fout aangeeft
+          enum:
+          - INTERNAL
+          - VALIDATION
+          - ERROR
+          - NOT_FOUND
+          - NOT_AUTHORISED
+          - DUPLICATE
+          - CLIENT
+          - FORBIDDEN
+          title: Code
+        detail:
+          type: string
+          description: "Extra informatie bij de fout, indien beschikbaar"
+          minLength: 1
+          title: Detail
+        instance:
+          type: string
+          description: "URI met referentie naar dit specifiek voorkomen van de fout.\
+            \ Deze kan gebruikt worden in combinatie met server logs, bijvoorbeeld."
+          minLength: 1
+          title: Instance
+        status:
+          type: integer
+          format: int32
+          description: De HTTP status code
+          title: Status
+        title:
+          type: string
+          description: Generieke titel voor het type fout
+          minLength: 1
+          title: Title
+        type:
+          type: string
+          description: "URI referentie naar het type fout, bedoeld voor developers"
+          title: Type
+      required:
+      - code
+      - instance
+      - status
+      - title
+    ValidatieFout:
+      type: object
+      properties:
+        code:
+          type: string
+          description: Systeemcode die het type fout aangeeft
+          enum:
+          - INTERNAL
+          - VALIDATION
+          - ERROR
+          - NOT_FOUND
+          - NOT_AUTHORISED
+          - DUPLICATE
+          - CLIENT
+          - FORBIDDEN
+          title: Code
+        detail:
+          type: string
+          description: "Extra informatie bij de fout, indien beschikbaar"
+          minLength: 1
+          title: Detail
+        instance:
+          type: string
+          description: "URI met referentie naar dit specifiek voorkomen van de fout.\
+            \ Deze kan gebruikt worden in combinatie met server logs, bijvoorbeeld."
+          minLength: 1
+          title: Instance
+        invalid-params:
+          type: array
+          items:
+            $ref: "#/components/schemas/FieldValidationError"
+        status:
+          type: integer
+          format: int32
+          description: De HTTP status code
+          title: Status
+        title:
+          type: string
+          description: Generieke titel voor het type fout
+          minLength: 1
+          title: Title
+        type:
+          type: string
+          description: "URI referentie naar het type fout, bedoeld voor developers"
+          title: Type
+      required:
+      - code
+      - instance
+      - invalid-params
+      - status
+      - title
+    ac:
+      type: object
+      allOf:
+      - $ref: "#/components/schemas/AutorisatieBase"
+      required:
+      - component
+      - scopes
+    drc:
+      type: object
+      allOf:
+      - $ref: "#/components/schemas/AutorisatieBase"
+      required:
+      - component
+      - scopes
+    nrc:
+      type: object
+      allOf:
+      - $ref: "#/components/schemas/AutorisatieBase"
+      required:
+      - component
+      - scopes
+    zrc:
+      type: object
+      allOf:
+      - $ref: "#/components/schemas/AutorisatieBase"
+      - type: object
+        properties:
+          zaaktype:
+            type: string
+            format: uri
+            description: URI van het zaaktype waarop de autorisatie van toepassing
+              is.
+            title: Zaaktype
+      required:
+      - component
+      - scopes
+    ztc:
+      type: object
+      allOf:
+      - $ref: "#/components/schemas/AutorisatieBase"
+      required:
+      - component
+      - scopes
+  securitySchemes:
+    JWT-Claims:
+      bearerFormat: JWT
+      scheme: bearer
+      type: http
