@@ -600,7 +600,7 @@ KNOWN_ERRORS = (
     KnownError(
         r'"event": "Callback failed for instrument [^"]+", "exc_info": \["<class .django\.db\.utils\.OperationalError.>", '
         r'"OperationalError\(.the connection is closed.\)"',
-        "[maykin-common-2] the Celery workers' OTEL gauge callbacks keep a closed database connection until a restart",
+        "[maykin-common-2] the OTEL gauge callbacks of web, worker and beat pods keep a closed database connection until a restart",
     ),
     KnownError(r"name=frankgateway-alerts .*level=error", "[podiumd-chart-61] Grafana provider without its dashboard"),
     KnownError(
