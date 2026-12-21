@@ -129,7 +129,7 @@ read or write the wrong system and fail at random. Three ways out:
 | B: a tier of its own | Same marker, but the tests run only with `podiumd-tests run --tier esuite`, by hand or in a pipeline step | Easy to forget: the eSuite cases would not be in the full tier's result |
 | C: one serial group | All tests that touch Open Inwoner's klantensysteem, both values, in one xdist group that switches per test | Those tests run one after another instead of in parallel; every switch empties Open Inwoner's caches and makes failures harder to read |
 
-Proposed: A. The integration team decides.
+The integration team chose A (2026-12-21).
 
 ## Porting the tests
 
@@ -224,7 +224,7 @@ Today on the environments with an eSuite (measured 2026-12-21):
 | Agreement | State |
 | --- | --- |
 | Integration team: the plan, with the mock on minikube and podiumd-infra (QA) | yes (2026-12-21) |
-| Integration team: the klantensysteem switch, option A | open, see "The klantensysteem switch" |
+| Integration team: the klantensysteem switch, option A | yes (2026-12-21) |
 | Integration team: write tests only against the mock; a real eSuite only read, on a fixed test set | follows from the clean-up rule (2026-12-21) |
 | podiumd-minikube: the opt-in step `esuite-mock` and its wiring of Open Inwoner and Open Formulieren; podiumd-adapter's `ESUITE_BASE_URL` and the KISS register `OpenKlant1` in its values | to ask at the start of phase 1 |
 | podiumd-infra (QA): the same adapter and KISS settings in its values; profile setting `esuite_mock` | to ask at the start of phase 1 |
