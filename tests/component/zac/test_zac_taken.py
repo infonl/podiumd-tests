@@ -410,9 +410,6 @@ def test_raadpleger_cannot_start_a_taak(
     assert refused.status_code == HTTPStatus.FORBIDDEN, describe(refused)
 
 
-# From this release ZAC offers the Advies values after one save in most runs (zac-12, #8006).
-
-
 @ZAC_TEAM
 @THROWAWAY
 @TAKEN_ZAAKTYPE
