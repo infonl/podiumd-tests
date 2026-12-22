@@ -1,7 +1,7 @@
 ---
 # ICATT podiumd-infra AKS environment johnb00 (values/johnb00/).
 estate: podiumd-infra
-allowed_tiers: [smoke, core, full, perf]
+allowed_tiers: [smoke, core, full, perf, cve]
 kube:
   context: podiumd-johnb00-aks
   namespace: podiumd

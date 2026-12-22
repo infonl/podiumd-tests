@@ -33,6 +33,9 @@ TIERS: dict[str, Tier] = {
         parallel=True,
     ),
     "perf": Tier(("tests/perf",), "perf", "response-time thresholds (Locust)"),
+    "cve": Tier(
+        ("tests/cve-scenarios",), "not destructive", "read-only: is a triaged CVE exploitable here", read_only=True
+    ),
     "chaos": Tier(
         ("tests/smoke", "tests/component", "tests/integration"),
         "destructive",
