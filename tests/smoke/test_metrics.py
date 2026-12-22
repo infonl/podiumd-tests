@@ -497,8 +497,9 @@ KNOWN_ERRORS = (
     KnownError(
         r'msg="(Loki health check failed" error="error from loki: <html>|failed to save dashboard"|Post-timeout activity"'
         r'|Unhandled Error" err="apiserver (received an error|was unable to write)|Error processing check" app=advisor'
-        r'|failed to fast-join the memberlist cluster at startup"|error getting ingester clients" err="empty ring")',
-        "Grafana and Loki while they start",
+        r'|failed to fast-join the memberlist cluster at startup"|error getting ingester clients" err="empty ring"'
+        r'|Failed to send gossip to [^"]+: transport is shutting down")',
+        "Grafana and Loki while they start or stop",
         while_disrupted=True,
     ),
     KnownError(
