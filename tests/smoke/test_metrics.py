@@ -354,6 +354,16 @@ KNOWN_ERRORS = (
         "ZAC gets the notification of a zaak a test deleted",
     ),
     KnownError(
+        r'"message":"asynchronous guard".*"exceptionType":"(net\.atos\.zac\.flowable\.task\.exception\.TaskNotFoundException'
+        r'","message":"No open task with id|nl\.info\.client\.zgw\.ztc\.exception\.RoltypeNotFoundException","message":"Roltype'
+        r" with aard 'behandelaar')",
+        "ZAC's signalering of a taak a test closed, or of a zaak of a test zaaktype without roltype Behandelaar",
+    ),
+    KnownError(
+        r'Zaak\.getStartdatum\(\)\\?" is null',
+        "[zac-2] ZAC before 5.11.0: a zaak without startdatum",
+    ),
+    KnownError(
         r"Case statuses could not be retrieved from OpenZaak", "OMC gets the notification of a status a test deleted"
     ),
     KnownError(
@@ -643,6 +653,25 @@ KNOWN_ERRORS = (
         r"AttributeError: 'StatusType' object has no attribute 'catalogus'"
         r'|"event": "Internal Server Error: /(besluiten/api/v1/besluiten|zaken/api/v1/zaken)"',
         "[open-zaak-5] a statustype URL",
+    ),
+    KnownError(
+        r"TypeError: Model instances without primary key value are unhashable"
+        r'|"event": "Internal Server Error: /zaken/api/v1/zaken/[0-9a-f-]+"',
+        "[open-zaak-1] Open Zaak before 1.31.0: the DELETE of a zaak with a resultaat",
+    ),
+    KnownError(
+        r"FileNotFoundError: \[Errno 2\] No such file or directory: '/app/private-media/"
+        r'|"event": "Internal Server Error: /documenten/api/v1/enkelvoudiginformatieobjecten/[0-9a-f-]+/unlock"',
+        "[open-zaak-4] the unlock of a document whose bestandsdelen another document with its bestandsnaam took",
+    ),
+    KnownError(
+        r"AttributeError: 'list' object has no attribute 'get'"
+        r'|"code": 500, "request": "POST /api/v2/objects"',
+        "[open-object-1] an object of a draft-07 objecttype schema with an items list",
+    ),
+    KnownError(
+        r'"event": "object_type_version_not_found"',
+        "Objecten logs at level error the unknown objecttype version a test sends; it answers 400",
     ),
     KnownError(
         r'Key \(zaaktype_id, statustypevolgnummer\)=|"event": "Internal Server Error: /catalogi/api/v1/statustypen"',
