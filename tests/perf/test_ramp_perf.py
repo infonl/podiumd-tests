@@ -51,6 +51,7 @@ PREFIX = "ramp"
     When their number steps up, each step for the same time
     Then the report names the number of users at which a call first passes its threshold
     And the components they load stay available: no restart, ready again and healthy during the load
+    And none outgrows its memory limit; growth under the rising load is left to the soak
 """)
 def test_ramp_finds_the_knee(
     request: pytest.FixtureRequest,
@@ -82,4 +83,4 @@ def test_ramp_finds_the_knee(
     stats = by_label(read_stats(locust_csv(prefix, STATS).read_text(encoding="utf-8")))
     knee = ramp_report(stats, lambda endpoint: thresholds(REPO_ROOT / "perf.yaml", endpoint))
     report_property("report", f"{knee}\n\n{report(watch, locust_csv(prefix, HISTORY).read_text(encoding='utf-8'))}")
-    assert problems(watch) == []
+    assert problems(watch, steady=False) == []

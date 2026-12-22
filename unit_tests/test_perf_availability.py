@@ -351,6 +351,7 @@ def test_problems_flag_rss_that_keeps_growing_but_not_rss_that_levels_off():
     assert problems(found) == [
         "openklant-1/openklant RSS keeps growing: 2.0 MiB/min after the warm-up, 2.0 in its last half > 1"
     ]
+    assert problems(found, steady=False) == []
     lines = report(found, HEADER).splitlines()
     table = lines.index("| Container | Start | End | Peak | Growth MiB/min | In its last half | Every 5 min |")
     assert lines[table - 2] == "RSS in MiB; growth after a warm-up of 300 s, least squares."

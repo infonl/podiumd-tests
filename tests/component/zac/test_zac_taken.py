@@ -410,10 +410,6 @@ def test_raadpleger_cannot_start_a_taak(
     assert refused.status_code == HTTPStatus.FORBIDDEN, describe(refused)
 
 
-# From this release ZAC offers the Advies values after one save in most runs (zac-12, #8006).
-ADVIES_MOSTLY_AFTER_FIRST_SAVE = (5, 13, 0)
-
-
 @ZAC_TEAM
 @THROWAWAY
 @TAKEN_ZAAKTYPE
@@ -436,11 +432,11 @@ def test_advies_intern_offers_the_advies_referentietabel(  # fixtures
         podiumd_env,
         "zac",
         lambda _version: True,
-        # Not strict from ZAC 5.13.0: 1 failure in 3 runs there (kees00, 2026-11-30); before, every run.
-        strict=workloads.is_older_than(podiumd_env, "zac", ADVIES_MOSTLY_AFTER_FIRST_SAVE),
+        # Intermittent: 1 failure in 3 runs on ZAC 5.13.0 (kees00, 2026-11-30); 1 pass in 2 runs on ZAC 5.9.1
+        # (johnb00, 2026-12-21).
+        strict=False,
         reason="[zac-12] ZAC does not always store the referentietabel of human task parameters on their first save, "
-        "so Advies intern offers no Advies values: every time before 5.13.0, sometimes on 5.13.0; not yet reported "
-        "upstream",
+        "so Advies intern offers no Advies values (seen on 5.9.1 and 5.13.0); not yet reported upstream",
     )
     zac_url = urls["zac"]
     taak = started_taak(

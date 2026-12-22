@@ -106,7 +106,8 @@ def test_login_through_the_keycloak_mock_starts_a_session(
     expect(page).to_have_url(f"{podiumd_env.profile.urls['openinwoner']}/")
     expect(page).to_have_title(HOMEPAGE_TITLE)
     expect(page.locator(USER_MENU)).to_be_visible()
-    assert MIJN_ZAKEN_TITLE in [item["label"] for item in sidenav_items(page)]
+    # An environment's own Mijn zaken page keeps its own title ("Mijn Zaken" on ontw-dimp).
+    assert MIJN_ZAKEN_TITLE.casefold() in [str(item["label"]).casefold() for item in sidenav_items(page)]
 
 
 @pytest.mark.source(
@@ -181,7 +182,8 @@ def test_login_without_bsn_or_kvk_gets_no_mijn_zaken(
     And the DigiD identity has no account in Open Inwoner
     When the identity logs in to Open Inwoner twice in fresh sessions
     Then each login succeeds
-    And Open Inwoner has one account for that BSN or KvK number
+    And the second login adds no Open Inwoner account for that BSN or KvK number
+    And a DigiD login has one account for the BSN
     And Open Klant has one partij for the BSN
 """)
 def test_second_login_reuses_the_account(  # fixtures and parameters
@@ -201,12 +203,17 @@ def test_second_login_reuses_the_account(  # fixtures and parameters
     number = user.attributes[lookup][0]
     if method == "digid":
         delete_account(podiumd_env, number)
+    counts = []
     for _ in range(2):
         page.context.clear_cookies()
         portal_login(page, podiumd_env, method, user)
         expect(page).not_to_have_url(FAILED)
-    assert count_accounts(podiumd_env, **{lookup: number}) == 1
+        counts.append(count_accounts(podiumd_env, **{lookup: number}))
+    # An environment can hold older accounts of the KvK number (ontw-dimp: 2 from 2026-09); none is added.
+    assert counts[0] >= 1, counts
+    assert counts[1] == counts[0], counts
     if method == "digid":
+        assert counts[0] == 1
         assert len(partijen_of(openklant, number)) == 1
 
 

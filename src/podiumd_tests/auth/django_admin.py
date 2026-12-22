@@ -1,7 +1,7 @@
 """Log in to a Maykin app's Django admin with a local account. Ported from podiumd-minikube test_django_admin_login.py.
 
 The admin login is a two-factor wizard (step "auth"); Open Formulieren redirects to its
-classic login, so the form is posted to wherever /admin/login/ ends up.
+classic login and Objecttypen to Objecten's admin, so the form is posted to wherever /admin/login/ ends up.
 """
 
 from __future__ import annotations
@@ -13,6 +13,7 @@ import struct
 import time
 
 from typing import TYPE_CHECKING
+from urllib.parse import urlsplit
 
 import pytest
 
@@ -46,16 +47,14 @@ def admin_login(session: requests.Session, base_url: str, username: str, passwor
     The token is the TOTP of the device bootstrap gives the user (django_user snippet, totp).
     """
     page = expect_status(session.get(f"{base_url}/admin/login/"), 200)
-    response = _submit_step(session, base_url, page, {"auth-username": username, "auth-password": password})
+    response = _submit_step(session, page, {"auth-username": username, "auth-password": password})
     step = STEP.search(response.text)
     if step and step.group(1) == "token":
-        response = _submit_step(session, base_url, response, {"token-otp_token": totp(password_totp_key(password))})
+        response = _submit_step(session, response, {"token-otp_token": totp(password_totp_key(password))})
     return response
 
 
-def _submit_step(
-    session: requests.Session, base_url: str, page: requests.Response, fields: dict[str, str]
-) -> requests.Response:
+def _submit_step(session: requests.Session, page: requests.Response, fields: dict[str, str]) -> requests.Response:
     """Post one step of the login wizard on page with fields."""
     step = STEP.search(page.text)
     if not step:
@@ -63,19 +62,19 @@ def _submit_step(
         raise AdminLoginError(msg)
     following = NEXT.search(page.text)
     data = {"admin_login_view-current_step": step.group(1), **fields, "next": following.group(1) if following else ""}
-    return submit_form(session, base_url, page, data)
+    return submit_form(session, page, data)
 
 
-def submit_form(
-    session: requests.Session, base_url: str, page: requests.Response, fields: dict[str, str]
-) -> requests.Response:
-    """Post the admin form on page back to its URL with its CSRF token and fields."""
+def submit_form(session: requests.Session, page: requests.Response, fields: dict[str, str]) -> requests.Response:
+    """Post the admin form on page back to its URL with its CSRF token and fields; Origin is the page's host."""
     csrf = CSRF.search(page.text)
     if not csrf:
         msg = f"{page.url}: no CSRF token in the form"
         raise AdminLoginError(msg)
     data = {"csrfmiddlewaretoken": csrf.group(1), **fields}
-    return session.post(page.url, data=data, headers={"Referer": page.url, "Origin": base_url})
+    parts = urlsplit(page.url)
+    origin = f"{parts.scheme}://{parts.netloc}"
+    return session.post(page.url, data=data, headers={"Referer": page.url, "Origin": origin})
 
 
 def password_totp_key(password: str) -> str:

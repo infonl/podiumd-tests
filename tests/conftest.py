@@ -36,6 +36,7 @@ if TYPE_CHECKING:
 
 pytest_plugins = [
     "podiumd_tests.pytest_plugin",
+    "podiumd_tests.flow_report",
     "podiumd_tests.browser_fixtures",
     "podiumd_tests.ita",
     "podiumd_tests.provoked",

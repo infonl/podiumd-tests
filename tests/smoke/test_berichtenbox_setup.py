@@ -17,6 +17,7 @@ from podiumd_tests.seed.opennotificaties import abonnementen
 from podiumd_tests.seed.opennotificaties import is_sent_cloudevents
 from podiumd_tests.seed.openvtb import BERICHT_EVENTS
 from podiumd_tests.seed.openvtb import notifications_api_root
+from podiumd_tests.workloads import is_chart_older_than
 
 if TYPE_CHECKING:
     from podiumd_tests.environment import Environment
@@ -89,6 +90,8 @@ def test_open_vtb_publishes_to_open_notificaties(berichtenbox_env: Environment) 
 """)
 def test_omc_receives_the_cloudevents_of_berichten(berichtenbox_env: Environment) -> None:
     """An abonnement sends Open VTB's bericht CloudEvents to OMC's callback; without it no bericht reaches OMC."""
+    if is_chart_older_than(berichtenbox_env, (4, 11, 0)):
+        pytest.skip("podiumd chart older than 4.11.0: the bericht CloudEvents abonnement is an upgrade step of 4.11.0")
     listed = abonnementen(berichtenbox_env)
     assert is_sent_cloudevents(listed, LISTEN_PATH, f"{BERICHT_EVENTS}bericht-gepubliceerd"), (
         f"no abonnement with sendCloudevents and a filter on {BERICHT_EVENTS} has a callback ending in {LISTEN_PATH}"

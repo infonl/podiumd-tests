@@ -216,13 +216,19 @@ def test_unbootstrap_still_removes_a_step_the_profile_no_longer_allows(env_facto
 def test_store_merges_and_removes_keys(fake_runner):
     fake_runner.answers["get secret podiumd-tests-credentials --ignore-not-found"] = (0, stored({"a": "1", "b": "2"}))
     fake_runner.answers["apply -f -"] = (0, "")
+    fake_runner.answers["replace -f -"] = (0, "")
     fake_runner.answers["delete secret"] = (0, "")
     store = CredentialStore(Kube("ctx", "ns", fake_runner))
     assert store.read() == {"a": "1", "b": "2"}
     store.write({"c": "3"})
     assert json.loads(fake_runner.stdins[-1])["stringData"] == {"a": "1", "b": "2", "c": "3"}
+    # Replaced in place: a parallel step's SecretResolver never finds the Secret gone.
     store.remove("a")
+    assert "replace" in fake_runner.calls[-1]
     assert json.loads(fake_runner.stdins[-1])["stringData"] == {"b": "2"}
+    assert not any("delete" in call for call in fake_runner.calls)
+    store.remove("a", "b")
+    assert "delete" in fake_runner.calls[-1]
 
 
 def test_resolver_falls_back_to_bootstrap_credentials(env_factory, fake_runner):

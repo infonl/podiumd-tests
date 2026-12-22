@@ -11,22 +11,21 @@ component and integration, without and with the destructive tests; the test suit
 
 | Tier | Tests | Scenarios | Expected failures |
 | --- | --- | --- | --- |
-| smoke | 657 | 59 | 5 |
-| component | 1249 | 693 | 118 |
+| smoke | 656 | 59 | 5 |
+| component | 1252 | 695 | 118 |
 | integration | 325 | 176 | 59 |
 | perf | 80 | 9 | 0 |
-| cve-scenarios | 1 | 1 | 0 |
-| **full tier** | **2104** | **857** | **139** |
+| **full tier** | **2106** | **859** | **139** |
 | **chaos tier** | **127** | **71** | **43** |
-| **test suite** | **2312** | **938** | **182** |
+| **test suite** | **2313** | **939** | **182** |
 
-Unit tests (`unit_tests/`, functions): 1393. Perf endpoints (`perf/runs.py`): 32.
+Unit tests (`unit_tests/`, functions): 1402. Perf endpoints (`perf/runs.py`): 32.
 
 ## Per area
 
 | Tier | Area | Tests | Scenarios |
 | --- | --- | --- | --- |
-| smoke | api_health | 48 | 6 |
+| smoke | api_health | 47 | 6 |
 | smoke | berichtenbox_setup | 3 | 3 |
 | smoke | cilium | 2 | 2 |
 | smoke | cluster | 12 | 12 |
@@ -43,7 +42,7 @@ Unit tests (`unit_tests/`, functions): 1393. Perf endpoints (`perf/runs.py`): 32
 | component | ita | 46 | 31 |
 | component | keycloak | 28 | 17 |
 | component | kiss | 68 | 24 |
-| component | objecten | 28 | 14 |
+| component | objecten | 29 | 15 |
 | component | omc | 3 | 2 |
 | component | openarchiefbeheer | 44 | 34 |
 | component | openbeheer | 13 | 13 |
@@ -52,7 +51,7 @@ Unit tests (`unit_tests/`, functions): 1393. Perf endpoints (`perf/runs.py`): 32
 | component | openklant | 15 | 11 |
 | component | opennotificaties | 13 | 9 |
 | component | openvtb | 47 | 15 |
-| component | openzaak | 194 | 86 |
+| component | openzaak | 196 | 87 |
 | component | pabc | 10 | 10 |
 | component | platform | 117 | 25 |
 | component | referentielijsten | 4 | 4 |
@@ -105,40 +104,39 @@ Unit tests (`unit_tests/`, functions): 1393. Perf endpoints (`perf/runs.py`): 32
 | perf | hot_zaak_perf | 3 | 3 |
 | perf | ramp_perf | 1 | 1 |
 | perf | soak_perf | 1 | 1 |
-| cve-scenarios | 556 | 1 | 1 |
 
 ## Per component
 
 Tests that require the component (`@pytest.mark.requires`), in every test directory; a test that needs several components counts for each. `podiumd-tests run --env <name> --tier full -- --component <component>` runs them.
 
-| Component | smoke | component | integration | perf | cve-scenarios | Tests | Scenarios |
-| --- | --- | --- | --- | --- | --- | --- | --- |
-| api-proxy | 1 | 76 | 0 | 2 | 0 | 79 | 29 |
-| frankgateway | 11 | 1 | 1 | 0 | 0 | 13 | 6 |
-| grafana | 29 | 4 | 0 | 0 | 0 | 33 | 22 |
-| inway | 24 | 11 | 1 | 0 | 0 | 36 | 18 |
-| ita | 24 | 54 | 10 | 0 | 0 | 88 | 53 |
-| keycloak | 44 | 530 | 134 | 2 | 0 | 710 | 430 |
-| keycloak-admin | 22 | 6 | 0 | 0 | 0 | 28 | 17 |
-| kiss | 25 | 74 | 35 | 10 | 0 | 144 | 67 |
-| mailpit | 1 | 105 | 38 | 0 | 0 | 144 | 111 |
-| objecten | 26 | 51 | 67 | 6 | 0 | 150 | 111 |
-| objecttypen | 27 | 26 | 5 | 0 | 0 | 58 | 37 |
-| omc | 33 | 5 | 43 | 0 | 0 | 81 | 54 |
-| openarchiefbeheer | 24 | 52 | 5 | 0 | 0 | 81 | 60 |
-| openbao | 22 | 7 | 0 | 0 | 0 | 29 | 14 |
-| openbeheer | 40 | 18 | 2 | 0 | 0 | 60 | 33 |
-| openformulieren | 31 | 32 | 74 | 0 | 1 | 138 | 86 |
-| openinwoner | 35 | 71 | 77 | 6 | 0 | 189 | 119 |
-| openklant | 27 | 79 | 77 | 8 | 0 | 191 | 133 |
-| opennotificaties | 28 | 64 | 96 | 2 | 0 | 190 | 151 |
-| openvtb | 33 | 51 | 18 | 0 | 0 | 102 | 50 |
-| openzaak | 36 | 669 | 198 | 27 | 0 | 930 | 591 |
-| pabc | 26 | 234 | 13 | 0 | 0 | 273 | 181 |
-| referentielijsten | 24 | 8 | 5 | 0 | 0 | 37 | 26 |
-| zaakbrug | 24 | 16 | 2 | 2 | 0 | 44 | 29 |
-| zac | 23 | 456 | 58 | 12 | 0 | 549 | 366 |
-| zgw-office-addin | 25 | 19 | 0 | 0 | 0 | 44 | 22 |
+| Component | smoke | component | integration | perf | Tests | Scenarios |
+| --- | --- | --- | --- | --- | --- | --- |
+| api-proxy | 1 | 76 | 0 | 2 | 79 | 29 |
+| frankgateway | 11 | 1 | 1 | 0 | 13 | 6 |
+| grafana | 29 | 4 | 0 | 0 | 33 | 22 |
+| inway | 24 | 11 | 1 | 0 | 36 | 18 |
+| ita | 24 | 54 | 10 | 0 | 88 | 53 |
+| keycloak | 44 | 530 | 134 | 2 | 710 | 430 |
+| keycloak-admin | 22 | 6 | 0 | 0 | 28 | 17 |
+| kiss | 25 | 74 | 35 | 10 | 144 | 67 |
+| mailpit | 1 | 105 | 38 | 0 | 144 | 111 |
+| objecten | 26 | 52 | 67 | 6 | 151 | 112 |
+| objecttypen | 27 | 26 | 5 | 0 | 58 | 37 |
+| omc | 33 | 5 | 43 | 0 | 81 | 54 |
+| openarchiefbeheer | 24 | 52 | 5 | 0 | 81 | 60 |
+| openbao | 22 | 7 | 0 | 0 | 29 | 14 |
+| openbeheer | 40 | 18 | 2 | 0 | 60 | 33 |
+| openformulieren | 31 | 32 | 74 | 0 | 137 | 85 |
+| openinwoner | 35 | 71 | 77 | 6 | 189 | 119 |
+| openklant | 27 | 79 | 77 | 8 | 191 | 133 |
+| opennotificaties | 28 | 64 | 96 | 2 | 190 | 151 |
+| openvtb | 33 | 51 | 18 | 0 | 102 | 50 |
+| openzaak | 36 | 671 | 198 | 27 | 932 | 592 |
+| pabc | 26 | 234 | 13 | 0 | 273 | 181 |
+| referentielijsten | 24 | 8 | 5 | 0 | 37 | 26 |
+| zaakbrug | 23 | 16 | 2 | 2 | 43 | 28 |
+| zac | 23 | 456 | 58 | 12 | 549 | 366 |
+| zgw-office-addin | 25 | 19 | 0 | 0 | 44 | 22 |
 
 ## Per source
 
@@ -149,7 +147,7 @@ The origin of each test's first source marker (`sources.ORIGINS`).
 | DS | 11 |
 | Dimpact | 147 |
 | EX | 16 |
-| Jira | 8 |
+| Jira | 9 |
 | MK | 45 |
 | PC | 3 |
 | PCP | 1 |
@@ -162,8 +160,7 @@ The origin of each test's first source marker (`sources.ORIGINS`).
 | draaiboek | 68 |
 | external | 241 |
 | hosting | 40 |
-| image-scanner | 1 |
-| podiumd-tests | 898 |
+| podiumd-tests | 899 |
 | upstream | 342 |
 
 ## Expected failures per known issue

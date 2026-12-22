@@ -195,7 +195,8 @@ def test_abonnement_calls_its_callback_with_its_auth(
 ) -> None:
     """Creating an abonnement checks the callback: once without auth, once with the abonnement's auth."""
     make_abonnement(opennotificaties, registry, callback.url, "zaken", {})
-    assert [entry["authorization"] for entry in callback.received()] == [None, CALLBACK_AUTH]
+    # Later entries are notificaties about zaken that parallel tests create on kanaal zaken.
+    assert [entry["authorization"] for entry in callback.received()[:2]] == [None, CALLBACK_AUTH]
 
 
 @pytest.mark.xfail(

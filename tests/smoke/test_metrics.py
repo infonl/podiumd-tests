@@ -38,6 +38,8 @@ from podiumd_tests.grafana import without_metrics
 from podiumd_tests.json_data import section
 from podiumd_tests.kube import metadata_name
 from podiumd_tests.lock import disruptive_windows
+from podiumd_tests.seed.openzaak import DELETE_WITH_RESULTAAT_FIXED
+from podiumd_tests.seed.openzaak import DELETED_OBJECT_FILTER_FIXED
 from podiumd_tests.sources import regressietestscript
 from podiumd_tests.workloads import component_variables
 from podiumd_tests.workloads import component_versions
@@ -354,6 +356,16 @@ KNOWN_ERRORS = (
         "ZAC gets the notification of a zaak a test deleted",
     ),
     KnownError(
+        r'"message":"asynchronous guard".*"exceptionType":"(net\.atos\.zac\.flowable\.task\.exception\.TaskNotFoundException'
+        r'","message":"No open task with id|nl\.info\.client\.zgw\.ztc\.exception\.RoltypeNotFoundException","message":"Roltype'
+        r" with aard 'behandelaar')",
+        "ZAC's signalering of a taak a test closed, or of a zaak of a test zaaktype without roltype Behandelaar",
+    ),
+    KnownError(
+        r'Zaak\.getStartdatum\(\)\\?" is null',
+        "[zac-2] ZAC before 5.11.0: a zaak without startdatum",
+    ),
+    KnownError(
         r"Case statuses could not be retrieved from OpenZaak", "OMC gets the notification of a status a test deleted"
     ),
     KnownError(
@@ -376,6 +388,13 @@ KNOWN_ERRORS = (
     ),
     KnownError(
         r"Cannot connect to redis://", "a Celery worker while a continuity test restarts Redis", while_disrupted=True
+    ),
+    KnownError(
+        r"in _connparams\\n +conninfo = self\.connection\.client"
+        r"|Couldn't apply scheduled task \S+: 'NoneType' object has no attribute 'client'"
+        r"|Error \d+ connecting to redis[\w.-]*:\d+|OSError: \[Errno 113\] No route to host",
+        "[open-zaak-26] a Celery publish while a continuity test restarts Redis",
+        while_disrupted=True,
     ),
     KnownError(
         r"Internal Server Error: /_healthz/readyz/|fail: Microsoft\.Extensions\.Diagnostics\.HealthChecks",
@@ -491,8 +510,9 @@ KNOWN_ERRORS = (
     KnownError(
         r'msg="(Loki health check failed" error="error from loki: <html>|failed to save dashboard"|Post-timeout activity"'
         r'|Unhandled Error" err="apiserver (received an error|was unable to write)|Error processing check" app=advisor'
-        r'|failed to fast-join the memberlist cluster at startup"|error getting ingester clients" err="empty ring")',
-        "Grafana and Loki while they start",
+        r'|failed to fast-join the memberlist cluster at startup"|error getting ingester clients" err="empty ring"'
+        r'|Failed to send gossip to [^"]+: transport is shutting down")',
+        "Grafana and Loki while they start or stop",
         while_disrupted=True,
     ),
     KnownError(
@@ -501,8 +521,9 @@ KNOWN_ERRORS = (
         while_disrupted=True,
     ),
     KnownError(
-        r"\]\[ERROR\]\[plugins\.(alerting|ruleRegistry|securitySolution|taskManager)\] .*(resource_already_exists_exception"
-        r"|Request timed out|Error fetching value lists? (overview|items) metrics)",
+        r"\]\[ERROR\]\[(plugins\.[\w.-]+|status[\w.]*|elasticsearch-service)\] .*(resource_already_exists_exception"
+        r"|Request timed out|Error fetching value lists? (overview|items) metrics|is now (critical|unavailable)"
+        r"|Error installing data service|Re-authentication is not possible)",
         "Kibana while Elasticsearch starts",
         while_disrupted=True,
     ),
@@ -591,11 +612,30 @@ KNOWN_ERRORS = (
         "[externalspodiumd-12] the eSuite refuses Open Inwoner's client",
         environment_issue="externalspodiumd-12",
     ),
-    # The line has no status code: on such an environment any failure of the eSuite's questions is excused.
     KnownError(
-        r'"service_type": "esuite", "event": "Error fetching questions for service"',
+        r'"event": "eSuite failed during profile update".*401 Client Error: Unauthorized for url: '
+        r"https://[^/]+/klanten-api-provider/",
         "[externalspodiumd-12] the eSuite refuses Open Inwoner's client",
         environment_issue="externalspodiumd-12",
+    ),
+    # These lines have no status code: on such an environment any failure of the eSuite's questions or klant sync is
+    # excused.
+    KnownError(
+        r'"service_type": "esuite", "event": "Error fetching questions for service"|'
+        r'"event": "Error updating klant during post-registration sync"',
+        "[externalspodiumd-12] the eSuite refuses Open Inwoner's client",
+        environment_issue="externalspodiumd-12",
+    ),
+    KnownError(
+        r'"event": "Failed to update klant via eSuite during registration".*'
+        r"ValueError: You must specify .user_kvk_or_rsin. if .vestigingsnummer. is set",
+        "[open-inwoner-20] Open Inwoner 2.5 makes no eSuite klant for a vestiging whose company has no RSIN; "
+        "not yet reported upstream",
+    ),
+    KnownError(
+        r'"event": "Callback failed for instrument [^"]+", "exc_info": \["<class .django\.db\.utils\.OperationalError.>", '
+        r'"OperationalError\(.the connection is closed.\)"',
+        "[maykin-common-2] the OTEL gauge callbacks of web, worker and beat pods keep a closed database connection until a restart",
     ),
     KnownError(r"name=frankgateway-alerts .*level=error", "[podiumd-chart-61] Grafana provider without its dashboard"),
     KnownError(
@@ -617,6 +657,25 @@ KNOWN_ERRORS = (
         r"AttributeError: 'StatusType' object has no attribute 'catalogus'"
         r'|"event": "Internal Server Error: /(besluiten/api/v1/besluiten|zaken/api/v1/zaken)"',
         "[open-zaak-5] a statustype URL",
+    ),
+    KnownError(
+        r"TypeError: Model instances without primary key value are unhashable"
+        r'|"event": "Internal Server Error: /zaken/api/v1/zaken/[0-9a-f-]+"',
+        "[open-zaak-1] Open Zaak before 1.31.0: the DELETE of a zaak with a resultaat",
+    ),
+    KnownError(
+        r"FileNotFoundError: \[Errno 2\] No such file or directory: '/app/private-media/"
+        r'|"event": "Internal Server Error: /documenten/api/v1/enkelvoudiginformatieobjecten/[0-9a-f-]+/unlock"',
+        "[open-zaak-4] the unlock of a document whose bestandsdelen another document with its bestandsnaam took",
+    ),
+    KnownError(
+        r"AttributeError: 'list' object has no attribute 'get'"
+        r'|"code": 500, "request": "POST /api/v2/objects"',
+        "[open-object-1] an object of a draft-07 objecttype schema with an items list",
+    ),
+    KnownError(
+        r'"event": "object_type_version_not_found"',
+        "Objecten logs at level error the unknown objecttype version a test sends; it answers 400",
     ),
     KnownError(
         r'Key \(zaaktype_id, statustypevolgnummer\)=|"event": "Internal Server Error: /catalogi/api/v1/statustypen"',
@@ -650,6 +709,24 @@ KNOWN_ERRORS = (
         "[open-zaak-7] deleting a besluit of a zaak that holds a document",
     ),
     KnownError(r"Reverse for 'zaakeigenschap-detail'", "[open-zaak-15] expand=eigenschappen.eigenschap"),
+    KnownError(
+        r"TypeError: Model instances without primary key value are unhashable"
+        r'|"event": "Internal Server Error: /zaken/api/v1/zaken/[0-9a-f-]+"',
+        "[open-zaak-1] deleting a zaak with a resultaat",
+        fixed_in=("openzaak", DELETE_WITH_RESULTAAT_FIXED),
+    ),
+    KnownError(
+        r"No such file or directory: '/app/private-media/"
+        r'|"event": "Internal Server Error: /documenten/api/v1/enkelvoudiginformatieobjecten/[0-9a-f-]+/unlock"',
+        "[open-zaak-4] concurrent unlocks of documents uploaded in parts under one bestandsnaam",
+        fixed_in=("openzaak", (1, 31, 0)),
+    ),
+    KnownError(
+        r"EnkelvoudigInformatieObject\.DoesNotExist"
+        r'|"event": "Internal Server Error: /(zaken/api/v1/zaakinformatieobjecten|besluiten/api/v1/besluitinformatieobjecten)"',
+        "[open-zaak-28] a list of zaak or besluit links filtered on a deleted document",
+        fixed_in=("openzaak", DELETED_OBJECT_FILTER_FIXED),
+    ),
     KnownError(
         r"RequestDataTooBig: Request body exceeded|DRC API implementation: 502 .*convertEnkelvoudigInformatieObjectToPDF"
         r'|"event": "Internal Server Error: /documenten/api/v1/enkelvoudiginformatieobjecten/[0-9a-f-]+"',
@@ -759,6 +836,12 @@ KNOWN_ERRORS = (
         "[omc-6] OMC's letter fallback without Keycloak and BRP settings",
         while_provoked="omc",
     ),
+    KnownError(
+        r"in _dollar_id\\n.*AttributeError: 'list' object has no attribute 'get'"
+        r'|"event": "Internal Server Error: /api/v2/objects"',
+        "[open-object-1] an object of a draft-07 schema with items as a list",
+        while_provoked="objecten",
+    ),
 )
 # Covers a tier run before this test; Loki on minikube answers a longer window too slowly.
 ERROR_WINDOW = "1h"
@@ -773,6 +856,7 @@ ERROR_WINDOW = "1h"
     And errors of a stopped component count as noise only while the environment was booked as disrupted
     And errors of a restarting component also count as noise in the 10 minutes after a deploy
     And errors a test provokes on purpose count as noise only while that test ran
+    And errors of a known issue count only below the component version that fixes it
 """)
 def test_logs_have_no_unexpected_errors(grafana: Grafana, podiumd_env: Environment) -> None:
     """Loki has no error line of the last ERROR_WINDOW that KNOWN_ERRORS leaves unexplained."""
@@ -784,6 +868,7 @@ def test_logs_have_no_unexpected_errors(grafana: Grafana, podiumd_env: Environme
         disruptions = [*disruptions, *deploy_windows(podiumd_env)]
     windows = provoked.windows(provoked.entries(podiumd_env.kube), datetime.now(UTC))
     issues = podiumd_env.profile.setting_list(ENVIRONMENT_ISSUES)
-    known = [error for error in KNOWN_ERRORS if error.is_known_on(issues)]
+    versions = component_versions(podiumd_env, sorted({error.fixed_in[0] for error in KNOWN_ERRORS if error.fixed_in}))
+    known = [error for error in KNOWN_ERRORS if error.is_known_on(issues, versions)]
     found = unexpected_errors(grafana, podiumd_env.namespaces, known, ERROR_WINDOW, disruptions, provoked=windows)
     assert not found, "\n".join([f"unexpected error lines in Loki, last {ERROR_WINDOW}:", *found])

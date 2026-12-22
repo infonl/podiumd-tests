@@ -25,8 +25,7 @@ class CredentialStore:
 
     def __init__(self, kube: Kube) -> None:
         self.kube: Kube = kube
-        # Bootstrap steps run in parallel; each write reads, merges and puts the whole Secret, and remove deletes and
-        # recreates it, so a read takes the lock too: in between the Secret is gone.
+        # Bootstrap steps run in parallel and each write reads, merges and puts the whole Secret.
         self._lock: RLock = RLock()
 
     def read(self) -> dict[str, str]:
@@ -44,18 +43,21 @@ class CredentialStore:
         """Drop keys; the Secret itself is deleted when nothing is left."""
         with self._lock:
             remaining = {key: value for key, value in self.read().items() if key not in keys}
-            # apply would merge stringData into the old keys, so the Secret is recreated instead.
-            self.kube.delete("secret", STORE_NAME)
             if remaining:
-                self._put(remaining)
+                # Replaced, not deleted and recreated: SecretResolver reads the Secret without this lock, from the
+                # other steps' threads. apply would keep the dropped keys.
+                self.kube.replace(self._manifest(remaining))
+            else:
+                self.kube.delete("secret", STORE_NAME)
 
     def _put(self, values: dict[str, str]) -> None:
-        self.kube.apply(
-            {
-                "apiVersion": "v1",
-                "kind": "Secret",
-                "metadata": {"name": STORE_NAME, "namespace": self.kube.namespace, "labels": MANAGED_BY},
-                "type": "Opaque",
-                "stringData": values,
-            }
-        )
+        self.kube.apply(self._manifest(values))
+
+    def _manifest(self, values: dict[str, str]) -> dict[str, object]:
+        return {
+            "apiVersion": "v1",
+            "kind": "Secret",
+            "metadata": {"name": STORE_NAME, "namespace": self.kube.namespace, "labels": MANAGED_BY},
+            "type": "Opaque",
+            "stringData": values,
+        }

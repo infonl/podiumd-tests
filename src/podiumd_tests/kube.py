@@ -98,6 +98,10 @@ class Kube:
         """`kubectl apply` a manifest given on stdin, so its values never appear in argv or errors."""
         return self.run("apply", "-f", "-", stdin=json.dumps(manifest))
 
+    def replace(self, manifest: dict[str, object]) -> str:
+        """`kubectl replace` an existing object with a manifest given on stdin: fields it leaves out are dropped."""
+        return self.run("replace", "-f", "-", stdin=json.dumps(manifest))
+
     def delete(self, kind: str, name: str) -> str:
         """Delete an object; no error when it does not exist."""
         return self.run("delete", kind, name, "--ignore-not-found")
