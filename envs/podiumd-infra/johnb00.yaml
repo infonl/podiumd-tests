@@ -28,7 +28,8 @@ urls:
   grafana: https://grafana.johnb00.pd.test-rig.nl
   # No ingress: reached through a port-forward.
   api-proxy: http://api-proxy.podiumd.svc.cluster.local
-  # zaakbrug, OpenBao and Frank!Gateway are switched off on johnb00.
+  openbao: https://openbao.johnb00.pd.test-rig.nl
+  # zaakbrug and Frank!Gateway are switched off on johnb00.
 settings:
   # Kyverno ClusterPolicy redirect-registries rewrites Docker Hub images to this mirror; the step compares images.
   mock_server_image: podiumdregistry.azurecr.io/dockerhub/library/python:3.13-alpine
