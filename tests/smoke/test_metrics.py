@@ -39,6 +39,7 @@ from podiumd_tests.json_data import section
 from podiumd_tests.kube import metadata_name
 from podiumd_tests.lock import disruptive_windows
 from podiumd_tests.seed.openzaak import DELETE_WITH_RESULTAAT_FIXED
+from podiumd_tests.seed.openzaak import DELETED_OBJECT_FILTER_FIXED
 from podiumd_tests.sources import regressietestscript
 from podiumd_tests.workloads import component_variables
 from podiumd_tests.workloads import component_versions
@@ -719,6 +720,12 @@ KNOWN_ERRORS = (
         r'|"event": "Internal Server Error: /documenten/api/v1/enkelvoudiginformatieobjecten/[0-9a-f-]+/unlock"',
         "[open-zaak-4] concurrent unlocks of documents uploaded in parts under one bestandsnaam",
         fixed_in=("openzaak", (1, 31, 0)),
+    ),
+    KnownError(
+        r"EnkelvoudigInformatieObject\.DoesNotExist"
+        r'|"event": "Internal Server Error: /(zaken/api/v1/zaakinformatieobjecten|besluiten/api/v1/besluitinformatieobjecten)"',
+        "[open-zaak-28] a list of zaak or besluit links filtered on a deleted document",
+        fixed_in=("openzaak", DELETED_OBJECT_FILTER_FIXED),
     ),
     KnownError(
         r"RequestDataTooBig: Request body exceeded|DRC API implementation: 502 .*convertEnkelvoudigInformatieObjectToPDF"

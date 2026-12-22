@@ -12,14 +12,14 @@ component and integration, without and with the destructive tests; the test suit
 | Tier | Tests | Scenarios | Expected failures |
 | --- | --- | --- | --- |
 | smoke | 656 | 59 | 5 |
-| component | 1250 | 694 | 118 |
+| component | 1252 | 695 | 118 |
 | integration | 325 | 176 | 59 |
 | perf | 80 | 9 | 0 |
-| **full tier** | **2104** | **858** | **139** |
+| **full tier** | **2106** | **859** | **139** |
 | **chaos tier** | **127** | **71** | **43** |
-| **test suite** | **2311** | **938** | **182** |
+| **test suite** | **2313** | **939** | **182** |
 
-Unit tests (`unit_tests/`, functions): 1401. Perf endpoints (`perf/runs.py`): 32.
+Unit tests (`unit_tests/`, functions): 1402. Perf endpoints (`perf/runs.py`): 32.
 
 ## Per area
 
@@ -51,7 +51,7 @@ Unit tests (`unit_tests/`, functions): 1401. Perf endpoints (`perf/runs.py`): 32
 | component | openklant | 15 | 11 |
 | component | opennotificaties | 13 | 9 |
 | component | openvtb | 47 | 15 |
-| component | openzaak | 194 | 86 |
+| component | openzaak | 196 | 87 |
 | component | pabc | 10 | 10 |
 | component | platform | 117 | 25 |
 | component | referentielijsten | 4 | 4 |
@@ -131,7 +131,7 @@ Tests that require the component (`@pytest.mark.requires`), in every test direct
 | openklant | 27 | 79 | 77 | 8 | 191 | 133 |
 | opennotificaties | 28 | 64 | 96 | 2 | 190 | 151 |
 | openvtb | 33 | 51 | 18 | 0 | 102 | 50 |
-| openzaak | 36 | 669 | 198 | 27 | 930 | 591 |
+| openzaak | 36 | 671 | 198 | 27 | 932 | 592 |
 | pabc | 26 | 234 | 13 | 0 | 273 | 181 |
 | referentielijsten | 24 | 8 | 5 | 0 | 37 | 26 |
 | zaakbrug | 23 | 16 | 2 | 2 | 43 | 28 |
@@ -160,7 +160,7 @@ The origin of each test's first source marker (`sources.ORIGINS`).
 | draaiboek | 68 |
 | external | 241 |
 | hosting | 40 |
-| podiumd-tests | 897 |
+| podiumd-tests | 899 |
 | upstream | 342 |
 
 ## Expected failures per known issue

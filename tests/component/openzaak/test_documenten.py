@@ -14,11 +14,14 @@ from typing import TYPE_CHECKING
 
 import pytest
 
+from podiumd_tests.defects import symptom
 from podiumd_tests.json_data import entries
 from podiumd_tests.responses import REFUSED
 from podiumd_tests.responses import invalid_codes
 from podiumd_tests.responses import invalid_names
 from podiumd_tests.seed.catalogi import make_concept_iot
+from podiumd_tests.seed.openzaak import BESLUITEN
+from podiumd_tests.seed.openzaak import DELETED_OBJECT_FILTER_FIXED
 from podiumd_tests.seed.openzaak import DOCUMENTEN
 from podiumd_tests.seed.openzaak import ZAKEN
 from podiumd_tests.seed.openzaak import download
@@ -31,6 +34,7 @@ from podiumd_tests.seed.openzaak import make_zaak
 from podiumd_tests.seed.openzaak import objectinformatieobjecten
 from podiumd_tests.seed.openzaak import text_document_body
 from podiumd_tests.seed.openzaak import today
+from podiumd_tests.workloads import expect_defect
 
 if TYPE_CHECKING:
     from podiumd_tests.clients.api import ApiClient
@@ -256,6 +260,39 @@ def test_link_to_a_document_that_does_not_exist_is_refused(
     body = {"zaak": zaak["url"], "informatieobject": NOWHERE}
     response = openzaak.request("POST", f"{ZAKEN}/zaakinformatieobjecten", HTTPStatus.BAD_REQUEST, json=body)
     assert "informatieobject" in invalid_names(response)
+
+
+@pytest.mark.source(
+    "podiumd-tests", "Open Zaak logged 500s on lists of zaak and besluit links filtered on a deleted document."
+)
+@pytest.mark.parametrize("links", [f"{ZAKEN}/zaakinformatieobjecten", f"{BESLUITEN}/besluitinformatieobjecten"])
+@pytest.mark.scenario("""
+    Given a document in Open Zaak that was deleted
+    When the links of zaken or besluiten to that document are listed
+    Then Open Zaak answers an empty list
+""")
+def test_links_of_a_deleted_document_are_an_empty_list(
+    request: pytest.FixtureRequest,
+    podiumd_env: Environment,
+    openzaak: ApiClient,
+    registry: ResourceRegistry,
+    parts: ZaaktypeParts,
+    links: str,
+) -> None:
+    """A list filtered on the URL of a deleted document answers 200 with no results."""
+    expect_defect(
+        request,
+        podiumd_env,
+        "openzaak",
+        lambda version: version < DELETED_OBJECT_FILTER_FIXED,
+        reason="[open-zaak-28] Open Zaak before 1.31.0 (django-loose-fk 1.1.2): a list filtered on a deleted local"
+        " document answers 500 (DoesNotExist); fixed by django-loose-fk 2.0.0 in Open Zaak 1.31.0",
+    )
+    document = make_document(openzaak, registry, parts.informatieobjecttype)
+    openzaak.delete(str(document["url"]))
+    with symptom():
+        listed = openzaak.request("GET", links, HTTPStatus.OK, params={"informatieobject": str(document["url"])})
+    assert entries(listed.json().get("results")) == []
 
 
 @pytest.mark.source(
