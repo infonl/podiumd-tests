@@ -38,6 +38,7 @@ from podiumd_tests.grafana import without_metrics
 from podiumd_tests.json_data import section
 from podiumd_tests.kube import metadata_name
 from podiumd_tests.lock import disruptive_windows
+from podiumd_tests.seed.openzaak import DELETE_WITH_RESULTAAT_FIXED
 from podiumd_tests.sources import regressietestscript
 from podiumd_tests.workloads import component_variables
 from podiumd_tests.workloads import component_versions
@@ -389,7 +390,8 @@ KNOWN_ERRORS = (
     ),
     KnownError(
         r"in _connparams\\n +conninfo = self\.connection\.client"
-        r"|Couldn't apply scheduled task \S+: 'NoneType' object has no attribute 'client'",
+        r"|Couldn't apply scheduled task \S+: 'NoneType' object has no attribute 'client'"
+        r"|Error \d+ connecting to redis[\w.-]*:\d+|OSError: \[Errno 113\] No route to host",
         "[open-zaak-26] a Celery publish while a continuity test restarts Redis",
         while_disrupted=True,
     ),
@@ -707,6 +709,18 @@ KNOWN_ERRORS = (
     ),
     KnownError(r"Reverse for 'zaakeigenschap-detail'", "[open-zaak-15] expand=eigenschappen.eigenschap"),
     KnownError(
+        r"TypeError: Model instances without primary key value are unhashable"
+        r'|"event": "Internal Server Error: /zaken/api/v1/zaken/[0-9a-f-]+"',
+        "[open-zaak-1] deleting a zaak with a resultaat",
+        fixed_in=("openzaak", DELETE_WITH_RESULTAAT_FIXED),
+    ),
+    KnownError(
+        r"No such file or directory: '/app/private-media/"
+        r'|"event": "Internal Server Error: /documenten/api/v1/enkelvoudiginformatieobjecten/[0-9a-f-]+/unlock"',
+        "[open-zaak-4] concurrent unlocks of documents uploaded in parts under one bestandsnaam",
+        fixed_in=("openzaak", (1, 31, 0)),
+    ),
+    KnownError(
         r"RequestDataTooBig: Request body exceeded|DRC API implementation: 502 .*convertEnkelvoudigInformatieObjectToPDF"
         r'|"event": "Internal Server Error: /documenten/api/v1/enkelvoudiginformatieobjecten/[0-9a-f-]+"',
         "[zac-44] the converted PDF exceeds Open Zaak's request limit",
@@ -835,6 +849,7 @@ ERROR_WINDOW = "1h"
     And errors of a stopped component count as noise only while the environment was booked as disrupted
     And errors of a restarting component also count as noise in the 10 minutes after a deploy
     And errors a test provokes on purpose count as noise only while that test ran
+    And errors of a known issue count only below the component version that fixes it
 """)
 def test_logs_have_no_unexpected_errors(grafana: Grafana, podiumd_env: Environment) -> None:
     """Loki has no error line of the last ERROR_WINDOW that KNOWN_ERRORS leaves unexplained."""
@@ -846,6 +861,7 @@ def test_logs_have_no_unexpected_errors(grafana: Grafana, podiumd_env: Environme
         disruptions = [*disruptions, *deploy_windows(podiumd_env)]
     windows = provoked.windows(provoked.entries(podiumd_env.kube), datetime.now(UTC))
     issues = podiumd_env.profile.setting_list(ENVIRONMENT_ISSUES)
-    known = [error for error in KNOWN_ERRORS if error.is_known_on(issues)]
+    versions = component_versions(podiumd_env, sorted({error.fixed_in[0] for error in KNOWN_ERRORS if error.fixed_in}))
+    known = [error for error in KNOWN_ERRORS if error.is_known_on(issues, versions)]
     found = unexpected_errors(grafana, podiumd_env.namespaces, known, ERROR_WINDOW, disruptions, provoked=windows)
     assert not found, "\n".join([f"unexpected error lines in Loki, last {ERROR_WINDOW}:", *found])

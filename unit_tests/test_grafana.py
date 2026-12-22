@@ -394,9 +394,16 @@ def test_provoked_errors_count_everywhere_without_windows(fake_http, monkeypatch
 
 def test_environment_issue_error_applies_only_where_the_profile_lists_it():
     error = KnownError("x", "[externalspodiumd-12] ...", environment_issue="externalspodiumd-12")
-    assert error.is_known_on(["podiumd-chart-70", "externalspodiumd-12"])
-    assert not error.is_known_on(["podiumd-chart-70"])
-    assert KnownError("x", "y").is_known_on([])
+    assert error.is_known_on(["podiumd-chart-70", "externalspodiumd-12"], {})
+    assert not error.is_known_on(["podiumd-chart-70"], {})
+    assert KnownError("x", "y").is_known_on([], {})
+
+
+def test_fixed_error_applies_only_below_its_fixed_version():
+    error = KnownError("x", "[open-zaak-1] ...", fixed_in=("openzaak", (1, 31, 0)))
+    assert error.is_known_on([], {"openzaak": (1, 29, 3)})
+    assert not error.is_known_on([], {"openzaak": (1, 31, 1)})
+    assert error.is_known_on([], {})
 
 
 def test_timing_names_the_windows():

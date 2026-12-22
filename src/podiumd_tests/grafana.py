@@ -332,6 +332,8 @@ class KnownError:
     while_provoked: str = ""
     # Explains lines only on environments whose profile lists this id in environment_issues.
     environment_issue: str = ""
+    # Explains lines only while the component is older than the version that fixes them: (component, version).
+    fixed_in: tuple[str, tuple[int, ...]] | None = None
 
     def __post_init__(self) -> None:
         """Refuse a backtick: the LogQL query quotes each pattern in backticks."""
@@ -346,9 +348,18 @@ class KnownError:
         parts += [f"provoked:{self.while_provoked}"] if self.while_provoked else []
         return "+".join(parts)
 
-    def is_known_on(self, environment_issues: Iterable[str]) -> bool:
-        """Return True unless the error belongs to an environment issue that is not in environment_issues."""
-        return not self.environment_issue or self.environment_issue in environment_issues
+    def is_known_on(self, environment_issues: Iterable[str], versions: Mapping[str, tuple[int, ...]]) -> bool:
+        """Return False for an environment issue not in environment_issues or a component at its fixed_in version.
+
+        A component whose version is not in versions counts as older.
+        """
+        if self.environment_issue and self.environment_issue not in environment_issues:
+            return False
+        if self.fixed_in is None:
+            return True
+        component, version = self.fixed_in
+        found = versions.get(component)
+        return found is None or found < version
 
 
 def error_lines_query(namespaces: Iterable[str], known: Iterable[KnownError]) -> str:
