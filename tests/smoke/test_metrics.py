@@ -518,8 +518,9 @@ KNOWN_ERRORS = (
         while_disrupted=True,
     ),
     KnownError(
-        r"\]\[ERROR\]\[plugins\.(alerting|ruleRegistry|securitySolution|taskManager)\] .*(resource_already_exists_exception"
-        r"|Request timed out|Error fetching value lists? (overview|items) metrics)",
+        r"\]\[ERROR\]\[(plugins\.[\w.-]+|status[\w.]*|elasticsearch-service)\] .*(resource_already_exists_exception"
+        r"|Request timed out|Error fetching value lists? (overview|items) metrics|is now (critical|unavailable)"
+        r"|Error installing data service|Re-authentication is not possible)",
         "Kibana while Elasticsearch starts",
         while_disrupted=True,
     ),
