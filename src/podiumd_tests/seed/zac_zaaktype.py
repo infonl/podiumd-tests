@@ -181,8 +181,7 @@ def make_other_domain_group(
     a ZAC role without any zaak of them. gemeenten (code: naam) are added to the domain as GEMEENTE entity types.
     """
     name = registry.tagged(f"zac-domein-{secrets.token_hex(3)}")
-    keycloak = for_environment(env)
-    keycloak.create_role(name)
+    for_environment(env).create_role(name)
     registry.add(f"Keycloak realm role {name}", lambda: for_environment(env).delete_role(name))
     pabc, pabc_url = pabc_as_admin(env)
     names = [name, *(f"{name}-{number:03}" for number in range(1, zaaktypen))]
@@ -195,7 +194,8 @@ def make_other_domain_group(
     domain = ensure_domain(pabc, pabc_url, name, entity_types)
     registry.add(f"PABC domain {name}", lambda: delete_roles_and_domain(*pabc_as_admin(env), [name], name))
     ensure_functional_role(pabc, pabc_url, name, ZAC_APPLICATION, (role,), domain)
-    keycloak.create_group(name, (name,))
+    # A fresh admin token: setting up many zaaktypen in PABC outlasts the master realm's token.
+    for_environment(env).create_group(name, (name,))
     registry.add(f"Keycloak group {name}", lambda: for_environment(env).delete_group_named(name))
     return name
 
