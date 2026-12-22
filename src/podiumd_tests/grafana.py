@@ -333,6 +333,12 @@ class KnownError:
     # Explains lines only on environments whose profile lists this id in environment_issues.
     environment_issue: str = ""
 
+    def __post_init__(self) -> None:
+        """Refuse a backtick: the LogQL query quotes each pattern in backticks."""
+        if "`" in self.pattern:
+            msg = f"known error pattern contains a backtick, use . instead: {self.pattern}"
+            raise ValueError(msg)
+
     @property
     def timing(self) -> str:
         """Return the windows that limit this error: "disrupted", "provoked:<component>", both joined by "+", or ""."""

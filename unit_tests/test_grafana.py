@@ -259,6 +259,11 @@ def test_error_words_pass_every_line_error_line_matches():
     assert all(re.search(ERROR_WORDS, line) for line in lines)
 
 
+def test_a_known_error_refuses_a_backtick_in_its_pattern():
+    with pytest.raises(ValueError, match="backtick"):
+        KnownError("must specify `user_kvk_or_rsin`", "[open-inwoner-20] ...")
+
+
 def test_error_lines_query_leaves_out_known_errors():
     query = error_lines_query(["podiumd", "monitoring"], [KnownError("fk_id_mail_template", "[zac-60] ...")])
     assert query.startswith('{namespace=~"podiumd|monitoring"} |~ `')

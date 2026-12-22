@@ -613,7 +613,7 @@ KNOWN_ERRORS = (
     ),
     KnownError(
         r'"event": "Failed to update klant via eSuite during registration".*'
-        r"ValueError: You must specify `user_kvk_or_rsin` if `vestigingsnummer` is set",
+        r"ValueError: You must specify .user_kvk_or_rsin. if .vestigingsnummer. is set",
         "[open-inwoner-20] Open Inwoner 2.5 makes no eSuite klant for a vestiging whose company has no RSIN; "
         "not yet reported upstream",
     ),
