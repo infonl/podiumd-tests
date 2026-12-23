@@ -228,6 +228,8 @@ def _file_part(name: str, formaat: str, content: bytes) -> tuple[str, bytes, str
 
 # ZAC's documenttypen for a document of a zaak; its Document toevoegen screen loads them too.
 DOCUMENTTYPEN = "/rest/informatieobjecten/informatieobjecttypes/zaak/"
+# A POST here stores a new document of a zaak or taak; the Document toevoegen screen posts here too.
+UPLOAD = "/rest/informatieobjecten/informatieobject/"
 
 
 def documenttypen(zac: requests.Session, zac_url: str, zaak: JsonObject) -> list[JsonObject]:
@@ -248,7 +250,6 @@ def _upload_form(  # noqa: PLR0913, PLR0917  # the zaak, the cleanup, the file a
 
     Skips without a documenttype.
     """
-    documents = f"{zac_url}/rest/informatieobjecten"
     types = documenttypen(zac, zac_url, zaak)
     if not types:
         pytest.skip(f"zaaktype {section(zaak, 'zaaktype').get('identificatie')} has no informatieobjecttypen")
@@ -266,7 +267,7 @@ def _upload_form(  # noqa: PLR0913, PLR0917  # the zaak, the cleanup, the file a
     }
     reference = str(taak["id"]) if taak else registry.tagged("upload")
     taak_object = str(taak is not None).lower()
-    return f"{documents}/informatieobject/{zaak['uuid']}/{reference}?taakObject={taak_object}", form
+    return f"{zac_url}{UPLOAD}{zaak['uuid']}/{reference}?taakObject={taak_object}", form
 
 
 def form_date(day: date) -> str:

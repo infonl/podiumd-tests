@@ -38,6 +38,7 @@ from podiumd_tests.zac import ZAAK_RECHTEN
 from podiumd_tests.zac import afsluiten
 from podiumd_tests.zac_documents import DOCUMENTTYPEN
 from podiumd_tests.zac_documents import FILES
+from podiumd_tests.zac_documents import UPLOAD
 from podiumd_tests.zac_documents import convert_to_pdf
 from podiumd_tests.zac_documents import document_historie
 from podiumd_tests.zac_documents import document_url
@@ -485,7 +486,9 @@ def _fill_in_and_add(page: Page, *, another: bool) -> None:
             page.get_by_role("listbox", name=combobox).get_by_role("option").first.click()
     if another:
         page.get_by_role("checkbox", name="Nog een document toevoegen").check()
-    page.get_by_role("button", name="Toevoegen", exact=True).click()
+    # The form clears after the upload; under load that takes longer than expect's 5 s.
+    with page.expect_response(lambda response: response.request.method == "POST" and UPLOAD in response.url):
+        page.get_by_role("button", name="Toevoegen", exact=True).click()
     expect(page.get_by_role("textbox", name="Titel")).to_have_value("")
 
 
