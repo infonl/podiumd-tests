@@ -579,6 +579,12 @@ def test_objecttype_url_records_the_newest_published_version(monkeypatch):
     assert versions == {url: 2}
 
 
+def test_type_version_matches_the_objecttype_on_any_host(monkeypatch):
+    monkeypatch.setattr(objecten_module, "TYPE_VERSIONS", {"https://objecten.test/api/v2/objecttypes/u1": 2})
+    assert objecten_module.type_version("https://objecttypen.test/api/v2/objecttypes/u1") == 2
+    assert objecten_module.type_version("https://objecten.test/api/v2/objecttypes/u2") == 1
+
+
 def test_objecttype_url_of_an_unknown_objecttype(monkeypatch):
     with pytest.raises(LookupError, match="no objecttype VAC"):
         objecttype_url(objecten_env(monkeypatch, {}), "VAC")

@@ -27,7 +27,7 @@ from podiumd_tests.json_data import section
 from podiumd_tests.responses import expect_status
 from podiumd_tests.results import TAG_PREFIX
 from podiumd_tests.results import now_iso
-from podiumd_tests.seed.objecten import TYPE_VERSIONS
+from podiumd_tests.seed.objecten import type_version
 from podiumd_tests.seed.openzaak import ZAKEN
 from podiumd_tests.seed.openzaak import delete_zaak
 from podiumd_tests.wait import Clock
@@ -481,7 +481,7 @@ def productaanvraag_registration(
 ) -> dict[str, object]:
     """Return a registration of a productaanvraag in Objecten, with Open Formulieren's productaanvraag template.
 
-    The objecttype's version is the one make_object uses (TYPE_VERSIONS), else 1.
+    The objecttype's version is the one make_object uses (type_version).
 
     login: the login method (LOGIN_BETROKKENEN) whose user is the initiator in betrokkenen, where ZAC 5.12 reads it.
     documenttype: (catalogus domein, rsin, informatieobjecttype omschrijving) of the form's PDF and uploads; the rsin
@@ -506,7 +506,7 @@ def productaanvraag_registration(
         "options": {
             "version": 1,
             "objecttype": objecttype.rstrip("/").rsplit("/", 1)[-1],
-            "objecttype_version": TYPE_VERSIONS.get(objecttype, 1),
+            "objecttype_version": type_version(objecttype),
             "content_json": content,
             "update_existing_object": False,
             "upload_submission_csv": False,

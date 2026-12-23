@@ -55,6 +55,12 @@ def objecttype_url(env: Environment, name: str) -> str:
     return str(found["url"])
 
 
+def type_version(objecttype: str) -> int:
+    """Return the version make_object gives objects of an objecttype, by its uuid on any host; 1 when not listed."""
+    uuid = uuid_of(objecttype)
+    return next((version for url, version in TYPE_VERSIONS.items() if uuid_of(url) == uuid), 1)
+
+
 def versioned_objecttype_url(env: Environment, objecttypen: ApiClient, name: str) -> str:
     """Return objecttype_url, and let make_object use the objecttype's newest published version from now on.
 
@@ -84,7 +90,7 @@ def expect_kvk_vestiging_refused(
     """Mark the test a strict xfail when Objecten refuses a betrokkene with kvkNummer and vestigingsNummer of it."""
     if not any("kvkNummer" in betrokkene and "vestigingsNummer" in betrokkene for betrokkene in betrokkenen):
         return
-    version = objecttypen.get(f"objecttypes/{uuid_of(objecttype)}/versions/{TYPE_VERSIONS.get(objecttype, 1)}")
+    version = objecttypen.get(f"objecttypes/{uuid_of(objecttype)}/versions/{type_version(objecttype)}")
     if "oneOf" in section(section(section(version, "jsonSchema"), "$defs"), "betrokkene"):
         request.applymarker(pytest.mark.xfail(strict=True, raises=DefectSymptomError, reason=KVK_VESTIGING_REFUSED))
 
@@ -172,7 +178,7 @@ def make_object(
 
     Its version is the objecttype's in TYPE_VERSIONS, else 1.
     """
-    record = {"typeVersion": TYPE_VERSIONS.get(objecttype, 1), "data": data, "startAt": start_at or today()}
+    record = {"typeVersion": type_version(objecttype), "data": data, "startAt": start_at or today()}
     body: dict[str, object] = {"type": objecttype, "record": record}
     created = objecten.post("objects", body)
     url = str(created["url"])

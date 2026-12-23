@@ -24,6 +24,7 @@ from podiumd_tests.responses import invalid_codes
 from podiumd_tests.seed.objecten import make_granted_objecttype
 from podiumd_tests.seed.objecten import make_object
 from podiumd_tests.seed.objecten import objecttype_url
+from podiumd_tests.seed.objecten import type_version
 from podiumd_tests.seed.openzaak import today
 from podiumd_tests.workloads import expect_defect
 
@@ -90,7 +91,7 @@ def test_record_breaking_the_objecttype_schema_is_refused(
     valid = {"identificatie": registry.tagged("afdeling"), "naam": "x"}
     body: dict[str, object] = {"type": afdeling_type}
     if fields is not None:
-        body["record"] = {"typeVersion": 1, "data": valid, "startAt": today(), **fields}
+        body["record"] = {"typeVersion": type_version(afdeling_type), "data": valid, "startAt": today(), **fields}
     refused = objecten.request("POST", "objects", HTTPStatus.BAD_REQUEST, json=body)
     reasons = refusal_reasons(refused.json())
     assert any(expected in r for r in reasons), reasons
@@ -112,7 +113,11 @@ def test_write_without_its_coordinate_system_is_refused(
         objecten, registry, afdeling_type, {"identificatie": registry.tagged("afdeling"), "naam": "x"}
     )
     headers = {k: v for k, v in objecten.headers().items() if k != "Content-Crs"}
-    record = {"typeVersion": 1, "data": section(section(created, "record"), "data"), "startAt": today()}
+    record = {
+        "typeVersion": type_version(afdeling_type),
+        "data": section(section(created, "record"), "data"),
+        "startAt": today(),
+    }
     writes = [
         ("POST", objecten.url("objects"), {"type": afdeling_type, "record": record}),
         ("PATCH", created["url"], {}),
@@ -191,7 +196,7 @@ def test_object_keeps_its_uuid(objecten: ApiClient, afdeling_type: str, registry
     data = {"identificatie": registry.tagged("afdeling"), "naam": "eerste"}
     created = make_object(objecten, registry, afdeling_type, data)
     url, own = str(created["url"]), str(created["uuid"])
-    record = {"typeVersion": 1, "data": {**data, "naam": "tweede"}, "startAt": today()}
+    record = {"typeVersion": type_version(afdeling_type), "data": {**data, "naam": "tweede"}, "startAt": today()}
     objecten.patch(url, {"uuid": own, "record": {"data": {"naam": "tweede"}, "startAt": today()}})
     objecten.request("PUT", url, HTTPStatus.OK, json={"uuid": own, "type": afdeling_type, "record": record})
     changed = objecten.request("PATCH", url, HTTPStatus.BAD_REQUEST, json={"uuid": str(uuid.uuid4())})
