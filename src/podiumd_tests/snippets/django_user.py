@@ -9,6 +9,8 @@ sso_users (each with username and email): users the app made itself when a Keycl
 through OIDC; apply and remove delete them, so no test user stays behind after an unbootstrap.
 """
 
+# include: _users
+
 
 def run(params):
     from importlib.util import find_spec
@@ -21,10 +23,9 @@ def run(params):
     users = model.objects.filter(**{model.USERNAME_FIELD: login})
     if params["action"] == "status":
         return {"present": users.filter(is_active=True).exists()}
-    users.delete()
     sso_field = "email" if model.USERNAME_FIELD == "email" else "username"
     sso_logins = [sso_user[sso_field] for sso_user in params.get("sso_users", [])]
-    model.objects.filter(**{f"{model.USERNAME_FIELD}__in": sso_logins}).delete()
+    delete_users(users | model.objects.filter(**{f"{model.USERNAME_FIELD}__in": sso_logins}))
     if params["action"] == "remove":
         return {"present": False}
     fields = {"email": params["email"], "password": params["secret"], "is_staff": params["staff"], **params["fields"]}

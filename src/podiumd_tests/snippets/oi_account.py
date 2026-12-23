@@ -8,6 +8,7 @@ With params delete (a BSN): delete the accounts with that BSN; then create the p
 that account's current e-mail address verified; returns the address.
 """
 
+# include: _users
 # include: _oi_accounts
 
 
@@ -32,7 +33,7 @@ def run(params):
         user.save(update_fields=["verified_email"])
         return user.email
     if "delete" in params:
-        deleted = delete_accounts(User.objects.filter(bsn=params["delete"]))
+        deleted = delete_users(User.objects.filter(bsn=params["delete"]))
         create_prepared_accounts(params.get("prepare", []))
         return deleted
     lookup = {"email": params["email"]} if "email" in params else {"bsn": params["bsn"]}

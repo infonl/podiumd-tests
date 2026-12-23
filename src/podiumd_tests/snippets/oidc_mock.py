@@ -10,6 +10,7 @@ enabled (default true)}}), and app extras: eherkenning_site (Open Inwoner SiteCo
 the ones Open Inwoner creates itself at a login.
 """
 
+# include: _users
 # include: _oi_accounts
 
 ENDPOINTS = {
@@ -35,7 +36,7 @@ def run(params):
     if params["action"] == "remove":
         _remove(record, clients)
         if params.get("identities") and "accounts_before" in record:
-            delete_accounts(_accounts(params["identities"]).exclude(pk__in=record["accounts_before"]))
+            delete_users(_accounts(params["identities"]).exclude(pk__in=record["accounts_before"]))
         return {"present": False}
     for key, empty in (("clients", {}), ("created", []), ("providers", [])):
         record.setdefault(key, empty)
