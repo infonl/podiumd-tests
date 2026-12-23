@@ -219,15 +219,23 @@ RED_METRICS = {
 }
 
 
+# A series exists only after the first request since a restart (APISIX: a routed request), so a quiet component that
+# reported before its restart counts as reporting.
+RED_WINDOW = "24h"
+
+
 def red_gaps(grafana: Grafana, components: Iterable[str]) -> list[str]:
-    """Return "<component>: no <rate|errors|duration>" for each RED_METRICS series Prometheus does not have."""
+    """Return "<component>: no <rate|errors|duration>" for each RED_METRICS series Prometheus lacks in RED_WINDOW."""
     gaps: list[str] = []
     for component in components:
         metrics = RED_METRICS[component]
+        requests = f"last_over_time({metrics.requests}[{RED_WINDOW}])"
         statuses = grafana.proxy(
-            "prometheus", "/api/v1/query", {"query": f"count by ({metrics.status_label}) ({metrics.requests})"}
+            "prometheus", "/api/v1/query", {"query": f"count by ({metrics.status_label}) ({requests})"}
         )
-        duration = grafana.proxy("prometheus", "/api/v1/query", {"query": f"count({metrics.duration})"})
+        duration = grafana.proxy(
+            "prometheus", "/api/v1/query", {"query": f"count(last_over_time({metrics.duration}[{RED_WINDOW}]))"}
+        )
         gaps += [f"{component}: no {letter}" for letter in _red_missing(metrics, statuses, duration)]
     return gaps
 

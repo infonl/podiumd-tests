@@ -228,7 +228,8 @@ def test_red_gaps_name_each_missing_series(fake_http):
     series = {"data": {"result": [{"metric": {"status": "200"}, "value": [1, "3"]}]}}
     sent = fake_http({"/api/datasources": (200, DATASOURCES), PROMETHEUS_QUERY: (200, series)})
     assert red_gaps(grafana_with(sent), ["keycloak"]) == []
-    assert "count by (status) (http_server_requests_seconds_count" in unquote_plus(sent[-2].url)
+    assert "count by (status) (last_over_time(http_server_requests_seconds_count" in unquote_plus(sent[-2].url)
+    assert "[24h]))" in unquote_plus(sent[-1].url)
     no_status = {"data": {"result": [{"metric": {}, "value": [1, "3"]}]}}
     sent = fake_http({"/api/datasources": (200, DATASOURCES), PROMETHEUS_QUERY: (200, no_status)})
     assert red_gaps(grafana_with(sent), ["keycloak"]) == ["keycloak: no errors"]
