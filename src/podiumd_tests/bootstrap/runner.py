@@ -353,7 +353,10 @@ def unbootstrap(env: Environment, steps: Sequence[Step]) -> list[Outcome]:
     """Remove every applicable step, in reverse order."""
 
     def remove(ctx: Context, step: Step) -> Outcome:
-        present = step.is_present(ctx)
+        try:
+            present = step.is_present(ctx)
+        except SecretError as exc:
+            return _login_gone(step, exc, present=False)
         try:
             keys = step.remove(ctx)
         except SecretError as exc:

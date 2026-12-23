@@ -172,6 +172,24 @@ def test_unbootstrap_reads_a_missing_login_as_absent_only_for_an_absent_step(
     assert [o.action for o in unbootstrap(env, [LoginGoneStep(present=present)])] == [action]
 
 
+@dataclass
+class StatusLoginGoneStep(FakeStep):
+    """A FakeStep whose status check needs a login an earlier unbootstrap removed."""
+
+    @override
+    def is_present(self, _ctx):  # overrides FakeStep.is_present
+        error = SecretError("admin_password missing")
+        error.missing = "admin_password"
+        raise error
+
+
+def test_unbootstrap_reads_a_missing_login_of_the_status_check_as_absent(env_factory, fake_runner, profile_factory):
+    env = cluster_env(env_factory, fake_runner, profile_factory)
+    step = StatusLoginGoneStep()
+    assert [o.action for o in unbootstrap(env, [step])] == ["absent"]
+    assert step.log == []
+
+
 def test_check_changes_nothing(env_factory, fake_runner, profile_factory):
     env = cluster_env(env_factory, fake_runner, profile_factory)
     step = FakeStep()
