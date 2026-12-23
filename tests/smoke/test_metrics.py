@@ -546,7 +546,8 @@ KNOWN_ERRORS = (
     ),
     KnownError(r"fk_id_mail_template", "[zac-60] deleting a mailtemplate linked to a zaaktype fails at the database"),
     KnownError(
-        r'"event": "invalid_jsonschema"|registration_failure.*400 Client Error: Bad Request for url: \S+/api/v2/objects',
+        r'"event": "invalid_jsonschema"'
+        r'|(registration_failure.*|"error": ")400 Client Error: Bad Request for url: \S+/api/v2/objects',
         "[podiumd-chart-42] [podiumd-chart-59] Objecten refuses the productaanvraag of a vestiging, line or polygon",
     ),
     KnownError(
