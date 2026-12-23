@@ -30,6 +30,7 @@ from podiumd_tests.openinwoner import forget_zaken
 from podiumd_tests.openinwoner import is_virus_scan_enabled
 from podiumd_tests.openinwoner import kvk_api_root
 from podiumd_tests.openinwoner import make_account
+from podiumd_tests.openinwoner import mijn_pages
 from podiumd_tests.openinwoner import notification_outcome
 from podiumd_tests.openinwoner import portal_login
 from podiumd_tests.openinwoner import portal_logout
@@ -190,6 +191,15 @@ def test_ask_on_zaak_cleans_up_and_returns_the_klantcontacten_about_the_zaak(mon
     found = ask_on_zaak(fake_page(), env, openklant, registry, zaak, "Waar blijft mijn zaak?", "bedrijf")
     assert calls == [("clean", "u1"), ("open", "bedrijf"), ("ask", "Waar blijft mijn zaak?")]
     assert found == ["kc-u1"]
+
+
+def test_mijn_pages_follow_the_environments_own_slugs(env):
+    env.snippet_result = {"ProfileApphook": "/profiel/", "CasesApphook": "/aanvragen/"}
+    assert mijn_pages(env) == ["/profiel/", "/profiel/edit/", "/aanvragen/"]
+    assert env.snippets == [("openinwoner", "oi_apphook_paths", {"apphooks": ["CasesApphook", "ProfileApphook"]})]
+    env.snippet_result = {"ProfileApphook": "/profiel/"}
+    with pytest.raises(LookupError, match="no page with apphook CasesApphook"):
+        mijn_pages(env)
 
 
 def test_snippet_helpers_pass_their_parameters(env):

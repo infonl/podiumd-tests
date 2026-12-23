@@ -15,6 +15,7 @@ from podiumd_tests.mailpit import quoted
 from podiumd_tests.mailpit import received_message
 from podiumd_tests.mailpit import search
 from podiumd_tests.openinwoner import make_account
+from podiumd_tests.openinwoner import mijn_pages
 from podiumd_tests.openinwoner import portal_session
 from podiumd_tests.responses import describe
 from podiumd_tests.responses import expect_status
@@ -38,7 +39,6 @@ pytestmark = [
     pytest.mark.source("podiumd-tests", "Hardening baseline of a portal citizens log in to with DigiD."),
 ]
 
-MIJN_PAGES = ("/mijn-profiel/", "/mijn-profiel/edit/", "/mijn-zaken/")
 CONTACTS_CREATE = "/mijn-profiel/contacts/create/"
 # The rich text editor's image upload; staff use it in the admin.
 EDITOR_UPLOAD = "/prosemirror/filer-image-upload/"
@@ -62,6 +62,16 @@ def fixture_inwoner_portal(podiumd_env: Environment, need_bootstrap: Callable[..
     return portal_session(podiumd_env, "digid", INWONER)
 
 
+@pytest.fixture(name="own_pages", scope="module")
+def fixture_own_pages(podiumd_env: Environment) -> list[str]:
+    """The paths of the profile, its edit page and Mijn zaken; skips where Open Inwoner has no such page."""
+    try:
+        pages = mijn_pages(podiumd_env)
+    except LookupError as error:
+        pytest.skip(str(error))
+    return pages
+
+
 def csrf_token(portal: requests.Session, url: str) -> str:
     """Return the CSRF token of the form on the page at url."""
     found = CSRF_TOKEN.search(expect_status(portal.get(url), HTTPStatus.OK).text)
@@ -69,17 +79,18 @@ def csrf_token(portal: requests.Session, url: str) -> str:
     return found.group(1)
 
 
-@pytest.mark.parametrize("path", MIJN_PAGES)
+@pytest.mark.requires("cluster")
 @pytest.mark.scenario("""
     Given a visitor who is not logged in
     When the visitor opens the profile, its edit page or Mijn zaken
     Then Open Inwoner sends the visitor to its login page
 """)
-def test_mijn_pages_need_a_login(http: requests.Session, urls: dict[str, str], path: str) -> None:
+def test_mijn_pages_need_a_login(http: requests.Session, urls: dict[str, str], own_pages: list[str]) -> None:
     """The inwoner's own pages redirect a visitor without a session to the login page."""
-    response = http.get(f"{urls['openinwoner']}{path}", allow_redirects=False)
-    assert response.is_redirect, describe(response)
-    assert "/login/" in response.headers["Location"], response.headers["Location"]
+    for path in own_pages:
+        response = http.get(f"{urls['openinwoner']}{path}", allow_redirects=False)
+        assert response.is_redirect, describe(response)
+        assert "/login/" in response.headers["Location"], response.headers["Location"]
 
 
 @pytest.mark.scenario("""
@@ -88,10 +99,13 @@ def test_mijn_pages_need_a_login(http: requests.Session, urls: dict[str, str], p
     Then no address the browser visits and no cookie holds the inwoner's BSN
     And no page shows a cluster address or a private network address
 """)
-def test_pages_give_away_no_bsn_or_internal_address(inwoner_portal: requests.Session, urls: dict[str, str]) -> None:
+@pytest.mark.requires("cluster")
+def test_pages_give_away_no_bsn_or_internal_address(
+    inwoner_portal: requests.Session, urls: dict[str, str], own_pages: list[str]
+) -> None:
     """The BSN is in no URL and no cookie value; the pages show no security.internal_details."""
     bsn = INWONER.attributes["bsn"][0]
-    for path in MIJN_PAGES:
+    for path in own_pages:
         response = expect_status(inwoner_portal.get(f"{urls['openinwoner']}{path}"), HTTPStatus.OK)
         in_urls = [r.url for r in (*response.history, response) if bsn in r.url]
         assert not in_urls, in_urls

@@ -94,6 +94,8 @@ REGISTRATION_NAME = {"first_name": "PodiumD", "last_name": "test"}
 MIJN_ZAKEN_WIRING = ("openinwoner-oidc-mock", "openinwoner-cms-pages", "openinwoner-zgw-group", OI_SETTINGS.name)
 MIJN_ZAKEN = "/mijn-zaken/"
 MIJN_VRAGEN = "/mijn-zaken/contactmomenten/"
+# The inwoner's own pages, by the apphook of their CMS page and the path below it.
+MIJN_PAGES = (("ProfileApphook", ""), ("ProfileApphook", "edit/"), ("CasesApphook", ""))
 # Mijn zaken shows this many zaken a page.
 PAGE_SIZE = 9
 # The title of the portal's homepage: bootstrap's Welkom bij PodiumD, or an environment's own home page ("Home" on
@@ -645,3 +647,17 @@ def search_page(http: requests.Session, oi_url: str, **params: str) -> str:
         msg = "Open Inwoner's search failed (search error)"
         raise AssertionError(msg)
     return html
+
+
+def mijn_pages(env: Environment) -> list[str]:
+    """Return the paths of MIJN_PAGES on the environment; LookupError names an apphook no page has."""
+    apphooks = sorted({apphook for apphook, _ in MIJN_PAGES})
+    found = cast(
+        "dict[str, str]",
+        run_snippet(env.kube, env.deployment_for("openinwoner"), "oi_apphook_paths", {"apphooks": apphooks}),
+    )
+    missing = [apphook for apphook in apphooks if apphook not in found]
+    if missing:
+        msg = f"Open Inwoner has no page with apphook {', '.join(missing)}"
+        raise LookupError(msg)
+    return [f"{found[apphook]}{below}" for apphook, below in MIJN_PAGES]
