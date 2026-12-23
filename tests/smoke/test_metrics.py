@@ -855,7 +855,7 @@ ERROR_WINDOW = "1h"
     When the lines at level error or worse are read through Grafana
     Then each is a known issue or noise the tests cause
     And errors of a stopped component count as noise only while the environment was booked as disrupted
-    And errors of a restarting component also count as noise in the 10 minutes after a deploy
+    And errors of a restarting component also count as noise during a deploy and in the 10 minutes after it
     And errors a test provokes on purpose count as noise only while that test ran
     And errors of a known issue count only below the component version that fixes it
 """)

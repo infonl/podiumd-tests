@@ -626,14 +626,15 @@ def _release(secret: Item) -> Item:
     return section({"release": json.loads(gzip.decompress(data))}, "release")
 
 
-# How long a deploy's pod restarts log start-up errors: measured 2 minutes after the Helm revision.
+# How long pod restarts log start-up errors after a Helm revision ended: measured 2 minutes.
 ROLLOUT = timedelta(minutes=10)
 
 
 def deploy_windows(env: Environment) -> list[tuple[datetime, datetime]]:
-    """Return (start, start + ROLLOUT) of each Helm revision in the environment's namespaces; [] when unreadable.
+    """Return (start, end + ROLLOUT) of each Helm revision in the environment's namespaces; [] when unreadable.
 
-    A revision's start is the creation of its Helm Secret.
+    A revision starts with the creation of its Helm Secret and ends at its label modifiedAt (deployed or failed);
+    a fresh install on minikube runs 21 minutes. Without the label the end is the start.
     """
     try:
         secrets = [
@@ -643,8 +644,17 @@ def deploy_windows(env: Environment) -> list[tuple[datetime, datetime]]:
         ]
     except KubeError:
         return []
-    starts = [str(section(secret, "metadata").get("creationTimestamp", "")) for secret in secrets]
-    return sorted((start, start + ROLLOUT) for start in map(datetime.fromisoformat, filter(None, starts)))
+    windows: list[tuple[datetime, datetime]] = []
+    for secret in secrets:
+        metadata = section(secret, "metadata")
+        created = str(metadata.get("creationTimestamp", ""))
+        if not created:
+            continue
+        start = datetime.fromisoformat(created)
+        modified = str(section(metadata, "labels").get("modifiedAt", ""))
+        end = datetime.fromtimestamp(int(modified), tz=start.tzinfo) if modified.isdigit() else start
+        windows.append((start, max(start, end) + ROLLOUT))
+    return sorted(windows)
 
 
 def helm_releases(env: Environment) -> list[dict[str, object]]:

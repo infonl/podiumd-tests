@@ -654,3 +654,12 @@ def test_deploy_windows_start_at_each_helm_revision_and_are_empty_when_unreadabl
     assert set(workloads.deploy_windows(env)) == {(start, start + workloads.ROLLOUT)}
     fake_runner.answers["get secrets"] = (1, "forbidden")
     assert workloads.deploy_windows(env) == []
+
+
+def test_deploy_window_ends_rollout_after_the_revision_ended(env_factory, fake_runner):
+    """A 21-minute fresh install: its errors until 10 minutes after modifiedAt fall in the window."""
+    ended = datetime(2026, 12, 14, 19, 22, 35, tzinfo=UTC)
+    metadata = {"creationTimestamp": "2026-12-14T19:01:35Z", "labels": {"modifiedAt": str(int(ended.timestamp()))}}
+    fake_runner.answers["get secrets"] = (0, json.dumps({"items": [{"metadata": metadata}]}))
+    start = datetime(2026, 12, 14, 19, 1, 35, tzinfo=UTC)
+    assert workloads.deploy_windows(env_factory()) == [(start, ended + workloads.ROLLOUT)]
