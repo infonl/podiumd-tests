@@ -141,7 +141,17 @@ def gateway_upstreams(kube: Kube, gateway: str) -> list[Upstream]:
     conf = kube.exec(gateway, "cat", CONFIG_FILES[gateway])
     if gateway == API_PROXY:
         return api_proxy_upstreams(conf)
-    return outway_upstreams(conf, section(kube.get_json("configmap", f"{gateway}-seed"), "data"))
+    return outway_upstreams(conf, section(_seed_configmap(kube, gateway), "data"))
+
+
+def _seed_configmap(kube: Kube, gateway: str) -> JsonObject:
+    """Return the gateway's seed routes ConfigMap: <gateway>-seed-script (podiumd 4.11.0), else <gateway>-seed."""
+    for name in (f"{gateway}-seed-script", f"{gateway}-seed"):
+        found = kube.get_optional("configmap", name)
+        if found is not None:
+            return found
+    msg = f"no ConfigMap {gateway}-seed-script or {gateway}-seed in namespace {kube.namespace}"
+    raise LookupError(msg)
 
 
 def _mount(deployment: JsonObject, path: str) -> tuple[JsonObject, str] | None:

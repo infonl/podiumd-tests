@@ -80,7 +80,8 @@ def test_api_proxy_upstreams_merge_locations_and_inherit_the_servers_directives(
     assert (bag.host, bag.port, bag.verify, bag.bundle) == ("bag.example.test", 8443, False, "")
 
 
-def test_outway_upstreams_come_from_its_seed_routes(fake_runner):
+@pytest.mark.parametrize("new", [True, False], ids=["seed-script", "seed"])
+def test_outway_upstreams_come_from_its_seed_routes(fake_runner, new):
     route = {"upstream": {"scheme": "https", "nodes": {"10.0.0.1:443": 1}, "pass_host": "rewrite"}}
     seed = {
         "seed.sh": "#!/bin/sh",
@@ -94,7 +95,11 @@ def test_outway_upstreams_come_from_its_seed_routes(fake_runner):
                 0,
                 "proxy_ssl_trusted_certificate /ca.crt;\nproxy_ssl_verify on;",
             ),
-            "get configmap frankgateway-outway-seed": (0, json.dumps({"data": seed})),
+            "configmap frankgateway-outway-seed-script --ignore-not-found": (
+                0,
+                json.dumps({"data": seed}) if new else "",
+            ),
+            "configmap frankgateway-outway-seed --ignore-not-found": (0, json.dumps({"data": seed})),
         }
     )
     found = gateway_upstreams(Kube("ctx", "podiumd", fake_runner), OUTWAY)
@@ -149,3 +154,14 @@ def test_untrusted_passes_when_a_later_handshake_attempt_connects():
 
     assert untrusted(Kube("ctx", "podiumd", runner), KVK, DEPLOYMENT, Clock(sleep=lambda _pause: None)) == ""
     assert next(answers, None) is None
+
+
+def test_outway_without_a_seed_configmap_is_a_lookup_error(fake_runner):
+    fake_runner.answers.update(
+        {
+            "exec deploy/frankgateway-outway -- cat": (0, "proxy_ssl_verify on;"),
+            "configmap frankgateway-outway-seed": (0, ""),
+        }
+    )
+    with pytest.raises(LookupError, match="frankgateway-outway-seed-script"):
+        gateway_upstreams(Kube("ctx", "podiumd", fake_runner), OUTWAY)
