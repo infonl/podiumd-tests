@@ -30,25 +30,29 @@ if TYPE_CHECKING:
     from podiumd_tests.seed.registry import ResourceRegistry
 
 
+# The version make_object gives new objects of an objecttype (its URL as Objecten knows it); 1 when not listed.
+TYPE_VERSIONS: dict[str, int] = {}
+
+
 def objecttype_url(env: Environment, name: str) -> str:
     """Return the URL Objecten knows an objecttype by; LookupError when it has none.
 
-    Open Object serves its objecttypes on its own API.
+    Open Object serves its objecttypes on its own API; there make_object uses the newest published version, as an
+    environment can keep an older version with a stricter schema.
     """
     found = cast(
-        "dict[str, str]",
+        "dict[str, str | int | None]",
         run_snippet(env.kube, env.deployment_for("objecten"), "objecten_objecttype", {"name": name}),
     )
     if "uuid" in found:
-        return f"{env.profile.urls['objecten']}/api/v2/objecttypes/{found['uuid']}"
+        url = f"{env.profile.urls['objecten']}/api/v2/objecttypes/{found['uuid']}"
+        if isinstance(found.get("version"), int):
+            TYPE_VERSIONS[url] = cast("int", found["version"])
+        return url
     if "url" not in found:
         msg = f"Objecten has no objecttype {name}"
         raise LookupError(msg)
-    return found["url"]
-
-
-# The version make_object gives new objects of an objecttype (its URL as Objecten knows it); 1 when not listed.
-TYPE_VERSIONS: dict[str, int] = {}
+    return str(found["url"])
 
 
 def versioned_objecttype_url(env: Environment, objecttypen: ApiClient, name: str) -> str:

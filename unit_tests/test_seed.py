@@ -550,7 +550,7 @@ def test_submission_contact_cleanup_deletes_the_tree_by_onderwerp(fake_http):
     assert {("GET", "/klantcontacten/k"), ("GET", "/klantcontacten/new")} <= set(calls(sent))
 
 
-def objecten_env(monkeypatch, found: dict[str, str]) -> Environment:
+def objecten_env(monkeypatch, found: dict[str, str | int | None]) -> Environment:
     monkeypatch.setattr(objecten_module, "run_snippet", lambda *_args: found)
     env = SimpleNamespace(
         kube=None,
@@ -569,6 +569,14 @@ def objecten_env(monkeypatch, found: dict[str, str]) -> Environment:
 )
 def test_objecttype_url_from_uuid_or_url(monkeypatch, found, url):
     assert objecttype_url(objecten_env(monkeypatch, found), "VAC") == url
+
+
+def test_objecttype_url_records_the_newest_published_version(monkeypatch):
+    versions: dict[str, int] = {}
+    monkeypatch.setattr(objecten_module, "TYPE_VERSIONS", versions)
+    url = objecttype_url(objecten_env(monkeypatch, {"uuid": "u1", "version": 2}), "Afdeling")
+    objecttype_url(objecten_env(monkeypatch, {"uuid": "u3", "version": None}), "Draft")
+    assert versions == {url: 2}
 
 
 def test_objecttype_url_of_an_unknown_objecttype(monkeypatch):
