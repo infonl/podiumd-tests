@@ -24,11 +24,11 @@ def run(params):
     if params["action"] == "status":
         return {"present": _present(params, applicaties, secrets)}
     if params["action"] == "remove":
-        removed = applicaties.delete()[0] + secrets.delete()[0]
+        removed = _delete(applicaties) + secrets.delete()[0]
         if catalogus_params and catalogus_params["owns"]:
             removed += _remove_catalogus(catalogus_params)
         return {"removed": removed}
-    applicaties.delete()
+    _delete(applicaties)
     applicatie = Applicatie.objects.create(label=client_id, client_ids=[client_id], heeft_alle_autorisaties=False)
     for component, scopes in params["scopes"].items():
         if scopes:
@@ -38,6 +38,30 @@ def run(params):
     notes = _zaaktype_autorisaties(applicatie, params["zaaktypen"]) if params.get("zaaktypen") else []
     JWTSecret.objects.update_or_create(identifier=client_id, defaults={"secret": params["secret"]})
     return {"present": True, "notes": notes}
+
+
+def _delete(applicaties):
+    """Delete the applicaties; in Open Zaak send a destroy notification first.
+
+    Without it Open Notificaties keeps its copy, and refuses the next applicatie with the same client id (500).
+    """
+    from importlib.util import find_spec
+
+    if find_spec("openzaak") is not None:
+        from django.conf import settings
+        from django.urls import reverse
+        from openzaak.components.autorisaties.api.viewsets import ApplicatieViewSet
+        from openzaak.utils import build_absolute_url
+        from openzaak.utils import build_fake_request
+
+        version = settings.REST_FRAMEWORK["DEFAULT_VERSION"]
+        for applicatie in applicaties:
+            path = reverse("applicatie-detail", kwargs={"uuid": str(applicatie.uuid), "version": version})
+            viewset = ApplicatieViewSet()
+            viewset.action = "destroy"
+            url = build_absolute_url(path, request=build_fake_request(method="delete"))
+            viewset.notify(status_code=204, data={"url": url}, instance=applicatie)
+    return applicaties.delete()[0]
 
 
 def _present(params, applicaties, secrets):
