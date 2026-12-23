@@ -116,3 +116,15 @@ inside `request.headers`): with `SensitiveProperties__0=X-API-KEY` the line show
 
 Tell podiumd-tests the PR; until it is deployed, the test compares only the protocollering headers and never prints
 the others.
+
+## Two chart fixes for 4.11.0 (integration team, 2026-12-23)
+
+Each as its own PR on feature/podiumd-4.11.0, merged into verify/combined-4.11.0-open-prs; podiumd-tests verifies on
+minikube.
+
+1. open-archiefbeheer-17: the openarchiefbeheer 2.1.0 nginx map `default $csp_headers;` refers to itself and logs
+   `cycle while evaluating variable "csp_headers"` on every response with a CSP. Fix `default "";` in a podiumd
+   ConfigMap set as `openarchiefbeheer.nginx.existingConfigmap`, until maykinmedia/charts fixes the map.
+2. maykin-charts-1: a rolling restart or pod delete of a Maykin app with 2 replicas answers 502 in about 1 of 5
+   rollouts (COMP006.2): the stopping pod gets SIGTERM while NGF still routes to it. Fix: a preStop sleep on the app
+   (and nginx) containers of every Maykin sub-chart through their values; list sub-charts without a values key.
