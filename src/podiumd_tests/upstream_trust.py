@@ -17,6 +17,7 @@ from typing import cast
 from urllib.parse import urlsplit
 
 from podiumd_tests.json_data import entries
+from podiumd_tests.json_data import json_object
 from podiumd_tests.json_data import section
 from podiumd_tests.wait import WaitTimeoutError
 from podiumd_tests.wait import wait_until
@@ -102,14 +103,13 @@ def _location(path: str, block: str, outer: str) -> Upstream | None:
     return Upstream(API_PROXY, target.hostname or "", target.port or HTTPS_PORT, (path,), verify, bundle, client)
 
 
-def outway_upstreams(conf: str, seed: JsonObject) -> list[Upstream]:
-    """Return the https upstreams of the outway's routes (its seed ConfigMap); APISIX verifies them all one way."""
+def outway_upstreams(conf: str, routes: dict[str, JsonObject]) -> list[Upstream]:
+    """Return the https upstreams of the outway's routes (by id); APISIX verifies them all one way."""
     verify, bundle = _directive(conf, "proxy_ssl_verify") == "on", _directive(conf, "proxy_ssl_trusted_certificate")
     found = [
-        Upstream(OUTWAY, host, port, (key.removeprefix("route-").removesuffix(".json"),), verify, bundle)
-        for key, body in sorted(seed.items())
-        if key.startswith("route-")
-        for host, port in _https_nodes(section(json.loads(str(body)), "upstream"))
+        Upstream(OUTWAY, host, port, (route_id,), verify, bundle)
+        for route_id, route in sorted(routes.items())
+        for host, port in _https_nodes(section(route, "upstream"))
     ]
     return _merged(found)
 
@@ -141,16 +141,29 @@ def gateway_upstreams(kube: Kube, gateway: str) -> list[Upstream]:
     conf = kube.exec(gateway, "cat", CONFIG_FILES[gateway])
     if gateway == API_PROXY:
         return api_proxy_upstreams(conf)
-    return outway_upstreams(conf, section(_seed_configmap(kube, gateway), "data"))
+    return outway_upstreams(conf, gateway_routes(kube, gateway))
 
 
-def _seed_configmap(kube: Kube, gateway: str) -> JsonObject:
-    """Return the gateway's seed routes ConfigMap: <gateway>-seed-script (podiumd 4.11.0), else <gateway>-seed."""
+def gateway_routes(kube: Kube, gateway: str) -> dict[str, JsonObject]:
+    """Return a Frank!Gateway's routes by id, from the ConfigMap the chart renders them in.
+
+    <gateway>-config (apisix.json) without etcd (helm-charts #884); else the seed Job's route-<id>.json files in
+    <gateway>-seed-script or, before 4.11.0, <gateway>-seed.
+    """
+    config = kube.get_optional("configmap", f"{gateway}-config")
+    if config is not None:
+        apisix = json.loads(str(section(config, "data").get("apisix.json") or "{}"))
+        return {str(route.get("id")): route for route in entries(json_object(apisix).get("routes"))}
     for name in (f"{gateway}-seed-script", f"{gateway}-seed"):
-        found = kube.get_optional("configmap", name)
-        if found is not None:
-            return found
-    msg = f"no ConfigMap {gateway}-seed-script or {gateway}-seed in namespace {kube.namespace}"
+        seed = kube.get_optional("configmap", name)
+        if seed is not None:
+            files = section(seed, "data")
+            return {
+                key.removeprefix("route-").removesuffix(".json"): json_object(json.loads(str(body)))
+                for key, body in files.items()
+                if key.startswith("route-")
+            }
+    msg = f"no ConfigMap {gateway}-config, {gateway}-seed-script or {gateway}-seed in namespace {kube.namespace}"
     raise LookupError(msg)
 
 

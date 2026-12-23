@@ -23,6 +23,7 @@ from podiumd_tests.process import ProcessError
 from podiumd_tests.workloads import owner_kinds
 from podiumd_tests.workloads import pod_containers
 from podiumd_tests.workloads import pod_spec
+from podiumd_tests.workloads import service_ports
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -185,7 +186,7 @@ def serving_containers(workload: JsonObject, services: Sequence[JsonObject]) -> 
         str(port.get("targetPort", port.get("port")))
         for service in services
         if _is_selected_by(service, workload)
-        for port in entries(section(service, "spec").get("ports"))
+        for port in service_ports(service)
     }
     return [
         container
@@ -386,6 +387,6 @@ def cluster_names(env: Environment, component: str) -> list[str]:
 
 
 def _http_port(service: JsonObject) -> object:
-    ports = entries(section(service, "spec").get("ports"))
+    ports = service_ports(service)
     named = [port for port in ports if port.get("name") in {"http", "web"}]
     return (named or ports or [{}])[0].get("port", 80)

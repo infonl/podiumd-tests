@@ -17,6 +17,7 @@ from podiumd_tests.cilium import recorded_drops
 from podiumd_tests.kube import KubeError
 from podiumd_tests.pytest_plugin import requiring
 from podiumd_tests.wait import wait_until
+from podiumd_tests.workloads import service_ports
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -35,7 +36,7 @@ pytestmark = [
 
 # A pod not on any backend allow-list (it has nc); protected backends and their ports.
 ATTACKER = "ptest-bootstrap-mock-server"
-# APISIX's Admin API; only Frank!Gateway's seed and sync jobs may reach it.
+# APISIX's Admin API; only Frank!Gateway's seed and sync jobs may reach it. Gone without etcd (helm-charts #884).
 GATEWAY_ADMIN_PORT = "9180"
 # A few connection attempts, each up to nc's 4 s.
 DROP_TIMEOUT = 40
@@ -59,6 +60,9 @@ def test_network_policy_blocks_a_non_allowlisted_pod(
     """From a pod off the allow-list a TCP connect to the backend is denied, and the drop is recorded."""
     need_bootstrap("infra-mock-server")
     kube = podiumd_env.kube
+    service = kube.get_optional("service", host)
+    if port == GATEWAY_ADMIN_PORT and not any(str(found.get("port")) == port for found in service_ports(service or {})):
+        pytest.skip(f"{host} has no Admin API port {port}: Frank!Gateway runs without etcd")
     drops = tmp_path / "cilium-drops.jsonl"
 
     def connect_and_find_drop() -> list[str]:

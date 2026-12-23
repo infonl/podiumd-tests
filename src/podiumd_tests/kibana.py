@@ -6,8 +6,8 @@ import json
 
 from typing import TYPE_CHECKING
 
-from podiumd_tests.json_data import entries
 from podiumd_tests.json_data import section
+from podiumd_tests.workloads import service_ports
 
 if TYPE_CHECKING:
     from podiumd_tests.kube import Kube
@@ -26,7 +26,7 @@ def kibana_status_level(kube: Kube, password: str) -> str | None:
     service = kube.get_optional("service", f"{KIBANA}-http")
     if service is None:
         return None
-    ports = entries(section(service, "spec").get("ports"))
+    ports = service_ports(service)
     scheme = "https" if any(port.get("name") == "https" for port in ports) else "http"
     url = f"{scheme}://localhost:{PORT}/api/status"
     body = kube.run(

@@ -80,28 +80,35 @@ def test_api_proxy_upstreams_merge_locations_and_inherit_the_servers_directives(
     assert (bag.host, bag.port, bag.verify, bag.bundle) == ("bag.example.test", 8443, False, "")
 
 
-@pytest.mark.parametrize("new", [True, False], ids=["seed-script", "seed"])
-def test_outway_upstreams_come_from_its_seed_routes(fake_runner, new):
-    route = {"upstream": {"scheme": "https", "nodes": {"10.0.0.1:443": 1}, "pass_host": "rewrite"}}
-    seed = {
-        "seed.sh": "#!/bin/sh",
-        "route-kvk.json": json.dumps({**route, "upstream": {**route["upstream"], "upstream_host": "api.kvk.nl"}}),
-        "route-bag.json": json.dumps({"upstream": {"scheme": "https", "nodes": [{"host": "bag.test", "port": 8443}]}}),
-        "route-brp.json": json.dumps({"upstream": {"scheme": "http", "nodes": {"brp:5010": 1}}}),
-    }
-    fake_runner.answers.update(
-        {
-            "exec deploy/frankgateway-outway -- cat": (
-                0,
-                "proxy_ssl_trusted_certificate /ca.crt;\nproxy_ssl_verify on;",
-            ),
-            "configmap frankgateway-outway-seed-script --ignore-not-found": (
-                0,
-                json.dumps({"data": seed}) if new else "",
-            ),
-            "configmap frankgateway-outway-seed --ignore-not-found": (0, json.dumps({"data": seed})),
-        }
+ROUTE = {"upstream": {"scheme": "https", "nodes": {"10.0.0.1:443": 1}, "pass_host": "rewrite"}}
+ROUTES = {
+    "kvk": {**ROUTE, "upstream": {**ROUTE["upstream"], "upstream_host": "api.kvk.nl"}},
+    "bag": {"upstream": {"scheme": "https", "nodes": [{"host": "bag.test", "port": 8443}]}},
+    "brp": {"upstream": {"scheme": "http", "nodes": {"brp:5010": 1}}},
+}
+SEED = {"seed.sh": "#!/bin/sh", **{f"route-{key}.json": json.dumps(route) for key, route in ROUTES.items()}}
+APISIX = {"routes": [{"id": key, **route} for key, route in ROUTES.items()], "global_rules": []}
+
+
+@pytest.mark.parametrize(
+    "configmaps",
+    [
+        {"config": {"apisix.json": json.dumps(APISIX), "config.yaml": "apisix: {}"}},
+        {"seed-script": SEED},
+        {"seed": SEED},
+    ],
+    ids=["config", "seed-script", "seed"],
+)
+def test_outway_upstreams_come_from_its_routes(fake_runner, configmaps):
+    """Without etcd (helm-charts #884) the routes are in <gateway>-config, before in the seed Job's ConfigMap."""
+    fake_runner.answers["exec deploy/frankgateway-outway -- cat"] = (
+        0,
+        "proxy_ssl_trusted_certificate /ca.crt;\nproxy_ssl_verify on;",
     )
+    for suffix in ("config", "seed-script", "seed"):
+        data = configmaps.get(suffix)
+        answer = "" if data is None else json.dumps({"data": data})
+        fake_runner.answers[f"configmap frankgateway-outway-{suffix} --ignore-not-found"] = (0, answer)
     found = gateway_upstreams(Kube("ctx", "podiumd", fake_runner), OUTWAY)
     assert [(u.host, u.port, u.routes, u.verify, u.bundle) for u in found] == [
         ("bag.test", 8443, ("bag",), True, "/ca.crt"),
@@ -156,12 +163,12 @@ def test_untrusted_passes_when_a_later_handshake_attempt_connects():
     assert next(answers, None) is None
 
 
-def test_outway_without_a_seed_configmap_is_a_lookup_error(fake_runner):
+def test_outway_without_a_routes_configmap_is_a_lookup_error(fake_runner):
     fake_runner.answers.update(
         {
             "exec deploy/frankgateway-outway -- cat": (0, "proxy_ssl_verify on;"),
-            "configmap frankgateway-outway-seed": (0, ""),
+            "configmap frankgateway-outway-": (0, ""),
         }
     )
-    with pytest.raises(LookupError, match="frankgateway-outway-seed-script"):
+    with pytest.raises(LookupError, match="frankgateway-outway-config"):
         gateway_upstreams(Kube("ctx", "podiumd", fake_runner), OUTWAY)

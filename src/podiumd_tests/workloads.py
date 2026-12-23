@@ -33,6 +33,7 @@ from podiumd_tests.defects import DefectSymptomError
 from podiumd_tests.django_snippets import run_snippet
 from podiumd_tests.json_data import JsonObject
 from podiumd_tests.json_data import entries
+from podiumd_tests.json_data import json_object
 from podiumd_tests.json_data import section
 from podiumd_tests.kube import KubeError
 from podiumd_tests.kube import is_condition_true
@@ -74,6 +75,11 @@ def pod_spec(workload: JsonObject) -> JsonObject:
     spec = section(workload, "spec")
     job = section(section(spec, "jobTemplate"), "spec")
     return section(section(job or spec, "template"), "spec")
+
+
+def service_ports(service: JsonObject) -> list[JsonObject]:
+    """Return the port entries of a Service."""
+    return entries(section(service, "spec").get("ports"))
 
 
 def pod_containers(workload: JsonObject, *, with_init: bool) -> list[JsonObject]:
@@ -623,7 +629,7 @@ def _release_replicas(secret: Item, namespace: str) -> dict[str, int]:
 def _release(secret: Item) -> Item:
     """Return the Helm release in this Secret."""
     data = base64.b64decode(base64.b64decode(str(section(secret, "data").get("release", ""))))
-    return section({"release": json.loads(gzip.decompress(data))}, "release")
+    return json_object(json.loads(gzip.decompress(data)))
 
 
 # How long pod restarts log start-up errors after a Helm revision ended: measured 2 minutes.

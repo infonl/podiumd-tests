@@ -213,7 +213,7 @@ def read_run(folder: Path) -> Run:
     counts, details = parse_junit((folder / "junit.xml").read_text(encoding="utf-8"))
     info_file = folder / "run.json"
     text = info_file.read_text(encoding="utf-8") if info_file.is_file() else "{}"
-    info = json_data.section({"run": json.loads(text)}, "run")
+    info = json_data.json_object(json.loads(text))
     failures = [failure for failure in details.failures if not failure.message.startswith(STRICT_XPASS)]
     unexplained = [f"{failure.test_id}: {failure.message or 'no message'}" for failure in failures]
     if not counts.total:

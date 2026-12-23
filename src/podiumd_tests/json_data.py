@@ -19,7 +19,11 @@ type JsonObject = Mapping[str, object]
 
 def section(item: JsonObject, key: str) -> JsonObject:
     """Return the object under key, or an empty one."""
-    value = item.get(key)
+    return json_object(item.get(key))
+
+
+def json_object(value: object) -> JsonObject:
+    """Return value as a JSON object; anything else gives an empty one."""
     return cast("JsonObject", value) if isinstance(value, dict) else {}
 
 
