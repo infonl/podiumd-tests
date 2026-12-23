@@ -292,7 +292,7 @@ def test_links_of_a_deleted_document_are_an_empty_list(
     openzaak.delete(str(document["url"]))
     with symptom():
         listed = openzaak.request("GET", links, HTTPStatus.OK, params={"informatieobject": str(document["url"])})
-    assert entries(listed.json().get("results")) == []
+    assert entries(listed.json()) == []
 
 
 @pytest.mark.source(
