@@ -8,6 +8,7 @@ from podiumd_tests import cli
 from podiumd_tests import release_criteria
 from podiumd_tests.release_criteria import FAILS
 from podiumd_tests.release_criteria import MEETS
+from podiumd_tests.release_criteria import MEETS_WITH_RISKS
 from podiumd_tests.release_criteria import UNDECIDED
 from podiumd_tests.release_criteria import Index
 from podiumd_tests.release_criteria import InputError
@@ -267,3 +268,25 @@ def test_read_refuses_malformed_files_in_one_line(known_issues, results, name, c
         target.write_text(content, encoding="utf-8")
     with pytest.raises(InputError, match=str(results)):
         release_criteria.read([str(results)], results.parent, known_issues)
+
+
+ACCEPTED_LINE = "Kees, 2026-12-24, 1.0.0: the trigger needs a database outage"
+
+
+def test_issue_file_reads_the_accepted_field_and_refuses_a_wrong_one(known_issues):
+    path = known_issues / "issues" / "y-1-a.md"
+    path.write_text(f"<!--\naccepted: {ACCEPTED_LINE}\n-->\n# title\n", encoding="utf-8")
+    assert read_index(known_issues).issues["y-1"].accepted == ACCEPTED_LINE
+    path.write_text("<!--\naccepted: Kees: known risk\n-->\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="is not '<who>, <YYYY-MM-DD>, <release>: <reason>'"):
+        read_index(known_issues)
+
+
+def test_an_accepted_blokkerend_is_reported_not_counted_for_its_release_only():
+    accepted = Issue("y-1", "Critical", "Needs triage", "component b", "title", "-", accepted=ACCEPTED_LINE)
+    index = _index(accepted)
+    result = assess([_run({"y-1": [True]})], index)
+    assert (result.count("Blokkerend"), [issue.id for issue in result.accepted]) == (0, ["y-1"])
+    assert result.verdict == MEETS_WITH_RISKS
+    assert f"- Blokkerend y-1: {ACCEPTED_LINE}" in render_text([_run({})], result)
+    assert assess([_run({"y-1": [True]}, chart="1.0.1")], index).verdict == FAILS

@@ -56,3 +56,7 @@ whether a workaround exists.
 
 The MTP's acceptance criteria for a release (no Blokkerend, at most 2 Hoog, at most 5 Midden open) are checked against
 runs of the release candidate by `podiumd-tests release-criteria` ([README](../README.md#release-criteria)).
+
+The severity states the impact and is never lowered to let a release pass. A decision to release with a Blokkerend or
+Hoog finding open is recorded in the issue (`accepted:` with who, date, release and reason) and holds for that
+release only; the report lists it as an accepted risk, so the release is a known risk, not a hidden one.

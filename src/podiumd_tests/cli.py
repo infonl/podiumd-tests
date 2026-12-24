@@ -648,7 +648,11 @@ def cmd_release_criteria(args: argparse.Namespace) -> int:
     result = release_criteria.assess(runs, index)
     render = release_criteria.render_markdown if args.format == "md" else release_criteria.render_text
     print(render(runs, result), end="")
-    verdicts = {release_criteria.MEETS: EXIT_OK, release_criteria.FAILS: EXIT_TESTS_FAILED}
+    verdicts = {
+        release_criteria.MEETS: EXIT_OK,
+        release_criteria.MEETS_WITH_RISKS: EXIT_OK,
+        release_criteria.FAILS: EXIT_TESTS_FAILED,
+    }
     return verdicts.get(result.verdict, EXIT_CONFIG)
 
 

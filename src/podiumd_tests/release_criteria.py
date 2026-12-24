@@ -43,11 +43,12 @@ ISSUE_LINK = re.compile(r"\((issues/[^)]+\.md)\)")
 LINK_TEXT = re.compile(r"\[([^\]]*)\]\([^)]*\)")
 # Index columns: Severity, Issue, Component, What, Fix or next step, Last check, Source.
 COLUMNS = 7
-# The key of an issue file's header block that sets the priority in place of the map.
-MTP = re.compile(r"^mtp:\s*(\S+)")
+# The issue file's decision to release with it open: who, date, release, reason.
+ACCEPTED = re.compile(r"^accepted:\s*([^,]+), (\d{4}-\d{2}-\d{2}), (\d+\.\d+\.\d+): (.+)$")
 # An issue file's heading of a workaround section.
 WORKAROUND = re.compile(r"^##+\s+(?:fix or )?workaround\b", re.IGNORECASE)
 MEETS = "meets"
+MEETS_WITH_RISKS = "meets, with accepted risks"
 FAILS = "does not meet"
 UNDECIDED = "undecided"
 
@@ -67,6 +68,8 @@ class Issue:  # pylint: disable=too-many-instance-attributes  # one field per fa
     mtp: str = ""
     # Whether the issue file has a workaround section with content.
     workaround_section: bool = False
+    # The issue file's accepted field without its key; "" without one.
+    accepted: str = ""
 
     @property
     def priority(self) -> str:
@@ -80,6 +83,11 @@ class Issue:  # pylint: disable=too-many-instance-attributes  # one field per fa
     def has_workaround(self) -> bool:
         """Whether the issue is mitigated or its file describes a workaround."""
         return self.section == MITIGATED or self.workaround_section
+
+    def is_accepted_for(self, release: str) -> bool:
+        """Whether the issue file records a decision to release this chart version with the issue open."""
+        found = ACCEPTED.match(f"accepted: {self.accepted}")
+        return bool(found) and found.group(3) == release
 
 
 def _order(issue: Issue) -> tuple[int, tuple[str, int]]:
@@ -110,10 +118,12 @@ class Index:
 
 
 @dataclass
-class Assessment:
+class Assessment:  # pylint: disable=too-many-instance-attributes  # one list per kind of finding in the report
     """The open findings of the runs against the criteria."""
 
     open: list[Issue] = field(default_factory=list[Issue])
+    # Open findings released by decision (accepted field for the runs' chart version); not counted.
+    accepted: list[Issue] = field(default_factory=list[Issue])
     # Ids the runs exercised whose defect did not show.
     not_shown: list[str] = field(default_factory=list[str])
     # Open issues of the index that no run exercised.
@@ -129,7 +139,9 @@ class Assessment:
         """Return FAILS above a limit, else UNDECIDED when a reason is listed, else MEETS."""
         if any(map(self.is_exceeded, PRIORITIES)):
             return FAILS
-        return UNDECIDED if self.undecided else MEETS
+        if self.undecided:
+            return UNDECIDED
+        return MEETS_WITH_RISKS if self.accepted else MEETS
 
     def count(self, priority: str) -> int:
         """Return the number of open findings of a priority."""
@@ -155,21 +167,41 @@ def _has_workaround_section(lines: list[str]) -> bool:
     return False
 
 
-def _issue_file(root: Path, issue_cell: str) -> tuple[str, str, bool]:
-    """Return the title, mtp field and workaround section of the cell's issue file; ValueError for a wrong mtp."""
+@dataclass(frozen=True)
+class IssueFile:
+    """The facts of an issue file the criteria use."""
+
+    title: str = ""
+    mtp: str = ""
+    workaround_section: bool = False
+    accepted: str = ""
+
+
+def _header_value(header: list[str], key: str) -> str:
+    """Return the value of a header line `key: value`, "" without one."""
+    prefix = f"{key}:"
+    values = [line.removeprefix(prefix).strip() for line in header if line.startswith(prefix)]
+    return values[0] if values else ""
+
+
+def _issue_file(root: Path, issue_cell: str) -> IssueFile:
+    """Return the facts of the cell's issue file; ValueError for a wrong mtp or accepted field."""
     link = ISSUE_LINK.search(issue_cell)
     path = root / link.group(1) if link else None
     if path is None or not path.is_file():
-        return "", "", False
+        return IssueFile()
     lines = path.read_text(encoding="utf-8").splitlines() or [""]
     title = next((line.removeprefix("# ") for line in lines if line.startswith("# ")), "")
-    header = itertools.takewhile(lambda line: line.strip() != "-->", lines)
-    found = next(filter(None, map(MTP.match, header)), None)
-    mtp = found.group(1) if found else ""
+    header = list(itertools.takewhile(lambda line: line.strip() != "-->", lines))
+    mtp = _header_value(header, "mtp")
     if mtp and mtp not in PRIORITIES:
         msg = f"{path}: mtp {mtp} is none of {', '.join(PRIORITIES)}"
         raise ValueError(msg)
-    return title, mtp, _has_workaround_section(lines)
+    accepted = _header_value(header, "accepted")
+    if accepted and not ACCEPTED.match(f"accepted: {accepted}"):
+        msg = f"{path}: accepted {accepted!r} is not '<who>, <YYYY-MM-DD>, <release>: <reason>'"
+        raise ValueError(msg)
+    return IssueFile(title, mtp, _has_workaround_section(lines), accepted)
 
 
 def _cells(line: str) -> list[str] | None:
@@ -188,9 +220,19 @@ def _add_row(index: Index, root: Path, section: str, cells: list[str]) -> None:
     issue_id = found.group(1)
     known = index.issues.get(issue_id)
     if known is None:
-        title, mtp, workaround = _issue_file(root, cell)
+        facts = _issue_file(root, cell)
         next_step = cells[4] or "-"
-        index.issues[issue_id] = Issue(issue_id, severity, section, component, title, next_step, mtp, workaround)
+        index.issues[issue_id] = Issue(
+            issue_id,
+            severity,
+            section,
+            component,
+            facts.title,
+            next_step,
+            facts.mtp,
+            facts.workaround_section,
+            facts.accepted,
+        )
     elif known.section != section and issue_id not in index.duplicates:
         index.duplicates.append(issue_id)
 
@@ -282,19 +324,29 @@ def _undecided(runs: list[Run], index: Index, unknown: list[str], unexplained: l
     return reasons
 
 
+def _release(runs: list[Run]) -> str:
+    """Return the chart version of the runs; "" when they differ."""
+    charts = {run.chart for run in runs}
+    return charts.pop() if len(charts) == 1 else ""
+
+
+def _sort_shown(result: Assessment, shown: dict[str, bool], index: Index, release: str) -> list[str]:
+    """Put each exercised id in open, accepted or not_shown; return the shown ids the index lacks."""
+    reports = sorted(shown, key=issue_key)
+    result.not_shown = [report for report in reports if not shown[report]]
+    found = [index.issues[report] for report in reports if shown[report] and report in index.issues]
+    result.accepted = [issue for issue in found if issue.is_accepted_for(release)]
+    result.open = [issue for issue in found if not issue.is_accepted_for(release)]
+    result.open.sort(key=_order)
+    result.accepted.sort(key=_order)
+    return [report for report in reports if shown[report] and report not in index.issues]
+
+
 def assess(runs: list[Run], index: Index) -> Assessment:
     """Return the open findings of the runs together: an id is open when any run shows it."""
     shown = _shown(runs)
     result = Assessment(without_id=index.without_id)
-    unknown: list[str] = []
-    for report in sorted(shown, key=issue_key):
-        if shown[report] and report in index.issues:
-            result.open.append(index.issues[report])
-        elif shown[report]:
-            unknown.append(report)
-        else:
-            result.not_shown.append(report)
-    result.open.sort(key=_order)
+    unknown = _sort_shown(result, shown, index, _release(runs))
     issues = index.issues.items()
     untested = [issue for key, issue in issues if key not in shown and issue.section not in CLOSED]
     result.not_tested = sorted(untested, key=_order)
@@ -342,6 +394,9 @@ def _head(runs: list[Run], result: Assessment, verdict: str) -> list[str]:
 def _tail(result: Assessment) -> list[str]:
     """Return the lines after the open findings, the same in text and Markdown."""
     lines: list[str] = []
+    if result.accepted:
+        lines += ["", "Accepted risks, open but released by decision, not counted:", ""]
+        lines += [f"- {issue.priority} {issue.id}: {issue.accepted}" for issue in result.accepted]
     if result.unexplained:
         lines += ["", "Unexplained failures, investigate:", "", *(f"- {failure}" for failure in result.unexplained)]
     if result.not_shown:

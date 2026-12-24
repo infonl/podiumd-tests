@@ -132,6 +132,8 @@ podiumd-tests standards --env <qa-env> --output /tmp/<qa-env>-standards.md
 `release-criteria RUN…` (a results folder, its name or run id) applies the Mastertestplan PodiumD v1.3 ch. 4 limits:
 no open Blokkerend, at most 2 Hoog, at most 5 Midden. Findings are the known-issue ids the runs xfail, ranked by
 their severity in podiumd-known-issues (one lower when Mitigated; `mtp:` in the issue file's first line overrides).
+A finding whose issue file has `accepted: <who>, <YYYY-MM-DD>, <release>: <reason>` for the runs' chart version is
+listed as an accepted risk and not counted; the verdict then reads "meets, with accepted risks" (exit 0).
 Undecided (exit 2) when the counts cannot tell: an unknown id, a failure without id, runs of different chart
 versions. `--format md` writes a release note section.
 
