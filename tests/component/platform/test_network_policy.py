@@ -1,7 +1,7 @@
 """Cilium network policy (phase 1): a non-allowlisted pod cannot reach a protected backend.
 
 The chart's ingress allow-lists let only named clients reach redis-ha, Elasticsearch, Solr, ZooKeeper,
-OpenBao, frankgateway-etcd, ClamAV, the ZAC office converter and Frank!Gateway's admin API. This asserts the policy blocks a pod that
+OpenBao, frankgateway-etcd, ClamAV, the ZAC office converter, Frank!Gateway's admin API and ZaakBrug. This asserts the policy blocks a pod that
 is not on the list, and records the policy drop. Without a drop recorder covering it (recorded_drops here,
 not the whole run) the deny would not be visible. Skips where Cilium is absent.
 """
@@ -15,6 +15,7 @@ import pytest
 from podiumd_tests.cilium import describe_drops
 from podiumd_tests.cilium import recorded_drops
 from podiumd_tests.kube import KubeError
+from podiumd_tests.kube import metadata_name
 from podiumd_tests.pytest_plugin import requiring
 from podiumd_tests.wait import wait_until
 from podiumd_tests.workloads import service_ports
@@ -38,19 +39,22 @@ pytestmark = [
 ATTACKER = "ptest-bootstrap-mock-server"
 # APISIX's Admin API; only Frank!Gateway's seed and sync jobs may reach it. Gone without etcd (helm-charts #884).
 GATEWAY_ADMIN_PORT = "9180"
+# ZaakBrug's Service port; only Frank!Gateway may reach it from podiumd 4.11.0 on (helm-charts #851).
+ZAAKBRUG_PORT = "80"
 # A few connection attempts, each up to nc's 4 s.
 DROP_TIMEOUT = 40
 TARGETS = [
     pytest.param("redis-ha-master", "6379", id="redis"),
     requiring("frankgateway", "frankgateway-outway", GATEWAY_ADMIN_PORT, test_id="frankgateway-outway-admin"),
     requiring("inway", "frankgateway-inway", GATEWAY_ADMIN_PORT, test_id="frankgateway-inway-admin"),
+    requiring("zaakbrug", "zaakbrug", ZAAKBRUG_PORT),
 ]
 
 
 @pytest.mark.parametrize(("host", "port"), TARGETS)
 @pytest.mark.scenario("""
-    Given a pod that is not on the network policy's allow-list of Redis or of Frank!Gateway's admin API
-    When the pod opens a TCP connection to redis-ha or to the admin API of the outway or the inway
+    Given a pod that is not on the network policy's allow-list of Redis, Frank!Gateway's admin API or ZaakBrug
+    When the pod opens a TCP connection to redis-ha, the admin API of the outway or the inway, or ZaakBrug
     Then the connection fails
     And Cilium records a policy drop of that connection
 """)
@@ -60,6 +64,8 @@ def test_network_policy_blocks_a_non_allowlisted_pod(
     """From a pod off the allow-list a TCP connect to the backend is denied, and the drop is recorded."""
     need_bootstrap("infra-mock-server")
     kube = podiumd_env.kube
+    if host == "zaakbrug":
+        host = zaakbrug_target(podiumd_env)
     service = kube.get_optional("service", host)
     if port == GATEWAY_ADMIN_PORT and not any(str(found.get("port")) == port for found in service_ports(service or {})):
         pytest.skip(f"{host} has no Admin API port {port}: Frank!Gateway runs without etcd")
@@ -77,3 +83,11 @@ def test_network_policy_blocks_a_non_allowlisted_pod(
             timeout=DROP_TIMEOUT,
             description=f"a recorded policy drop of {ATTACKER} to {host}:{port}",
         )
+
+
+def zaakbrug_target(env: Environment) -> str:
+    """Return ZaakBrug's Service; skip where no network policy protects it (before podiumd 4.11.0)."""
+    policies = [metadata_name(policy) for policy in env.kube.items("networkpolicies")]
+    if not any(name.endswith("zaakbrug") for name in policies):
+        pytest.skip("no network policy protects ZaakBrug (before podiumd 4.11.0, helm-charts #851)")
+    return env.deployment_for("zaakbrug")

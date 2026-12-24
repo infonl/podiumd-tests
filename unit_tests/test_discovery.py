@@ -78,3 +78,12 @@ def test_detected_urls_leave_the_profile_alone_without_a_cluster(env_factory):
     env.add_detected_urls()
     assert env.detected_urls == {}
     assert env.profile.urls == urls
+
+
+def test_gateway_urls_give_a_component_without_a_host_its_gateway_url():
+    urls = {"inway": "https://inway.x.nl", "zac": "https://zac.x.nl"}
+    settings = {"zaakbrug_gateway": "inway", "omc_gateway": "outway"}
+    deployed = {"zaakbrug", "omc", "zac"}
+    # omc's gateway has no URL; zac has its own.
+    assert discovery.gateway_urls(settings, urls, deployed) == {"zaakbrug": "https://inway.x.nl"}
+    assert discovery.gateway_urls(settings, {**urls, "zaakbrug": "https://zaakbrug.x.nl"}, deployed) == {}

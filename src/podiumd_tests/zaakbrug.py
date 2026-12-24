@@ -11,6 +11,7 @@ from typing import NamedTuple
 from xml.etree.ElementTree import fromstring  # nosec B405  # parses ZaakBrug's own answer
 from xml.sax.saxutils import quoteattr  # nosec B406  # escapes, parses nothing
 
+from podiumd_tests.kube import KubeError
 from podiumd_tests.responses import expect_status
 from podiumd_tests.workloads import expect_defect
 
@@ -21,10 +22,16 @@ if TYPE_CHECKING:
     import pytest
     import requests
 
+    from podiumd_tests.config import Profile
     from podiumd_tests.environment import Environment
 
 # Translate endpoints of the ZDS 1.2 messages; ZaakBrug picks the operation by the SOAPAction header.
 ZDS = "/services/translate/generic/zds"
+# Frank!Framework's console and the API it uses.
+CONSOLE = "/iaf/gui/"
+SERVER_INFO = "/iaf/api/server/info"
+# The console's login setting; podiumd 4.11.0 drops the login and the public host (helm-charts #851).
+CONSOLE_AUTHENTICATION = "application.security.console.authentication.type"
 STUF = "http://www.egem.nl/StUF/StUF0301"
 ZKN = "http://www.egem.nl/StUF/sector/zkn/0310"
 XMLNS = f"xmlns:StUF={quoteattr(STUF)} xmlns:ZKN={quoteattr(ZKN)}"
@@ -432,3 +439,17 @@ def expect_expired_version_bug(request: pytest.FixtureRequest, env: Environment)
         reason="[zaakbrug-3] ZaakBrug before 1.27.0 takes the statustype from the zaaktype version valid today:"
         " a status on a zaak of an expired version fails ('Adding a new status is failed'); fixed in 1.27.0",
     )
+
+
+def has_console_login(env: Environment) -> bool:
+    """Whether ZaakBrug's console has a login; without one it has no public host and opens only by port-forward."""
+    try:
+        return bool(env.variable("zaakbrug", CONSOLE_AUTHENTICATION).strip())
+    except KubeError:
+        return False
+
+
+def is_behind_gateway(profile: Profile) -> bool:
+    """Whether ZaakBrug's URL is the host of the component its setting zaakbrug_gateway names (podiumd 4.11.0)."""
+    via = profile.settings.get("zaakbrug_gateway", "")
+    return bool(via) and profile.urls.get("zaakbrug") == profile.urls.get(via)

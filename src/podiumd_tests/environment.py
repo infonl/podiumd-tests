@@ -128,6 +128,8 @@ class Environment:
             if component not in self.profile.urls
             and (component in deployed or component not in COMPONENTS_WITH_DEPLOYMENT)
         }
+        urls = {**self.profile.urls, **self.detected_urls}
+        self.detected_urls |= discovery.gateway_urls(self.profile.settings, urls, deployed)
         if self.detected_urls:
             self.profile = replace(self.profile, urls={**self.profile.urls, **self.detected_urls})
             self.__dict__.pop("capabilities", None)

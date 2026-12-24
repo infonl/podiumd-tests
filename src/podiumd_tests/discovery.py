@@ -57,6 +57,23 @@ def component_urls(hosts: list[str], scheme: str = "https") -> dict[str, str]:
     return dict(sorted(urls.items()))
 
 
+type Urls = dict[str, str]
+
+
+def gateway_urls(settings: Urls, urls: Urls, deployed: set[str]) -> Urls:
+    """Return the URL of the component that setting <component>_gateway names, per deployed component without one.
+
+    podiumd 4.11.0 gives ZaakBrug no host: Frank!Gateway serves its SOAP paths (zaakbrug_gateway: inway).
+    """
+    found: Urls = {}
+    missing = sorted(deployed - urls.keys())
+    for component in missing:
+        via = settings.get(f"{component}_gateway", "")
+        if via in urls:
+            found[component] = urls[via]
+    return found
+
+
 type Draft = tuple[dict[str, object], list[str]]
 
 

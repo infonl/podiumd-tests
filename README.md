@@ -198,7 +198,9 @@ podiumd-tests unbootstrap --env minikube                           # remove ever
 
 `envs/**/<name>.yaml`: kube context and namespace, allowed tiers, where each secret is read, `settings`, and the URLs
 that differ from the cluster's: a run adds the URL of each deployed component from the cluster's Ingresses and
-HTTPRoutes. Secrets are never stored there; a missing one skips its tests; `PODIUMD_TESTS_SECRET_<NAME>` overrides
+HTTPRoutes; a deployed component without a host of its own gets the URL of the component its setting
+`<component>_gateway` names (`zaakbrug_gateway: inway`: podiumd 4.11.0 serves ZaakBrug's SOAP paths only through
+Frank!Gateway). Secrets are never stored there; a missing one skips its tests; `PODIUMD_TESTS_SECRET_<NAME>` overrides
 one. `env show <name>` prints a profile with each secret's source.
 
 ```bash

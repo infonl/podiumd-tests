@@ -62,6 +62,8 @@ settings:
   # paths relative to the directory that holds podiumd-tests.
   inway_client_ca: podiumd-minikube/.pki/client-ca
   inway_consumers_command: podiumd-minikube/bin/openbao-consumers
+  # From podiumd 4.11.0 ZaakBrug has no host: the inway routes its SOAP paths (route zaakbrug-soap, consumer partner-a).
+  zaakbrug_gateway: inway
   # No local superuser: Open Inwoner as in ExternalsPodiumD and podiumd-infra; Open VTB (podiumd-minikube creates none).
   django_admin_sso_only: openinwoner,openvtb
   # podiumd-minikube's opt-in clamav profile (clamd with the EICAR signature only).
