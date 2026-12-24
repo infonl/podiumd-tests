@@ -1,5 +1,7 @@
 """Unit tests for the ZaakBrug ZDS messages."""
 
+import json
+
 from dataclasses import replace
 from datetime import UTC
 from datetime import datetime
@@ -31,6 +33,8 @@ from podiumd_tests.zaakbrug import geef_zaakdocument_lezen
 from podiumd_tests.zaakbrug import geef_zaken_van_initiator
 from podiumd_tests.zaakbrug import genereer_document_id
 from podiumd_tests.zaakbrug import genereer_zaak_id
+from podiumd_tests.zaakbrug import has_console_login
+from podiumd_tests.zaakbrug import is_behind_gateway
 from podiumd_tests.zaakbrug import is_bevestiging
 from podiumd_tests.zaakbrug import is_fault
 from podiumd_tests.zaakbrug import send
@@ -189,3 +193,18 @@ def test_send_posts_with_the_soapaction_and_wants_200(fake_http):
     sent = fake_http({"POST /zds/VrijBericht": (200, None)})
     send(requests.Session(), "https://zaakbrug.example.test/zds/VrijBericht", "<E/>", "genereerZaakIdentificatie_Di02")
     assert sent[0].headers["SOAPAction"] == f"{ZKN}/genereerZaakIdentificatie_Di02"
+
+
+def test_is_behind_gateway_when_zaakbrug_has_the_gateway_url(profile_factory):
+    urls = {"inway": "https://inway.x.nl", "zaakbrug": "https://inway.x.nl"}
+    assert is_behind_gateway(profile_factory(urls=urls, settings={"zaakbrug_gateway": "inway"}))
+    assert not is_behind_gateway(profile_factory(urls={**urls, "zaakbrug": "https://zaakbrug.x.nl"}))
+    assert not is_behind_gateway(profile_factory(urls=urls))
+
+
+def test_has_console_login_reads_the_console_setting(env_factory, fake_runner):
+    fake_runner.answers["get deployments"] = (0, json.dumps({"items": [{"metadata": {"name": "zaakbrug"}}]}))
+    fake_runner.answers["printenv"] = (0, "OAUTH2\n")
+    assert has_console_login(env_factory())
+    fake_runner.answers["printenv"] = (1, "")
+    assert not has_console_login(env_factory())
