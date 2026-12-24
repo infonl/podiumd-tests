@@ -419,8 +419,16 @@ KNOWN_ERRORS = (
     # Start-up and shutdown of components during a deploy, restart or drain.
     KnownError(
         r'relation \\?"[\w.]+\\?" does not exist|column [\w.]+ does not exist|"azure_extension_allow_list"'
-        r"|UTC \[\d+\] FATAL:  the database system is shutting down",
+        r"|UTC \[\d+\] FATAL:  the database system is shutting down"
+        r"|UTC \[\d+\] ERROR:  current transaction is aborted, commands ignored until end of transaction block",
         "a fresh install or a restored dump before the migrations ran, and PostgreSQL's stop",
+        while_disrupted=True,
+    ),
+    # Seen on minikube: Open Notificaties' config Job read notifications_api_common_notificationsconfig while the
+    # migrations altered it (fresh install, 2026-12-23); PostgreSQL then aborts the reader, which the Job retries.
+    KnownError(
+        r"UTC \[\d+\] ERROR:  deadlock detected",
+        "a config Job reads a table while a fresh install's migrations alter it",
         while_disrupted=True,
     ),
     KnownError(
@@ -488,6 +496,11 @@ KNOWN_ERRORS = (
         while_disrupted=True,
     ),
     KnownError(
+        r"openbao-consumer-auth: cannot read frankgateway/consumers: status 404",
+        "podiumd-minikube's post-deploy mTLS check calls the inway before the bootstrap registers its consumers",
+        while_disrupted=True,
+    ),
+    KnownError(
         r"core: (skipping invalidation streaming as no GRPC client is present|failed to begin streaming invalidations)",
         "an OpenBao standby before it reaches the active node",
         while_disrupted=True,
@@ -511,7 +524,8 @@ KNOWN_ERRORS = (
         r'msg="(Loki health check failed" error="error from loki: <html>|failed to save dashboard"|Post-timeout activity"'
         r'|Unhandled Error" err="apiserver (received an error|was unable to write)|Error processing check" app=advisor'
         r'|failed to fast-join the memberlist cluster at startup"|error getting ingester clients" err="empty ring"'
-        r'|Failed to send gossip to [^"]+: transport is shutting down")',
+        r'|Failed to send gossip to [^"]+: transport is shutting down"|Server lock for secret migration already exists")'
+        r'|(error|reason)="(store set: kv set: )?database is locked"',
         "Grafana and Loki while they start or stop",
         while_disrupted=True,
     ),
