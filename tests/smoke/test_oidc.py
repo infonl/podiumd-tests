@@ -30,6 +30,7 @@ from podiumd_tests.pytest_plugin import public_url
 from podiumd_tests.pytest_plugin import requiring
 from podiumd_tests.responses import expect_status
 from podiumd_tests.responses import url_host
+from podiumd_tests.zaakbrug import has_console_login
 
 if TYPE_CHECKING:
     import requests
@@ -92,6 +93,8 @@ def test_login_ends_on_the_keycloak_form(
     http: requests.Session, urls: dict[str, str], podiumd_env: Environment, component: str
 ) -> None:
     """The app's login ends on the login form of Keycloak's public host, which accepts its client and scopes."""
+    if component == "zaakbrug" and not has_console_login(podiumd_env):
+        pytest.skip("ZaakBrug's console has no login (podiumd 4.11.0, helm-charts #851)")
     start = public_url(podiumd_env, urls, podiumd_env.admin_of(component)) + LOGIN_PATHS[component]
     if component in DJANGO_APPS and not has_keycloak_login(http, start, keycloak_hosts(urls)):
         pytest.skip(f"{component}'s admin does not log in through Keycloak")

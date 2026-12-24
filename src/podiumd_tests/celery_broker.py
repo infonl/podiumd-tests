@@ -33,6 +33,9 @@ if TYPE_CHECKING:
 QUEUE = "celery"
 # Seconds from the API call until the app has queued its work (a task message, a scheduled delivery).
 QUEUED_TIMEOUT = 60
+# Seconds an app gets to complete queued work once its worker is back; Open Notificaties retries a delivery that is
+# in progress for 10 x NOTIFICATION_REQUESTS_TIMEOUT (60 s on minikube).
+RECOVERY_LIMIT = 15 * 60
 # Removes every message of the queue KEYS[1] whose task id is ARGV[1]; returns how many.
 _REMOVE = """
 local removed = 0

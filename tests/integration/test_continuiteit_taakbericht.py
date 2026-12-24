@@ -18,12 +18,15 @@ import pytest
 from podiumd_tests import openformulieren as forms
 from podiumd_tests.bootstrap.names import ITA_OBJECTTYPES
 from podiumd_tests.bootstrap.names import TEST_CATALOGUS_RSIN
+from podiumd_tests.bootstrap.oi_notifications import oi_notifications_missing
 from podiumd_tests.celery_broker import QUEUED_TIMEOUT
+from podiumd_tests.celery_broker import RECOVERY_LIMIT
 from podiumd_tests.celery_broker import lose_task
 from podiumd_tests.celery_broker import worker_stopped
 from podiumd_tests.defects import DefectSymptomError
 from podiumd_tests.defects import symptom
 from podiumd_tests.mock_server import cloudevent
+from podiumd_tests.openinwoner import notification_outcome
 from podiumd_tests.pytest_plugin import requiring
 from podiumd_tests.seed.objecten import make_object
 from podiumd_tests.seed.objecten import objecttype_url
@@ -55,9 +58,6 @@ pytestmark = [
     pytest.mark.requires("cluster"),
 ]
 
-# Seconds the app gets to complete the work once its worker is back. Open Notificaties retries a delivery that is
-# in progress for 10 x NOTIFICATION_REQUESTS_TIMEOUT (60 s on minikube).
-RECOVERY_LIMIT = 15 * 60
 # notifications-api-common's tasks that send one notificatie or CloudEvent to Open Notificaties.
 SEND_NOTIFICATION = "notifications_api_common.tasks.send_notification"
 SEND_CLOUDEVENT = "notifications_api_common.tasks.send_cloudevent"
@@ -65,6 +65,8 @@ SEND_CLOUDEVENT = "notifications_api_common.tasks.send_cloudevent"
 SEND_TO_SUB = "nrc.api.tasks.send_to_sub"
 # The first task of the chain that processes a completed submission, with its later tasks in its message.
 PROCESS_SUBMISSION = "openforms.appointments.tasks.maybe_register_appointment"
+# Open Inwoner's handling of one stored zaken notificatie (a NotificationRecord).
+PROCESS_ZAKEN_NOTIFICATION = "open_inwoner.openzaak.tasks.process_zaken_notification"
 ZAAK_CREATE = ("zaken", "zaak", "create")
 
 
@@ -164,6 +166,23 @@ def delivery(request: pytest.FixtureRequest) -> Work:
     return Work(scheduled, _notified(callback, url, ZAAK_CREATE))
 
 
+def inwoner_zaaknotificatie(request: pytest.FixtureRequest) -> Work:
+    """Create a zaak; Open Inwoner stores its notificatie and leaves the handling to its worker; that is the work."""
+    env: Environment = request.getfixturevalue("podiumd_env")
+    reason = oi_notifications_missing(env)
+    if reason:
+        pytest.skip(reason)
+    url = _new_zaak(request)
+    record = wait_until(
+        lambda: notification_outcome(env, url),
+        timeout=QUEUED_TIMEOUT,
+        description=f"Open Inwoner's notificatie of zaak {url}",
+    )
+    # Kombu serializes the record's UUID as its hex form, without hyphens.
+    hex_id = str(record["id"]).replace("-", "")
+    return Work(hex_id, lambda: (notification_outcome(env, url) or {}).get("status") != "pending")
+
+
 def submission_registration(request: pytest.FixtureRequest) -> Work:
     """Complete a submission of the test form; its processing and registration as a zaak is the work.
 
@@ -185,6 +204,12 @@ NOTIFICATION_LOST = pytest.mark.xfail(
     raises=DefectSymptomError,
     reason="[notifications-api-common-1] notifications-api-common 0.13.1 never resends a notification whose Celery"
     " task message was lost; not yet reported upstream",
+)
+INWONER_NOTIFICATION_LOST = pytest.mark.xfail(
+    strict=True,
+    raises=DefectSymptomError,
+    reason="[open-inwoner-8] Open Inwoner 2.5.2 leaves a zaken NotificationRecord pending when its Celery task message"
+    " was lost; nothing re-dispatches it; not yet reported upstream",
 )
 SUBMISSION_LOST = pytest.mark.xfail(
     strict=True,
@@ -227,6 +252,14 @@ FLOWS = [
         marks=[NOTIFICATION_LOST],
     ),
     requiring("openzaak", "opennotificaties", SEND_TO_SUB, delivery, test_id="opennotificaties-delivery"),
+    requiring(
+        "openinwoner",
+        "openinwoner",
+        PROCESS_ZAKEN_NOTIFICATION,
+        inwoner_zaaknotificatie,
+        test_id="openinwoner-notificatie",
+        marks=[INWONER_NOTIFICATION_LOST],
+    ),
     requiring(
         "openformulieren",
         "openformulieren",

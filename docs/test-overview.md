@@ -12,12 +12,12 @@ component and integration, without and with the destructive tests; the test suit
 | Tier | Tests | Scenarios | Expected failures |
 | --- | --- | --- | --- |
 | smoke | 656 | 59 | 5 |
-| component | 1254 | 697 | 118 |
-| integration | 325 | 176 | 59 |
+| component | 1255 | 698 | 119 |
+| integration | 326 | 176 | 60 |
 | perf | 80 | 9 | 0 |
 | **full tier** | **2108** | **861** | **139** |
-| **chaos tier** | **127** | **71** | **43** |
-| **test suite** | **2315** | **941** | **182** |
+| **chaos tier** | **129** | **72** | **45** |
+| **test suite** | **2317** | **942** | **184** |
 
 Unit tests (`unit_tests/`, functions): 1413. Perf endpoints (`perf/runs.py`): 32.
 
@@ -44,7 +44,7 @@ Unit tests (`unit_tests/`, functions): 1413. Perf endpoints (`perf/runs.py`): 32
 | component | kiss | 68 | 24 |
 | component | objecten | 29 | 15 |
 | component | omc | 3 | 2 |
-| component | openarchiefbeheer | 44 | 34 |
+| component | openarchiefbeheer | 45 | 35 |
 | component | openbeheer | 13 | 13 |
 | component | openformulieren | 16 | 13 |
 | component | openinwoner | 58 | 44 |
@@ -62,7 +62,7 @@ Unit tests (`unit_tests/`, functions): 1413. Perf endpoints (`perf/runs.py`): 32
 | integration | continuiteit_belasting | 8 | 7 |
 | integration | continuiteit_herstart | 34 | 2 |
 | integration | continuiteit_opslag | 12 | 12 |
-| integration | continuiteit_taakbericht | 6 | 1 |
+| integration | continuiteit_taakbericht | 7 | 1 |
 | integration | continuiteit_zoekindex | 6 | 3 |
 | integration | formulier_betaling | 22 | 7 |
 | integration | formulier_klantprofiel | 1 | 1 |
@@ -123,15 +123,15 @@ Tests that require the component (`@pytest.mark.requires`), in every test direct
 | objecten | 26 | 52 | 67 | 6 | 151 | 112 |
 | objecttypen | 27 | 26 | 5 | 0 | 58 | 37 |
 | omc | 33 | 5 | 43 | 0 | 81 | 54 |
-| openarchiefbeheer | 24 | 52 | 5 | 0 | 81 | 60 |
+| openarchiefbeheer | 24 | 53 | 5 | 0 | 82 | 61 |
 | openbao | 22 | 7 | 0 | 0 | 29 | 14 |
 | openbeheer | 40 | 18 | 2 | 0 | 60 | 33 |
 | openformulieren | 31 | 32 | 74 | 0 | 137 | 85 |
-| openinwoner | 35 | 69 | 77 | 6 | 187 | 119 |
+| openinwoner | 35 | 69 | 78 | 6 | 188 | 120 |
 | openklant | 27 | 79 | 77 | 8 | 191 | 133 |
-| opennotificaties | 28 | 64 | 96 | 2 | 190 | 151 |
+| opennotificaties | 28 | 64 | 97 | 2 | 191 | 151 |
 | openvtb | 33 | 51 | 18 | 0 | 102 | 50 |
-| openzaak | 36 | 671 | 198 | 27 | 932 | 592 |
+| openzaak | 36 | 672 | 198 | 27 | 933 | 593 |
 | pabc | 26 | 234 | 13 | 0 | 273 | 181 |
 | referentielijsten | 24 | 8 | 5 | 0 | 37 | 26 |
 | zaakbrug | 23 | 20 | 2 | 2 | 47 | 31 |
@@ -160,7 +160,7 @@ The origin of each test's first source marker (`sources.ORIGINS`).
 | draaiboek | 68 |
 | external | 241 |
 | hosting | 40 |
-| podiumd-tests | 901 |
+| podiumd-tests | 903 |
 | upstream | 342 |
 
 ## Expected failures per known issue
@@ -186,6 +186,7 @@ Ids of Dimpact-Samenwerking/PodiumD-Known-Issues.
 | open-archiefbeheer-3 | 1 |
 | open-archiefbeheer-6 | 1 |
 | open-archiefbeheer-9 | 1 |
+| open-archiefbeheer-11 | 1 |
 | open-archiefbeheer-12 | 1 |
 | open-archiefbeheer-13 | 1 |
 | open-archiefbeheer-18 | 4 |
@@ -203,6 +204,7 @@ Ids of Dimpact-Samenwerking/PodiumD-Known-Issues.
 | open-inwoner-1 | 1 |
 | open-inwoner-2 | 7 |
 | open-inwoner-3 | 1 |
+| open-inwoner-8 | 1 |
 | open-inwoner-9 | 1 |
 | open-inwoner-11 | 1 |
 | open-inwoner-12 | 1 |

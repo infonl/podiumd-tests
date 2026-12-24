@@ -10,6 +10,7 @@ from __future__ import annotations
 import secrets
 import warnings
 
+from contextlib import suppress
 from datetime import UTC
 from datetime import datetime
 from datetime import timedelta
@@ -20,6 +21,7 @@ import pytest
 
 from playwright.sync_api import expect
 
+from podiumd_tests import celery_broker
 from podiumd_tests.bootstrap.names import PREFIX
 from podiumd_tests.bootstrap.steps import OAB_ROLES
 from podiumd_tests.defects import DefectSymptomError
@@ -141,6 +143,17 @@ TAKE_OVER: dict[str, object] = {
 }
 
 
+def post_response(
+    oab: Callable[[str], requests.Session], api: str, review_pk: int, actions: dict[str, dict[str, object]]
+) -> JsonObject:
+    """The record manager answers the review's items (zaak URL -> KEEP or TAKE_OVER); the created review response."""
+    items = rows(oab("recordmanager").get(f"{api}/review-items/", params={"item-review-review": str(review_pk)}))
+    zaak_of = {item["pk"]: section(section(item, "destructionListItem"), "zaak").get("url") for item in items}
+    responses = [{"reviewItem": pk, **actions[str(url)]} for pk, url in zaak_of.items()]
+    body = {"review": review_pk, "comment": "podiumd-tests", "itemsResponses": responses}
+    return expect_status(oab("recordmanager").post(f"{api}/review-responses/", json=body), HTTPStatus.CREATED).json()
+
+
 def respond(
     oab: Callable[[str], requests.Session],
     api: str,
@@ -150,16 +163,12 @@ def respond(
     actions: dict[str, dict[str, object]],
     wanted: str,
 ) -> None:
-    """The record manager answers the review's items (zaak URL -> KEEP or TAKE_OVER); the list then gets status wanted.
+    """The record manager answers the review; the list then gets status wanted.
 
     OAB processes the response in a background task. When the worker dropped it ([open-archiefbeheer-1]), the test
     processes it and warns, so the flow is still checked.
     """
-    items = rows(oab("recordmanager").get(f"{api}/review-items/", params={"item-review-review": str(review_pk)}))
-    zaak_of = {item["pk"]: section(section(item, "destructionListItem"), "zaak").get("url") for item in items}
-    responses = [{"reviewItem": pk, **actions[str(url)]} for pk, url in zaak_of.items()]
-    body = {"review": review_pk, "comment": "podiumd-tests", "itemsResponses": responses}
-    expect_status(oab("recordmanager").post(f"{api}/review-responses/", json=body), HTTPStatus.CREATED)
+    post_response(oab, api, review_pk, actions)
     try:
         wait_until(lambda: list_status(oab, api, lijst) == wanted, timeout=60, description=f"list {lijst} {wanted}")
     except WaitTimeoutError:
@@ -305,6 +314,55 @@ def test_record_manager_response_sends_the_list_back_to_review(
         "ready_to_review",
     )
     assert zaken_on(oab, api, lijst) == [zaak["url"]]
+
+
+# Open Archiefbeheer's processing of one review response.
+PROCESS_REVIEW_RESPONSE = "openarchiefbeheer.destruction.tasks.process_review_response"
+
+
+@pytest.mark.destructive
+@pytest.mark.slow
+@pytest.mark.requires("cluster")
+@pytest.mark.xfail(
+    strict=True,
+    raises=DefectSymptomError,
+    reason="[open-archiefbeheer-11] Open Archiefbeheer 2.2.0 never processes a review response whose Celery task message"
+    " was lost; the list stays changes_requested; not yet reported upstream",
+)
+@pytest.mark.source(
+    "podiumd-tests",
+    "helm-charts #754: Redis loses a Celery task message queued just before an unannounced master loss.",
+)
+@pytest.mark.scenario("""
+    Given a vernietigingslijst the reviewer rejected
+    And Open Archiefbeheer's worker is stopped
+    When the record manager answers the review
+    And the task message for that answer is lost
+    And the worker is started again
+    Then the list is ready for review again within 15 minutes
+""")
+def test_review_response_is_processed_although_its_task_message_was_lost(
+    oab: Callable[[str], requests.Session],
+    api: str,
+    zaak: JsonObject,
+    registry: ResourceRegistry,
+    podiumd_env: Environment,
+) -> None:
+    """A review response whose Celery task message was removed from the queue is still processed."""
+    lijst = new_list(podiumd_env, oab, api, zaak, registry)
+    review_pk = reject(oab, api, "reviewer", lijst, [zaak])
+    with celery_broker.worker_stopped(podiumd_env, "openarchiefbeheer") as database:
+        created = post_response(oab, api, review_pk, {str(zaak["url"]): KEEP})
+        celery_broker.lose_task(podiumd_env, database, PROCESS_REVIEW_RESPONSE, int(str(created["pk"])))
+    with suppress(WaitTimeoutError):
+        wait_until(
+            lambda: list_status(oab, api, lijst) == "ready_to_review",
+            timeout=celery_broker.RECOVERY_LIMIT,
+            interval=10,
+            description=f"list {lijst} ready for review",
+        )
+    with symptom():
+        assert list_status(oab, api, lijst) == "ready_to_review", f"list {lijst} still waits for its review response"
 
 
 @pytest.mark.parametrize(
