@@ -1,5 +1,19 @@
 # Open requests for podiumd-infra
 
+## kees00 on podiumd 4.11.0: ZaakBrug routes and the bericht CloudEvents abonnement (2026-12-28)
+
+Found on podiumd-infra (QA) after the upgrade 4.10.5 to combined 4.11.0 09d0ec80 (smoke run
+20261228-112111_kees00_smoke_2612281121a210).
+
+1. ZaakBrug has no host from podiumd 4.11.0 (helm-charts #851): the NetworkPolicy `podiumd-zaakbrug` admits only
+   Frank!Gateway, so the HTTPRoutes `hr-zaakbrug` and `hr-zaakbrug-admin` (namespace ingress-basic) time out.
+   Remove both in the 4.11.0 values, and route ZaakBrug's SOAP paths through the inway as #851 describes (route
+   `zaakbrug-soap`, consumer partner-a). podiumd-tests then reaches ZaakBrug through the inway (profile setting
+   `zaakbrug_gateway: inway`); doctor and bootstrap refuse while the dead host is still listed.
+2. Upgrade guide 4.10.3-to-4.11.0 step C4 is missing: Open Notificaties has no abonnement that sends Open VTB's
+   bericht CloudEvents (`nl.overheid.berichten.bericht-gepubliceerd`) to OMC's `/Events/Listen`. The fresh 4.11.0
+   install had it; the upgrade from 4.10.5 did not add it. Add it as an upgrade step of the 4.11.0 values.
+
 ## Open Inwoner configuration as on ExternalsPodiumD (integration team, 2026-12-07)
 
 The integration team wants Open Inwoner on minikube and podiumd-infra (QA) configured like ExternalsPodiumD's test-dimp, and, for Open Klant 2 as

@@ -71,6 +71,8 @@ settings:
   env_ledger: podiumd-local-review/.claude/skills/env-ledger/env-ledger.py
   # Kyverno ClusterPolicy redirect-registries rewrites Docker Hub images to this mirror; the step compares images.
   mock_server_image: podiumdregistry.azurecr.io/dockerhub/library/python:3.13-alpine
+  # From podiumd 4.11.0 ZaakBrug has no host: the inway routes its SOAP paths (helm-charts #851).
+  zaakbrug_gateway: inway
   # podiumd's e2e zaaktype; podiumd-infra seeds ZAC's zaakafhandelparameters for it (runtime data, not in its values).
   productaanvraag_type: productaanvraag-zaaktype-voor-e2e-testen
   productaanvraag_zaaktype: zaaktype-voor-e2e-testen
