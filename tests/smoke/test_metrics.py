@@ -424,6 +424,13 @@ KNOWN_ERRORS = (
         "a fresh install or a restored dump before the migrations ran, and PostgreSQL's stop",
         while_disrupted=True,
     ),
+    # Seen on minikube (fresh install, 2026-12-28): PABC's migrations Job timed out on its first connection while
+    # PostgreSQL started the install's databases; Entity Framework retries it.
+    KnownError(
+        r"fail: Microsoft\.EntityFrameworkCore\.Database\.Connection\[20004\]",
+        "a .NET migrations Job's first connection while PostgreSQL is busy with a fresh install",
+        while_disrupted=True,
+    ),
     # Seen on minikube: Open Notificaties' config Job read notifications_api_common_notificationsconfig while the
     # migrations altered it (fresh install, 2026-12-23); PostgreSQL then aborts the reader, which the Job retries.
     KnownError(
@@ -834,7 +841,9 @@ KNOWN_ERRORS = (
         while_provoked="ita",
     ),
     KnownError(
-        r"^fail: Microsoft\.EntityFrameworkCore\.Database\.Command\[20102\]\s*$",
+        r"^fail: Microsoft\.EntityFrameworkCore\.Database\.Command\[20102\]\s*$"
+        # PostgreSQL logs the same refusal.
+        r'|ERROR:  update or delete on table "domain" violates foreign key constraint "fk_mapping_domain_domain_id"',
         "[pabc-2] PABC logs the foreign key's refusal of a domain delete at level error",
         while_provoked="pabc",
     ),
