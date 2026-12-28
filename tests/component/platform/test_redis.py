@@ -10,9 +10,10 @@ import pytest
 
 from podiumd_tests.defects import DefectSymptomError
 from podiumd_tests.defects import symptom
+from podiumd_tests.drain import finish_drain
+from podiumd_tests.drain import start_drain
 from podiumd_tests.json_data import section
 from podiumd_tests.kube import metadata_name
-from podiumd_tests.process import start_process
 from podiumd_tests.redis import LOSS_WINDOW_SECONDS
 from podiumd_tests.redis import MASTER_LABEL
 from podiumd_tests.redis import MASTER_SERVICE
@@ -230,15 +231,11 @@ def test_a_replica_takes_over_when_the_master_node_is_drained(
 
     def drain(master: JsonObject) -> None:
         node = str(section(master, "spec").get("nodeName"))
-        registry.add(f"uncordon {node}", lambda: podiumd_env.kube.run("uncordon", node))
-        command = ("drain", node, "--ignore-daemonsets", "--delete-emptydir-data", f"--timeout={RECOVERY_SECONDS}s")
-        drains[node] = start_process(podiumd_env.kube.command(*command))
+        drains[node] = start_drain(podiumd_env.kube, registry, node, RECOVERY_SECONDS)
 
     def uncordon() -> None:
         for node, process in drains.items():
-            out, _ = process.communicate(timeout=RECOVERY_SECONDS + 60)
-            assert process.returncode == 0, f"kubectl drain {node} failed: {out[-2000:]}"
-            podiumd_env.kube.run("uncordon", node)
+            finish_drain(podiumd_env.kube, node, process, RECOVERY_SECONDS)
 
     stopped, takeover = fail_over(podiumd_env, registry, report_property, drain, uncordon)
     new = metadata_name(takeover.master)

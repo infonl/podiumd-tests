@@ -13,13 +13,13 @@ component and integration, without and with the destructive tests; the test suit
 | --- | --- | --- | --- |
 | smoke | 657 | 60 | 5 |
 | component | 1255 | 698 | 119 |
-| integration | 326 | 176 | 60 |
+| integration | 327 | 177 | 60 |
 | perf | 80 | 9 | 0 |
 | **full tier** | **2109** | **862** | **139** |
-| **chaos tier** | **129** | **72** | **45** |
-| **test suite** | **2318** | **943** | **184** |
+| **chaos tier** | **130** | **73** | **45** |
+| **test suite** | **2319** | **944** | **184** |
 
-Unit tests (`unit_tests/`, functions): 1415. Perf endpoints (`perf/runs.py`): 32.
+Unit tests (`unit_tests/`, functions): 1417. Perf endpoints (`perf/runs.py`): 32.
 
 ## Per area
 
@@ -59,7 +59,7 @@ Unit tests (`unit_tests/`, functions): 1415. Perf endpoints (`perf/runs.py`): 32
 | component | zac | 424 | 292 |
 | component | zgw_office_addin | 19 | 9 |
 | integration | continuiteit | 24 | 14 |
-| integration | continuiteit_belasting | 8 | 7 |
+| integration | continuiteit_belasting | 9 | 8 |
 | integration | continuiteit_herstart | 34 | 2 |
 | integration | continuiteit_opslag | 12 | 12 |
 | integration | continuiteit_taakbericht | 7 | 1 |
@@ -116,7 +116,7 @@ Tests that require the component (`@pytest.mark.requires`), in every test direct
 | grafana | 29 | 4 | 0 | 0 | 33 | 22 |
 | inway | 24 | 11 | 1 | 0 | 36 | 18 |
 | ita | 24 | 54 | 10 | 0 | 88 | 53 |
-| keycloak | 44 | 530 | 134 | 2 | 710 | 430 |
+| keycloak | 44 | 530 | 135 | 2 | 711 | 431 |
 | keycloak-admin | 22 | 6 | 0 | 0 | 28 | 17 |
 | kiss | 25 | 74 | 35 | 10 | 144 | 67 |
 | mailpit | 1 | 105 | 38 | 0 | 144 | 111 |
@@ -160,7 +160,7 @@ The origin of each test's first source marker (`sources.ORIGINS`).
 | draaiboek | 68 |
 | external | 241 |
 | hosting | 40 |
-| podiumd-tests | 904 |
+| podiumd-tests | 905 |
 | upstream | 342 |
 
 ## Expected failures per known issue

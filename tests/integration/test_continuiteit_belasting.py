@@ -15,6 +15,7 @@ from typing import cast
 import pytest
 
 from podiumd_tests import chaos_load
+from podiumd_tests import drain
 from podiumd_tests import kcc
 from podiumd_tests import openformulieren as forms
 from podiumd_tests import workloads
@@ -30,6 +31,7 @@ from podiumd_tests.clients.api import per_thread
 from podiumd_tests.components import COMPONENTS
 from podiumd_tests.defects import DefectSymptomError
 from podiumd_tests.defects import symptom
+from podiumd_tests.json_data import section
 from podiumd_tests.mailpit import received_message
 from podiumd_tests.oidc import LOGIN_PATHS
 from podiumd_tests.omc import MAIL_TIMEOUT
@@ -509,6 +511,42 @@ def test_logins_recover_after_a_keycloak_pod_is_deleted(
     assert None not in recovered.values(), f"not recovered: {recovered}"
     assert problems(watch) == []
     assert workloads.disruptions(before, workloads.cluster_state(podiumd_env), {workload}) == []
+
+
+@pytest.mark.requires("keycloak")
+@pytest.mark.usefixtures("several_replicas")
+@pytest.mark.source(
+    "podiumd-tests",
+    "podiumd-chart-7 (helm-charts #888): with two Keycloak instances a node drain must keep one serving logins.",
+)
+@pytest.mark.scenario("""
+    Given Keycloak runs instances on more than one node
+    And a client asks Keycloak for tokens without pause
+    When the node of one Keycloak instance is drained
+    Then every token request during and after the drain succeeds
+""")
+def test_tokens_keep_coming_while_a_keycloak_node_is_drained(
+    podiumd_env: Environment,
+    urls: dict[str, str],
+    registry: ResourceRegistry,
+    report_property: Callable[[str, object], None],
+) -> None:
+    """No token request fails while the node of one of several Keycloak instances is drained."""
+    names = COMPONENTS["keycloak"].deployment_prefixes
+    pods = [pod for pod in podiumd_env.items("pods") if workloads.pod_workload(pod) in names]
+    nodes = sorted({str(section(pod, "spec").get("nodeName")) for pod in pods})
+    if len(nodes) < 2:
+        pytest.skip(f"Keycloak's {len(pods)} instance(s) run on {len(nodes)} node(s)")
+    calls = {"kc_token": login_calls(podiumd_env)["kc_token"]}
+    with chaos_load.watched_load(podiumd_env, urls, ["keycloak"], calls, workers=2, pause=1) as (load, watch):
+        load.run_for(chaos_load.CALM)
+        started = time.time()
+        process = drain.start_drain(podiumd_env.kube, registry, nodes[0], KEYCLOAK_RECOVERY)
+        drain.finish_drain(podiumd_env.kube, nodes[0], process, KEYCLOAK_RECOVERY)
+        load.run_for(chaos_load.CALM)
+    report_property("report", chaos_load.load_report(load, watch, started))
+    failed = [attempt.error for attempt in load.attempts if attempt.error and attempt.start >= started]
+    assert failed == [], f"{len(failed)} token requests failed during the drain of {nodes[0]}: {failed[:3]}"
 
 
 @pytest.mark.requires("keycloak", "zac")
