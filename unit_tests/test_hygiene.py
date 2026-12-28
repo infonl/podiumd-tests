@@ -13,6 +13,7 @@ from podiumd_tests.hygiene import literal_secrets
 from podiumd_tests.hygiene import missing_other_requests
 from podiumd_tests.hygiene import missing_probes
 from podiumd_tests.hygiene import missing_requests
+from podiumd_tests.hygiene import selecting_nothing
 from podiumd_tests.hygiene import standards_report
 from podiumd_tests.hygiene import unpinned_images
 from podiumd_tests.hygiene import without_disruption_budget
@@ -114,6 +115,39 @@ def test_replicated_workloads_without_a_selecting_budget_are_named():
     ]
     budgets = [budget({"app": "solr"}), budget({"app": "elsewhere"}), budget({"app": "keycloak", "tier": "db"})]
     assert without_disruption_budget(workloads, budgets) == ["keycloak", "elsewhere"]
+
+
+def selector(kind, name, match_labels, *, expressions=None, namespace="podiumd"):
+    key = "podSelector" if kind == "NetworkPolicy" else "selector"
+    chosen = {"matchLabels": match_labels, **({"matchExpressions": expressions} if expressions else {})}
+    return {"kind": kind, "metadata": {"name": name, "namespace": namespace}, "spec": {key: chosen}}
+
+
+def test_selectors_and_spreads_that_match_no_pods_are_named():
+    spread = {
+        "topologySpreadConstraints": [{"labelSelector": {"matchLabels": {"app": "redis-ha", "role": "sentinel"}}}]
+    }
+    sentinel = {
+        "metadata": {"name": "redis-ha-s", "namespace": "podiumd"},
+        "spec": {"template": {"metadata": {"labels": {"app": "redis-ha-s", "role": "sentinel"}}, "spec": spread}},
+    }
+    job = {
+        "metadata": {"name": "sync", "namespace": "podiumd"},
+        "spec": {"jobTemplate": {"spec": {"template": {"metadata": {"labels": {"app": "sync"}}}}}},
+    }
+    selectors = [
+        selector("PodDisruptionBudget", "redis-ha-sentinel", {"app": "redis-ha", "role": "sentinel"}),
+        selector("PodDisruptionBudget", "redis-ha-s", {"app": "redis-ha-s"}),
+        selector("NetworkPolicy", "sync", {"app": "sync"}),
+        selector("NetworkPolicy", "elsewhere", {"app": "redis-ha-s"}, namespace="other"),
+        selector("NetworkPolicy", "default-deny", {}),
+        selector("NetworkPolicy", "expressions", {"app": "none"}, expressions=[{"key": "x", "operator": "Exists"}]),
+    ]
+    assert selecting_nothing(selectors, [sentinel, job]) == [
+        "PodDisruptionBudget podiumd/redis-ha-sentinel",
+        "NetworkPolicy other/elsewhere",
+        "topology spread of redis-ha-s",
+    ]
 
 
 def test_literal_secrets_name_credentials_set_by_value():

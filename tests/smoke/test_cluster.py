@@ -12,6 +12,7 @@ from podiumd_tests.components import deployed_components
 from podiumd_tests.defects import DefectSymptomError
 from podiumd_tests.defects import expect_environment_issue
 from podiumd_tests.defects import symptom
+from podiumd_tests.hygiene import OTHER_POD_KINDS
 from podiumd_tests.hygiene import baseline_violations
 from podiumd_tests.hygiene import hosting_scope
 from podiumd_tests.hygiene import is_hosted_component
@@ -19,6 +20,7 @@ from podiumd_tests.hygiene import literal_secrets
 from podiumd_tests.hygiene import missing_other_requests
 from podiumd_tests.hygiene import missing_probes
 from podiumd_tests.hygiene import missing_requests
+from podiumd_tests.hygiene import selecting_nothing
 from podiumd_tests.hygiene import unpinned_images
 from podiumd_tests.hygiene import without_disruption_budget
 from podiumd_tests.json_data import section
@@ -249,6 +251,22 @@ def test_redis_ha_replicas_have_a_disruption_budget(request: pytest.FixtureReque
     if not redis or all(section(w, "spec").get("replicas", 1) == 1 for w in redis):
         pytest.skip("redis-ha runs one replica")
     assert not without_disruption_budget(redis, podiumd_env.items("poddisruptionbudgets"))
+
+
+@pytest.mark.source(
+    "podiumd-tests",
+    "redis-operator 0.28.1 labels the sentinel pods app=redis-ha-s while the chart's NetworkPolicy, PDB and spread"
+    " still select app=redis-ha: a selector that matches no pod protects nothing.",
+)
+@pytest.mark.scenario("""
+    When the PodDisruptionBudgets, NetworkPolicies and topology spreads are read
+    Then each selects the pods of a workload in its namespace
+""")
+def test_disruption_budgets_network_policies_and_spreads_select_pods(podiumd_env: Environment) -> None:
+    """Every PodDisruptionBudget, NetworkPolicy and topology spread selects the pods of a workload."""
+    workloads = [*podiumd_env.workloads(), *(item for kind in OTHER_POD_KINDS for item in podiumd_env.items(kind))]
+    selectors = [*podiumd_env.items("poddisruptionbudgets"), *podiumd_env.items("networkpolicies")]
+    assert not selecting_nothing(selectors, workloads)
 
 
 # Containers the podiumd chart ships without probes (podiumd-chart-48): the Maykin apps' and ZAC's nginx and

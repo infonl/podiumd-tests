@@ -22,6 +22,7 @@ from podiumd_tests.kube import metadata_namespace
 from podiumd_tests.process import ProcessError
 from podiumd_tests.workloads import owner_kinds
 from podiumd_tests.workloads import pod_containers
+from podiumd_tests.workloads import pod_labels
 from podiumd_tests.workloads import pod_spec
 from podiumd_tests.workloads import service_ports
 
@@ -135,12 +136,49 @@ def _is_replicated(workload: JsonObject) -> bool:
 
 def _is_budgeted(workload: JsonObject, budgets: Sequence[JsonObject]) -> bool:
     """Whether a PodDisruptionBudget in the workload's namespace selects its pods."""
-    labels = section(section(section(section(workload, "spec"), "template"), "metadata"), "labels")
-    return any(
-        metadata_namespace(budget) == metadata_namespace(workload)
-        and section(section(section(budget, "spec"), "selector"), "matchLabels").items() <= labels.items()
-        for budget in budgets
+    return any(_is_selecting(budget, _match_labels(budget), workload) for budget in budgets)
+
+
+def _is_selecting(owner: JsonObject, match_labels: JsonObject, workload: JsonObject) -> bool:
+    """Whether labels of an object in the workload's namespace select its pods; empty labels select nothing."""
+    return (
+        metadata_namespace(owner) == metadata_namespace(workload)
+        and bool(match_labels)
+        and match_labels.items() <= pod_labels(workload).items()
     )
+
+
+def _pod_selector(item: JsonObject) -> JsonObject:
+    """Return the pod selector of a PodDisruptionBudget (selector) or a NetworkPolicy (podSelector)."""
+    spec = section(item, "spec")
+    return section(spec, "podSelector") if "podSelector" in spec else section(spec, "selector")
+
+
+def _match_labels(item: JsonObject) -> JsonObject:
+    return section(_pod_selector(item), "matchLabels")
+
+
+def selecting_nothing(selectors: Sequence[JsonObject], workloads: Sequence[JsonObject]) -> list[str]:
+    """Return the PodDisruptionBudgets, NetworkPolicies and topology spreads that select no workload's pods.
+
+    Only matchLabels are evaluated: a selector with matchExpressions, or an empty one (a NetworkPolicy for all
+    pods), is skipped.
+    """
+    found = [
+        f"{item.get('kind')} {metadata_namespace(item)}/{metadata_name(item)}"
+        for item in selectors
+        if _match_labels(item)
+        and not _pod_selector(item).get("matchExpressions")
+        and not any(_is_selecting(item, _match_labels(item), workload) for workload in workloads)
+    ]
+    found += [
+        f"topology spread of {metadata_name(workload)}"
+        for workload in workloads
+        for spread in entries(pod_spec(workload).get("topologySpreadConstraints"))
+        if (labels := section(section(spread, "labelSelector"), "matchLabels"))
+        and not _is_selecting(workload, labels, workload)
+    ]
+    return found
 
 
 # An env var name that holds a credential (COMP012), unless it names a file, URL or setting about it.
@@ -171,13 +209,7 @@ def _is_literal_secret(variable: JsonObject) -> bool:
 
 def _is_selected_by(service: JsonObject, workload: JsonObject) -> bool:
     """Whether the Service sends traffic to the workload's pods: same namespace, its selector in their labels."""
-    selector = section(section(service, "spec"), "selector")
-    labels = section(section(section(section(workload, "spec"), "template"), "metadata"), "labels")
-    return (
-        metadata_namespace(service) == metadata_namespace(workload)
-        and bool(selector)
-        and selector.items() <= labels.items()
-    )
+    return _is_selecting(service, section(section(service, "spec"), "selector"), workload)
 
 
 def serving_containers(workload: JsonObject, services: Sequence[JsonObject]) -> list[JsonObject]:

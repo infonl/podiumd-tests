@@ -72,9 +72,18 @@ BUILD_ENTRY_LIMIT = 200
 
 def pod_spec(workload: JsonObject) -> JsonObject:
     """Return the spec of the workload's pod template; of a CronJob, that of its Job."""
+    return section(_pod_template(workload), "spec")
+
+
+def pod_labels(workload: JsonObject) -> JsonObject:
+    """Return the labels of the workload's pod template; of a CronJob, those of its Job."""
+    return section(section(_pod_template(workload), "metadata"), "labels")
+
+
+def _pod_template(workload: JsonObject) -> JsonObject:
     spec = section(workload, "spec")
     job = section(section(spec, "jobTemplate"), "spec")
-    return section(section(job or spec, "template"), "spec")
+    return section(job or spec, "template")
 
 
 def service_ports(service: JsonObject) -> list[JsonObject]:
