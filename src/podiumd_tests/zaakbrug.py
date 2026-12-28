@@ -442,7 +442,9 @@ def expect_expired_version_bug(request: pytest.FixtureRequest, env: Environment)
 
 
 def has_console_login(env: Environment) -> bool:
-    """Whether ZaakBrug's console has a login; without one it has no public host and opens only by port-forward."""
+    """Whether ZaakBrug's console has a login on its own public host; behind a gateway it opens only by port-forward."""
+    if is_behind_gateway(env.profile):
+        return False
     try:
         return bool(env.variable("zaakbrug", CONSOLE_AUTHENTICATION).strip())
     except KubeError:

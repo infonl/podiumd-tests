@@ -603,7 +603,9 @@ KNOWN_ERRORS = (
     KnownError(
         r'authorizations_applicatie_uuid_key|"(code": 500, "request": "POST|event": "Internal Server Error:) /api/v1/callbacks"'
         # The auth middleware stores the applicatie of a client not cached yet; the 500 names the request's own path.
-        r"|in _save_auth\\n.*on a serializer with invalid data",
+        r"|in _save_auth\\n.*on a serializer with invalid data"
+        # The callback path logs its traceback as api.uncaught_exception.
+        r"|applicatie_serializer\.save\(\)\\n.*on a serializer with invalid data",
         "[open-notificaties-3] one new applicatie stored twice at once (callback or auth middleware)",
     ),
     KnownError(

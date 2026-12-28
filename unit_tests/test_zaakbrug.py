@@ -208,3 +208,11 @@ def test_has_console_login_reads_the_console_setting(env_factory, fake_runner):
     assert has_console_login(env_factory())
     fake_runner.answers["printenv"] = (1, "")
     assert not has_console_login(env_factory())
+
+
+def test_has_console_login_is_false_behind_the_gateway(env_factory, fake_runner, profile_factory):
+    fake_runner.answers["get deployments"] = (0, json.dumps({"items": [{"metadata": {"name": "zaakbrug"}}]}))
+    fake_runner.answers["printenv"] = (0, "OAUTH2\n")
+    urls = {"inway": "https://inway.x.nl", "zaakbrug": "https://inway.x.nl"}
+    profile = profile_factory(urls=urls, settings={"zaakbrug_gateway": "inway"})
+    assert not has_console_login(env_factory(profile=profile))
