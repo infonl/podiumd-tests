@@ -565,7 +565,9 @@ def test_zaakspecifiek_e_mail_address_stays_when_the_initiator_changes(
 @pytest.mark.scenario("""
     Given ZAC starts zaken of the BPMN test zaaktype for a productaanvraagtype
     When a productaanvraag is added and ZAC is notified of it three more times at once
-    Then ZAC starts one zaak for it
+    Then ZAC accepts one notification and accepts or defers the others
+    And ZAC starts one zaak for it
+    And a later notification of it starts no second zaak
 """)
 def test_repeated_notifications_start_one_zaak(
     podiumd_env: Environment,
@@ -580,7 +582,11 @@ def test_repeated_notifications_start_one_zaak(
     """Notifications of one productaanvraag that reach ZAC at the same time start one zaak."""
     kenmerk = registry.tagged("eenmaal")
     created = make_productaanvraag(objecten, registry, productaanvraag_objecttype, bpmn_productaanvraagtype, kenmerk)
-    statuses = deliver_notificatie(podiumd_env, created_notificatie(created), 3)
-    assert statuses == [HTTPStatus.NO_CONTENT for _ in range(3)]
+    notificatie = created_notificatie(created)
+    statuses = deliver_notificatie(podiumd_env, notificatie, 3)
+    # From ZAC 5.14.0 a delivery while another of the same is in progress gets 503, so Open Notificaties retries it.
+    assert HTTPStatus.NO_CONTENT in statuses, statuses
+    assert set(statuses) <= {HTTPStatus.NO_CONTENT, HTTPStatus.SERVICE_UNAVAILABLE}, statuses
     aanvraag.handled_zaak(zac, urls["zac"], openzaak, registry, kenmerk)
+    assert deliver_notificatie(podiumd_env, notificatie, 1) == [HTTPStatus.NO_CONTENT]
     assert len(aanvraag.productaanvraag_zaken(openzaak, kenmerk)) == 1
