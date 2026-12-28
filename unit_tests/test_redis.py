@@ -161,9 +161,11 @@ def test_app_connections_skip_the_replication_link_and_the_pod_itself():
 
 def test_sentinel_and_redis_pods_are_told_apart_by_role():
     sentinel = pod("redis-ha-s-0", {"app": "redis-ha", "role": "sentinel"}, ["true"])
+    sentinel_028 = pod("redis-ha-s-1", {"app": "redis-ha-s", "role": "sentinel"}, ["true"])
     replica = pod("redis-ha-0", {"app": "redis-ha", "role": "replication"}, ["true"])
-    env = cast("Environment", FakeEnv({"pods": [sentinel, replica]}))
-    assert redis.sentinel_pods(env) == [sentinel]
+    other = pod("other-s-0", {"app": "other-s", "role": "sentinel"}, ["true"])
+    env = cast("Environment", FakeEnv({"pods": [sentinel, sentinel_028, replica, other]}))
+    assert redis.sentinel_pods(env) == [sentinel, sentinel_028]
     assert redis.redis_pods(env) == [replica]
 
 

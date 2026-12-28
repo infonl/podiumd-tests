@@ -40,9 +40,10 @@ OWNER_KIND = "RedisReplication"
 OPERATOR = "redis-operator"
 # The operator labels the pod it made master; redis-ha-master selects that label.
 MASTER_LABEL = "redis-role"
-# The operator labels redis-ha's Redis pods role=replication and, with Sentinel on (helm-charts #754), its Sentinel
-# pods role=sentinel; both carry app=redis-ha.
+# The operator labels redis-ha's Redis pods app=redis-ha, role=replication and, with Sentinel on (helm-charts #754),
+# its Sentinel pods role=sentinel with app=redis-ha (redis-operator 0.27) or app=redis-ha-s (0.28).
 SENTINEL_ROLE = "sentinel"
+SENTINEL_APPS = frozenset((REDIS_HA, f"{REDIS_HA}-s"))
 # The Deployment that labels the master Sentinel elected and fences the old one (helm-charts #754).
 LABELLER = "redis-ha-labeller"
 # A replica takes over within this many seconds of the master pod or its node going (podiumd-chart-24).
@@ -83,7 +84,8 @@ def _redis_ha_pods(env: Environment, *, sentinels: bool) -> list[JsonObject]:
     found: list[JsonObject] = []
     for pod in env.items("pods"):
         labels = metadata_labels(pod)
-        if labels.get("app") == REDIS_HA and (labels.get("role") == SENTINEL_ROLE) == sentinels:
+        is_sentinel = labels.get("role") == SENTINEL_ROLE and labels.get("app") in SENTINEL_APPS
+        if is_sentinel == sentinels and (is_sentinel or labels.get("app") == REDIS_HA):
             found.append(pod)
     return found
 
