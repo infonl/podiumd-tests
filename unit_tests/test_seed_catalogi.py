@@ -124,12 +124,13 @@ def test_concept_iot_and_besluittype_are_tagged_and_forgotten(snippets, fake_htt
         {
             "POST /v1/catalogi/api/v1/informatieobjecttypen": (201, {"url": "iot"}),
             "POST /v1/catalogi/api/v1/besluittypen": (201, {"url": "bt"}),
+            "GET /v1/cat": (200, ALG),
         }
     )
     client = ApiClient(requests.Session(), API, {})
     registry = ResourceRegistry("ptest-2611111200abcd")
-    catalogi.make_concept_iot(env(), client, registry, "cat")  # pyright: ignore[reportArgumentType]
-    catalogi.make_concept_besluittype(env(), client, registry, "cat")  # pyright: ignore[reportArgumentType]
+    catalogi.make_concept_iot(env(), client, registry, f"{API}/cat")  # pyright: ignore[reportArgumentType]
+    catalogi.make_concept_besluittype(env(), client, registry, f"{API}/cat")  # pyright: ignore[reportArgumentType]
     registry.cleanup()
     names = [str(p["name"]) for _, _, p in snippets]
     assert [name.rsplit("-", 1)[0] for name in names] == [
@@ -137,6 +138,8 @@ def test_concept_iot_and_besluittype_are_tagged_and_forgotten(snippets, fake_htt
         "ptest-2611111200abcd-iot",
     ]
     assert len({name.rsplit("-", 1)[1] for name in names}) == 2  # each its own suffix
+    # Forgotten in the catalogus they are in, not in the test catalogus.
+    assert {str(p["catalogi"]) for _, _, p in snippets} == {str([{"domein": ALG["domein"], "rsin": ALG["rsin"]}])}
 
 
 @pytest.mark.usefixtures("snippets")

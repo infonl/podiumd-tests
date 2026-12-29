@@ -256,7 +256,7 @@ def resultaattype_body(zaaktype: str, selectielijst: JsonObject, **fields: objec
 def make_concept_iot(env: Environment, openzaak: ApiClient, registry: ResourceRegistry, catalogus: str) -> JsonObject:
     """Create a run-tagged concept informatieobjecttype in a catalogus."""
     omschrijving = registry.tagged(f"iot-{secrets.token_hex(3)}")
-    forget_catalogus_type(env, registry, omschrijving)
+    forget_catalogus_type(env, registry, omschrijving, openzaak.get(catalogus))
     body = {
         "catalogus": catalogus,
         "omschrijving": omschrijving,
@@ -272,7 +272,7 @@ def make_concept_besluittype(
 ) -> JsonObject:
     """Create a run-tagged concept besluittype in a catalogus."""
     omschrijving = registry.tagged(f"besluittype-{secrets.token_hex(3)}")
-    forget_catalogus_type(env, registry, omschrijving)
+    forget_catalogus_type(env, registry, omschrijving, openzaak.get(catalogus))
     body: dict[str, object] = {
         "catalogus": catalogus,
         "omschrijving": omschrijving,
