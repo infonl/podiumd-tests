@@ -253,13 +253,24 @@ def test_reindex_zaken_calls_zacs_internal_endpoint_in_the_pod(env_factory, fake
     assert "herindexeren/ZAAK" in fake_runner.calls[-1][-1]
 
 
-def test_reindex_zaken_in_the_background_waits_for_its_end_in_zacs_log(env_factory, fake_runner):
+@pytest.mark.parametrize(
+    "line",
+    [
+        "INFO [ZAAK] Reindexing finished. Reindexed: 3 / 3",
+        '{"level":"INFO","message":"Reindexing finished","objectType":"ZAAK","reindexedCount":3}',
+    ],
+)
+def test_reindex_zaken_in_the_background_waits_for_its_end_in_zacs_log(env_factory, fake_runner, line):
     fake_runner.answers["get deployments"] = (0, json.dumps({"items": [{"metadata": {"name": "zac"}}]}))
     fake_runner.answers["exec deploy/zac"] = (0, "202")
     fake_runner.answers["get deployment zac"] = (0, json.dumps({"spec": {"selector": {"matchLabels": {"app": "zac"}}}}))
-    fake_runner.answers["logs -l app=zac"] = (0, "INFO [ZAAK] Reindexing finished. Reindexed: 3 / 3")
+    fake_runner.answers["logs -l app=zac"] = (0, line)
     zac.reindex_zaken(env_factory())
     assert "logs" in fake_runner.calls[-1]
+
+
+def test_reindexed_ignores_the_end_of_another_object_type():
+    assert not zac.REINDEXED.search('{"message":"Reindexing finished","objectType":"TAAK"}')
 
 
 def test_count_zaken_found(fake_http):

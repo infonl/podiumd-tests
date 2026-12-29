@@ -870,8 +870,11 @@ def list_page(http: requests.Session, url: str, filters: JsonObject, page: int, 
     return cast("JsonObject", expect_status(response, HTTPStatus.OK).json())
 
 
-# ZAC's log line at the end of a reindex of zaken (ReindexSupportService.finishReindex).
-REINDEXED = re.compile(r"\[ZAAK\] Reindexing (finished|aborted)")
+# ZAC's log line at the end of a reindex of zaken: plain text before ZAC 5.14, a JSON event with field objectType from
+# ZAC 5.14 (ReindexingFinished, ReindexingAborted).
+REINDEXED = re.compile(
+    r'\[ZAAK\] Reindexing (finished|aborted)|"Reindexing (finished|aborted)".*"objectType":\s*"ZAAK"'
+)
 
 
 def reindex_zaken(env: Environment) -> None:
