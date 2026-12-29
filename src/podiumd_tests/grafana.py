@@ -326,6 +326,8 @@ LOKI_SLICE = timedelta(minutes=15)
 # The start of a line that names its message; nginx and Java put the request or the stack trace after it.
 _MESSAGE_WIDTH = 120
 _VARIABLE = re.compile(r"[0-9a-f]{8}-[0-9a-f-]{27}|[0-9a-f]{32,}|\d+")
+# (?=, (?!, (?<= and (?<!: Loki matches with RE2, which has no lookarounds.
+LOOKAROUND = re.compile(r"\(\?<?[=!]")
 
 
 @dataclass(frozen=True)
@@ -344,9 +346,12 @@ class KnownError:
     fixed_in: tuple[str, tuple[int, ...]] | None = None
 
     def __post_init__(self) -> None:
-        """Refuse a backtick: the LogQL query quotes each pattern in backticks."""
+        """Refuse a backtick (the LogQL query quotes each pattern in backticks) and lookarounds (RE2 has none)."""
         if "`" in self.pattern:
             msg = f"known error pattern contains a backtick, use . instead: {self.pattern}"
+            raise ValueError(msg)
+        if LOOKAROUND.search(self.pattern):
+            msg = f"known error pattern has a lookaround, which Loki's RE2 refuses: {self.pattern}"
             raise ValueError(msg)
 
     @property

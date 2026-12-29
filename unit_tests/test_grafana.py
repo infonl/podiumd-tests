@@ -265,6 +265,12 @@ def test_a_known_error_refuses_a_backtick_in_its_pattern():
         KnownError("must specify `user_kvk_or_rsin`", "[open-inwoner-20] ...")
 
 
+@pytest.mark.parametrize("pattern", ["a(?!b)", "a(?=b)", "(?<=a)b", "(?<!a)b"])
+def test_a_known_error_refuses_a_lookaround(pattern):
+    with pytest.raises(ValueError, match="lookaround"):
+        KnownError(pattern, "...")
+
+
 def test_error_lines_query_leaves_out_known_errors():
     query = error_lines_query(["podiumd", "monitoring"], [KnownError("fk_id_mail_template", "[zac-60] ...")])
     assert query.startswith('{namespace=~"podiumd|monitoring"} |~ `')
