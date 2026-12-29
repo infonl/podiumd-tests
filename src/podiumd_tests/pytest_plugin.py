@@ -36,10 +36,11 @@ from podiumd_tests.lock import file_lock
 from podiumd_tests.mock_server import Callback
 from podiumd_tests.oidc import challenge_session
 from podiumd_tests.progress import Progress
+from podiumd_tests.seed import catalogi
 from podiumd_tests.seed import openzaak as openzaak_seed
+from podiumd_tests.seed import zac_zaaktype
 from podiumd_tests.seed.objecten import versioned_objecttype_url
 from podiumd_tests.seed.registry import ResourceRegistry
-from podiumd_tests.seed.zac_zaaktype import zac_as_admin
 from podiumd_tests.zac import clean_up_zaak
 from podiumd_tests.zac import create_zaak
 from podiumd_tests.zac import is_confirmation_on
@@ -51,7 +52,6 @@ from podiumd_tests.zac import zac_session
 if TYPE_CHECKING:
     from collections.abc import Callable
     from collections.abc import Generator
-    from collections.abc import Iterator
     from collections.abc import Sequence
 
     import requests
@@ -158,14 +158,14 @@ def fixture_caps(podiumd_env: Environment) -> capabilities.Capabilities:
 
 
 @pytest.fixture(scope="session", name="urls")
-def fixture_urls(podiumd_env: Environment) -> Iterator[dict[str, str]]:
+def fixture_urls(podiumd_env: Environment) -> Generator[dict[str, str]]:
     """Yield the base URL per component, as this console reaches it."""
     with podiumd_env.console_urls() as urls:
         yield urls
 
 
 @pytest.fixture(scope="session", name="http")
-def fixture_http(podiumd_env: Environment) -> Iterator[requests.Session]:
+def fixture_http(podiumd_env: Environment) -> Generator[requests.Session]:
     """HTTP session that reaches the profile URLs (also in host-header mode)."""
     session = podiumd_env.session()
     yield session
@@ -293,7 +293,7 @@ _CURRENT_TEST: ContextVar[str] = ContextVar("current_test", default="")
 
 
 @pytest.fixture(autouse=True, name="_current_test")
-def fixture_current_test(request: pytest.FixtureRequest) -> Iterator[None]:
+def fixture_current_test(request: pytest.FixtureRequest) -> Generator[None]:
     """Make the running test's node id available to the API clients."""
     token = _CURRENT_TEST.set(cast("pytest.Item", request.node).nodeid)
     yield
@@ -443,6 +443,18 @@ def fixture_archief_parts(openzaak: ApiClient, need_bootstrap: Callable[..., Non
     )
 
 
+@pytest.fixture(scope="session", name="zaak_catalogus")
+def fixture_zaak_catalogus(
+    podiumd_env: Environment, openzaak: ApiClient, test_zaaktype: JsonObject, need_bootstrap: Callable[..., None]
+) -> zac_zaaktype.ZaakCatalogus:
+    """Return the catalogus and informatieobjecttypen of throwaway ZAC zaaktypen whose zaken ZAC starts."""
+    refusal = catalogi.zaak_creation_refusal(podiumd_env)
+    if refusal:
+        pytest.skip(refusal)
+    need_bootstrap("openzaak-zaaktype-bpmn", "openzaak-iot-email")
+    return zac_zaaktype.zaak_catalogus(podiumd_env, openzaak, test_zaaktype)
+
+
 @pytest.fixture(scope="session", name="parts")
 def fixture_parts(openzaak: ApiClient, test_zaaktype: JsonObject) -> openzaak_seed.ZaaktypeParts:
     """Return the statustypen, roltypen and other types of the test zaaktype."""
@@ -458,7 +470,7 @@ def fixture_closable(parts: openzaak_seed.ZaaktypeParts) -> openzaak_seed.Zaakty
 
 
 @pytest.fixture(name="registry")
-def fixture_registry(request: pytest.FixtureRequest, run_tag: str) -> Iterator[ResourceRegistry]:
+def fixture_registry(request: pytest.FixtureRequest, run_tag: str) -> Generator[ResourceRegistry]:
     """Per-test cleanup: deleters run in reverse order after the test, also when it failed."""
     reg = ResourceRegistry(run_tag, keep=bool(request.config.getoption("--keep-data")))
     yield reg
@@ -553,7 +565,7 @@ def fixture_kiss_session(
 def fixture_zac(podiumd_env: Environment, need_bootstrap: Callable[..., None]) -> requests.Session:
     """Return the test admin's session on ZAC's REST API."""
     need_bootstrap(steps.ADMIN.name)
-    return zac_as_admin(podiumd_env)
+    return zac_zaaktype.zac_as_admin(podiumd_env)
 
 
 @pytest.fixture(name="zac_as")
@@ -624,8 +636,11 @@ def fixture_bpmn_zaaktype(openzaak: ApiClient, need_bootstrap: Callable[..., Non
 
 
 @pytest.fixture(name="bpmn_parameters")
-def fixture_bpmn_parameters(bpmn_zaaktype: JsonObject, zac_group: str) -> JsonObject:
+def fixture_bpmn_parameters(podiumd_env: Environment, bpmn_zaaktype: JsonObject, zac_group: str) -> JsonObject:
     """Return what create_zaak reads of zaakafhandelparameters, for the BPMN test zaaktype in the test admin's group."""
+    refusal = catalogi.zaak_creation_refusal(podiumd_env)
+    if refusal:
+        pytest.skip(refusal)
     zaaktype = {"uuid": uuid_of(bpmn_zaaktype["url"]), "omschrijving": bpmn_zaaktype["omschrijving"]}
     return {"zaaktype": zaaktype, "defaultGroepId": zac_group}
 

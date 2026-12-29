@@ -20,14 +20,11 @@ from podiumd_tests.seed.catalogi import ZaaktypeTypes
 from podiumd_tests.seed.catalogi import make_concept_besluittype
 from podiumd_tests.seed.registry import ResourceRegistry
 from podiumd_tests.seed.zac_zaaktype import ZAC_TYPES
-from podiumd_tests.seed.zac_zaaktype import email_informatieobjecttype
 from podiumd_tests.seed.zac_zaaktype import make_zac_zaaktype
 from podiumd_tests.seed.zac_zaaktype import zac_as_admin
 from podiumd_tests.seed.zac_zaaktype import zac_catalogus
-from podiumd_tests.zac import HEROPEND
 from podiumd_tests.zac import afronden_intake
 from podiumd_tests.zac import clean_up_zaak
-from podiumd_tests.zac import clear_ztc_cache
 from podiumd_tests.zac import create_zaak
 from podiumd_tests.zac import read_zaak
 from podiumd_tests.zac import save_zaakafhandelparameters
@@ -45,11 +42,10 @@ if TYPE_CHECKING:
     from podiumd_tests.clients.api import ApiClient
     from podiumd_tests.environment import Environment
     from podiumd_tests.json_data import JsonObject
-    from podiumd_tests.seed.openzaak import ZaaktypeParts
+    from podiumd_tests.seed.zac_zaaktype import ZaakCatalogus
 
 # Days a Goedkeuren taak of the taken zaaktype takes: more than any zaak of it has left.
 GOEDKEUREN_DOORLOOPTIJD = 3650
-TAKEN_TYPES = dataclasses.replace(ZAC_TYPES, roltypen=(*ZAC_TYPES.roltypen, ("Belanghebbende", "belanghebbende")))
 
 
 @pytest.fixture(scope="session", name="zaaktype_registry")
@@ -78,6 +74,7 @@ def fixture_zac_eigen_zaaktype(
     podiumd_env: Environment,
     openzaak: ApiClient,
     test_zaaktype: JsonObject,
+    zaak_catalogus: ZaakCatalogus,
     zaaktype_registry: ResourceRegistry,
     need_bootstrap: Callable[..., None],
 ) -> JsonObject:
@@ -86,7 +83,14 @@ def fixture_zac_eigen_zaaktype(
     Tests using it share xdist group zac-eigen-zaaktype, so a run makes one.
     """
     need_bootstrap("zac-bpmn-process")
-    return make_zac_zaaktype(podiumd_env, openzaak, zaaktype_registry, test_zaaktype)
+    return make_zac_zaaktype(
+        podiumd_env,
+        openzaak,
+        zaaktype_registry,
+        test_zaaktype,
+        catalogus=zaak_catalogus.url,
+        informatieobjecttypen=(zaak_catalogus.document,),
+    )
 
 
 @pytest.fixture(scope="session", name="zac_taken_zaaktype")
@@ -94,7 +98,7 @@ def fixture_zac_taken_zaaktype(
     podiumd_env: Environment,
     openzaak: ApiClient,
     test_zaaktype: JsonObject,
-    parts: ZaaktypeParts,
+    zaak_catalogus: ZaakCatalogus,
     zaaktype_registry: ResourceRegistry,
     need_bootstrap: Callable[..., None],
 ) -> JsonObject:
@@ -106,15 +110,13 @@ def fixture_zac_taken_zaaktype(
     so a run makes one.
     """
     need_bootstrap("zac-bpmn-process")
-    need_bootstrap("openzaak-iot-email")
-    email = email_informatieobjecttype(openzaak, str(test_zaaktype["catalogus"]))
     parameters = make_zac_zaaktype(
         podiumd_env,
         openzaak,
         zaaktype_registry,
         test_zaaktype,
-        informatieobjecttypen=(parts.informatieobjecttype, email),
-        types=TAKEN_TYPES,
+        catalogus=zaak_catalogus.url,
+        informatieobjecttypen=(zaak_catalogus.document,),
         # The taken tests opschorten and verlengen its zaken; ZAC ignores these flags (zac-56), Open Zaak's zaaktype not.
         opschortingEnAanhoudingMogelijk=True,
         verlengingMogelijk=True,
@@ -132,7 +134,7 @@ def fixture_zac_taken_zaaktype(
 # A resultaattype per brondatum afleidingswijze ZAC handles, eigenschap peildatum for afleidingswijze eigenschap, and
 # statustype Heropend, which heropenen needs.
 ARCHIEF_TYPES = ZaaktypeTypes(
-    ("Intake", "Wacht op aanvullende informatie", "In behandeling", HEROPEND, "Afgerond"),
+    ZAC_TYPES.statustypen,
     ZAC_TYPES.roltypen,
     ("peildatum",),
     ("eigenschap", "termijn", "ingangsdatum_besluit", "vervaldatum_besluit", "hoofdzaak"),
@@ -148,6 +150,7 @@ def fixture_zac_archief_zaaktype(
     podiumd_env: Environment,
     openzaak: ApiClient,
     test_zaaktype: JsonObject,
+    zaak_catalogus: ZaakCatalogus,
     zaaktype_registry: ResourceRegistry,
     need_bootstrap: Callable[..., None],
 ) -> JsonObject:
@@ -156,7 +159,7 @@ def fixture_zac_archief_zaaktype(
     Its one zaakbeeindigreden gives resultaat AFBREEK_RESULTAAT. Tests using it share xdist group zac-archief-zaaktype.
     """
     need_bootstrap("zac-bpmn-process")
-    return _archief_zaaktype(podiumd_env, openzaak, test_zaaktype, zaaktype_registry)
+    return _archief_zaaktype(podiumd_env, openzaak, test_zaaktype, zaak_catalogus, zaaktype_registry)
 
 
 @pytest.fixture(scope="session", name="zac_bpmn_archief_zaaktype")
@@ -164,18 +167,22 @@ def fixture_zac_bpmn_archief_zaaktype(
     podiumd_env: Environment,
     openzaak: ApiClient,
     test_zaaktype: JsonObject,
+    zaak_catalogus: ZaakCatalogus,
     zaaktype_registry: ResourceRegistry,
     need_bootstrap: Callable[..., None],
 ) -> JsonObject:
     """The zaakafhandelparameters of a second archief zaaktype, run by podiumd-tests' BPMN process."""
     need_bootstrap("zac-bpmn-process")
-    return _archief_zaaktype(podiumd_env, openzaak, test_zaaktype, zaaktype_registry, bpmn_process=PROCESS_KEY)
+    return _archief_zaaktype(
+        podiumd_env, openzaak, test_zaaktype, zaak_catalogus, zaaktype_registry, bpmn_process=PROCESS_KEY
+    )
 
 
 def _archief_zaaktype(
     podiumd_env: Environment,
     openzaak: ApiClient,
     test_zaaktype: JsonObject,
+    zaak_catalogus: ZaakCatalogus,
     zaaktype_registry: ResourceRegistry,
     bpmn_process: str | None = None,
 ) -> JsonObject:
@@ -183,14 +190,21 @@ def _archief_zaaktype(
         podiumd_env,
         openzaak,
         zaaktype_registry,
-        str(test_zaaktype["catalogus"]),
+        zaak_catalogus.url,
         publicatieIndicatie=True,
         publicatietermijn=BESLUIT_TERMIJN,
         reactietermijn=BESLUIT_TERMIJN,
     )
     types = dataclasses.replace(ARCHIEF_TYPES, besluittypen=(str(besluittype["url"]),))
     parameters = make_zac_zaaktype(
-        podiumd_env, openzaak, zaaktype_registry, test_zaaktype, types=types, bpmn_process=bpmn_process
+        podiumd_env,
+        openzaak,
+        zaaktype_registry,
+        test_zaaktype,
+        catalogus=zaak_catalogus.url,
+        informatieobjecttypen=(zaak_catalogus.document,),
+        types=types,
+        bpmn_process=bpmn_process,
     )
     zac, zac_url = zac_as_admin(podiumd_env), podiumd_env.profile.urls["zac"]
     uuid = str(section(parameters, "zaaktype")["uuid"])
@@ -202,7 +216,6 @@ def _archief_zaaktype(
 
 
 # The statustypen and roltypen of a zaaktype that ZAC's inrichtingscheck finds valide, with informatieobjecttype e-mail.
-VALIDE_TYPES = dataclasses.replace(TAKEN_TYPES, statustypen=ARCHIEF_TYPES.statustypen)
 
 
 @pytest.fixture(name="zac_scherm_zaaktype")
@@ -220,23 +233,17 @@ def fixture_zac_scherm_zaaktype(
     The screen offers only valide zaaktypen of ZAC's own catalogus, and an initiator only with a BRP or KvK koppeling.
     """
     need_bootstrap("zac-bpmn-process")
-    catalogus = str(eigen_catalogus["url"])
-    parameters = make_zac_zaaktype(
+    return make_zac_zaaktype(
         podiumd_env,
         openzaak,
         registry,
         test_zaaktype,
-        catalogus=catalogus,
-        informatieobjecttypen=(email_informatieobjecttype(openzaak, catalogus),),
-        types=VALIDE_TYPES,
+        catalogus=str(eigen_catalogus["url"]),
         zaakafhandelparameters={
             "betrokkeneKoppelingen": {"brpKoppelen": True, "kvkKoppelen": True},
             "defaultBehandelaarId": ADMIN.username,
         },
     )
-    # ZAC lists the zaaktypen of its catalogus from its ZTC cache.
-    clear_ztc_cache(zac_as_admin(podiumd_env), podiumd_env.profile.urls["zac"])
-    return parameters
 
 
 def _zaak_starter(

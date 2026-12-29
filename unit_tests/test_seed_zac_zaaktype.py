@@ -26,7 +26,16 @@ def env() -> Environment:
     return cast("Environment", SimpleNamespace(profile=profile, credentials=SimpleNamespace(get=lambda _key: "pw")))
 
 
-def test_publish_zac_zaaktype_gives_zacs_types_and_itself_as_deelzaaktype(fake_http, monkeypatch):
+@pytest.fixture(name="cleared", autouse=True)
+def fixture_cleared(monkeypatch):
+    """Record the ZAC URLs whose ZTC cache publish_zac_zaaktype clears, without a login."""
+    cleared = []
+    monkeypatch.setattr(zac_zaaktype, "user_session", lambda *_args: "zac")
+    monkeypatch.setattr(zac_zaaktype, "clear_ztc_cache", lambda _http, url: cleared.append(url))
+    return cleared
+
+
+def test_publish_zac_zaaktype_gives_zacs_types_and_itself_as_deelzaaktype(fake_http, monkeypatch, cleared):
     made = {}
 
     def make(_env, _openzaak, _registry, _template, types, **fields):
@@ -35,19 +44,23 @@ def test_publish_zac_zaaktype_gives_zacs_types_and_itself_as_deelzaaktype(fake_h
 
     monkeypatch.setattr(zac_zaaktype, "make_publishable_zaaktype", make)
     monkeypatch.setattr(zac_zaaktype, "publish", lambda _openzaak, concept: {**concept, "concept": False})
-    monkeypatch.setattr(zac_zaaktype, "user_session", lambda *_args: "zac")
-    cleared = []
-    monkeypatch.setattr(zac_zaaktype, "clear_ztc_cache", lambda _http, url: cleared.append(url))
     sent = fake_http({f"PATCH {ZAAKTYPEN}/v1": (200, {})})
     client = ApiClient(requests.Session(), API, {})
     registry = ResourceRegistry(RUN)
     alg = {"url": "alg"}
     published = zac_zaaktype.publish_zac_zaaktype(env(), client, registry, {}, catalogus=alg, servicenorm="P10D")
+    assert cleared == ["https://zac.test"]  # after the publish
     registry.cleanup()
-    assert cleared == ["https://zac.test"]
+    assert cleared == ["https://zac.test", "https://zac.test"]
     assert made["catalogus"] == alg
     assert published == {"url": f"{API}{ZAAKTYPEN}/v1", "concept": False}
-    assert made["statustypen"] == ("Intake", "Wacht op aanvullende informatie", "In behandeling", "Afgerond")
+    assert made["statustypen"] == (
+        "Intake",
+        "Wacht op aanvullende informatie",
+        "In behandeling",
+        "Heropend",
+        "Afgerond",
+    )
     assert ("Behandelaar", "behandelaar") in made["roltypen"]
     assert str(made["omschrijving"]).startswith(f"{RUN}-zac-")
     assert made["servicenorm"] == "P10D"
@@ -275,3 +288,50 @@ def test_forget_deletes_each_entity_type_with_one_login(monkeypatch):
     monkeypatch.setattr(zac_zaaktype, "delete_entity_type", lambda _s, _u, entity: deleted.append(entity))
     zac_zaaktype.forget_entity_types(env(), "a", "x", "b")
     assert (logins, deleted) == ([1], ["e1", "e2"])
+
+
+@pytest.mark.parametrize(
+    ("writes", "expected"),
+    [
+        (True, zac_zaaktype.ZaakCatalogus("alg", "bpmn-iot")),
+        (False, zac_zaaktype.ZaakCatalogus("ptest", "test-iot")),
+    ],
+)
+def test_zaak_catalogus_is_zacs_own_where_writes_are_allowed(monkeypatch, writes, expected):
+    profile = SimpleNamespace(is_allowed=lambda _setting: writes)
+    monkeypatch.setattr(zac_zaaktype, "zac_catalogus", lambda _env, _openzaak: {"url": "alg"})
+    monkeypatch.setattr(zac_zaaktype, "published_zaaktype", lambda _openzaak, _identificatie, _step: {"name": "bpmn"})
+    iots = {"bpmn": "bpmn-iot", "test": "test-iot"}
+    monkeypatch.setattr(
+        zac_zaaktype,
+        "zaaktype_parts",
+        lambda _openzaak, zaaktype: SimpleNamespace(informatieobjecttype=iots[zaaktype["name"]]),
+    )
+    env = cast("Environment", SimpleNamespace(profile=profile))
+    found = zac_zaaktype.zaak_catalogus(env, cast("ApiClient", None), {"name": "test", "catalogus": "ptest"})
+    assert found == expected
+
+
+def test_publish_zac_zaaktype_adds_the_catalogus_email_informatieobjecttype(fake_http, monkeypatch):
+    concept = {"url": f"{API}{ZAAKTYPEN}/v1", "catalogus": "cat"}
+    monkeypatch.setattr(zac_zaaktype, "make_publishable_zaaktype", lambda *_args, **_fields: concept)
+    monkeypatch.setattr(zac_zaaktype, "publish", lambda _openzaak, item: item)
+    iots = "/catalogi/api/v1/informatieobjecttypen"
+    links = "/catalogi/api/v1/zaaktype-informatieobjecttypen"
+    email = {"url": "email-iot", "omschrijving": "e-mail", "concept": False}
+    sent = fake_http(
+        {
+            f"PATCH {ZAAKTYPEN}/v1": (200, {}),
+            f"GET {iots}": (200, {"results": [email], "next": None}),
+            f"POST {links}": (201, {}),
+        }
+    )
+    client = ApiClient(requests.Session(), API, {})
+    zac_zaaktype.publish_zac_zaaktype(env(), client, ResourceRegistry(RUN), {}, informatieobjecttypen=("i1",))
+    assert [json.loads(s.body)["informatieobjecttype"] for s in sent if s.url.endswith(links)] == ["i1", "email-iot"]
+
+
+def test_email_informatieobjecttype_names_the_catalogus_without_one(fake_http):
+    fake_http({"GET /catalogi/api/v1/informatieobjecttypen": (200, {"results": [], "next": None})})
+    with pytest.raises(LookupError, match="no published informatieobjecttype e-mail in catalogus cat"):
+        zac_zaaktype.email_informatieobjecttype(ApiClient(requests.Session(), API, {}), "cat")

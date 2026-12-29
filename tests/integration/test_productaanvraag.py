@@ -436,17 +436,19 @@ def test_form_pdf_and_bijlage_become_documents_of_the_zaak(  # fixtures
     registry: ResourceRegistry,
     productaanvraag_objecttype: str,
     bpmn_productaanvraagtype: str,
+    bpmn_zaaktype: JsonObject,
     need_bootstrap: Callable[..., None],
 ) -> None:
     """The productaanvraag has type, bron, data, PDF and uploads; the zaak's three documents have the form's RSIN."""
     need_bootstrap("openzaak-of-autorisatie")
+    catalogus = openzaak.get(str(bpmn_zaaktype["catalogus"]))
     base = urls["openformulieren"]
     slug = registry.tagged("formulier-documenten")
     registration = formulier.productaanvraag_registration(
         podiumd_env,
         productaanvraag_objecttype,
         bpmn_productaanvraagtype,
-        documenttype=(names.TEST_CATALOGUS_DOMEIN, names.TEST_CATALOGUS_RSIN, names.BPMN_IOT),
+        documenttype=(str(catalogus["domein"]), str(catalogus["rsin"]), names.BPMN_IOT),
     )
     foto = {**formulier.BIJLAGE, "key": "foto", "label": "Foto"}
     formulier.make_form(podiumd_env, registry, slug, [formulier.OMSCHRIJVING, formulier.BIJLAGE, foto], registration)
@@ -474,7 +476,7 @@ def test_form_pdf_and_bijlage_become_documents_of_the_zaak(  # fixtures
     assert (formaten.get("foto.jpg"), linked[pdf]["formaat"]) == ("image/jpeg", "application/pdf"), formaten
     assert "bijlage.txt" in formaten, formaten
     bronorganisaties = {str(document["bestandsnaam"]): document["bronorganisatie"] for document in linked.values()}
-    assert set(bronorganisaties.values()) == {names.TEST_CATALOGUS_RSIN}, bronorganisaties
+    assert set(bronorganisaties.values()) == {str(catalogus["rsin"])}, bronorganisaties
     assert (stored.get("type"), section(stored, "bron")) == (
         bpmn_productaanvraagtype,
         {"naam": "Open Formulieren", "kenmerk": kenmerk},

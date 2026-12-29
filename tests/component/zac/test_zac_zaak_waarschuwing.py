@@ -31,6 +31,7 @@ if TYPE_CHECKING:
     from podiumd_tests.json_data import JsonObject
     from podiumd_tests.seed.openzaak import ZaaktypeParts
     from podiumd_tests.seed.registry import ResourceRegistry
+    from podiumd_tests.seed.zac_zaaktype import ZaakCatalogus
 
 pytestmark = [
     pytest.mark.component,
@@ -71,6 +72,7 @@ def test_bijna_verlopen_follows_the_waarschuwingsvenster(  # fixtures and the en
     podiumd_env: Environment,
     openzaak: ApiClient,
     test_zaaktype: JsonObject,
+    zaak_catalogus: ZaakCatalogus,
     urls: dict[str, str],
     registry: ResourceRegistry,
     need_bootstrap: Callable[..., None],
@@ -83,7 +85,13 @@ def test_bijna_verlopen_follows_the_waarschuwingsvenster(  # fixtures and the en
         pytest.skip("ZAC before 5.12 configures a BPMN zaaktype apart from its zaakafhandelparameters")
     process = PROCESS_KEY if engine == "BPMN" else None
     parameters = make_zac_zaaktype(
-        podiumd_env, openzaak, registry, test_zaaktype, servicenorm="P10D", bpmn_process=process
+        podiumd_env,
+        openzaak,
+        registry,
+        test_zaaktype,
+        catalogus=zaak_catalogus.url,
+        servicenorm="P10D",
+        bpmn_process=process,
     )
     # A login after make_zac_zaaktype: ZAC reads the rights on the zaaktype from PABC at login.
     zac = zac_as_admin(podiumd_env)
@@ -124,6 +132,7 @@ def test_bijna_verlopen_lists_a_zaak_behind_100_newer_ones(
     podiumd_env: Environment,
     openzaak: ApiClient,
     test_zaaktype: JsonObject,
+    zaak_catalogus: ZaakCatalogus,
     parts: ZaaktypeParts,
     urls: dict[str, str],
     registry: ResourceRegistry,
@@ -131,7 +140,7 @@ def test_bijna_verlopen_lists_a_zaak_behind_100_newer_ones(
 ) -> None:
     """/rest/zaken/waarschuwing reads every zaak of the user, not only Open Zaak's first page of the newest."""
     need_bootstrap("zac-bpmn-process")
-    parameters = make_zac_zaaktype(podiumd_env, openzaak, registry, test_zaaktype)
+    parameters = make_zac_zaaktype(podiumd_env, openzaak, registry, test_zaaktype, catalogus=zaak_catalogus.url)
     group = make_role_group(podiumd_env, registry, "behandelaar")
     username, password = make_group_member(podiumd_env, registry, group)
     zac, zac_url = zac_as_admin(podiumd_env), urls["zac"]

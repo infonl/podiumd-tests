@@ -61,6 +61,7 @@ if TYPE_CHECKING:
     from podiumd_tests.environment import Environment
     from podiumd_tests.json_data import JsonObject
     from podiumd_tests.seed.registry import ResourceRegistry
+    from podiumd_tests.seed.zac_zaaktype import ZaakCatalogus
 
 pytestmark = [
     pytest.mark.component,
@@ -87,6 +88,9 @@ ZAC_42_FROM = (5, 10, 0)
 ZAC_45_FROM = (5, 10, 0)
 # A bedrijf from the KvK as BetrokkeneIdentificatie.
 BEDRIJF = {"type": "RSIN", "kvkNummer": KVK_TEST_NUMMER}
+
+# ZAC answers an outdated save of zaakafhandelparameters with 409 from this version (zac-26).
+OUTDATED_SAVE_REFUSED = (5, 14, 0)
 
 
 def _productaanvraag_zaaktypen(openzaak: ApiClient, env: Environment) -> list[JsonObject]:
@@ -277,6 +281,7 @@ def test_new_zaaktype_version_keeps_the_zaakafhandelparameters(
     openzaak: ApiClient,
     registry: ResourceRegistry,
     test_zaaktype: JsonObject,
+    zaak_catalogus: ZaakCatalogus,
     need_bootstrap: Callable[..., None],
 ) -> None:
     """ZAC copies the zaakafhandelparameters to a new zaaktype version (as for podiumd-chart-37); a new default groep
@@ -287,7 +292,14 @@ def test_new_zaaktype_version_keeps_the_zaakafhandelparameters(
     begin = (date.fromisoformat(today()) - timedelta(days=7)).isoformat()
     # ZAC copies the einddatum gepland waarschuwing only to a version with a servicenorm.
     oud = zac_zaaktype.make_zac_zaaktype(
-        podiumd_env, openzaak, registry, test_zaaktype, beginGeldigheid=begin, versiedatum=begin, servicenorm="P10D"
+        podiumd_env,
+        openzaak,
+        registry,
+        test_zaaktype,
+        catalogus=zaak_catalogus.url,
+        beginGeldigheid=begin,
+        versiedatum=begin,
+        servicenorm="P10D",
     )
     # A login after make_zac_zaaktype: ZAC reads the rights on the zaaktype from PABC at login.
     zac = zac_zaaktype.zac_as_admin(podiumd_env)
@@ -474,12 +486,6 @@ def test_koppelingen_decide_the_initiator_of_an_existing_zaak(
     assert response.status_code == HTTPStatus.BAD_REQUEST, describe(response)
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="[zac-26] ZAC 5.9.1 answers 500 msg.error.server.generic to zaakafhandelparameters read before a save "
-    "that replaced their koppelingen (Row was already updated or deleted: ZaaktypeBetrokkeneParameters); not yet "
-    "reported upstream",
-)
 @ZAC_TEAM
 @THROWAWAY
 @EIGEN_ZAAKTYPE
@@ -489,10 +495,25 @@ def test_koppelingen_decide_the_initiator_of_an_existing_zaak(
     And the second beheerder saves the copy opened before that
     Then ZAC refuses the second save as a bad request or a conflict
 """)
-def test_outdated_zaakafhandelparameters_are_refused(
-    zac: requests.Session, urls: dict[str, str], zac_eigen_zaaktype: JsonObject, registry: ResourceRegistry
+def test_outdated_zaakafhandelparameters_are_refused(  # fixtures
+    request: pytest.FixtureRequest,
+    podiumd_env: Environment,
+    zac: requests.Session,
+    urls: dict[str, str],
+    zac_eigen_zaaktype: JsonObject,
+    registry: ResourceRegistry,
 ) -> None:
     """A PUT of zaakafhandelparameters whose koppelingen a later save replaced answers 400 or 409."""
+    expect_defect(
+        request,
+        podiumd_env,
+        "zac",
+        lambda version: version < OUTDATED_SAVE_REFUSED,
+        raises=AssertionError,
+        reason="[zac-26] ZAC before 5.14.0 answers 500 msg.error.server.generic to zaakafhandelparameters read before"
+        " a save that replaced their koppelingen (Row was already updated or deleted: ZaaktypeBetrokkeneParameters);"
+        " fixed in ZAC 5.14.0 (#8188)",
+    )
     zac_url, uuid = urls["zac"], _uuid(zac_eigen_zaaktype)
     oud = read_zaakafhandelparameters(zac, zac_url, uuid)
     kvk = not section(oud, "betrokkeneKoppelingen").get("kvkKoppelen")

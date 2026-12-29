@@ -12,14 +12,14 @@ component and integration, without and with the destructive tests; the test suit
 | Tier | Tests | Scenarios | Expected failures |
 | --- | --- | --- | --- |
 | smoke | 657 | 60 | 5 |
-| component | 1255 | 698 | 119 |
+| component | 1255 | 698 | 117 |
 | integration | 327 | 177 | 60 |
 | perf | 80 | 9 | 0 |
-| **full tier** | **2109** | **862** | **139** |
+| **full tier** | **2109** | **862** | **137** |
 | **chaos tier** | **130** | **73** | **45** |
-| **test suite** | **2319** | **944** | **184** |
+| **test suite** | **2319** | **944** | **182** |
 
-Unit tests (`unit_tests/`, functions): 1417. Perf endpoints (`perf/runs.py`): 32.
+Unit tests (`unit_tests/`, functions): 1422. Perf endpoints (`perf/runs.py`): 32.
 
 ## Per area
 
@@ -254,7 +254,6 @@ Ids of Dimpact-Samenwerking/PodiumD-Known-Issues.
 | zac-23 | 1 |
 | zac-24 | 1 |
 | zac-25 | 1 |
-| zac-26 | 1 |
 | zac-27 | 1 |
 | zac-28 | 2 |
 | zac-29 | 1 |
@@ -274,7 +273,6 @@ Ids of Dimpact-Samenwerking/PodiumD-Known-Issues.
 | zac-56 | 1 |
 | zac-57 | 1 |
 | zac-58 | 1 |
-| zac-60 | 1 |
 | zac-61 | 1 |
 | zac-62 | 1 |
 | zac-63 | 1 |

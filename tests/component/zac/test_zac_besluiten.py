@@ -28,7 +28,6 @@ from podiumd_tests.seed.catalogi import make_concept_besluittype
 from podiumd_tests.seed.openzaak import BESLUITEN
 from podiumd_tests.seed.openzaak import delete_besluit
 from podiumd_tests.seed.zac_zaaktype import ZAC_TYPES
-from podiumd_tests.seed.zac_zaaktype import email_informatieobjecttype
 from podiumd_tests.seed.zac_zaaktype import make_zac_zaaktype
 from podiumd_tests.seed.zac_zaaktype import zac_as_admin
 from podiumd_tests.zac import HEROPEND
@@ -56,6 +55,7 @@ if TYPE_CHECKING:
     from podiumd_tests.environment import Environment
     from podiumd_tests.json_data import JsonObject
     from podiumd_tests.seed.registry import ResourceRegistry
+    from podiumd_tests.seed.zac_zaaktype import ZaakCatalogus
 
 pytestmark = [
     pytest.mark.component,
@@ -325,21 +325,24 @@ def test_zaak_with_a_besluit_is_afgehandeld_and_heropend(
 
 
 def _zaak_with_a_besluittype_without_documenttypen(
-    podiumd_env: Environment, openzaak: ApiClient, registry: ResourceRegistry, test_zaaktype: JsonObject
+    podiumd_env: Environment,
+    openzaak: ApiClient,
+    registry: ResourceRegistry,
+    test_zaaktype: JsonObject,
+    zaak_catalogus: ZaakCatalogus,
 ) -> tuple[requests.Session, JsonObject]:
     """Start a zaak in behandeling of a throwaway zaaktype whose besluittype allows none of its documenttypen.
 
     Returns a session from after the grant of the zaaktype, and the zaak; cleanup deletes the zaak.
     """
-    catalogus = str(test_zaaktype["catalogus"])
-    besluittype = make_concept_besluittype(podiumd_env, openzaak, registry, catalogus)
+    besluittype = make_concept_besluittype(podiumd_env, openzaak, registry, zaak_catalogus.url)
     parameters = make_zac_zaaktype(
         podiumd_env,
         openzaak,
         registry,
         test_zaaktype,
+        catalogus=zaak_catalogus.url,
         types=dataclasses.replace(ZAC_TYPES, besluittypen=(str(besluittype["url"]),)),
-        informatieobjecttypen=[email_informatieobjecttype(openzaak, catalogus)],
     )
     admin, zac_url = zac_as_admin(podiumd_env), podiumd_env.profile.urls["zac"]
     zaak = create_zaak(admin, zac_url, parameters, omschrijving=registry.tagged("besluit-documenttype"))
@@ -374,6 +377,7 @@ def test_besluit_links_a_document_of_the_zaak(  # two zaken, one of a throwaway 
     urls: dict[str, str],
     openzaak: ApiClient,
     test_zaaktype: JsonObject,
+    zaak_catalogus: ZaakCatalogus,
     in_behandeling: Callable[[], JsonObject],
     besluit: Callable[..., JsonObject],
     registry: ResourceRegistry,
@@ -385,7 +389,9 @@ def test_besluit_links_a_document_of_the_zaak(  # two zaken, one of a throwaway 
     created = besluit(zaak, informatieobjecten=[document["uuid"]])
     assert _documenten(zac, urls["zac"], zaak, created) == [document["uuid"]]
 
-    admin, zaak = _zaak_with_a_besluittype_without_documenttypen(podiumd_env, openzaak, registry, test_zaaktype)
+    admin, zaak = _zaak_with_a_besluittype_without_documenttypen(
+        podiumd_env, openzaak, registry, test_zaaktype, zaak_catalogus
+    )
     document = uploaded_document(admin, urls["zac"], zaak, registry)
     besluittype = besluittypen(admin, urls["zac"], zaak)[0]
     vandaag = date.today().isoformat()  # noqa: DTZ011  # ZAC's local date

@@ -32,7 +32,6 @@ from podiumd_tests.responses import expect_status
 from podiumd_tests.responses import get_entries
 from podiumd_tests.seed.zac_zaaktype import ZAAKSPECIFIEK_ROLTYPE
 from podiumd_tests.seed.zac_zaaktype import ZAAKSPECIFIEK_TYPES
-from podiumd_tests.seed.zac_zaaktype import email_informatieobjecttype
 from podiumd_tests.seed.zac_zaaktype import make_group_member
 from podiumd_tests.seed.zac_zaaktype import make_role_group
 from podiumd_tests.seed.zac_zaaktype import make_zac_zaaktype
@@ -51,8 +50,8 @@ if TYPE_CHECKING:
     from podiumd_tests.clients.api import ApiClient
     from podiumd_tests.environment import Environment
     from podiumd_tests.json_data import JsonObject
-    from podiumd_tests.seed.openzaak import ZaaktypeParts
     from podiumd_tests.seed.registry import ResourceRegistry
+    from podiumd_tests.seed.zac_zaaktype import ZaakCatalogus
 
 # ZAC 5.12 mails when the taak Aanvullende informatie or Advies extern starts (zac_taken.MAIL_TASKS).
 pytestmark = [
@@ -95,7 +94,7 @@ def fixture_zaakspecifiek_zaaktype(
     podiumd_env: Environment,
     openzaak: ApiClient,
     test_zaaktype: JsonObject,
-    parts: ZaaktypeParts,
+    zaak_catalogus: ZaakCatalogus,
     zaaktype_registry: ResourceRegistry,
     need_bootstrap: Callable[..., None],
 ) -> JsonObject:
@@ -103,14 +102,14 @@ def fixture_zaakspecifiek_zaaktype(
 
     It has the informatieobjecttype e-mail: ZAC 5.12 keeps the mail of Aanvullende informatie as a document.
     """
-    need_bootstrap("zac-bpmn-process", "openzaak-iot-email")
-    email = email_informatieobjecttype(openzaak, str(test_zaaktype["catalogus"]))
+    need_bootstrap("zac-bpmn-process")
     return make_zac_zaaktype(
         podiumd_env,
         openzaak,
         zaaktype_registry,
         test_zaaktype,
-        informatieobjecttypen=(parts.informatieobjecttype, email),
+        catalogus=zaak_catalogus.url,
+        informatieobjecttypen=(zaak_catalogus.document,),
         types=ZAAKSPECIFIEK_TYPES,
     )
 
@@ -593,7 +592,7 @@ def test_bpmn_taak_behandelaar_gets_the_zaakspecifieke_autorisatie(  # the zaakt
     urls: dict[str, str],
     openzaak: ApiClient,
     test_zaaktype: JsonObject,
-    parts: ZaaktypeParts,
+    zaak_catalogus: ZaakCatalogus,
     registry: ResourceRegistry,
 ) -> None:
     """ZacCreateUserTaskInterceptor grants the HARDCODED taak's behandelaar access to the marked zaak.
@@ -607,7 +606,8 @@ def test_bpmn_taak_behandelaar_gets_the_zaakspecifieke_autorisatie(  # the zaakt
         openzaak,
         registry,
         test_zaaktype,
-        informatieobjecttypen=(parts.informatieobjecttype,),
+        catalogus=zaak_catalogus.url,
+        informatieobjecttypen=(zaak_catalogus.document,),
         types=ZAAKSPECIFIEK_TYPES,
         bpmn_process=PROCESS_KEY,
     )

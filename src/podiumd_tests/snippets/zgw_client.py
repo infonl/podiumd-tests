@@ -4,7 +4,8 @@ Actions: status, apply (replaces the client), remove. Params: action, client_id,
 secret (apply only), scopes ({component: [scope, ...]}, plain autorisaties), and in
 Open Zaak optionally catalogus, rights limited to the test catalogus:
 {domein, rsin, owns (creates the catalogus; on remove deletes it with all its zaken),
-components ({component: [scope prefix, ...]}), exclude (scope words left out), max_va}; and
+components ({component: [scope prefix, ...]}), exclude (scope words left out), max_va, and optionally also
+(domeinen of further catalogi with the same rights)}; and
 optionally zaaktypen, Zaken API rights on every version of zaaktypen the environment owns:
 {identificaties, scopes, max_va, base_url (Open Zaak's URL as the client calls it), and optionally
 document_scopes: Documenten API rights on those zaaktypen's informatieobjecttypen, besluit_scopes: Besluiten API
@@ -68,6 +69,8 @@ def _present(params, applicaties, secrets):
     present = applicaties.exists() and secrets.exists()
     catalogus_params = params.get("catalogus")
     if catalogus_params and not _catalogi(catalogus_params).exists():
+        present = False
+    if catalogus_params and not _also_granted(applicaties, catalogus_params):
         present = False
     if params.get("zaaktypen") and not _zaaktype_rights_present(applicaties, params["zaaktypen"]):
         present = False
@@ -142,6 +145,14 @@ def _zaaktype_autorisaties(applicatie, zaaktypen_params):
     return [f"no published zaaktype {identificatie}" for identificatie in missing]
 
 
+def _also_granted(applicaties, catalogus_params):
+    """Return whether the applicaties have rights on each catalogus of also."""
+    from openzaak.components.autorisaties.models import CatalogusAutorisatie
+
+    granted = CatalogusAutorisatie.objects.filter(applicatie__in=applicaties)
+    return all(granted.filter(catalogus__domein=domein).exists() for domein in catalogus_params.get("also", []))
+
+
 def _catalogi(catalogus_params):
     from openzaak.components.catalogi.models import Catalogus
 
@@ -172,6 +183,14 @@ def _catalogus_autorisaties(applicatie, catalogus_params):
         )
     else:
         catalogus = _catalogi(catalogus_params).get()
+    # ZAC's own catalogus (first with its domein): rights there too, never created or removed here.
+    catalogi = [
+        catalogus,
+        *(
+            Catalogus.objects.filter(domein=domein).order_by("pk").first()
+            for domein in catalogus_params.get("also", [])
+        ),
+    ]
     # Open Zaak registers an API's scopes when its scopes module is imported; a shell imports none.
     for component in ("zaken", "documenten", "besluiten", "catalogi", "autorisaties"):
         importlib.import_module(f"openzaak.components.{component}.api.scopes")
@@ -184,10 +203,10 @@ def _catalogus_autorisaties(applicatie, catalogus_params):
             for label in labels
             if label.startswith(tuple(prefixes)) and not any(exclusion in label for exclusion in excluded)
         )
-        if scopes:
+        for granted in catalogi if scopes else []:
             CatalogusAutorisatie.objects.create(
                 applicatie=applicatie,
-                catalogus=catalogus,
+                catalogus=granted,
                 component=component,
                 scopes=scopes,
                 max_vertrouwelijkheidaanduiding=catalogus_params["max_va"],

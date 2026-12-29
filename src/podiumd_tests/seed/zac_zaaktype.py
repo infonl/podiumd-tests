@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import secrets
 
+from dataclasses import dataclass
 from datetime import date
 from datetime import timedelta
 from typing import TYPE_CHECKING
@@ -15,6 +16,7 @@ from typing import TYPE_CHECKING
 from podiumd_tests.auth.keycloak_admin import for_environment
 from podiumd_tests.bootstrap.bpmn import ZAC_APPLICATION
 from podiumd_tests.bootstrap.bpmn import uuid_of
+from podiumd_tests.bootstrap.names import BPMN_ZAAKTYPE
 from podiumd_tests.bootstrap.names import EMAIL_IOT
 from podiumd_tests.bootstrap.names import ZAC_DOMAIN
 from podiumd_tests.bootstrap.names import ZAC_FUNCTIONAL_ROLE
@@ -28,12 +30,16 @@ from podiumd_tests.pabc import delete_roles_and_domain
 from podiumd_tests.pabc import ensure_domain
 from podiumd_tests.pabc import ensure_functional_role
 from podiumd_tests.pabc import find_entity_type
+from podiumd_tests.seed.catalogi import ZAC_CATALOGUS_WRITES
 from podiumd_tests.seed.catalogi import ZaaktypeTypes
 from podiumd_tests.seed.catalogi import make_publishable_zaaktype
 from podiumd_tests.seed.catalogi import publish
 from podiumd_tests.seed.catalogi import zac_catalogus_domein
 from podiumd_tests.seed.openzaak import CATALOGI
+from podiumd_tests.seed.openzaak import published_zaaktype
 from podiumd_tests.seed.openzaak import today
+from podiumd_tests.seed.openzaak import zaaktype_parts
+from podiumd_tests.zac import HEROPEND
 from podiumd_tests.zac import clear_ztc_cache
 from podiumd_tests.zac import configure_zaaktype
 from podiumd_tests.zac import read_zaakafhandelparameters
@@ -53,9 +59,10 @@ if TYPE_CHECKING:
     from podiumd_tests.seed.registry import ResourceRegistry
 
 # The statustypen of ZAC's CMMN model and the roltypen ZAC requires.
+# What ZAC's inrichtingscheck needs; from ZAC 5.14 a CMMN zaaktype that fails it gets no zaken (not set up).
 ZAC_TYPES = ZaaktypeTypes(
-    ("Intake", "Wacht op aanvullende informatie", "In behandeling", "Afgerond"),
-    (("Initiator", "initiator"), ("Behandelaar", "behandelaar")),
+    ("Intake", "Wacht op aanvullende informatie", "In behandeling", HEROPEND, "Afgerond"),
+    (("Initiator", "initiator"), ("Behandelaar", "behandelaar"), ("Belanghebbende", "belanghebbende")),
 )
 # The roltype of the medewerkers ZAC gives access to a zaakspecifiek geautoriseerde zaak; its historie label.
 ZAAKSPECIFIEK_ROLTYPE = "Zaakspecifiek geautoriseerde medewerker"
@@ -94,22 +101,28 @@ def publish_zac_zaaktype(  # noqa: PLR0913  # the zaaktype's parts
 ) -> JsonObject:
     """Publish a throwaway zaaktype with run-tagged omschrijving that ZAC can handle and that is its own deelzaaktype.
 
-    informatieobjecttypen: URLs of published ones in its catalogus. A new version takes the identificatie and
-    omschrijving of the one before in fields, catalogus as make_publishable_zaaktype takes it. Cleanup deletes it and
-    then clears ZAC's ZTC cache.
+    informatieobjecttypen: URLs of published ones in its catalogus; its e-mail type is added. A new version takes
+    the identificatie and omschrijving of the one before in fields, catalogus as make_publishable_zaaktype takes it.
+    ZAC's ZTC cache is cleared after the publish and after cleanup deletes it.
     """
     zac_url = env.profile.urls["zac"]
     registry.add("ZAC's ZTC cache", lambda: clear_ztc_cache(zac_as_admin(env), zac_url))
     body: dict[str, object] = {"omschrijving": registry.tagged(f"zac-{secrets.token_hex(3)}"), **fields}
     concept = make_publishable_zaaktype(env, openzaak, registry, template, types, **body)
     openzaak.patch(str(concept["url"]), {"deelzaaktypen": [concept["url"]]})
-    for volgnummer, iot in enumerate(informatieobjecttypen, start=1):
+    # ZAC's inrichtingscheck needs the e-mail type; from ZAC 5.14 a CMMN zaaktype without it gets no zaken.
+    email = _email_informatieobjecttype(openzaak, str(concept["catalogus"])) if concept.get("catalogus") else None
+    linked = [*informatieobjecttypen, *([email] if email and email not in informatieobjecttypen else [])]
+    for volgnummer, iot in enumerate(linked, start=1):
         link = {"zaaktype": concept["url"], "informatieobjecttype": iot, "volgnummer": volgnummer, "richting": "intern"}
         openzaak.post(f"{CATALOGI}/zaaktype-informatieobjecttypen", link)
     # Open Zaak refuses changes to a concept zaaktype linked to a published besluittype.
     for besluittype in types.besluittypen:
         publish(openzaak, {"url": besluittype})
-    return publish(openzaak, concept)
+    published = publish(openzaak, concept)
+    # ZAC offers zaaktypen for zaak creation from its ZTC cache.
+    clear_ztc_cache(zac_as_admin(env), zac_url)
+    return published
 
 
 def publish_new_version(
@@ -131,7 +144,10 @@ def publish_new_version(
         servicenorm=zaaktype["servicenorm"],
         beginGeldigheid=today(),
     )
-    return openzaak.patch(str(version["url"]), {"eindeGeldigheid": None})
+    updated = openzaak.patch(str(version["url"]), {"eindeGeldigheid": None})
+    # ZAC offers the new version for zaak creation only once its ZTC cache holds it.
+    clear_ztc_cache(zac_as_admin(env), env.profile.urls["zac"])
+    return updated
 
 
 def grant_zaaktype(env: Environment, registry: ResourceRegistry, omschrijving: str) -> None:
@@ -218,9 +234,39 @@ def make_group_member(env: Environment, registry: ResourceRegistry, *groups: str
 
 def email_informatieobjecttype(openzaak: ApiClient, catalogus: str) -> str:
     """Return the URL of the catalogus' published informatieobjecttype e-mail, the type ZAC keeps mails as."""
+    found = _email_informatieobjecttype(openzaak, catalogus)
+    if found is None:
+        msg = f"no published informatieobjecttype {EMAIL_IOT} in catalogus {catalogus}"
+        raise LookupError(msg)
+    return found
+
+
+def _email_informatieobjecttype(openzaak: ApiClient, catalogus: str) -> str | None:
     iots = openzaak.list(f"{CATALOGI}/informatieobjecttypen", {"catalogus": catalogus})
     published = (iot for iot in iots if not iot.get("concept"))
-    return next(str(iot["url"]) for iot in published if iot.get("omschrijving") == EMAIL_IOT)
+    return next((str(iot["url"]) for iot in published if iot.get("omschrijving") == EMAIL_IOT), None)
+
+
+@dataclass(frozen=True)
+class ZaakCatalogus:
+    """The catalogus of podiumd-tests' throwaway ZAC zaaktypen and the informatieobjecttypen they link."""
+
+    url: str
+    document: str
+
+
+def zaak_catalogus(env: Environment, openzaak: ApiClient, test_zaaktype: JsonObject) -> ZaakCatalogus:
+    """Return ZAC's own catalogus where the profile allows tests to write there, else the test catalogus.
+
+    In ZAC's catalogus the documents are of the BPMN test zaaktype's informatieobjecttype, which bootstrap puts there.
+    """
+    if env.profile.is_allowed(ZAC_CATALOGUS_WRITES):
+        catalogus = str(zac_catalogus(env, openzaak)["url"])
+        documents_of = published_zaaktype(openzaak, BPMN_ZAAKTYPE, "openzaak-zaaktype-bpmn")
+    else:
+        catalogus, documents_of = str(test_zaaktype["catalogus"]), test_zaaktype
+    document = zaaktype_parts(openzaak, documents_of).informatieobjecttype
+    return ZaakCatalogus(catalogus, document)
 
 
 def make_zac_zaaktype(  # noqa: PLR0913  # the zaaktype's parts

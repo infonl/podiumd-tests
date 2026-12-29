@@ -40,6 +40,7 @@ if TYPE_CHECKING:
     from podiumd_tests.environment import Environment
     from podiumd_tests.json_data import JsonObject
     from podiumd_tests.seed.registry import ResourceRegistry
+    from podiumd_tests.seed.zac_zaaktype import ZaakCatalogus
 
 pytestmark = [
     pytest.mark.component,
@@ -249,6 +250,7 @@ def test_procesmodel_is_fixed_by_the_first_zaak(
     urls: dict[str, str],
     openzaak: ApiClient,
     test_zaaktype: JsonObject,
+    zaak_catalogus: ZaakCatalogus,
     registry: ResourceRegistry,
     need_bootstrap: Callable[..., None],
 ) -> None:
@@ -256,7 +258,7 @@ def test_procesmodel_is_fixed_by_the_first_zaak(
     once the zaaktype version has a zaak."""
     skip_older_than(podiumd_env, "zac", PROCESMODEL_FIXED_BY_FIRST_ZAAK, "the procesmodel is fixed from the first save")
     need_bootstrap("zac-bpmn-process")
-    cmmn = make_zac_zaaktype(podiumd_env, openzaak, registry, test_zaaktype)
+    cmmn = make_zac_zaaktype(podiumd_env, openzaak, registry, test_zaaktype, catalogus=zaak_catalogus.url)
     # A session from after the grant of the zaaktype.
     zac, zac_url = zac_as_admin(podiumd_env), urls["zac"]
     bpmn = {"processDefinition": {"processEngine": "BPMN", "key": PROCESS_KEY}}

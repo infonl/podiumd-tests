@@ -179,3 +179,9 @@ def test_publishable_zaaktype_has_a_resultaattype_per_afleidingswijze_and_its_be
     assert [(p["datumkenmerk"], p["procestermijn"]) for p in procedures] == [("peildatum", None), ("", "P1Y")]
     concept = next(json.loads(s.body) for s in sent if s.method == "POST" and s.url.endswith(f"/{zaaktypen}"))
     assert concept["besluittypen"] == [besluittype]
+
+
+def test_zaak_creation_catalogus_is_zacs_own_where_writes_are_allowed():
+    zac_own = catalogi.zaak_creation_catalogus(env(zac_writes=True))  # pyright: ignore[reportArgumentType]
+    assert zac_own == {"domein": "zac-CATALOGUS_DOMEIN", "rsin": None}
+    assert catalogi.zaak_creation_catalogus(env()) == catalogi.CATALOGUS  # pyright: ignore[reportArgumentType]

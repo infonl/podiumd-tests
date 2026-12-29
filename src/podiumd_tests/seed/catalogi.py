@@ -22,6 +22,7 @@ from podiumd_tests.seed.openzaak import CATALOGI
 from podiumd_tests.seed.openzaak import make_concept_zaaktype
 from podiumd_tests.seed.openzaak import today
 from podiumd_tests.seed.tagged_types import TaggedTypes
+from podiumd_tests.workloads import component_versions
 
 if TYPE_CHECKING:
     from podiumd_tests.clients.api import ApiClient
@@ -32,6 +33,8 @@ if TYPE_CHECKING:
 CATALOGUS = {"domein": TEST_CATALOGUS_DOMEIN, "rsin": TEST_CATALOGUS_RSIN}
 # Profile setting that allows tests to publish run-tagged zaaktypen in ZAC's own catalogus, which the environment owns.
 ZAC_CATALOGUS_WRITES = "zac_catalogus_writes"
+# From this ZAC version ZAC starts a zaak only of a zaaktype in its own catalogus (CATALOGUS_DOMEIN; ZAC #8201).
+ZAC_OWN_CATALOGUS_ONLY = (5, 14, 0)
 
 
 def zac_catalogus_domein(env: Environment) -> str:
@@ -44,6 +47,28 @@ def written_catalogi(env: Environment) -> list[dict[str, str]]:
     if not env.profile.is_allowed(ZAC_CATALOGUS_WRITES):
         return [CATALOGUS]
     return [CATALOGUS, {"domein": zac_catalogus_domein(env)}]
+
+
+def zaak_creation_catalogus(env: Environment) -> dict[str, object]:
+    """Return the catalogus of the BPMN test zaaktype: ZAC's own where the profile allows writes, else the test one."""
+    if env.profile.is_allowed(ZAC_CATALOGUS_WRITES):
+        return {"domein": zac_catalogus_domein(env), "rsin": None}
+    return dict(CATALOGUS)
+
+
+def zaak_creation_refusal(env: Environment) -> str | None:
+    """Return why ZAC cannot start zaken of the test zaaktypen here; None when it can.
+
+    From ZAC_OWN_CATALOGUS_ONLY that needs them in ZAC's own catalogus, which only profile setting
+    ZAC_CATALOGUS_WRITES allows.
+    """
+    zac = component_versions(env, ["zac"]).get("zac", ())
+    if zac < ZAC_OWN_CATALOGUS_ONLY or env.profile.is_allowed(ZAC_CATALOGUS_WRITES):
+        return None
+    return (
+        f"ZAC {'.'.join(map(str, zac))} starts zaken only of zaaktypen in its own catalogus; profile setting"
+        f" {ZAC_CATALOGUS_WRITES} is off, so the test zaaktypen are in the test catalogus"
+    )
 
 
 CATALOGUS_TYPES = TaggedTypes(

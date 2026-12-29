@@ -83,6 +83,9 @@ NIET_BESCHIKBAAR = "NIET_BESCHIKBAAR"
 # Fixture zac_taken_zaaktype: a throwaway zaaktype with the informatieobjecttype e-mail, one per run.
 TAKEN_ZAAKTYPE = (pytest.mark.requires("pabc", "cluster"), pytest.mark.xdist_group("zac-taken-zaaktype"))
 
+# ZAC refuses the delete of a linked mailtemplate from this version (zac-60).
+LINKED_MAILTEMPLATE_REFUSED = (5, 14, 0)
+
 
 def _titles(zac: requests.Session, zac_url: str, zaak: JsonObject) -> dict[str, object]:
     """The zaak's documents in ZAC: titel -> vertrouwelijkheidaanduiding."""
@@ -483,12 +486,6 @@ def test_mail_names_an_initiator_with_only_a_kvk_nummer(  # fixtures
         assert f"<p>Beste {KVK_RECHTSVORMEN['bv'].naam},</p>" in str(message.get("HTML"))
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=DefectSymptomError,
-    reason="[zac-60] ZAC 5.13.0 answers 500 to the delete of a linked mailtemplate (foreign key fk_id_mail_template) "
-    "instead of a 4xx; not yet reported upstream",
-)
 @pytest.mark.source(
     INRICHTING_MANUAL, "Mailtemplates: a template of one's own that a zaaktype links can no longer be deleted."
 )
@@ -511,6 +508,7 @@ def test_mail_names_an_initiator_with_only_a_kvk_nummer(  # fixtures
     Then ZAC saves it, refuses a koppeling without mailtemplate, and offers each mail's default mailtemplate
 """)
 def test_zaakafhandelparameters_choose_the_mailtemplate(  # fixtures
+    request: pytest.FixtureRequest,
     zac: requests.Session,
     urls: dict[str, str],
     podiumd_env: Environment,
@@ -523,6 +521,14 @@ def test_zaakafhandelparameters_choose_the_mailtemplate(  # fixtures
 ) -> None:
     """GET mailtemplates/<mail> gives the zaakafhandelparameters' mailtemplateKoppeling, else the default; a linked
     mailtemplate is not deleted."""
+    expect_defect(
+        request,
+        podiumd_env,
+        "zac",
+        lambda version: version < LINKED_MAILTEMPLATE_REFUSED,
+        reason="[zac-60] ZAC before 5.14.0 answers 500 to the delete of a linked mailtemplate (foreign key"
+        " fk_id_mail_template) instead of a 4xx; fixed in ZAC 5.14.0 (#8133)",
+    )
     zac_url = urls["zac"]
     template = zac_beheer.create_mailtemplate(zac, zac_url, registry)
     uuid = str(section(zac_eigen_zaaktype, "zaaktype")["uuid"])

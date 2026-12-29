@@ -409,6 +409,7 @@ def _fake_zac_and_open_zaak(monkeypatch):
 def test_zac_and_zaaktype_fixtures(pytester, monkeypatch, fake_http):
     fake_http({"/catalogi/api/v1/zaaktypen": (200, {"results": [{"url": "zt-1"}], "next": None})})
     deleted = _fake_zac_and_open_zaak(monkeypatch)
+    monkeypatch.setattr("podiumd_tests.seed.catalogi.component_versions", lambda _env, _components: {"zac": (5, 13, 0)})
     pytester.makeconftest(WRITABLE_CONFTEST)
     pytester.makepyfile(
         """
@@ -439,6 +440,17 @@ def test_kiss(kiss_session):
         "https://openzaak.example.test/zaken/u1",
         "https://openzaak.example.test/zaken/u1",
     ]
+
+
+def test_bpmn_parameters_skip_on_zac_5_14_without_zac_catalogus_writes(pytester, monkeypatch, fake_http):
+    fake_http({"/catalogi/api/v1/zaaktypen": (200, {"results": [{"url": "zt-1"}], "next": None})})
+    _fake_zac_and_open_zaak(monkeypatch)
+    monkeypatch.setattr("podiumd_tests.seed.catalogi.component_versions", lambda _env, _components: {"zac": (5, 14, 0)})
+    pytester.makeconftest(WRITABLE_CONFTEST)
+    pytester.makepyfile("def test_parameters(bpmn_parameters):\n    pass\n")
+    result = pytester.runpytest_inprocess(*INNER_ARGS, "-rs", "--podiumd-run-tag=ptest-unit")
+    result.assert_outcomes(skipped=1)
+    result.stdout.fnmatch_lines(["*ZAC 5.14.0 starts zaken only of zaaktypen in its own catalogus*"])
 
 
 def test_zac_parameters_skip_without_parameters_in_zac(pytester, monkeypatch):

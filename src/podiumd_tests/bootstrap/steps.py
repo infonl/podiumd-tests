@@ -7,11 +7,8 @@ from http import HTTPStatus
 from typing import TYPE_CHECKING
 from typing import cast
 
+from podiumd_tests import basisregistraties
 from podiumd_tests.auth.keycloak_admin import user_email
-from podiumd_tests.basisregistraties import EREBOS
-from podiumd_tests.basisregistraties import KVK_RECHTSVORMEN
-from podiumd_tests.basisregistraties import KVK_TEST_NUMMER
-from podiumd_tests.basisregistraties import KVK_TEST_VESTIGING
 from podiumd_tests.bootstrap import names
 from podiumd_tests.bootstrap import openinwoner as oi_steps
 from podiumd_tests.bootstrap.bpmn import ZacBpmnProcess
@@ -42,6 +39,7 @@ from podiumd_tests.payments import OGONE_ENDPOINT
 from podiumd_tests.payments import OGONE_HASH
 from podiumd_tests.payments import WORLDLINE_SNIPPET
 from podiumd_tests.responses import expect_status
+from podiumd_tests.seed.catalogi import zaak_creation_catalogus
 from podiumd_tests.seed.objecten import objecttype_url
 from podiumd_tests.seed.openklant import delete_partij
 from podiumd_tests.seed.openklant import partijen_of
@@ -271,22 +269,27 @@ def openzaak_client_step(  # noqa: PLR0913  # mirrors the snippet's parameters
     exclude: tuple[str, ...] = (),
     components: dict[str, tuple[str, ...]] | None = None,
     catalogi_scopes: tuple[str, ...] = names.CATALOGI_SCOPES,
+    zac_catalogus: bool = False,
 ) -> SnippetStep:
-    """Return a ZGW client in Open Zaak with rights on the test catalogus only."""
+    """Return a ZGW client in Open Zaak with rights on the test catalogus, and on ZAC's own where asked and allowed."""
     granted = names.ZGW_COMPONENTS if components is None else components
-    params: dict[str, object] = {
-        "client_id": client_id,
-        "scopes": {"ztc": list(catalogi_scopes)},
-        "catalogus": {
-            "domein": names.TEST_CATALOGUS_DOMEIN,
-            "rsin": names.TEST_CATALOGUS_RSIN,
-            "owns": owns_catalogus,
-            "max_va": max_va,
-            "exclude": list(exclude),
-            "components": {component: list(prefixes) for component, prefixes in granted.items()},
-        },
+    catalogus: dict[str, object] = {
+        "domein": names.TEST_CATALOGUS_DOMEIN,
+        "rsin": names.TEST_CATALOGUS_RSIN,
+        "owns": owns_catalogus,
+        "max_va": max_va,
+        "exclude": list(exclude),
+        "components": {component: list(prefixes) for component, prefixes in granted.items()},
     }
-    return SnippetStep(name, ("openzaak",), "zgw_client", store_key, params)
+    params: dict[str, object] = {"client_id": client_id, "scopes": {"ztc": list(catalogi_scopes)}}
+
+    def with_zac_catalogus(ctx: Context) -> dict[str, object]:
+        domein = zaak_creation_catalogus(ctx.env)["domein"]
+        return {"catalogus": {**catalogus, "also": [] if domein == names.TEST_CATALOGUS_DOMEIN else [domein]}}
+
+    if not zac_catalogus:
+        return SnippetStep(name, ("openzaak",), "zgw_client", store_key, {**params, "catalogus": catalogus})
+    return SnippetStep(name, ("openzaak",), "zgw_client", store_key, params, context_params=with_zac_catalogus)
 
 
 def token_step(component: str, modules: tuple[str, ...], store_key: str, **extra: object) -> SnippetStep:
@@ -375,13 +378,16 @@ ITA_BEHEERDER = KeycloakUser(
 )
 # Test identities for DigiD and eHerkenning logins (TA testinwoner, testinwoner2, testbedrijf):
 # the Keycloak attributes become the bsn and eHerkenning claims of the mock.
-INWONER = KeycloakUser("inwoner", attributes={"bsn": [EREBOS]})
+INWONER = KeycloakUser("inwoner", attributes={"bsn": [basisregistraties.EREBOS]})
 # Not TA's 999990038: it fails the eleven-test, and Open Klant refuses it.
 INWONER2 = KeycloakUser("inwoner2", attributes={"bsn": ["999993653"]})
-BEDRIJF = KeycloakUser("bedrijf", attributes={"kvk": [KVK_TEST_NUMMER], "vestigingsnummer": [KVK_TEST_VESTIGING]})
+BEDRIJF = KeycloakUser(
+    "bedrijf",
+    attributes={"kvk": [basisregistraties.KVK_TEST_NUMMER], "vestigingsnummer": [basisregistraties.KVK_TEST_VESTIGING]},
+)
 # An eHerkenning login without vestigingsnummer: the company and all its vestigingen. Not an eenmanszaak: Open
 # Inwoner refuses its eHerkenning login ("Gebruik DigiD om in te loggen als eenmanszaak").
-BEDRIJF_KVK = KeycloakUser("bedrijf-kvk", attributes={"kvk": [KVK_RECHTSVORMEN["vof"].kvk_nummer]})
+BEDRIJF_KVK = KeycloakUser("bedrijf-kvk", attributes={"kvk": [basisregistraties.KVK_RECHTSVORMEN["vof"].kvk_nummer]})
 IDENTITIES = (INWONER, INWONER2, BEDRIJF, BEDRIJF_KVK)
 DIGID_IDENTITIES = tuple(user for user in IDENTITIES if "bsn" in user.attributes)
 # A gemeente employee in Open Inwoner who starts a samenwerking (plan) with an inwoner or company.
@@ -593,7 +599,10 @@ STEPS: tuple[Step, ...] = (
     # podiumd-tests' own infra (infra/), for the integration chains.
     MockServer(),
     InwayConsumers(),
-    openzaak_client_step("openzaak-client", names.ZGW_CLIENT_ID, names.ZGW_STORE_KEY, owns_catalogus=True),
+    # Also ZAC's catalogus, where the BPMN test zaaktype is when the profile allows writes there.
+    openzaak_client_step(
+        "openzaak-client", names.ZGW_CLIENT_ID, names.ZGW_STORE_KEY, owns_catalogus=True, zac_catalogus=True
+    ),
     # TA's restricted Open Formulieren client: vertrouwelijkheid openbaar at most, no deletes.
     openzaak_client_step(
         "openzaak-client-openbaar",
@@ -756,14 +765,13 @@ STEPS: tuple[Step, ...] = (
         "openzaak_zaaktype",
         None,
         {
-            "domein": names.TEST_CATALOGUS_DOMEIN,
-            "rsin": names.TEST_CATALOGUS_RSIN,
             "identificatie": names.BPMN_ZAAKTYPE,
             "iot_omschrijving": names.BPMN_IOT,
             "besluittype": names.BPMN_BESLUITTYPE,
             "statustypen": ["Ingediend", "In behandeling", HEROPEND, "Afgehandeld"],
             "extra_iots": [names.EMAIL_IOT],
         },
+        context_params=lambda ctx: zaak_creation_catalogus(ctx.env),
         admin=ADMIN,
     ),
     # ZaakBrug's statuses on a zaak of an expired zaaktype version: version 1 valid in 2020, version 2 from 2021.

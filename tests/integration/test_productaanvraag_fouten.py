@@ -19,7 +19,6 @@ from podiumd_tests.defects import DefectSymptomError
 from podiumd_tests.defects import symptom
 from podiumd_tests.responses import UnexpectedStatusError
 from podiumd_tests.responses import invalid_reasons
-from podiumd_tests.seed.catalogi import ZaaktypeTypes
 from podiumd_tests.seed.objecten import make_productaanvraag
 from podiumd_tests.seed.opennotificaties import scheduled_deliveries
 from podiumd_tests.seed.openzaak import ZAKEN
@@ -42,6 +41,7 @@ if TYPE_CHECKING:
     from podiumd_tests.clients.api import ApiClient
     from podiumd_tests.environment import Environment
     from podiumd_tests.json_data import JsonObject
+    from podiumd_tests.seed.catalogi import ZaaktypeTypes
     from podiumd_tests.seed.openzaak import ZaaktypeParts
     from podiumd_tests.seed.registry import ResourceRegistry
 
@@ -168,11 +168,9 @@ def test_kvk_betrokkene_without_kvk_koppeling_still_starts_the_zaak(
 ) -> None:
     """ZAC skips a KvK betrokkene the zaaktype may not link, instead of refusing the whole productaanvraag."""
     kenmerk = registry.tagged("zonder-kvk")
-    # ZAC adds the belanghebbende after it decided on the initiator: its rol shows ZAC handled the betrokkenen.
-    types = ZaaktypeTypes(ZAC_TYPES.statustypen, (*ZAC_TYPES.roltypen, ("Belanghebbende", "belanghebbende")))
-    zac, aanvraagtype = cmmn_aanvraagtype(
-        podiumd_env, openzaak, registry, test_zaaktype, kenmerk, kvk=False, types=types
-    )
+    # ZAC adds the belanghebbende (ZAC_TYPES has its roltype) after it decided on the initiator: its rol shows ZAC
+    # handled the betrokkenen.
+    zac, aanvraagtype = cmmn_aanvraagtype(podiumd_env, openzaak, registry, test_zaaktype, kenmerk, kvk=False)
     betrokkenen = [
         {"kvkNummer": KVK_TEST_NUMMER, "rolOmschrijvingGeneriek": "initiator"},
         {"inpBsn": EREBOS, "rolOmschrijvingGeneriek": "belanghebbende"},

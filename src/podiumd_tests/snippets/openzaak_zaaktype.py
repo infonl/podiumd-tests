@@ -1,4 +1,4 @@
-"""Bootstrap step in Open Zaak: a published test zaaktype in the test catalogus, with what the tests use.
+"""Bootstrap step in Open Zaak: a published test zaaktype in a catalogus, with what the tests use.
 
 An informatieobjecttype, statustypen (the last is the eindstatus), initiator, behandelaar
 and belanghebbende roltypen, eigenschap "kenteken", a published besluittype, and a
@@ -6,7 +6,7 @@ resultaattype whose selectielijst klasse comes from Open Zaak's own Selectielijs
 with a note, when that API cannot be reached).
 Actions: status, apply (recreates; adds missing statustypen in place, keeping the zaaktype's uuid and zaken), remove
 (also the zaken of the zaaktype, the documents of its type and the besluiten of its besluittype).
-Params: action, domein, rsin, identificatie, iot_omschrijving, besluittype; optional iot_uuid, the
+Params: action, domein, rsin (optional: the first catalogus with the domein), identificatie, iot_omschrijving, besluittype; optional iot_uuid, the
 informatieobjecttype's fixed uuid (another uuid makes the step missing); optional statustypen (default
 STATUSTYPEN, the last is the eindstatus); optional versions, a list of
 [begin, end] dates (ISO, end may be null): one published version each, whose statustypen end in " v<n>";
@@ -35,13 +35,12 @@ def run(params):
     from django.db import transaction
     from openzaak.components.besluiten.models import Besluit
     from openzaak.components.catalogi.models import BesluitType
-    from openzaak.components.catalogi.models import Catalogus
     from openzaak.components.catalogi.models import InformatieObjectType
     from openzaak.components.catalogi.models import ZaakType
     from openzaak.components.documenten.models import EnkelvoudigInformatieObject
     from openzaak.components.zaken.models import Zaak
 
-    catalogus = Catalogus.objects.filter(domein=params["domein"], rsin=params["rsin"]).first()
+    catalogus = _catalogus(params)
     zaaktypen = ZaakType.objects.filter(catalogus=catalogus, identificatie=params["identificatie"])
     iots = InformatieObjectType.objects.filter(catalogus=catalogus, omschrijving=params["iot_omschrijving"])
     besluittypen = BesluitType.objects.filter(catalogus=catalogus, omschrijving=params["besluittype"])
@@ -156,6 +155,14 @@ def _version(params, catalogus, iot, begin, end, suffix):  # noqa: PLR0913, PLR0
     )
     _link_extra_iots(params, zaaktype, add=True)
     return zaaktype
+
+
+def _catalogus(params):
+    """Return the catalogus with the domein and rsin; without an rsin the first with the domein, as ZAC finds its own."""
+    from openzaak.components.catalogi.models import Catalogus
+
+    catalogi = Catalogus.objects.filter(domein=params["domein"]).order_by("pk")
+    return (catalogi.filter(rsin=params["rsin"]) if params.get("rsin") else catalogi).first()
 
 
 def _link_extra_iots(params, zaaktype, *, add):
