@@ -6,7 +6,6 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from podiumd_tests.bootstrap.oi_notifications import oi_notifications_missing
 from podiumd_tests.bootstrap.omc import notify_mock_missing
 from podiumd_tests.mailpit import forget_mails
 from podiumd_tests.mailpit import own_address
@@ -19,6 +18,7 @@ from podiumd_tests.openinwoner import make_account
 from podiumd_tests.pdf import verapdf_unavailable
 from podiumd_tests.seed.catalogi import ZaaktypeTypes
 from podiumd_tests.seed.catalogi import make_published_zaaktype
+from podiumd_tests.seed.opennotificaties import oi_notifications_missing
 from podiumd_tests.seed.openzaak import make_status
 from podiumd_tests.seed.openzaak import zaaktype_parts
 from podiumd_tests.zac import afzenders

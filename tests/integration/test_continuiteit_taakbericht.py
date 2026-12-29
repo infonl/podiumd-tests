@@ -18,7 +18,6 @@ import pytest
 from podiumd_tests import openformulieren as forms
 from podiumd_tests.bootstrap.names import ITA_OBJECTTYPES
 from podiumd_tests.bootstrap.names import TEST_CATALOGUS_RSIN
-from podiumd_tests.bootstrap.oi_notifications import oi_notifications_missing
 from podiumd_tests.celery_broker import QUEUED_TIMEOUT
 from podiumd_tests.celery_broker import RECOVERY_LIMIT
 from podiumd_tests.celery_broker import lose_task
@@ -35,6 +34,7 @@ from podiumd_tests.seed.openklant import random_bsn
 from podiumd_tests.seed.opennotificaties import dispatch_deliveries
 from podiumd_tests.seed.opennotificaties import make_abonnement
 from podiumd_tests.seed.opennotificaties import make_cloudevent_abonnement
+from podiumd_tests.seed.opennotificaties import oi_notifications_missing
 from podiumd_tests.seed.opennotificaties import scheduled_deliveries
 from podiumd_tests.seed.openvtb import BERICHT_EVENTS
 from podiumd_tests.seed.openvtb import make_bericht

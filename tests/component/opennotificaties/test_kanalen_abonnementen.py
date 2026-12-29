@@ -7,7 +7,6 @@ from typing import TYPE_CHECKING
 import pytest
 
 from podiumd_tests.bootstrap.names import KANALEN
-from podiumd_tests.bootstrap.oi_notifications import WEBHOOK
 from podiumd_tests.bootstrap.omc import LISTEN_PATH
 from podiumd_tests.defects import DefectSymptomError
 from podiumd_tests.defects import symptom
@@ -19,6 +18,7 @@ from podiumd_tests.opennotificaties import expect_autorisaties_abonnement
 from podiumd_tests.opennotificaties import expect_callbacks_accepted
 from podiumd_tests.pytest_plugin import requiring
 from podiumd_tests.seed.opennotificaties import CALLBACK_AUTH
+from podiumd_tests.seed.opennotificaties import OI_WEBHOOK
 from podiumd_tests.seed.opennotificaties import abonnement_body
 from podiumd_tests.seed.opennotificaties import abonnementen
 from podiumd_tests.seed.opennotificaties import delivery_statuses
@@ -43,7 +43,7 @@ pytestmark = [pytest.mark.component, pytest.mark.flow("notificaties"), pytest.ma
 # scenarios are not used in PodiumD, whose estates subscribe it to zaken only.
 SUBSCRIBERS = {
     "zac": (NOTIFICATIES_PATH, ("documenten", "objecten", "zaaktypen", "zaken")),
-    "openinwoner": (WEBHOOK, ("zaken",)),
+    "openinwoner": (OI_WEBHOOK, ("zaken",)),
     "omc": (LISTEN_PATH, ("zaken",)),
 }
 # Not strict: an estate that configures Open Inwoner's notifications service and its abonnement passes.

@@ -24,12 +24,14 @@ from podiumd_tests.seed.objecten import created_notificatie
 from podiumd_tests.seed.objecten import make_productaanvraag
 from podiumd_tests.seed.objecten import objecttype_url
 from podiumd_tests.seed.opennotificaties import CALLBACK_AUTH
+from podiumd_tests.seed.opennotificaties import OI_WEBHOOK
 from podiumd_tests.seed.opennotificaties import abonnementen
 from podiumd_tests.seed.opennotificaties import delivery_attempts
 from podiumd_tests.seed.opennotificaties import dispatch_deliveries
 from podiumd_tests.seed.opennotificaties import is_sent_cloudevents
 from podiumd_tests.seed.opennotificaties import make_abonnement
 from podiumd_tests.seed.opennotificaties import make_cloudevent_abonnement
+from podiumd_tests.seed.opennotificaties import oi_notifications_missing
 from podiumd_tests.seed.opennotificaties import scheduled_deliveries
 from podiumd_tests.seed.opennotificaties import subscribed_kanalen
 from podiumd_tests.seed.registry import ResourceRegistry
@@ -680,6 +682,26 @@ def test_kvk_vestiging_is_an_xfail_only_where_the_schema_has_one_of(
     request = SimpleNamespace(applymarker=markers.append)
     objecten_module.expect_kvk_vestiging_refused(request, api(), url, betrokkenen)  # pyright: ignore[reportArgumentType]
     assert len(markers) == marked
+
+
+@pytest.mark.parametrize(
+    ("callback", "kanaal", "subscribed", "missing"),
+    [
+        (f"https://portaal.example.test{OI_WEBHOOK}", "zaken", "true", False),
+        (f"https://portaal.example.test{OI_WEBHOOK}", "zaken", "false", True),
+        (f"https://portaal.example.test{OI_WEBHOOK}", "documenten", "true", True),
+        ("https://omc.example.test/Events/Listen", "zaken", "true", True),
+    ],
+)
+def test_oi_notifications_need_an_abonnement_and_a_subscription(  # parametrized
+    env_factory, fake_runner, callback, kanaal, subscribed, missing
+):
+    names = [{"metadata": {"name": name}} for name in ("opennotificaties", "openinwoner")]
+    fake_runner.answers["get deployments"] = (0, json.dumps({"items": names}))
+    listed = json.dumps([{"callbackUrl": callback, "kanalen": [{"naam": kanaal}]}])
+    fake_runner.answers["exec -i deploy/opennotificaties"] = (0, f"PTEST_VALUE={listed}\n")
+    fake_runner.answers["exec -i deploy/openinwoner"] = (0, f'PTEST_VALUE={{"present": {subscribed}}}\n')
+    assert (oi_notifications_missing(env_factory()) is not None) is missing
 
 
 def test_subscribed_kanalen_of_the_callback_path():

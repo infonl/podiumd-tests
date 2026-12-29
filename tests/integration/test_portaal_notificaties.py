@@ -1,7 +1,7 @@
 """Chain: a gemeente chooses who informs the burger of a zaak: the portal (Open Inwoner), the bronsysteem (OMC) or both.
 
-Open Zaak → Open Notificaties → OMC → Notify (the mock server), and → Open Inwoner (abonnement: bootstrap wiring
-openinwoner-notifications, or the environment owner's) → Mailpit. The portal's choice is per zaaktype: its statustype and informatieobjecttype
+Open Zaak → Open Notificaties → OMC → Notify (the mock server), and → Open Inwoner (the environment owner's abonnement) →
+Mailpit. The portal's choice is per zaaktype: its statustype and informatieobjecttype
 configuration in Open Inwoner. Open Inwoner mails no first status, so each test sets a second one.
 """
 

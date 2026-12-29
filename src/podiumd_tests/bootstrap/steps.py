@@ -17,7 +17,6 @@ from podiumd_tests.bootstrap.inway import InwayConsumers
 from podiumd_tests.bootstrap.keycloak import KeycloakRoles
 from podiumd_tests.bootstrap.keycloak import KeycloakUser
 from podiumd_tests.bootstrap.kiss import KissKanalen
-from podiumd_tests.bootstrap.oi_notifications import OiNotifications
 from podiumd_tests.bootstrap.oidc_mock import KeycloakOidcMock
 from podiumd_tests.bootstrap.oidc_mock import oidc_params
 from podiumd_tests.bootstrap.omc import OMC_BERICHT_OBJECTTYPE
@@ -953,7 +952,6 @@ STEPS: tuple[Step, ...] = (
     ),
     OI_VIRUS_SCAN,
     OI_ZAAKTYPE_CONFIG,
-    OiNotifications(),
     # Wiring W6 and W8: Open Inwoner's klantensysteem is Open Klant 2, with the contact flow
     # (TA seed-oi-openklant2.sh, seed-oi-contactflow.sh).
     SnippetStep(

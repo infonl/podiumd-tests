@@ -21,6 +21,7 @@ if TYPE_CHECKING:
 DELETE_TIMEOUT = 30
 # What Open Notificaties sends as Authorization to the callback; the receiver records it.
 CALLBACK_AUTH = "Bearer ptest-callback"
+OI_WEBHOOK = "/api/openzaak/notifications/webhook/zaken"
 
 
 def abonnement_body(
@@ -117,6 +118,15 @@ def subscribed_kanalen(listed: Sequence[JsonObject], callback_path: str) -> set[
         for abonnement in _sent_to(listed, callback_path)
         for kanaal in entries(abonnement.get("kanalen"))
     }
+
+
+def oi_notifications_missing(env: Environment) -> str | None:
+    """Skip reason when Open Notificaties does not call Open Inwoner's webhook on kanaal zaken, else None."""
+    if "zaken" in subscribed_kanalen(abonnementen(env), OI_WEBHOOK):
+        subscribed = run_snippet(env.kube, env.deployment_for("openinwoner"), "oi_notifications", {})
+        if cast("dict[str, bool]", subscribed)["present"]:
+            return None
+    return f"Open Inwoner gets no zaken notifications on {env.profile.name}: the environment owner subscribes it"
 
 
 def is_sent_cloudevents(listed: Sequence[JsonObject], callback_path: str, event_type: str) -> bool:
