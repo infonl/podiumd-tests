@@ -28,6 +28,8 @@ OPERATOR = master_otp.OPERATOR
 # The chart names these Jobs after their pod template: the prefix and a hash.
 OPERATOR_JOB = "ensure-keycloak-operator-sa-"
 IMPORT_JOB = "import-master-realm-job-"
+# Enables podiumd-admin, whose password login OPERATOR_JOB repairs with and then disables again.
+ADMIN_USER_JOB = "ensure-podiumd-admin-user-"
 # The Job's wait for podiumd-admin alone takes up to 60 tries of 10 s.
 JOB_SECONDS = 900
 
@@ -107,7 +109,7 @@ def rerun(env: Environment, source: JsonObject, name: str) -> None:
 )
 @pytest.mark.scenario("""
     Given the Keycloak operator's service account logs in but lacks the client scope the admin API asks for
-    When the chart's job that sets up that service account runs
+    When the chart's jobs that enable the admin user and set up that service account run, as in a deploy
     Then the service account can use the admin API again
     And the chart's import of the master realm completes
 """)
@@ -115,7 +117,8 @@ def test_operator_service_account_without_admin_api_scope_is_repaired(
     podiumd_env: Environment, registry: ResourceRegistry
 ) -> None:
     """ensure-keycloak-operator-sa gives the operator's client scope kc-admin-api back; the master import completes."""
-    source, imports = release_job(podiumd_env, OPERATOR_JOB), release_job(podiumd_env, IMPORT_JOB)
+    admin_user, source = release_job(podiumd_env, ADMIN_USER_JOB), release_job(podiumd_env, OPERATOR_JOB)
+    imports = release_job(podiumd_env, IMPORT_JOB)
     admin = master_otp.service_admin(podiumd_env, registry)
     client = admin().client(OPERATOR)
     scope = admin().client_scopes().get(master_otp.ADMIN_API_SCOPE)
@@ -129,6 +132,8 @@ def test_operator_service_account_without_admin_api_scope_is_repaired(
         f"{master_otp.ADMIN_API_SCOPE} on {OPERATOR}", lambda: admin().set_default_scope(uuid, scope, attached=True)
     )
     assert not can_use_admin_api(podiumd_env, admin, secret), f"{OPERATOR} uses the admin API without its scope"
+    # In the order of a deploy.
+    rerun(podiumd_env, admin_user, registry.tagged("ensure-admin-user"))
     rerun(podiumd_env, source, registry.tagged("ensure-operator-sa"))
     assert can_use_admin_api(podiumd_env, admin, secret), f"{metadata_name(source)} did not repair {OPERATOR}"
     rerun(podiumd_env, imports, registry.tagged("import-master-realm"))
