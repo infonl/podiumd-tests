@@ -107,9 +107,16 @@ def test_publish_new_version_ends_the_old_one_yesterday_and_updates_the_new_one(
     monkeypatch.setattr(zac_zaaktype, "today", lambda: "2026-11-11")
     sent = fake_http({f"PATCH {ZAAKTYPEN}/v1": (200, {}), f"PATCH {ZAAKTYPEN}/v2": (200, {"url": "v2"})})
     client = ApiClient(requests.Session(), API, {})
-    old = {"url": f"{API}{ZAAKTYPEN}/v1", "identificatie": "i", "omschrijving": "o", "servicenorm": None}
+    old = {
+        "url": f"{API}{ZAAKTYPEN}/v1",
+        "catalogus": "c",
+        "identificatie": "i",
+        "omschrijving": "o",
+        "servicenorm": None,
+    }
     assert zac_zaaktype.publish_new_version(env(), client, ResourceRegistry(RUN), {}, old) == {"url": "v2"}
     assert published == {
+        "catalogus": "c",
         "identificatie": "i",
         "omschrijving": "o",
         "servicenorm": None,

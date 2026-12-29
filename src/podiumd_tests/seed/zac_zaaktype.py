@@ -139,6 +139,7 @@ def publish_new_version(
         openzaak,
         registry,
         template,
+        catalogus=zaaktype["catalogus"],
         identificatie=zaaktype["identificatie"],
         omschrijving=zaaktype["omschrijving"],
         servicenorm=zaaktype["servicenorm"],

@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 
+from podiumd_tests import zac_search
 from podiumd_tests.bootstrap.bpmn import KEUZE_ROUTE
 from podiumd_tests.bootstrap.bpmn import SUMMARY
 from podiumd_tests.bootstrap.bpmn import complete_intake
@@ -31,6 +32,7 @@ from podiumd_tests.seed.openzaak import BESLUITEN
 from podiumd_tests.seed.openzaak import ZAKEN
 from podiumd_tests.seed.openzaak import after_period
 from podiumd_tests.seed.openzaak import expect_utc_date_defect
+from podiumd_tests.seed.zac_zaaktype import zac_as_admin
 from podiumd_tests.workloads import is_older_than
 from podiumd_tests.workloads import skip_older_than
 from podiumd_tests.zac import DEELZAAK
@@ -47,8 +49,6 @@ from podiumd_tests.zac import recorded_besluit
 from podiumd_tests.zac import resultaattypen
 from podiumd_tests.zac import vastleggen_besluit
 from podiumd_tests.zac import zoned_brondatum
-from podiumd_tests.zac_search import is_zaak_listed
-from podiumd_tests.zac_search import wait_among_closed_zaken
 from podiumd_tests.zac_taken import open_task
 from podiumd_tests.zac_taken import submit_task
 
@@ -125,13 +125,14 @@ def fixture_in_behandeling(
 def fixture_bpmn_in_behandeling(
     request: pytest.FixtureRequest,
     podiumd_env: Environment,
-    zac: requests.Session,
     urls: dict[str, str],
     zac_group: str,
 ) -> Callable[[], JsonObject]:
     """Start a zaak of the BPMN archief zaaktype and take its process to the summary, whose submit closes it."""
     skip_older_than(podiumd_env, "zac", BPMN_BRONDATUM, "a BPMN process closes a zaak without brondatum")
     start: Callable[[], JsonObject] = request.getfixturevalue("zac_bpmn_archief_zaak")
+    # A login after the zaaktype exists: ZAC reads the rights on it at login.
+    zac = zac_as_admin(podiumd_env)
 
     def started() -> JsonObject:
         zaak = start()
@@ -206,6 +207,7 @@ def fixture_besluit(
     And the archiefactiedatum is the archiefactietermijn after the brondatum
 """)
 def test_brondatum_follows_the_afleidingswijze_of_the_resultaat(  # the fixtures and parameters
+    podiumd_env: Environment,
     zac: requests.Session,
     urls: dict[str, str],
     openzaak: ApiClient,
@@ -218,6 +220,8 @@ def test_brondatum_follows_the_afleidingswijze_of_the_resultaat(  # the fixtures
 ) -> None:
     """startdatumBewaartermijn per afleidingswijze, for CMMN and BPMN; archiefactiedatum the archiefactietermijn after."""
     zaak = in_behandeling() if procesmodel == "cmmn" else request.getfixturevalue("bpmn_in_behandeling")()
+    if procesmodel == "bpmn":  # a login after the BPMN zaaktype, which bpmn_in_behandeling made just now
+        zac = zac_as_admin(podiumd_env)
     if besluit_days:
         besluit(zaak, **{field: _day(days) for field, days in besluit_days.items()})
     brondatum = _day(BRONDATUM_DAYS) if afleidingswijze == "eigenschap" else None
@@ -274,8 +278,8 @@ def test_deelzaak_takes_its_brondatum_from_the_hoofdzaak(
     assert _in_open_zaak(openzaak, deel)["startdatumBewaartermijn"] is None
     if not is_older_than(podiumd_env, "zac", AFGEHANDELD_BY_EINDDATUM):
         assert read_zaak(zac, zac_url, str(deel["uuid"]))["isOpen"] is False
-        wait_among_closed_zaken(zac, zac_url, deel)
-        assert not is_zaak_listed(zac, zac_url, deel, alleenOpenstaandeZaken=True)
+        zac_search.wait_among_closed_zaken(zac, zac_url, deel)
+        assert not zac_search.is_zaak_listed(zac, zac_url, deel, alleenOpenstaandeZaken=True)
     resultaattype = _resultaattype(zac, zac_url, hoofd, "termijn")
     expect_status(afhandelen(zac, zac_url, hoofd, resultaattype), HTTPStatus.OK, HTTPStatus.NO_CONTENT)
     einddatum = str(_in_open_zaak(openzaak, hoofd)["einddatum"])

@@ -333,14 +333,17 @@ def fixture_zac_archief_zaak(
 
 @pytest.fixture(name="zac_bpmn_archief_zaak")
 def fixture_zac_bpmn_archief_zaak(
+    podiumd_env: Environment,
     zac_bpmn_archief_zaaktype: JsonObject,
-    zac: requests.Session,
     urls: dict[str, str],
     openzaak: ApiClient,
     registry: ResourceRegistry,
 ) -> Callable[[], JsonObject]:
-    """Start a zaak of the BPMN archief zaaktype in ZAC; cleanup ends its process and deletes it from Open Zaak."""
-    return _zaak_starter(zac, urls, zac_bpmn_archief_zaaktype, openzaak, registry)
+    """Start a zaak of the BPMN archief zaaktype in ZAC; cleanup ends its process and deletes it from Open Zaak.
+
+    A login after the zaaktype: ZAC reads the rights on it from PABC at login, and tests ask for it late.
+    """
+    return _zaak_starter(zac_as_admin(podiumd_env), urls, zac_bpmn_archief_zaaktype, openzaak, registry)
 
 
 @pytest.fixture(name="keuze_zaak")
