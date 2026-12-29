@@ -11,6 +11,7 @@ from podiumd_tests.defects import DefectSymptomError
 from podiumd_tests.defects import symptom
 from podiumd_tests.hygiene import cluster_names
 from podiumd_tests.mock_server import in_cluster_statuses
+from podiumd_tests.zaakbrug import is_behind_gateway
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -51,7 +52,9 @@ def test_components_answer_on_their_cluster_names(
 ) -> None:
     """GET / on each cluster DNS name of every component's Service, from the mock server's pod, gets an answer."""
     need_bootstrap("infra-mock-server")
-    components = sorted(c for c in podiumd_env.profile.urls if c in COMPONENTS and c not in LEFT_OUT)
+    # Behind Frank!Gateway, ZaakBrug's NetworkPolicy admits only Frank!Gateway (podiumd 4.11.0).
+    left_out = {*LEFT_OUT, "zaakbrug"} if is_behind_gateway(podiumd_env.profile) else LEFT_OUT
+    components = sorted(c for c in podiumd_env.profile.urls if c in COMPONENTS and c not in left_out)
     urls = {url: component for component in components for url in cluster_names(podiumd_env, component)}
     statuses = in_cluster_statuses(podiumd_env, list(urls))
     refused = {url: status for url, status in statuses.items() if not isinstance(status, int) or status == HOST_REFUSED}
