@@ -384,8 +384,11 @@ class FakeMaster:
     def client_scopes(self):
         return self.scopes
 
-    def add_default_scope(self, uuid, scope_id):
-        self.default_scopes.append((uuid, scope_id))
+    def set_default_scope(self, uuid, scope_id, *, attached):
+        if attached:
+            self.default_scopes.append((uuid, scope_id))
+        else:
+            self.default_scopes.remove((uuid, scope_id))
 
     def flow_executions(self, flow):
         return [dict(execution) for execution in self.executions] if flow == self.flow else []

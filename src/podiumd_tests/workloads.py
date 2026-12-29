@@ -712,17 +712,18 @@ def _release_docs(secret: Item, namespace: str) -> list[tuple[str, Item]]:
     return [(str(section(doc, "metadata").get("namespace") or default), doc) for doc in docs]
 
 
-def release_object(env: Environment, kind: str, name: str) -> Item | None:
-    """Return the object of this kind and name as a deployed Helm release in the environment's namespace renders it.
+def release_objects(env: Environment, kind: str) -> list[Item]:
+    """Return the objects of this kind that the deployed Helm releases in the environment's namespace render.
 
     For objects the cluster no longer has, e.g. a Job its ttlSecondsAfterFinished removed.
     """
     releases = env.kube.get_json("secrets", "-l", "owner=helm,status=deployed")
-    for secret in entries(releases.get("items")):
-        for _, doc in _release_docs(secret, env.kube.namespace):
-            if doc.get("kind") == kind and metadata_name(doc) == name:
-                return doc
-    return None
+    return [
+        doc
+        for secret in entries(releases.get("items"))
+        for _, doc in _release_docs(secret, env.kube.namespace)
+        if doc.get("kind") == kind
+    ]
 
 
 def replica_drift(env: Environment, namespaces: Sequence[str] | None = None) -> list[str]:

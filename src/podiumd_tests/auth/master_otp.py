@@ -44,7 +44,7 @@ def create_service_admin(master: KeycloakAdmin, created: Callable[[str], object]
     # From Keycloak 26.8.2 the admin API accepts only tokens with this scope's audience.
     admin_scope = master.client_scopes().get(ADMIN_API_SCOPE)
     if admin_scope:
-        master.add_default_scope(uuid, admin_scope)
+        master.set_default_scope(uuid, admin_scope, attached=True)
     return master.client_secret(uuid)
 
 

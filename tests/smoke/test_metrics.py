@@ -450,7 +450,9 @@ KNOWN_ERRORS = (
         while_disrupted=True,
     ),
     KnownError(
-        r"d\.a\.k\.config\.KeycloakConfigRunner +: Error (during Keycloak import: |Response)",
+        # A 401 is not start-up: the import starts once the operator client logs in, so the admin API refuses its
+        # token (Jira IN-4044: client scope kc-admin-api missing).
+        r"d\.a\.k\.config\.KeycloakConfigRunner +: Error (during Keycloak import: (?!HTTP 401)|Response)",
         "keycloak-config-cli before Keycloak's admin user exists",
         while_disrupted=True,
     ),

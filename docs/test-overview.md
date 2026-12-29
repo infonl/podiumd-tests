@@ -12,12 +12,12 @@ component and integration, without and with the destructive tests; the test suit
 | Tier | Tests | Scenarios | Expected failures |
 | --- | --- | --- | --- |
 | smoke | 657 | 60 | 5 |
-| component | 1255 | 698 | 117 |
+| component | 1256 | 699 | 117 |
 | integration | 327 | 177 | 60 |
 | perf | 80 | 9 | 0 |
 | **full tier** | **2109** | **862** | **137** |
-| **chaos tier** | **130** | **73** | **45** |
-| **test suite** | **2319** | **944** | **182** |
+| **chaos tier** | **131** | **74** | **45** |
+| **test suite** | **2320** | **945** | **182** |
 
 Unit tests (`unit_tests/`, functions): 1424. Perf endpoints (`perf/runs.py`): 32.
 
@@ -40,7 +40,7 @@ Unit tests (`unit_tests/`, functions): 1424. Perf endpoints (`perf/runs.py`): 32
 | component | basisregistraties | 74 | 24 |
 | component | frankgateway | 10 | 4 |
 | component | ita | 46 | 31 |
-| component | keycloak | 28 | 17 |
+| component | keycloak | 29 | 18 |
 | component | kiss | 68 | 24 |
 | component | objecten | 29 | 15 |
 | component | omc | 3 | 2 |
@@ -116,8 +116,8 @@ Tests that require the component (`@pytest.mark.requires`), in every test direct
 | grafana | 29 | 4 | 0 | 0 | 33 | 22 |
 | inway | 24 | 11 | 1 | 0 | 36 | 18 |
 | ita | 24 | 54 | 10 | 0 | 88 | 53 |
-| keycloak | 44 | 530 | 135 | 2 | 711 | 431 |
-| keycloak-admin | 22 | 6 | 0 | 0 | 28 | 17 |
+| keycloak | 44 | 531 | 135 | 2 | 712 | 432 |
+| keycloak-admin | 22 | 7 | 0 | 0 | 29 | 18 |
 | kiss | 25 | 74 | 35 | 10 | 144 | 67 |
 | mailpit | 1 | 105 | 38 | 0 | 144 | 111 |
 | objecten | 26 | 52 | 67 | 6 | 151 | 112 |
@@ -160,7 +160,7 @@ The origin of each test's first source marker (`sources.ORIGINS`).
 | draaiboek | 68 |
 | external | 241 |
 | hosting | 40 |
-| podiumd-tests | 905 |
+| podiumd-tests | 906 |
 | upstream | 342 |
 
 ## Expected failures per known issue
