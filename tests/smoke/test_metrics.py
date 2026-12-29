@@ -459,8 +459,9 @@ KNOWN_ERRORS = (
     ),
     KnownError(
         r"\]\[ERROR\]\[plugins\.(taskManager|security\.session\.index)\] .*"
-        r"(search_phase_execution_exception|no_shard_available_action_exception)",
-        "Kibana before Elasticsearch has assigned its shards",
+        r"(search_phase_execution_exception|no_shard_available_action_exception)"
+        r"|\]\[ERROR\]\[plugins\.taskManager\] Skipping resolving task document version conflict",
+        "Kibana before Elasticsearch has assigned its shards, or while its two task managers start",
         while_disrupted=True,
     ),
     KnownError(
@@ -811,6 +812,10 @@ KNOWN_ERRORS = (
         "the BPMN mail test sends a mail without a valid vertrouwelijkheidaanduiding",
     ),
     KnownError(
+        r'"Error while closing command context".*InputValidationFailedException.*"processBrondatumProcedure"',
+        "the BPMN brondatum test completes the closing taak with a brondatum before the einddatum",
+    ),
+    KnownError(
         r'"message":"Unexpected failure while reindexing".*"exceptionType":"(jakarta\.ws\.rs\.NotFoundException'
         r'|nl\.info\.client\.zgw\.shared\.exception\.ZgwValidationErrorException",.*zaak \[invalid_choice\])',
         "ZAC reindexes a zaak a test deleted (Open Zaak answers 404, or 400 to its zaakinformatieobjecten)",
@@ -849,6 +854,11 @@ KNOWN_ERRORS = (
         r'|ERROR:  update or delete on table "domain" violates foreign key constraint "fk_mapping_domain_domain_id"',
         "[pabc-2] PABC logs the foreign key's refusal of a domain delete at level error",
         while_provoked="pabc",
+    ),
+    KnownError(
+        r'ERROR:  duplicate key value violates unique constraint "IX_Kanalen_Naam"',
+        "PostgreSQL logs its refusal of a second ITA kanaal with the same naam, which ITA answers with 409",
+        while_provoked="ita",
     ),
     KnownError(
         r'violates unique constraint "un_dashboard_card"|"message":"ARJUNA016053: Could not commit transaction\.',
