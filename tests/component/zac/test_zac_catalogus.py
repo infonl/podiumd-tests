@@ -28,6 +28,7 @@ from podiumd_tests.wait import wait_until
 from podiumd_tests.workloads import expect_defect
 from podiumd_tests.workloads import is_older_than
 from podiumd_tests.workloads import skip_older_than
+from podiumd_tests.zac import HEROPEND
 from podiumd_tests.zac import clear_ztc_cache
 from podiumd_tests.zac import configure_zaaktype
 from podiumd_tests.zac import get_page
@@ -189,17 +190,22 @@ def test_zaakafhandelparameters_list_pages_and_filters(
 
 
 # What a broken zaaktype lacks, as ZAC's inrichtingscheck reports it (inrichtingscheck_problems), and its types.
+BELANGHEBBENDE = ("Belanghebbende", "belanghebbende")
 BROKEN = {
-    "aantalBehandelaarroltypen=0": dataclasses.replace(ZAC_TYPES, roltypen=(("Initiator", "initiator"),)),
-    "aantalInitiatorroltypen=0": dataclasses.replace(ZAC_TYPES, roltypen=(("Behandelaar", "behandelaar"),)),
+    "aantalBehandelaarroltypen=0": dataclasses.replace(
+        ZAC_TYPES, roltypen=(("Initiator", "initiator"), BELANGHEBBENDE)
+    ),
+    "aantalInitiatorroltypen=0": dataclasses.replace(
+        ZAC_TYPES, roltypen=(("Behandelaar", "behandelaar"), BELANGHEBBENDE)
+    ),
     "statustypeAanvullendeInformatieVereist": dataclasses.replace(
-        ZAC_TYPES, statustypen=("Intake", "In behandeling", "Afgerond")
+        ZAC_TYPES, statustypen=("Intake", "In behandeling", HEROPEND, "Afgerond")
     ),
     "aantalInitiatorroltypen=2": dataclasses.replace(
         ZAC_TYPES, roltypen=(*ZAC_TYPES.roltypen, ("Aanvrager", "initiator"))
     ),
     "statustypeAfgerondLaatsteVolgnummer": dataclasses.replace(
-        ZAC_TYPES, statustypen=("Intake", "Wacht op aanvullende informatie", "Afgerond", "In behandeling")
+        ZAC_TYPES, statustypen=("Intake", "Wacht op aanvullende informatie", HEROPEND, "Afgerond", "In behandeling")
     ),
     # Only one of the two parts of zaakspecifieke autorisatie.
     "heeftWaarschuwingen": dataclasses.replace(ZAC_TYPES, eigenschappen=("ZAAK_GEAUTORISEERD",)),
