@@ -33,6 +33,7 @@ from podiumd_tests.seed.openzaak import force_unlock
 from podiumd_tests.sources import regressietestscript
 from podiumd_tests.wait import wait_until
 from podiumd_tests.workloads import expect_defect
+from podiumd_tests.workloads import is_older_than
 from podiumd_tests.zac import BEVESTIGING_NIET_VERSTUURD
 from podiumd_tests.zac import DUE_DATES
 from podiumd_tests.zac import INDEX_TIMEOUT
@@ -71,6 +72,8 @@ EXTENSION_UP_TO_VERLENGINGSTERMIJN = (5, 11, 0)
 
 # ZAC asks its converter for native PDF/A and PDF/UA (Gotenberg 9) from this release on; zac-44 shows with it.
 NATIVE_PDFA = (5, 12, 0)
+# ZAC asks the WebDAV link of a document with POST from this version.
+EDIT_LINK_BY_POST = (5, 14, 0)
 
 pytestmark = [pytest.mark.component, pytest.mark.requires("zac", "openzaak", "keycloak")]
 
@@ -539,6 +542,7 @@ def test_new_zaak_dates_come_from_the_zaaktype(
     And the download gives the saved content
 """)
 def test_word_saves_an_edited_document_as_a_new_version(
+    podiumd_env: Environment,
     zac: requests.Session,
     http: requests.Session,
     urls: dict[str, str],
@@ -555,7 +559,8 @@ def test_word_saves_an_edited_document_as_a_new_version(
     document = zac_documents.uploaded_document(zac, urls["zac"], zaak, registry, suffix=suffix, status="in_bewerking")
     documents = zac_documents.document_url(urls["zac"], document)
     of_zaak = {"zaak": str(zaak["uuid"])}
-    link = str(expect_status(zac.get(f"{documents}/edit", params=of_zaak), HTTPStatus.OK).json())
+    method = "GET" if is_older_than(podiumd_env, "zac", EDIT_LINK_BY_POST) else "POST"
+    link = str(expect_status(zac.request(method, f"{documents}/edit", params=of_zaak), HTTPStatus.OK).json())
     scheme, _, url = link.partition(":")
     assert scheme == app
     assert url.startswith(f"{urls['zac']}/webdav/folder/")
