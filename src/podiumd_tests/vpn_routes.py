@@ -272,16 +272,20 @@ def route_device(runner: Runner, address: str, tool: RouteTool = LINUX) -> str:
     return route[route.index(tool.device_word) + 1]
 
 
-def tun_device(runner: Runner = run_process, tool: RouteTool = LINUX, admitted: list[str] | None = None) -> str:
-    """Return the VPN's device: the tun device with an IPv4 address; of several, the one routing the given addresses.
+def tun_device(
+    runner: Runner = run_process, tool: RouteTool = LINUX, admitted: Callable[[], list[str]] | None = None
+) -> str:
+    """Return the VPN's device: the tun device with an IPv4 address; of several, the one routing the admitted addresses.
 
     The allowlists admit the VPN's egress, and a VPN pushes the routes to its own networks (the AKS API servers).
+    admitted is called only when there are several devices: it reads every cluster.
     """
     command = list(tool.addresses)
     names = tool.devices(run_checked(runner, command, 10))
     devices = sorted({name for name in names if name.startswith(tool.prefix)})
-    if len(devices) > 1 and admitted:
-        routing = {route_device(runner, address, tool) for address in admitted}
+    addresses = admitted() if len(devices) > 1 and admitted else []
+    if addresses:
+        routing = {route_device(runner, address, tool) for address in addresses}
         devices = [device for device in devices if device in routing] or devices
     if len(devices) != 1:
         fix = "pass --device" if devices else "is the VPN up?"
@@ -330,6 +334,6 @@ def plan_routes(
     if not targets:
         return RoutePlan(device, targets, {}, problems, tool)
     # Of several VPN devices, the one routing the allowlist's addresses, else the one routing a target already.
-    device = device or tun_device(runner, tool, admitted_addresses(profiles, runner) or list(targets))
+    device = device or tun_device(runner, tool, lambda: admitted_addresses(profiles, runner) or list(targets))
     missing = {address: label for address, label in targets.items() if not is_routed(runner, address, device, tool)}
     return RoutePlan(device, targets, missing, problems, tool)

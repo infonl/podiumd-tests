@@ -56,6 +56,14 @@ def test_tun_device_is_the_only_tun_with_an_address(fake_runner):
     assert vpn_routes.tun_device(fake_runner) == "tun0"
 
 
+def test_tun_device_reads_no_allowlist_with_one_tun(fake_runner):
+    fake_runner.answers["addr show"] = (0, "9: tun0 inet 10.101.33.3/25\n")
+
+    read = []
+    assert vpn_routes.tun_device(fake_runner, admitted=lambda: read.append(1) or []) == "tun0"
+    assert read == []
+
+
 def test_tun_device_refuses_none(fake_runner):
     fake_runner.answers["addr show"] = (0, "1: lo inet 127.0.0.1/8\n")
     with pytest.raises(ProcessError, match="found none: is the VPN up"):
@@ -68,14 +76,14 @@ TWO_TUNS = "9: tun0 inet 172.28.10.66/26\n10: tun1 inet 10.101.33.4/25\n"
 def test_tun_device_of_several_is_the_one_routing_the_admitted_addresses(fake_runner):
     fake_runner.answers["addr show"] = (0, TWO_TUNS)
     fake_runner.answers["route get 80.0.0.0"] = (0, "80.0.0.0 via 10.101.33.1 dev tun1 src 10.101.33.4\n")
-    assert vpn_routes.tun_device(fake_runner, admitted=["80.0.0.0"]) == "tun1"
+    assert vpn_routes.tun_device(fake_runner, admitted=lambda: ["80.0.0.0"]) == "tun1"
 
 
 def test_tun_device_refuses_several_that_no_admitted_address_tells_apart(fake_runner):
     fake_runner.answers["addr show"] = (0, TWO_TUNS)
     fake_runner.answers["route get 80.0.0.0"] = (0, "80.0.0.0 via 192.168.0.1 dev wlp1s0 src 192.168.0.143\n")
     with pytest.raises(ProcessError, match="found tun0, tun1: pass --device"):
-        vpn_routes.tun_device(fake_runner, admitted=["80.0.0.0"])
+        vpn_routes.tun_device(fake_runner, admitted=lambda: ["80.0.0.0"])
 
 
 ALLOWLIST = {
