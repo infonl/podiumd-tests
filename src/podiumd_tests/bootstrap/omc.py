@@ -1,5 +1,6 @@
 """OMC's taak objecttype, and wiring: OMC's abonnement on kanaal zaken, so zaak events reach OMC (TA and
-ExternalsPodiumD subscribe it by hand), and, where OMC reads Open VTB, one on Open VTB's bericht CloudEvents.
+ExternalsPodiumD subscribe it by hand), and, where OMC reads Open VTB and the environment owner has none, one on Open
+VTB's bericht CloudEvents.
 
 The abonnement's auth is a token OMC accepts: HS256 with OMC's own secret and its issuer,
 audience and user claims, all read from the OMC pod. It expires after VALIDITY; the step then
@@ -27,11 +28,16 @@ from podiumd_tests.clients.platform import opennotificaties_client
 from podiumd_tests.mock_server import mock_server_root
 from podiumd_tests.responses import url_host
 from podiumd_tests.seed.opennotificaties import abonnement_body
+from podiumd_tests.seed.opennotificaties import abonnementen
 from podiumd_tests.seed.opennotificaties import cloudevent_abonnement_body
 from podiumd_tests.seed.opennotificaties import delete_abonnement
+from podiumd_tests.seed.opennotificaties import is_sent_cloudevents
 from podiumd_tests.seed.openvtb import BERICHT_EVENTS
+from podiumd_tests.seed.openvtb import BERICHT_PUBLISHED
 
 if TYPE_CHECKING:
+    from collections.abc import Collection
+
     from podiumd_tests.bootstrap.runner import Context
     from podiumd_tests.clients.api import ApiClient
     from podiumd_tests.environment import Environment
@@ -147,6 +153,14 @@ def is_reading_openvtb(env: Environment) -> bool:
     return bool(endpoint) and not url_host(endpoint).endswith(UNSET_HOST_SUFFIX)
 
 
+def is_bericht_abonnement_needed(env: Environment, ours: Collection[str] = ()) -> bool:
+    """Return whether OMC reads Open VTB and no abonnement but ours (their URLs) sends it the bericht CloudEvents."""
+    if not is_reading_openvtb(env):
+        return False
+    others = [abonnement for abonnement in abonnementen(env) if abonnement.get("url") not in ours]
+    return not is_sent_cloudevents(others, LISTEN_PATH, BERICHT_PUBLISHED)
+
+
 def omc_token(env: Environment, now: float) -> str:
     """Return a token OMC's Events/Listen and Notify/Confirm accept, valid for VALIDITY from now."""
     payload = {
@@ -184,7 +198,8 @@ class OmcAbonnement:
             return False
         if record.get("issuer_audience") != _issuer_and_audience(ctx.env):
             return False
-        if is_reading_openvtb(ctx.env) != bool(record.get("berichten_url")):
+        ours = [str(record["berichten_url"])] if record.get("berichten_url") else []
+        if is_bericht_abonnement_needed(ctx.env, ours) != bool(ours):
             return False
         client = opennotificaties_client(ctx.env)
         urls = [str(record[key]) for key in ("url", "berichten_url") if record.get(key)]
@@ -199,7 +214,7 @@ class OmcAbonnement:
         client = opennotificaties_client(ctx.env)
         created = client.post("abonnement", abonnement_body(callback, "zaken", {}, auth=auth))
         record = {"url": created["url"], "expires": now + VALIDITY, "issuer_audience": _issuer_and_audience(ctx.env)}
-        if is_reading_openvtb(ctx.env):
+        if is_bericht_abonnement_needed(ctx.env):
             berichten = client.post("abonnement", cloudevent_abonnement_body(callback, (BERICHT_EVENTS,), auth))
             record["berichten_url"] = berichten["url"]
         return {STORE_KEY: json.dumps(record)}

@@ -86,6 +86,23 @@ def test_omc_reads_open_vtb_unless_its_endpoint_is_the_placeholder(ctx, endpoint
     assert is_reading_openvtb(ctx(openvtb=endpoint).env) is reads
 
 
+OWNERS = {
+    "url": f"{ON}/api/v1/abonnement/owner",
+    "callbackUrl": "https://omc.example.test/Events/Listen",
+    "sendCloudevents": True,
+    "cloudeventFilters": [{"typeSubstring": "nl.overheid.berichten."}],
+}
+
+
+@pytest.fixture
+def listed(monkeypatch):
+    """Open Notificaties' abonnementen as the bootstrap step reads them; none unless a test adds one."""
+    found = []
+    monkeypatch.setattr("podiumd_tests.bootstrap.omc.abonnementen", lambda _env: found)
+    return found
+
+
+@pytest.mark.usefixtures("listed")
 def test_apply_adds_the_bericht_cloudevent_abonnement_where_omc_reads_open_vtb(ctx, fake_http):
     sent = fake_http({"POST /api/v1/abonnement": (201, {"url": ABONNEMENT})})
     stored = OmcAbonnement().apply(ctx(openvtb=OPENVTB))
@@ -96,11 +113,21 @@ def test_apply_adds_the_bericht_cloudevent_abonnement_where_omc_reads_open_vtb(c
     assert json.loads(stored[STORE_KEY])["berichten_url"] == ABONNEMENT
 
 
-def test_a_record_without_the_bericht_abonnement_is_missing_where_omc_reads_open_vtb(ctx, fake_http):
+def test_a_record_without_the_bericht_abonnement_is_missing_where_omc_reads_open_vtb(ctx, fake_http, listed):
     fake_http({"GET /api/v1/abonnement/a1": (200, {}), "GET /api/v1/abonnement/b1": (200, {})})
     record = {"url": ABONNEMENT, "expires": time.time() + VALIDITY, "issuer_audience": "issuer audience"}
     assert not OmcAbonnement().is_present(ctx(record, openvtb=OPENVTB))
+    listed.append({**OWNERS, "url": BERICHTEN})
     assert OmcAbonnement().is_present(ctx({**record, "berichten_url": BERICHTEN}, openvtb=OPENVTB))
+
+
+def test_the_environment_owners_bericht_abonnement_replaces_the_suites(ctx, fake_http, listed):
+    listed.append(OWNERS)
+    sent = fake_http({"POST /api/v1/abonnement": (201, {"url": ABONNEMENT}), "GET /api/v1/abonnement/a1": (200, {})})
+    stored = json.loads(OmcAbonnement().apply(ctx(openvtb=OPENVTB))[STORE_KEY])
+    assert [json.loads(s.body).get("sendCloudevents", False) for s in sent] == [False]
+    assert "berichten_url" not in stored
+    assert OmcAbonnement().is_present(ctx(stored, openvtb=OPENVTB))
 
 
 def test_remove_deletes_both_abonnementen(ctx, fake_http):

@@ -191,6 +191,7 @@ OPENVTB_WORKER = "openvtb-worker"
 OPENVTB_BEAT = "openvtb-beat"
 # The type prefix of Open VTB's bericht CloudEvents and the beat task that publishes due berichten.
 BERICHT_EVENTS = "nl.overheid.berichten."
+BERICHT_PUBLISHED = f"{BERICHT_EVENTS}bericht-gepubliceerd"
 PUBLISH_TASK = "openvtb.components.berichten.tasks.send_berichten_events"
 # The type prefix of Open VTB's taak CloudEvents and the beat task that sends herinnerd and verlopen of open taken.
 TAAK_EVENTS = "nl.overheid.taken."
