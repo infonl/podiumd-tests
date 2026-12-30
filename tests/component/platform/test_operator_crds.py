@@ -40,6 +40,7 @@ pytestmark = [
 OPERATOR_GROUPS = {
     "keycloak-operator": "k8s.keycloak.org",
     "redis-operator": "redis.redis.opstreelabs.in",
+    "zookeeper-operator": "zookeeper.pravega.io",
 }
 # The helm-charts script that installs an operator's CRDs for a version.
 INSTALL_SCRIPTS = {
@@ -83,13 +84,13 @@ def _owned_crds(env: Environment, operator: str) -> list[dict[str, object]]:
         pytest.skip(f"cannot list CRDs: {error}")
     group = OPERATOR_GROUPS[operator]
     owned = [c for c in crds if section(c, "spec").get("group") == group]
-    assert owned, f"{operator} runs but its API group {group} has no CRDs: run its install-*-crds.sh"
+    assert owned, f"{operator} runs but its API group {group} has no CRDs: apply its CRDs"
     return owned
 
 
 @pytest.mark.parametrize("operator", sorted(OPERATOR_GROUPS))
 @pytest.mark.scenario("""
-    Given each deployed operator (Keycloak, Redis)
+    Given each deployed operator (Keycloak, Redis, ZooKeeper)
     When the CRDs of its API group are listed
     Then the API group has CRDs
     And every CRD is Established
@@ -97,7 +98,7 @@ def _owned_crds(env: Environment, operator: str) -> list[dict[str, object]]:
 def test_operator_crds_are_established(podiumd_env: Environment, operator: str) -> None:
     """Every CRD of the operator's API group exists and is Established."""
     not_ready = [metadata_name(c) for c in _owned_crds(podiumd_env, operator) if not is_established(c)]
-    assert not not_ready, f"{operator} CRDs not Established: {not_ready}; run its install-*-crds.sh"
+    assert not not_ready, f"{operator} CRDs not Established: {not_ready}; apply its CRDs"
 
 
 @pytest.mark.parametrize("operator", sorted(MARKERS))

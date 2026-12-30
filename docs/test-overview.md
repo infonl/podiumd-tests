@@ -12,14 +12,14 @@ component and integration, without and with the destructive tests; the test suit
 | Tier | Tests | Scenarios | Expected failures |
 | --- | --- | --- | --- |
 | smoke | 658 | 61 | 6 |
-| component | 1256 | 699 | 117 |
+| component | 1262 | 702 | 117 |
 | integration | 327 | 177 | 60 |
 | perf | 80 | 9 | 0 |
-| **full tier** | **2110** | **863** | **138** |
+| **full tier** | **2116** | **866** | **138** |
 | **chaos tier** | **131** | **74** | **45** |
-| **test suite** | **2321** | **946** | **183** |
+| **test suite** | **2327** | **949** | **183** |
 
-Unit tests (`unit_tests/`, functions): 1421. Perf endpoints (`perf/runs.py`): 32.
+Unit tests (`unit_tests/`, functions): 1427. Perf endpoints (`perf/runs.py`): 32.
 
 ## Per area
 
@@ -53,7 +53,7 @@ Unit tests (`unit_tests/`, functions): 1421. Perf endpoints (`perf/runs.py`): 32
 | component | openvtb | 47 | 15 |
 | component | openzaak | 196 | 87 |
 | component | pabc | 10 | 10 |
-| component | platform | 118 | 25 |
+| component | platform | 124 | 28 |
 | component | referentielijsten | 4 | 4 |
 | component | zaakbrug | 19 | 14 |
 | component | zac | 424 | 292 |
@@ -135,7 +135,7 @@ Tests that require the component (`@pytest.mark.requires`), in every test direct
 | pabc | 26 | 234 | 13 | 0 | 273 | 181 |
 | referentielijsten | 24 | 8 | 5 | 0 | 37 | 26 |
 | zaakbrug | 23 | 20 | 2 | 2 | 47 | 31 |
-| zac | 23 | 456 | 58 | 12 | 549 | 366 |
+| zac | 23 | 461 | 58 | 12 | 554 | 370 |
 | zgw-office-addin | 25 | 19 | 0 | 0 | 44 | 22 |
 
 ## Per source
@@ -160,7 +160,7 @@ The origin of each test's first source marker (`sources.ORIGINS`).
 | draaiboek | 68 |
 | external | 241 |
 | hosting | 40 |
-| podiumd-tests | 907 |
+| podiumd-tests | 913 |
 | upstream | 342 |
 
 ## Expected failures per known issue

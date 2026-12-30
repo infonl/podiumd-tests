@@ -250,14 +250,19 @@ def serving_containers(workload: JsonObject, services: Sequence[JsonObject]) -> 
     ]
 
 
-def missing_probes(workload: JsonObject, services: Sequence[JsonObject]) -> list[str]:
-    """Return the serving containers without a liveness or a readiness probe (COMP014.2)."""
+def absent_probes(workload: JsonObject, containers: Sequence[JsonObject], probes: Sequence[str]) -> list[str]:
+    """Return '<workload>/<container>: no <probe>' for each of the probes a container lacks."""
     return [
         f"{metadata_name(workload)}/{container.get('name')}: no {probe}"
-        for container in serving_containers(workload, services)
-        for probe in ("livenessProbe", "readinessProbe")
+        for container in containers
+        for probe in probes
         if probe not in container
     ]
+
+
+def missing_probes(workload: JsonObject, services: Sequence[JsonObject]) -> list[str]:
+    """Return the serving containers without a liveness or a readiness probe (COMP014.2)."""
+    return absent_probes(workload, serving_containers(workload, services), ("livenessProbe", "readinessProbe"))
 
 
 def _is_true_for_all_containers(workload: JsonObject, check: Callable[[JsonObject, JsonObject], bool]) -> bool:

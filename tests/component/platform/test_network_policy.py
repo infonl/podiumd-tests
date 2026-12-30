@@ -45,6 +45,8 @@ ZAAKBRUG_PORT = "80"
 DROP_TIMEOUT = 40
 TARGETS = [
     pytest.param("redis-ha-master", "6379", id="redis"),
+    requiring("zac", "zac-solr-solrcloud-common", "8983", test_id="solr"),
+    requiring("zac", "zac-solr-solrcloud-zookeeper-client", "2181", test_id="zookeeper"),
     requiring("frankgateway", "frankgateway-outway", GATEWAY_ADMIN_PORT, test_id="frankgateway-outway-admin"),
     requiring("inway", "frankgateway-inway", GATEWAY_ADMIN_PORT, test_id="frankgateway-inway-admin"),
     requiring("zaakbrug", "zaakbrug", ZAAKBRUG_PORT),
@@ -53,8 +55,8 @@ TARGETS = [
 
 @pytest.mark.parametrize(("host", "port"), TARGETS)
 @pytest.mark.scenario("""
-    Given a pod that is not on the network policy's allow-list of Redis, Frank!Gateway's admin API or ZaakBrug
-    When the pod opens a TCP connection to redis-ha, the admin API of the outway or the inway, or ZaakBrug
+    Given a pod that is not on the network policy's allow-list of Redis, ZAC's Solr and ZooKeeper, Frank!Gateway's admin API or ZaakBrug
+    When the pod opens a TCP connection to redis-ha, Solr, ZooKeeper, the admin API of the outway or the inway, or ZaakBrug
     Then the connection fails
     And Cilium records a policy drop of that connection
 """)
