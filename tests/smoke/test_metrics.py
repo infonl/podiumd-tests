@@ -463,10 +463,20 @@ KNOWN_ERRORS = (
         while_disrupted=True,
     ),
     KnownError(
-        r"\]\[ERROR\]\[plugins\.(taskManager|security\.session\.index)\] .*"
+        r"\]\[ERROR\]\[plugins\.(taskManager|security\.session\.index|apm)\] .*"
         r"(search_phase_execution_exception|no_shard_available_action_exception)"
-        r"|\]\[ERROR\]\[plugins\.taskManager\] Skipping resolving task document version conflict",
-        "Kibana before Elasticsearch has assigned its shards, or while its two task managers start",
+        r"|\]\[ERROR\]\[plugins\.taskManager\] Skipping resolving task document version conflict"
+        r"|\]\[ERROR\]\[[^]]+\] .*connect ECONNREFUSED [\d.]+:9200"
+        r"|\]\[ERROR\]\[plugins\.(security\.authentication\] License information could not be obtained from Elasticsearch"
+        r"|reporting\] Error in Reporting start|apm\] Failed to schedule APM source map migration)",
+        "Kibana before Elasticsearch answers or has assigned its shards, or while its two task managers start",
+        while_disrupted=True,
+    ),
+    KnownError(
+        r"\(ReconcilerExecutor-keycloakcontroller-\d+\) (ErrorStatusUpdateControl\.patchStatus failed for"
+        r"|Uncaught error during event processing) .*Message: Unauthorized"
+        r"|\(ReconcilerExecutor-keycloakcontroller-\d+\) Exhausted retries for scope",
+        "the old Keycloak operator pod after an upgrade has removed its ServiceAccount (helm-charts #903)",
         while_disrupted=True,
     ),
     KnownError(
@@ -476,7 +486,8 @@ KNOWN_ERRORS = (
     ),
     KnownError(
         r'"event": "(Connection to Redis lost: Retry \(\d+/20\)|\\nRetry limit exceeded while trying to reconnect to the'
-        r" Celery redis result store backend|beat: Connection error: Error -?\d+ connecting to redis-ha-master"
+        r" Celery redis result store backend|beat: Connection error: (Error -?\d+ connecting to redis-ha-master|Timeout connecting to"
+        r" server)"
         r"|Couldn't ack '[^']+', reason:ConnectionError\(|Message Error: Couldn't apply scheduled task \S+: (Error -?\d+"
         r" connecting to redis-ha-master|You can't write against a read only replica)|Unrecoverable error: ReadOnlyError)"
         r"|\"OperationalError\('Error -?\d+ connecting to redis-ha-master(\.[\w.-]+)?:6379",
@@ -500,6 +511,7 @@ KNOWN_ERRORS = (
         r"has no healthy etcd endpoint available|config_etcd\.lua:\d+: run_watch or check_worker thread terminates"
         r"|resty/etcd/v3\.lua:\d+: attempt to compare nil with number"
         r"|exporter\.lua:\d+: handler\(\): Failed to retrieve cached metrics: data is nil"
+        r"|exporter\.lua:\d+: prometheus: failed to reach config server while processing metrics endpoint"
         r'|setting up serving from embedded etcd failed\.","error":"(accept tcp \S+: use of closed network connection'
         r'|(http|mux): [Ss]erver closed)"',
         "Frank!Gateway while its etcd members restart",
