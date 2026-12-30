@@ -610,6 +610,11 @@ def unready_workloads(items: Sequence[Item]) -> list[str]:
     return found
 
 
+def unready_statefulset(kube: Kube, name: str) -> list[str]:
+    """Return ["StatefulSet/<name> ready/wanted"] when not all its pods are ready; empty when they are."""
+    return unready_workloads([kube.get_json("statefulset", name)])
+
+
 def helm_replicas(env: Environment, namespaces: Sequence[str] | None = None) -> dict[str, int]:
     """Replicas of each Deployment and StatefulSet in the deployed Helm releases, by "namespace/Kind/name".
 

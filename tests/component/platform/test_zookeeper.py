@@ -23,8 +23,6 @@ pytestmark = [
     ),
 ]
 
-OPERATOR = "zookeeper-operator"
-
 
 @pytest.fixture(name="ensembles")
 def fixture_ensembles(podiumd_env: Environment) -> list[dict[str, object]]:
@@ -44,19 +42,7 @@ def fixture_ensembles(podiumd_env: Environment) -> list[dict[str, object]]:
 def test_zookeeper_ensemble_has_a_quorum(podiumd_env: Environment, ensembles: list[dict[str, object]]) -> None:
     """Every ZookeeperCluster runs spec.replicas members: one leader, the others followers."""
     kube = podiumd_env.kube
-    problems = {
-        metadata_name(cluster): found
-        for cluster in ensembles
-        if (
-            found := zookeeper.quorum_problems(
-                {
-                    pod: zookeeper.server_mode(zookeeper.run_in(kube, cluster, pod, zookeeper.SRVR))
-                    for pod in zookeeper.members(kube, cluster)
-                },
-                cluster,
-            )
-        )
-    }
+    problems = {metadata_name(c): found for c in ensembles if (found := zookeeper.quorum(kube, c))}
     assert problems == {}
 
 
@@ -84,8 +70,8 @@ def test_zookeeper_admin_server_is_off(podiumd_env: Environment, ensembles: list
 """)
 def test_zookeeper_operator_has_probes(podiumd_env: Environment) -> None:
     """The operator's container has startup, liveness and readiness probes; it has no Service the hosting check reads."""
-    if OPERATOR not in podiumd_env.deployment_names:
-        pytest.skip(f"{OPERATOR} is not deployed in this environment")
-    deployment = podiumd_env.kube.get_json("deployment", OPERATOR)
+    if zookeeper.OPERATOR not in podiumd_env.deployment_names:
+        pytest.skip(f"{zookeeper.OPERATOR} is not deployed in this environment")
+    deployment = podiumd_env.kube.get_json("deployment", zookeeper.OPERATOR)
     containers = pod_containers(deployment, with_init=False)
     assert absent_probes(deployment, containers, ("startupProbe", "livenessProbe", "readinessProbe")) == []

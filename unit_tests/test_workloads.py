@@ -44,6 +44,7 @@ from podiumd_tests.workloads import skip_older_than
 from podiumd_tests.workloads import solo_changed
 from podiumd_tests.workloads import solo_leftovers
 from podiumd_tests.workloads import unhealthy_pods
+from podiumd_tests.workloads import unready_statefulset
 from podiumd_tests.workloads import unready_workloads
 
 WARMUP = {"name": "deploy-warmup", "labels": {"app": "deploy-warmup"}}
@@ -665,3 +666,9 @@ def test_deploy_window_ends_rollout_after_the_revision_ended(env_factory, fake_r
     fake_runner.answers["get secrets"] = (0, json.dumps({"items": [{"metadata": metadata}]}))
     start = datetime(2026, 12, 14, 19, 1, 35, tzinfo=UTC)
     assert workloads.deploy_windows(env_factory()) == [(start, ended + workloads.ROLLOUT)]
+
+
+def test_unready_statefulset(fake_runner):
+    sts = {"kind": "StatefulSet", "metadata": {"name": "solr"}, "spec": {"replicas": 3}, "status": {"readyReplicas": 2}}
+    fake_runner.answers["get statefulset solr"] = (0, json.dumps(sts))
+    assert unready_statefulset(Kube("ctx", "podiumd", fake_runner), "solr") == ["StatefulSet/solr 2/3"]

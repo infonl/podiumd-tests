@@ -13,13 +13,13 @@ component and integration, without and with the destructive tests; the test suit
 | --- | --- | --- | --- |
 | smoke | 658 | 61 | 6 |
 | component | 1262 | 702 | 117 |
-| integration | 327 | 177 | 60 |
+| integration | 329 | 179 | 60 |
 | perf | 80 | 9 | 0 |
 | **full tier** | **2116** | **866** | **138** |
-| **chaos tier** | **131** | **74** | **45** |
-| **test suite** | **2327** | **949** | **183** |
+| **chaos tier** | **133** | **76** | **45** |
+| **test suite** | **2329** | **951** | **183** |
 
-Unit tests (`unit_tests/`, functions): 1427. Perf endpoints (`perf/runs.py`): 32.
+Unit tests (`unit_tests/`, functions): 1433. Perf endpoints (`perf/runs.py`): 32.
 
 ## Per area
 
@@ -61,7 +61,7 @@ Unit tests (`unit_tests/`, functions): 1427. Perf endpoints (`perf/runs.py`): 32
 | integration | continuiteit | 24 | 14 |
 | integration | continuiteit_belasting | 9 | 8 |
 | integration | continuiteit_herstart | 34 | 2 |
-| integration | continuiteit_opslag | 12 | 12 |
+| integration | continuiteit_opslag | 14 | 14 |
 | integration | continuiteit_taakbericht | 7 | 1 |
 | integration | continuiteit_zoekindex | 6 | 3 |
 | integration | formulier_betaling | 22 | 7 |
@@ -116,7 +116,7 @@ Tests that require the component (`@pytest.mark.requires`), in every test direct
 | grafana | 29 | 4 | 0 | 0 | 33 | 22 |
 | inway | 24 | 11 | 1 | 0 | 36 | 18 |
 | ita | 24 | 54 | 10 | 0 | 88 | 53 |
-| keycloak | 44 | 531 | 135 | 2 | 712 | 432 |
+| keycloak | 44 | 531 | 137 | 2 | 714 | 434 |
 | keycloak-admin | 22 | 7 | 0 | 0 | 29 | 18 |
 | kiss | 25 | 74 | 35 | 10 | 144 | 67 |
 | mailpit | 1 | 105 | 38 | 0 | 144 | 111 |
@@ -129,13 +129,13 @@ Tests that require the component (`@pytest.mark.requires`), in every test direct
 | openformulieren | 31 | 32 | 74 | 0 | 137 | 85 |
 | openinwoner | 35 | 69 | 78 | 6 | 188 | 120 |
 | openklant | 27 | 79 | 77 | 8 | 191 | 133 |
-| opennotificaties | 28 | 64 | 97 | 2 | 191 | 151 |
+| opennotificaties | 28 | 64 | 99 | 2 | 193 | 153 |
 | openvtb | 33 | 51 | 18 | 0 | 102 | 50 |
-| openzaak | 36 | 672 | 198 | 27 | 933 | 593 |
-| pabc | 26 | 234 | 13 | 0 | 273 | 181 |
+| openzaak | 36 | 672 | 200 | 27 | 935 | 595 |
+| pabc | 26 | 234 | 15 | 0 | 275 | 183 |
 | referentielijsten | 24 | 8 | 5 | 0 | 37 | 26 |
 | zaakbrug | 23 | 20 | 2 | 2 | 47 | 31 |
-| zac | 23 | 461 | 58 | 12 | 554 | 370 |
+| zac | 23 | 461 | 60 | 12 | 556 | 372 |
 | zgw-office-addin | 25 | 19 | 0 | 0 | 44 | 22 |
 
 ## Per source
@@ -160,7 +160,7 @@ The origin of each test's first source marker (`sources.ORIGINS`).
 | draaiboek | 68 |
 | external | 241 |
 | hosting | 40 |
-| podiumd-tests | 913 |
+| podiumd-tests | 915 |
 | upstream | 342 |
 
 ## Expected failures per known issue

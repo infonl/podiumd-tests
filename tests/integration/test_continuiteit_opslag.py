@@ -1,4 +1,4 @@
-"""Continuity when a shared store stops: Postgres, Redis (cache and Celery broker of the Maykin apps) and ZAC's Solr.
+"""Continuity when a shared store stops: Postgres, Redis (cache and Celery broker of the Maykin apps), ZAC's Solr and its ZooKeeper.
 
 A module-scoped fixture breaks each store once; each test checks one consequence. The store's operator owns its
 StatefulSet; a stop takes the operator down before the StatefulSet and starts it again after.
@@ -8,7 +8,6 @@ from __future__ import annotations
 
 import time
 
-from contextlib import contextmanager
 from contextlib import suppress
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
@@ -18,6 +17,7 @@ import pytest
 from podiumd_tests import redis as redis_ha
 from podiumd_tests import zac as zac_app
 from podiumd_tests import zac_search
+from podiumd_tests import zookeeper
 from podiumd_tests.bootstrap import names
 from podiumd_tests.bootstrap.steps import ADMIN
 from podiumd_tests.chaos_load import CALM
@@ -37,7 +37,7 @@ from podiumd_tests.seed.opennotificaties import make_abonnement
 from podiumd_tests.seed.openzaak import make_zaak
 from podiumd_tests.seed.openzaak import published_zaaktype
 from podiumd_tests.seed.openzaak import zaak_maker
-from podiumd_tests.seed.registry import ResourceRegistry
+from podiumd_tests.seed.registry import own_registry
 from podiumd_tests.seed.zac_zaaktype import zac_as_admin
 from podiumd_tests.wait import WaitTimeoutError
 from podiumd_tests.wait import wait_until
@@ -49,10 +49,10 @@ from podiumd_tests.workloads import operated
 from podiumd_tests.workloads import operated_down
 from podiumd_tests.workloads import pod_workload
 from podiumd_tests.workloads import replace_pod
+from podiumd_tests.workloads import unready_statefulset
 
 if TYPE_CHECKING:
     from collections.abc import Callable
-    from collections.abc import Generator
     from collections.abc import Iterator
 
     import requests
@@ -82,6 +82,8 @@ SOLR_OUTAGE = 240
 ADMIN_LOGINS = 20
 # The time Solr's nodes get to be ready again.
 SOLR_RESTORE_TIMEOUT = 600
+# The time the operator gets to restart every ZooKeeper member and the ensemble to elect a leader again.
+ZOOKEEPER_RESTART_TIMEOUT = 900
 
 
 @dataclass(frozen=True)
@@ -112,16 +114,6 @@ class SolrOutage(Outage):
     found: bool
 
 
-@contextmanager
-def own_registry(request: pytest.FixtureRequest, run_tag: str) -> Generator[ResourceRegistry]:
-    """Yield a cleanup registry for a module-scoped fixture; its cleanup runs after the module, also on failure."""
-    registry = ResourceRegistry(run_tag, keep=bool(request.config.getoption("--keep-data")))
-    try:
-        yield registry
-    finally:
-        registry.cleanup()
-
-
 def restart_under_load(
     request: pytest.FixtureRequest,
     env: Environment,
@@ -140,7 +132,7 @@ def restart_under_load(
     """
     run_tag = str(request.getfixturevalue("run_tag"))
     callback = Callback.new(env, run_tag)
-    with own_registry(request, run_tag) as registry:
+    with own_registry(run_tag, keep=bool(request.config.getoption("--keep-data"))) as registry:
         filters = {"bronorganisatie": names.TEST_CATALOGUS_RSIN}
         make_abonnement(opennotificaties, registry, callback.url, "zaken", filters)
         before = cluster_state(env)
@@ -373,7 +365,7 @@ def fixture_solr_outage(
     need_bootstrap(ADMIN.name, "openzaak-zaaktype-bpmn", "zac-bpmn-process")
     zac, zac_url = zac_as_admin(podiumd_env), urls["zac"]
     zaaktype = str(published_zaaktype(openzaak, names.BPMN_ZAAKTYPE, "openzaak-zaaktype-bpmn")["url"])
-    with own_registry(request, run_tag) as registry:
+    with own_registry(run_tag, keep=bool(request.config.getoption("--keep-data"))) as registry:
         known = make_zaak(openzaak, registry, zaaktype)
         wait_until(
             lambda: zac_search.is_zaak_listed(zac, zac_url, known),
@@ -485,6 +477,100 @@ def test_a_zaak_made_while_solr_is_stopped_is_found(solr_outage: SolrOutage) -> 
 def test_no_other_container_restarts_when_solr_stops(solr_outage: SolrOutage) -> None:
     """No container besides Solr's and its operator's restarts around a Solr outage."""
     assert solr_outage.restarted == []
+
+
+@dataclass(frozen=True)
+class ZookeeperRestart(Outage):
+    """What a rolling restart of ZAC's ZooKeeper ensemble did to ZAC's search and Solr, and the quorum after it."""
+
+    quorum: list[str]
+
+
+@pytest.fixture(scope="module", name="zookeeper_restart")
+def fixture_zookeeper_restart(
+    request: pytest.FixtureRequest,
+    podiumd_env: Environment,
+    urls: dict[str, str],
+    run_tag: str,
+    openzaak: ApiClient,
+    need_bootstrap: Callable[..., None],
+) -> Iterator[ZookeeperRestart]:
+    """Restart ZAC's ZooKeeper members one by one while the test admin searches and Solr is watched."""
+    solr = operated(podiumd_env, zac_app.SOLR_OWNER_KIND, zac_app.SOLR_OPERATOR)
+    ensemble = operated(podiumd_env, zookeeper.OWNER_KIND, zookeeper.OPERATOR)
+    ensembles = podiumd_env.items(zookeeper.KIND)
+    if solr is None or ensemble is None or len(ensembles) != 1:
+        pytest.skip(f"no Solr with one ZookeeperCluster on {podiumd_env.profile.name}")
+    need_bootstrap(ADMIN.name, "openzaak-zaaktype-bpmn", "zac-bpmn-process")
+    cluster, kube = ensembles[0], podiumd_env.kube
+    zac, zac_url = zac_as_admin(podiumd_env), urls["zac"]
+    zaaktype = str(published_zaaktype(openzaak, names.BPMN_ZAAKTYPE, "openzaak-zaaktype-bpmn")["url"])
+
+    def search() -> None:
+        assert zac_search.is_zaak_listed(zac, zac_url, known), "ZAC's search does not list the zaak"
+
+    def solr_ready() -> None:
+        assert not unready_statefulset(kube, solr.statefulset), "Solr is not ready"
+
+    with own_registry(run_tag, keep=bool(request.config.getoption("--keep-data"))) as registry:
+        known = make_zaak(openzaak, registry, zaaktype)
+        wait_until(search, timeout=zac_app.INDEX_TIMEOUT, description="the zaak indexed")
+        old = set(zookeeper.member_uids(kube, cluster).values())
+        before, start = cluster_state(podiumd_env), time.time()
+        calls = {"zac_search": search, "solr_ready": solr_ready}
+        with watched_load(podiumd_env, urls, ["zac"], calls, workers=1, pause=2) as (load, watch):
+            zookeeper.trigger_rolling_restart(kube, cluster)
+            wait_until(
+                lambda: zookeeper.is_replaced_with_quorum(kube, cluster, old),
+                timeout=ZOOKEEPER_RESTART_TIMEOUT,
+                description="every ZooKeeper member restarted and a quorum",
+            )
+            restarted = round(time.time() - start)
+            load.run_for(CALM)
+        yield ZookeeperRestart(
+            failed=failures(load.attempts, start),
+            restarted=disruptions(before, cluster_state(podiumd_env), {ensemble.statefulset}),
+            report=load_report(load, watch, start),
+            measured={"restart_seconds": restarted},
+            quorum=zookeeper.quorum(kube, cluster),
+        )
+
+
+ZOOKEEPER_SOURCE = pytest.mark.source(
+    "podiumd-tests",
+    "The operator's e2e tests restart a test ensemble without clients; ZAC's Solr is ZooKeeper's only client here.",
+)
+
+
+@SOLR_REQUIRES
+@ZOOKEEPER_SOURCE
+@pytest.mark.scenario("""
+    Given a behandelaar searches in ZAC
+    When ZAC's ZooKeeper members are restarted one by one
+    Then the search keeps finding the zaak
+    And Solr stays ready
+""")
+def test_search_keeps_answering_while_zookeeper_restarts(
+    zookeeper_restart: ZookeeperRestart, report_property: Callable[[str, object], None]
+) -> None:
+    """ZAC's search and Solr's readiness never fail during a rolling restart of ZooKeeper."""
+    report_property("measured", zookeeper_restart.measured)
+    report_property("report", zookeeper_restart.report)
+    assert zookeeper_restart.failed == [], zookeeper_restart.report
+
+
+@SOLR_REQUIRES
+@ZOOKEEPER_SOURCE
+@pytest.mark.scenario("""
+    Given ZAC's ZooKeeper members were restarted one by one
+    When each member is asked for its state
+    Then one member leads and the others follow
+    And no other container restarted
+""")
+def test_zookeeper_has_a_quorum_after_a_rolling_restart(zookeeper_restart: ZookeeperRestart) -> None:
+    """After the rolling restart the ensemble has its quorum, and only ZooKeeper's pods were replaced."""
+    assert zookeeper_restart.quorum == []
+    assert zookeeper_restart.restarted == []
 
 
 POSTGRES_REQUIRES = pytest.mark.requires("openzaak", "opennotificaties")

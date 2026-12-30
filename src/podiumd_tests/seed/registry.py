@@ -7,6 +7,7 @@ reports every deleter that failed instead of stopping at the first one.
 
 from __future__ import annotations
 
+from contextlib import contextmanager
 from dataclasses import dataclass
 from itertools import groupby
 from typing import TYPE_CHECKING
@@ -16,6 +17,7 @@ from podiumd_tests.django_snippets import try_snippets
 
 if TYPE_CHECKING:
     from collections.abc import Callable
+    from collections.abc import Generator
     from collections.abc import Sequence
 
     from podiumd_tests.kube import Kube
@@ -105,3 +107,13 @@ def _run_batch(entries: Sequence[_Entry]) -> bool:  # noqa: FNE005  # runs the s
     snippets = [entry.snippet for entry in entries if entry.snippet]
     calls = [(snippet.name, snippet.params) for snippet in snippets]
     return try_snippets(snippets[0].kube, snippets[0].deployment, calls) is not None
+
+
+@contextmanager
+def own_registry(run_tag: str, *, keep: bool) -> Generator[ResourceRegistry]:
+    """Yield a registry for a module-scoped fixture; its cleanup runs on exit, also on failure."""
+    registry = ResourceRegistry(run_tag, keep=keep)
+    try:
+        yield registry
+    finally:
+        registry.cleanup()

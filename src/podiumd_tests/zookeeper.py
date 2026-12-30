@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING
 
 from podiumd_tests.json_data import entries
 from podiumd_tests.json_data import section
+from podiumd_tests.kube import KubeError
 from podiumd_tests.kube import metadata_name
 from podiumd_tests.kube import metadata_namespace
 
@@ -17,6 +18,9 @@ if TYPE_CHECKING:
     from podiumd_tests.kube import Kube
 
 KIND = "zookeeperclusters"
+# The custom resource that owns the ensemble's StatefulSet, and the operator's Deployment.
+OWNER_KIND = "ZookeeperCluster"
+OPERATOR = "zookeeper-operator"
 CONTAINER = "zookeeper"
 CLIENT_PORT = 2181
 ADMIN_PORT = 8080
@@ -29,16 +33,53 @@ QUORUM_MODES = frozenset(("leader", "follower"))
 _MODE = re.compile(r"^Mode: (\w+)$", re.MULTILINE)
 
 
-def members(kube: Kube, cluster: JsonObject) -> list[str]:
-    """Return the names of the ensemble's pods; the operator labels them app=<cluster>."""
-    pods = kube.get_json("pods", "-l", f"app={metadata_name(cluster)}", namespace=metadata_namespace(cluster))
-    return sorted(map(metadata_name, entries(pods.get("items"))))
-
-
 def run_in(kube: Kube, cluster: JsonObject, pod: str, script: str) -> str:
     """Run a bash script in a member's zookeeper container; return its stdout."""
     namespace = metadata_namespace(cluster)
     return kube.run("exec", pod, "-c", CONTAINER, "--", "bash", "-c", script, namespace=namespace)
+
+
+def member_uids(kube: Kube, cluster: JsonObject) -> dict[str, str]:
+    """Return the uid of each of the ensemble's pods, by name."""
+    pods = kube.get_json("pods", "-l", f"app={metadata_name(cluster)}", namespace=metadata_namespace(cluster))
+    return {metadata_name(pod): _uid(pod) for pod in entries(pods.get("items"))}
+
+
+def _uid(item: JsonObject) -> str:
+    return str(section(item, "metadata").get("uid"))
+
+
+def members(kube: Kube, cluster: JsonObject) -> list[str]:
+    """Return the names of the ensemble's pods; the operator labels them app=<cluster>."""
+    return sorted(member_uids(kube, cluster))
+
+
+def quorum(kube: Kube, cluster: JsonObject) -> list[str]:
+    """Return why the ensemble has no quorum now; empty when it has one."""
+    modes = {pod: server_mode(run_in(kube, cluster, pod, SRVR)) for pod in members(kube, cluster)}
+    return quorum_problems(modes, cluster)
+
+
+def is_replaced_with_quorum(kube: Kube, cluster: JsonObject, old_uids: set[str]) -> bool:
+    """Whether every member runs in a pod not in old_uids and the ensemble has a quorum; False while a pod is gone."""
+    try:
+        return not old_uids & set(member_uids(kube, cluster).values()) and not quorum(kube, cluster)
+    except KubeError:
+        return False
+
+
+def trigger_rolling_restart(kube: Kube, cluster: JsonObject) -> None:
+    """Ask the operator to restart the ensemble's pods one by one (spec.triggerRollingRestart)."""
+    patch = '{"spec":{"triggerRollingRestart":true}}'
+    kube.run(
+        "patch",
+        "zookeepercluster",
+        metadata_name(cluster),
+        "--type=merge",
+        "-p",
+        patch,
+        namespace=metadata_namespace(cluster),
+    )
 
 
 def server_mode(srvr: str) -> str | None:

@@ -22,6 +22,7 @@ from podiumd_tests.auth.zgw_jwt import zgw_jwt
 from podiumd_tests.kube import Kube
 from podiumd_tests.seed.registry import CleanupError
 from podiumd_tests.seed.registry import ResourceRegistry
+from podiumd_tests.seed.registry import own_registry
 
 
 def b64decode(part):
@@ -204,3 +205,16 @@ def test_form_login_posts_the_credentials_and_follows_a_form_post(response_facto
 def test_form_login_failures(response_factory, pages, error):
     with pytest.raises(TokenError, match=error):
         form_login(FakeBrowser(response_factory, *pages), "https://app.test/login", "u", "p")  # pyright: ignore[reportArgumentType]
+
+
+def test_own_registry_cleans_up_on_failure():
+    deleted = []
+
+    def fail_in_block():
+        with own_registry("tag", keep=False) as registry:
+            registry.add("thing", lambda: deleted.append("thing"))
+            raise RuntimeError
+
+    with pytest.raises(RuntimeError):
+        fail_in_block()
+    assert deleted == ["thing"]
