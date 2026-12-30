@@ -82,7 +82,7 @@ SOLR_OUTAGE = 240
 ADMIN_LOGINS = 20
 # The time Solr's nodes get to be ready again.
 SOLR_RESTORE_TIMEOUT = 600
-# The time the operator gets to restart every ZooKeeper member and the ensemble to elect a leader again.
+# The time each ZooKeeper member gets to be replaced and the ensemble to elect a leader again.
 ZOOKEEPER_RESTART_TIMEOUT = 900
 
 
@@ -495,7 +495,7 @@ def fixture_zookeeper_restart(
     openzaak: ApiClient,
     need_bootstrap: Callable[..., None],
 ) -> Iterator[ZookeeperRestart]:
-    """Restart ZAC's ZooKeeper members one by one while the test admin searches and Solr is watched."""
+    """Replace ZAC's ZooKeeper members one by one while the test admin searches and Solr is watched."""
     solr = operated(podiumd_env, zac_app.SOLR_OWNER_KIND, zac_app.SOLR_OPERATOR)
     ensemble = operated(podiumd_env, zookeeper.OWNER_KIND, zookeeper.OPERATOR)
     ensembles = podiumd_env.items(zookeeper.KIND)
@@ -514,17 +514,15 @@ def fixture_zookeeper_restart(
 
     with own_registry(run_tag, keep=bool(request.config.getoption("--keep-data"))) as registry:
         known = make_zaak(openzaak, registry, zaaktype)
-        wait_until(search, timeout=zac_app.INDEX_TIMEOUT, description="the zaak indexed")
-        old = set(zookeeper.member_uids(kube, cluster).values())
+        wait_until(
+            lambda: zac_search.is_zaak_listed(zac, zac_url, known),
+            timeout=zac_app.INDEX_TIMEOUT,
+            description="the zaak indexed",
+        )
         before, start = cluster_state(podiumd_env), time.time()
         calls = {"zac_search": search, "solr_ready": solr_ready}
         with watched_load(podiumd_env, urls, ["zac"], calls, workers=1, pause=2) as (load, watch):
-            zookeeper.trigger_rolling_restart(kube, cluster)
-            wait_until(
-                lambda: zookeeper.is_replaced_with_quorum(kube, cluster, old),
-                timeout=ZOOKEEPER_RESTART_TIMEOUT,
-                description="every ZooKeeper member restarted and a quorum",
-            )
+            zookeeper.replace_members(podiumd_env, cluster, ZOOKEEPER_RESTART_TIMEOUT)
             restarted = round(time.time() - start)
             load.run_for(CALM)
         yield ZookeeperRestart(

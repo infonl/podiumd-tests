@@ -5,6 +5,7 @@ from __future__ import annotations
 import re
 
 from collections import Counter
+from functools import partial
 from typing import TYPE_CHECKING
 
 from podiumd_tests.json_data import entries
@@ -12,8 +13,11 @@ from podiumd_tests.json_data import section
 from podiumd_tests.kube import KubeError
 from podiumd_tests.kube import metadata_name
 from podiumd_tests.kube import metadata_namespace
+from podiumd_tests.wait import wait_until
+from podiumd_tests.workloads import replace_pod
 
 if TYPE_CHECKING:
+    from podiumd_tests.environment import Environment
     from podiumd_tests.json_data import JsonObject
     from podiumd_tests.kube import Kube
 
@@ -39,19 +43,15 @@ def run_in(kube: Kube, cluster: JsonObject, pod: str, script: str) -> str:
     return kube.run("exec", pod, "-c", CONTAINER, "--", "bash", "-c", script, namespace=namespace)
 
 
-def member_uids(kube: Kube, cluster: JsonObject) -> dict[str, str]:
-    """Return the uid of each of the ensemble's pods, by name."""
+def member_pods(kube: Kube, cluster: JsonObject) -> list[JsonObject]:
+    """Return the ensemble's pods by name; the operator labels them app=<cluster>."""
     pods = kube.get_json("pods", "-l", f"app={metadata_name(cluster)}", namespace=metadata_namespace(cluster))
-    return {metadata_name(pod): _uid(pod) for pod in entries(pods.get("items"))}
-
-
-def _uid(item: JsonObject) -> str:
-    return str(section(item, "metadata").get("uid"))
+    return sorted(entries(pods.get("items")), key=metadata_name)
 
 
 def members(kube: Kube, cluster: JsonObject) -> list[str]:
-    """Return the names of the ensemble's pods; the operator labels them app=<cluster>."""
-    return sorted(member_uids(kube, cluster))
+    """Return the names of the ensemble's pods."""
+    return [metadata_name(pod) for pod in member_pods(kube, cluster)]
 
 
 def quorum(kube: Kube, cluster: JsonObject) -> list[str]:
@@ -60,26 +60,23 @@ def quorum(kube: Kube, cluster: JsonObject) -> list[str]:
     return quorum_problems(modes, cluster)
 
 
-def is_replaced_with_quorum(kube: Kube, cluster: JsonObject, old_uids: set[str]) -> bool:
-    """Whether every member runs in a pod not in old_uids and the ensemble has a quorum; False while a pod is gone."""
+def has_quorum(kube: Kube, cluster: JsonObject) -> bool:
+    """Whether the ensemble has a quorum; False while a member cannot be asked."""
     try:
-        return not old_uids & set(member_uids(kube, cluster).values()) and not quorum(kube, cluster)
+        return not quorum(kube, cluster)
     except KubeError:
         return False
 
 
-def trigger_rolling_restart(kube: Kube, cluster: JsonObject) -> None:
-    """Ask the operator to restart the ensemble's pods one by one (spec.triggerRollingRestart)."""
-    patch = '{"spec":{"triggerRollingRestart":true}}'
-    kube.run(
-        "patch",
-        "zookeepercluster",
-        metadata_name(cluster),
-        "--type=merge",
-        "-p",
-        patch,
-        namespace=metadata_namespace(cluster),
-    )
+def replace_members(env: Environment, cluster: JsonObject, timeout: float) -> None:
+    """Replace the members one by one, highest ordinal first as a StatefulSet rollout does, each after a quorum.
+
+    The operator's spec.triggerRollingRestart does not stick on an ensemble the solr-operator owns: it reverts
+    the pod annotation the restart writes, after the first member.
+    """
+    for pod in reversed(member_pods(env.kube, cluster)):
+        replace_pod(env, pod, timeout)
+        wait_until(partial(has_quorum, env.kube, cluster), timeout=timeout, description="a ZooKeeper quorum")
 
 
 def server_mode(srvr: str) -> str | None:
