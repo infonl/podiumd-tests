@@ -450,11 +450,16 @@ KNOWN_ERRORS = (
         while_disrupted=True,
     ),
     KnownError(
-        # Not an HTTP 401: the import starts once the operator client can use the admin API (helm-charts #896), so a 401
-        # means the admin API refuses its token (Jira IN-4044: client scope kc-admin-api missing).
+        # Not an HTTP 401: outside a deploy it means the admin API refuses the operator's token (Jira IN-4044: client
+        # scope kc-admin-api missing); during a deploy podiumd-chart-78 below explains it.
         r"d\.a\.k\.config\.KeycloakConfigRunner +: Error "
         r"(during Keycloak import: ([^H]|HTTP ([^4]|4[^0]|40[^1]))|Response)",
         "keycloak-config-cli before Keycloak's admin user exists",
+        while_disrupted=True,
+    ),
+    KnownError(
+        r"d\.a\.k\.config\.KeycloakConfigRunner +: Error during Keycloak import: HTTP 401",
+        "[podiumd-chart-78] a fresh install's master realm import fails once with HTTP 401, then succeeds on its retry",
         while_disrupted=True,
     ),
     KnownError(
