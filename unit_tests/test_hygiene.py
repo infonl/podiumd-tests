@@ -13,6 +13,7 @@ from podiumd_tests.hygiene import literal_secrets
 from podiumd_tests.hygiene import missing_other_requests
 from podiumd_tests.hygiene import missing_probes
 from podiumd_tests.hygiene import missing_requests
+from podiumd_tests.hygiene import on_one_node
 from podiumd_tests.hygiene import selecting_nothing
 from podiumd_tests.hygiene import standards_report
 from podiumd_tests.hygiene import unpinned_images
@@ -148,6 +149,31 @@ def test_selectors_and_spreads_that_match_no_pods_are_named():
         "NetworkPolicy other/elsewhere",
         "topology spread of redis-ha-s",
     ]
+
+
+def test_on_one_node_names_spread_replicas_that_share_a_node():
+    spread = {"affinity": {"podAntiAffinity": {"preferredDuringSchedulingIgnoredDuringExecution": []}}}
+
+    def deployment(name, pod=None):
+        template = workload(pod)["spec"]["template"]
+        return {"metadata": {"name": name, "namespace": "podiumd"}, "spec": {"replicas": 2, "template": template}}
+
+    def pod(name, node, phase="Running"):
+        owner = {"kind": "ReplicaSet", "name": f"{name}-5d8f"}
+        meta = {"name": f"{name}-5d8f-{node}", "namespace": "podiumd", "ownerReferences": [owner]}
+        return {"metadata": meta, "spec": {"nodeName": node}, "status": {"phase": phase}}
+
+    workloads = [deployment("crowded", spread), deployment("spread", spread), deployment("plain")]
+    pods = [
+        pod("crowded", "n1"),
+        pod("crowded", "n1"),
+        pod("spread", "n1"),
+        pod("spread", "n2"),
+        pod("plain", "n1"),
+        pod("plain", "n1"),
+    ]
+    assert on_one_node(workloads, pods) == ["crowded: 2 pods on n1"]
+    assert on_one_node(workloads, [pod("crowded", "n1"), pod("crowded", "n1", "Pending")]) == []
 
 
 def test_literal_secrets_name_credentials_set_by_value():

@@ -24,6 +24,7 @@ from podiumd_tests.workloads import owner_kinds
 from podiumd_tests.workloads import pod_containers
 from podiumd_tests.workloads import pod_labels
 from podiumd_tests.workloads import pod_spec
+from podiumd_tests.workloads import pod_workload
 from podiumd_tests.workloads import service_ports
 
 if TYPE_CHECKING:
@@ -178,6 +179,25 @@ def selecting_nothing(selectors: Sequence[JsonObject], workloads: Sequence[JsonO
         if (labels := section(section(spread, "labelSelector"), "matchLabels"))
         and not _is_selecting(workload, labels, workload)
     ]
+    return found
+
+
+def on_one_node(workloads: Sequence[JsonObject], pods: Sequence[JsonObject]) -> list[str]:
+    """Return the replicated, spread workloads whose running pods all share one node.
+
+    Call it only on a cluster with more than one node: a preferred spread still puts every pod on a single node.
+    """
+    nodes: dict[tuple[str, str], list[str]] = {}
+    for pod in pods:
+        if section(pod, "status").get("phase") == "Running":
+            key = (metadata_namespace(pod), str(pod_workload(pod)))
+            nodes.setdefault(key, []).append(str(section(pod, "spec").get("nodeName")))
+    found: list[str] = []
+    for workload in workloads:
+        placed = nodes.get((metadata_namespace(workload), metadata_name(workload)), [])
+        crowded = len(placed) > 1 and len(set(placed)) == 1
+        if crowded and _is_replicated(workload) and _is_spread(workload, {}):
+            found.append(f"{metadata_name(workload)}: {len(placed)} pods on {placed[0]}")
     return found
 
 

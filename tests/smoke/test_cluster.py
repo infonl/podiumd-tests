@@ -20,6 +20,7 @@ from podiumd_tests.hygiene import literal_secrets
 from podiumd_tests.hygiene import missing_other_requests
 from podiumd_tests.hygiene import missing_probes
 from podiumd_tests.hygiene import missing_requests
+from podiumd_tests.hygiene import on_one_node
 from podiumd_tests.hygiene import selecting_nothing
 from podiumd_tests.hygiene import unpinned_images
 from podiumd_tests.hygiene import without_disruption_budget
@@ -267,6 +268,33 @@ def test_disruption_budgets_network_policies_and_spreads_select_pods(podiumd_env
     workloads = [*podiumd_env.workloads(), *(item for kind in OTHER_POD_KINDS for item in podiumd_env.items(kind))]
     selectors = [*podiumd_env.items("poddisruptionbudgets"), *podiumd_env.items("networkpolicies")]
     assert not selecting_nothing(selectors, workloads)
+
+
+@pytest.mark.source(
+    "podiumd-tests",
+    "helm-charts #895 (IN-1425): web pods and Celery workers prefer different nodes, so one node failure or drain no"
+    " longer takes out every pod of an app.",
+)
+# Placement differs per rollout: seen after 2 of 2 upgrades on kees00 (4 nodes); a pod scheduled alone does spread.
+@pytest.mark.xfail(
+    strict=False,
+    raises=DefectSymptomError,
+    reason="[podiumd-chart-76] helm-charts #895: after a rolling update an app's web pods and worker can all run on one"
+    " node, because the old ReplicaSet's pods still match the preferred anti-affinity; not reported upstream",
+)
+@pytest.mark.scenario("""
+    Given the cluster has more than one node
+    When the workloads with several replicas and a spread rule are read
+    Then the pods of each run on more than one node
+""")
+def test_spread_workloads_run_on_more_than_one_node(podiumd_env: Environment) -> None:
+    """Every workload with several replicas and a spread rule has its running pods on more than one node."""
+    nodes = podiumd_env.kube.items("nodes")
+    if len(nodes) < 2:  # a spread needs two nodes
+        pytest.skip(f"{podiumd_env.profile.name} has {len(nodes)} node")
+    crowded = on_one_node(podiumd_env.workloads(), podiumd_env.items("pods"))
+    with symptom():
+        assert crowded == []
 
 
 # Containers the podiumd chart ships without probes (podiumd-chart-48): the Maykin apps' and ZAC's nginx and
