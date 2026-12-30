@@ -45,7 +45,8 @@ ZAAKBRUG_PORT = "80"
 DROP_TIMEOUT = 40
 TARGETS = [
     pytest.param("redis-ha-master", "6379", id="redis"),
-    requiring("zac", "zac-solr-solrcloud-common", "8983", test_id="solr"),
+    # Headless: the pod port; Solr's common Service listens on 80, and the drop names the pod port.
+    requiring("zac", "zac-solr-solrcloud-headless", "8983", test_id="solr"),
     requiring("zac", "zac-solr-solrcloud-zookeeper-client", "2181", test_id="zookeeper"),
     requiring("frankgateway", "frankgateway-outway", GATEWAY_ADMIN_PORT, test_id="frankgateway-outway-admin"),
     requiring("inway", "frankgateway-inway", GATEWAY_ADMIN_PORT, test_id="frankgateway-inway-admin"),
