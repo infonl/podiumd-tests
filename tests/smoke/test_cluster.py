@@ -280,7 +280,8 @@ def test_disruption_budgets_network_policies_and_spreads_select_pods(podiumd_env
     strict=False,
     raises=DefectSymptomError,
     reason="[podiumd-chart-76] helm-charts #895: after a rolling update an app's web pods and worker can all run on one"
-    " node, because the old ReplicaSet's pods still match the preferred anti-affinity; not reported upstream",
+    " node, because the old ReplicaSet's pods still match the preferred anti-affinity; [podiumd-chart-79] redis-ha's"
+    " zonal disks can all be in one zone, so its pods share the zone's only node; not reported upstream",
 )
 @pytest.mark.scenario("""
     Given the cluster has more than one node
