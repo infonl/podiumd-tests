@@ -201,6 +201,85 @@ def on_one_node(workloads: Sequence[JsonObject], pods: Sequence[JsonObject]) -> 
     return found
 
 
+# The well-known zone label of a node.
+ZONE_LABEL = "topology.kubernetes.io/zone"
+# The keys of a PersistentVolume's node affinity that bind it to a zone (Azure disks use the CSI driver's own key).
+ZONE_KEYS = frozenset((ZONE_LABEL, "topology.disk.csi.azure.com/zone"))
+
+
+def node_zones(nodes: Sequence[JsonObject]) -> set[str]:
+    """Return the zones of the nodes that carry a zone label."""
+    labels = (section(section(node, "metadata"), "labels") for node in nodes)
+    return {str(label[ZONE_LABEL]) for label in labels if label.get(ZONE_LABEL)}
+
+
+def volume_zones(volume: JsonObject) -> frozenset[str]:
+    """Return the zones a PersistentVolume's node affinity allows; empty when it allows every zone."""
+    required = section(section(section(volume, "spec"), "nodeAffinity"), "required")
+    expressions = [
+        item for term in entries(required.get("nodeSelectorTerms")) for item in entries(term.get("matchExpressions"))
+    ]
+    return frozenset(
+        zone for item in expressions if item.get("key") in ZONE_KEYS for zone in strings(item.get("values"))
+    )
+
+
+type Zones = frozenset[str]
+# By (namespace, name) of a claim or a workload.
+type Claims = dict[tuple[str, str], Zones]
+type Bound = dict[tuple[str, str], list[Zones]]
+
+
+def _claim_zones(claims: Sequence[JsonObject], volumes: Sequence[JsonObject]) -> Claims:
+    """Return the zones of each claim's volume by (namespace, claim name)."""
+    by_volume = {metadata_name(volume): volume_zones(volume) for volume in volumes}
+    found: Claims = {}
+    for claim in claims:
+        volume = str(section(claim, "spec").get("volumeName"))
+        found[metadata_namespace(claim), metadata_name(claim)] = by_volume.get(volume, frozenset())
+    return found
+
+
+def _pod_zones(pod: JsonObject, zones: Claims) -> list[frozenset[str]]:
+    """Return the zones of each volume the pod claims."""
+    volumes = entries(section(pod, "spec").get("volumes"))
+    claimed = (section(volume, "persistentVolumeClaim").get("claimName") for volume in volumes)
+    namespace = metadata_namespace(pod)
+    return [zones.get((namespace, str(claim)), frozenset()) for claim in claimed if claim]
+
+
+def _one_zone(bound: list[frozenset[str]]) -> str:
+    """Return the zone when two or more volumes are all bound to that one zone, else ""."""
+    shared = set(bound)
+    if len(bound) < BUDGET_MIN_REPLICAS or len(shared) != 1:
+        return ""
+    zone = shared.pop()
+    return min(zone) if len(zone) == 1 else ""
+
+
+def disks_in_one_zone(
+    workloads: Sequence[JsonObject],
+    pods: Sequence[JsonObject],
+    claims: Sequence[JsonObject],
+    volumes: Sequence[JsonObject],
+) -> list[str]:
+    """Return the replicated, spread workloads whose pods' volumes are all bound to one and the same zone.
+
+    A zonal volume keeps its pod in its zone, so no rescheduling spreads such pods over zones.
+    """
+    zones = _claim_zones(claims, volumes)
+    bound: Bound = {}
+    for pod in pods:
+        key = (metadata_namespace(pod), str(pod_workload(pod)))
+        bound.setdefault(key, []).extend(_pod_zones(pod, zones))
+    found: list[str] = []
+    for workload in workloads:
+        zone = _one_zone(bound.get((metadata_namespace(workload), metadata_name(workload)), []))
+        if zone and _is_replicated(workload) and _is_spread(workload, {}):
+            found.append(f"{metadata_name(workload)}: volumes in zone {zone}")
+    return found
+
+
 # An env var name that holds a credential (COMP012), unless it names a file, URL or setting about it.
 SECRET_NAME = re.compile(r"PASSWORD|SECRET|TOKEN|API_?KEY|PRIVATE_KEY", re.IGNORECASE)
 # etcd's INITIAL_CLUSTER_TOKEN names the cluster; etcd documents it as no secret.

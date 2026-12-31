@@ -7,12 +7,14 @@ from podiumd_tests.hygiene import clock_offset
 from podiumd_tests.hygiene import cluster_names
 from podiumd_tests.hygiene import conformance
 from podiumd_tests.hygiene import database_time_zone
+from podiumd_tests.hygiene import disks_in_one_zone
 from podiumd_tests.hygiene import hosting_scope
 from podiumd_tests.hygiene import is_hosted_component
 from podiumd_tests.hygiene import literal_secrets
 from podiumd_tests.hygiene import missing_other_requests
 from podiumd_tests.hygiene import missing_probes
 from podiumd_tests.hygiene import missing_requests
+from podiumd_tests.hygiene import node_zones
 from podiumd_tests.hygiene import on_one_node
 from podiumd_tests.hygiene import selecting_nothing
 from podiumd_tests.hygiene import standards_report
@@ -174,6 +176,44 @@ def test_on_one_node_names_spread_replicas_that_share_a_node():
     ]
     assert on_one_node(workloads, pods) == ["crowded: 2 pods on n1"]
     assert on_one_node(workloads, [pod("crowded", "n1"), pod("crowded", "n1", "Pending")]) == []
+
+
+def test_disks_in_one_zone_names_spread_replicas_whose_volumes_share_a_zone():
+    spread = {"affinity": {"podAntiAffinity": {"preferredDuringSchedulingIgnoredDuringExecution": []}}}
+
+    def statefulset(name):
+        template = workload(spread)["spec"]["template"]
+        return {"metadata": {"name": name, "namespace": "podiumd"}, "spec": {"replicas": 2, "template": template}}
+
+    def pod(name, index):
+        owner = {"kind": "StatefulSet", "name": name}
+        meta = {"name": f"{name}-{index}", "namespace": "podiumd", "ownerReferences": [owner]}
+        volumes = [{"name": "data", "persistentVolumeClaim": {"claimName": f"data-{name}-{index}"}}]
+        return {"metadata": meta, "spec": {"volumes": volumes}}
+
+    def claim(name, index):
+        return {
+            "metadata": {"name": f"data-{name}-{index}", "namespace": "podiumd"},
+            "spec": {"volumeName": f"pv-{name}-{index}"},
+        }
+
+    def volume(name, index, zones):
+        match = [{"key": "topology.disk.csi.azure.com/zone", "operator": "In", "values": zones}]
+        affinity = {"required": {"nodeSelectorTerms": [{"matchExpressions": match}]}} if zones else {}
+        return {"metadata": {"name": f"pv-{name}-{index}"}, "spec": {"nodeAffinity": affinity}}
+
+    zones = {"crowded": (["z1"], ["z1"]), "spread": (["z1"], ["z2"]), "anywhere": (["z1", "z2"], ["z1", "z2"])}
+    names = [*zones, "unbound"]
+    pods = [pod(name, index) for name in names for index in (0, 1)]
+    claims = [claim(name, index) for name in names for index in (0, 1)]
+    volumes = [volume(name, index, zones.get(name, ([], []))[index]) for name in names for index in (0, 1)]
+    workloads = [statefulset(name) for name in names]
+    assert disks_in_one_zone(workloads, pods, claims, volumes) == ["crowded: volumes in zone z1"]
+
+
+def test_node_zones_skip_nodes_without_a_zone_label():
+    nodes = [{"metadata": {"labels": {"topology.kubernetes.io/zone": zone}}} for zone in ("z1", "z2", "z1")]
+    assert node_zones([*nodes, {"metadata": {"labels": {}}}]) == {"z1", "z2"}
 
 
 def test_literal_secrets_name_credentials_set_by_value():

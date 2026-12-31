@@ -14,12 +14,14 @@ from podiumd_tests.defects import expect_environment_issue
 from podiumd_tests.defects import symptom
 from podiumd_tests.hygiene import OTHER_POD_KINDS
 from podiumd_tests.hygiene import baseline_violations
+from podiumd_tests.hygiene import disks_in_one_zone
 from podiumd_tests.hygiene import hosting_scope
 from podiumd_tests.hygiene import is_hosted_component
 from podiumd_tests.hygiene import literal_secrets
 from podiumd_tests.hygiene import missing_other_requests
 from podiumd_tests.hygiene import missing_probes
 from podiumd_tests.hygiene import missing_requests
+from podiumd_tests.hygiene import node_zones
 from podiumd_tests.hygiene import on_one_node
 from podiumd_tests.hygiene import selecting_nothing
 from podiumd_tests.hygiene import unpinned_images
@@ -296,6 +298,38 @@ def test_spread_workloads_run_on_more_than_one_node(podiumd_env: Environment) ->
     crowded = on_one_node(podiumd_env.workloads(), podiumd_env.items("pods"))
     with symptom():
         assert crowded == []
+
+
+@pytest.mark.source(
+    "podiumd-tests",
+    "A zonal disk keeps its pod in its zone: replicas whose disks share one zone go down together with that zone or its"
+    " last node (podiumd-chart-79).",
+)
+# Not strict: a cluster whose scheduler put the first pods in several zones has its disks there.
+@pytest.mark.xfail(
+    strict=False,
+    raises=DefectSymptomError,
+    reason="[podiumd-chart-79] podiumd 4.11.0 spreads redis-ha only over nodes, so its zonal disks can all be created in"
+    " one zone; not reported upstream",
+)
+@pytest.mark.scenario("""
+    Given the cluster has nodes in more than one zone
+    When the disks of the workloads with several replicas and a spread rule are read
+    Then the disks of each are in more than one zone, so losing one zone leaves a replica running
+""")
+def test_spread_workloads_have_disks_in_more_than_one_zone(podiumd_env: Environment) -> None:
+    """No replicated, spread workload has all its zonal volumes in one zone."""
+    zones = node_zones(podiumd_env.kube.items("nodes"))
+    if len(zones) < 2:  # a zone spread needs two zones
+        pytest.skip(f"{podiumd_env.profile.name} has nodes in {len(zones)} zone")
+    found = disks_in_one_zone(
+        podiumd_env.workloads(),
+        podiumd_env.items("pods"),
+        podiumd_env.items("persistentvolumeclaims"),
+        podiumd_env.kube.items("persistentvolumes"),
+    )
+    with symptom():
+        assert found == []
 
 
 # Containers the podiumd chart ships without probes (podiumd-chart-48): the Maykin apps' and ZAC's nginx and
