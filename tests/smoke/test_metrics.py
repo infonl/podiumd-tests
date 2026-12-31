@@ -46,6 +46,7 @@ from podiumd_tests.workloads import component_versions
 from podiumd_tests.workloads import deploy_windows
 from podiumd_tests.workloads import is_chart_older_than
 from podiumd_tests.workloads import is_otel_on
+from podiumd_tests.workloads import scale_down_windows
 
 if TYPE_CHECKING:
     import requests
@@ -911,6 +912,7 @@ ERROR_WINDOW = "1h"
     Then each is a known issue or noise the tests cause
     And errors of a stopped component count as noise only while the environment was booked as disrupted
     And errors of a restarting component also count as noise during a deploy and in the 10 minutes after it
+    And so do they while the cluster autoscaler removes a node and in the 10 minutes after it
     And errors a test provokes on purpose count as noise only while that test ran
     And errors of a known issue count only below the component version that fixes it
 """)
@@ -921,7 +923,7 @@ def test_logs_have_no_unexpected_errors(grafana: Grafana, podiumd_env: Environme
     # None until env-ledger.py has `status --json`: the while_disrupted errors then explain lines at any time.
     disruptions = disruptive_windows(podiumd_env)
     if disruptions is not None:
-        disruptions = [*disruptions, *deploy_windows(podiumd_env)]
+        disruptions = [*disruptions, *deploy_windows(podiumd_env), *scale_down_windows(podiumd_env)]
     windows = provoked.windows(provoked.entries(podiumd_env.kube), datetime.now(UTC))
     issues = podiumd_env.profile.setting_list(ENVIRONMENT_ISSUES)
     versions = component_versions(podiumd_env, sorted({error.fixed_in[0] for error in KNOWN_ERRORS if error.fixed_in}))

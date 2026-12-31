@@ -668,6 +668,20 @@ def test_deploy_window_ends_rollout_after_the_revision_ended(env_factory, fake_r
     assert workloads.deploy_windows(env_factory()) == [(start, ended + workloads.ROLLOUT)]
 
 
+def test_scale_down_windows_cover_each_autoscaler_drain_and_are_empty_when_unreadable(env_factory, fake_runner):
+    drained = {"firstTimestamp": "2026-12-31T08:55:00Z", "lastTimestamp": "2026-12-31T08:57:00Z"}
+    new_style = {"firstTimestamp": None, "eventTime": "2026-12-31T09:00:00.000000Z"}
+    items = [drained, new_style, {}]
+    fake_runner.answers["get events"] = (0, json.dumps({"items": items}))
+    env = env_factory()
+    assert workloads.scale_down_windows(env) == [
+        (datetime(2026, 12, 31, 8, 55, tzinfo=UTC), datetime(2026, 12, 31, 8, 57, tzinfo=UTC) + workloads.ROLLOUT),
+        (datetime(2026, 12, 31, 9, 0, tzinfo=UTC), datetime(2026, 12, 31, 9, 0, tzinfo=UTC) + workloads.ROLLOUT),
+    ]
+    fake_runner.answers["get events"] = (1, "forbidden")
+    assert workloads.scale_down_windows(env) == []
+
+
 def test_unready_statefulset(fake_runner):
     sts = {"kind": "StatefulSet", "metadata": {"name": "solr"}, "spec": {"replicas": 3}, "status": {"readyReplicas": 2}}
     fake_runner.answers["get statefulset solr"] = (0, json.dumps(sts))

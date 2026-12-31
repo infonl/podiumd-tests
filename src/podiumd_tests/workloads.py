@@ -677,6 +677,26 @@ def deploy_windows(env: Environment) -> list[tuple[datetime, datetime]]:
     return sorted(windows)
 
 
+def scale_down_windows(env: Environment) -> list[tuple[datetime, datetime]]:
+    """Return (first, last + ROLLOUT) of each cluster autoscaler ScaleDown event in the cluster; [] when unreadable.
+
+    The autoscaler logs ScaleDown on a node it drains and on each pod it evicts; Kubernetes keeps events 1 hour.
+    """
+    try:
+        found = env.kube.get_json("events", "--field-selector", "reason=ScaleDown", all_namespaces=True)
+    except KubeError:
+        return []
+    windows: list[tuple[datetime, datetime]] = []
+    for event in entries(found.get("items")):
+        first = str(event.get("firstTimestamp") or event.get("eventTime") or "")
+        if not first:
+            continue
+        start = datetime.fromisoformat(first)
+        last = str(event.get("lastTimestamp") or section(event, "series").get("lastObservedTime") or first)
+        windows.append((start, max(start, datetime.fromisoformat(last)) + ROLLOUT))
+    return sorted(windows)
+
+
 def helm_releases(env: Environment) -> list[dict[str, object]]:
     """Return namespace, name, revision, chart and status of each Helm release in the environment's namespaces.
 
